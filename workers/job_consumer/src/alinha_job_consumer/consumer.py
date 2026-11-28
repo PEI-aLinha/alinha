@@ -256,7 +256,7 @@ class Consumer:
         # subprocess if those leaks matter.
         executor = ThreadPoolExecutor(max_workers=1)
         try:
-            return executor.submit(collector, envelope).result(timeout=self.config.collector_timeout_s)
+            return executor.submit(_scoped, collector, envelope).result(timeout=self.config.collector_timeout_s)
         except FutureTimeout:
             raise collectors.TransientError(f"no answer within {self.config.collector_timeout_s}s") from None
         finally:
@@ -279,6 +279,12 @@ class Consumer:
 
     def _ack(self, stream: str, entry_id: str) -> None:
         self.redis.xack(stream, self.config.group, entry_id)
+
+
+def _scoped(collector: collectors.Collector, envelope: dict[str, Any]) -> dict[str, Any]:
+    """Run `collector` where it can read its own job's credentials only (credentials.job_scope)."""
+    with credentials.job_scope(envelope):
+        return collector(envelope)
 
 
 def _json(text: str | None) -> Any:

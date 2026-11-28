@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { RESUME_MAX_AGE_MS, rememberReturnPath, takeReturnPath } from './resume'
+import { RESUME_MAX_AGE_MS, forgetReturnPath, peekReturnPath, rememberReturnPath, takeReturnPath } from './resume'
 
 afterEach(() => sessionStorage.clear())
 
@@ -9,6 +9,15 @@ describe('rememberReturnPath / takeReturnPath', () => {
 
     expect(takeReturnPath(2000)).toBe('/org/acme/integrations/code-repository')
     expect(takeReturnPath(2000)).toBeNull()
+  })
+
+  it('peeks without forgetting, so a render that runs twice reads the same page', () => {
+    rememberReturnPath('/org/acme/integrations/code-repository', 1000)
+
+    expect(peekReturnPath(2000)).toBe('/org/acme/integrations/code-repository')
+    expect(peekReturnPath(2000)).toBe('/org/acme/integrations/code-repository')
+    forgetReturnPath()
+    expect(peekReturnPath(2000)).toBeNull()
   })
 
   it('accepts a page with an encoded character that stays inside the organization', () => {

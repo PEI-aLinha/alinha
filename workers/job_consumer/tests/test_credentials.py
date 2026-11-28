@@ -1,10 +1,12 @@
+import contextvars
 import json
+import threading
 import uuid
 
 import pytest
 
 from alinha_job_consumer.collectors import CollectorError, TransientError
-from alinha_job_consumer.credentials import _fetch, connection_ref, platform_secret, provider_secret
+from alinha_job_consumer.credentials import _fetch, connection_ref, job_scope, platform_secret, provider_secret
 
 TENANT = str(uuid.uuid4())
 
@@ -26,6 +28,13 @@ def envelope(**overrides):
 def openbao_env(monkeypatch):
     monkeypatch.setenv("BAO_ADDR", "http://openbao:8200/")
     monkeypatch.setenv("BAO_TOKEN", "worker-token")
+
+
+@pytest.fixture(autouse=True)
+def running_job():
+    """Every reader answers only for the job running now, as in the consumer."""
+    with job_scope(envelope()):
+        yield
 
 
 def answering(status, data=None):
@@ -164,3 +173,66 @@ def test_platform_credential_refuses_an_invalid_provider(provider):
     with pytest.raises(CollectorError) as error:
         platform_secret(provider, answering(200, {}))
     assert error.value.code == "invalid_connection_ref"
+
+
+def test_outside_a_job_nothing_can_be_read():
+    fetch = answering(200, {"token": "ghp_x"})
+    codes = []
+
+    def read_both():
+        for read in (lambda: provider_secret(envelope(), fetch), lambda: platform_secret("code-repository", fetch)):
+            try:
+                read()
+            except CollectorError as error:
+                codes.append(error.code)
+
+    contextvars.Context().run(read_both)
+
+    assert codes == ["invalid_connection_ref", "invalid_connection_ref"]
+    assert fetch.calls == []
+
+
+def test_a_collector_cannot_read_another_providers_platform_credential():
+    fetch = answering(200, {"github_app_private_key": "k"})
+
+    with job_scope(envelope(provider="external-surface", connectionRef="providers/external-surface")):
+        with pytest.raises(CollectorError) as error:
+            platform_secret("code-repository", fetch)
+
+    assert error.value.code == "invalid_connection_ref"
+    assert fetch.calls == []
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"tenantId": str(uuid.uuid4())},
+        {"provider": "external-surface", "connectionRef": "providers/external-surface"},
+    ],
+)
+def test_a_collector_cannot_read_another_jobs_credential(other):
+    fetch = answering(200, {"token": "ghp_x"})
+
+    with pytest.raises(CollectorError) as error:
+        provider_secret(envelope(**other), fetch)
+
+    assert error.value.code == "invalid_connection_ref"
+    assert fetch.calls == []
+
+
+def test_threads_a_collector_starts_do_not_inherit_its_job():
+    fetch = answering(200, {"github_app_id": "1"})
+    codes = []
+
+    def read():
+        try:
+            platform_secret("code-repository", fetch)
+        except CollectorError as error:
+            codes.append(error.code)
+
+    thread = threading.Thread(target=read)
+    thread.start()
+    thread.join()
+
+    assert codes == ["invalid_connection_ref"]
+    assert fetch.calls == []

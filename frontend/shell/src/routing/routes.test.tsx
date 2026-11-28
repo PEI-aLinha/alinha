@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
@@ -80,15 +81,17 @@ describe('checkPortfolioRoutes', () => {
 })
 
 describe('ResumeRedirect', () => {
-  const at = (url: string) =>
-    render(
+  const at = (url: string, strict = false) => {
+    const tree = (
       <MemoryRouter initialEntries={[url]}>
         <Routes>
           <Route path="/resume" element={<ResumeRedirect />} />
           <Route path="*" element={<LocationProbe />} />
         </Routes>
-      </MemoryRouter>,
+      </MemoryRouter>
     )
+    return render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+  }
 
   function LocationProbe() {
     const { pathname, search } = useLocation()
@@ -101,6 +104,13 @@ describe('ResumeRedirect', () => {
     rememberReturnPath('/org/acme/integrations/code-repository')
     at('/resume?installation_id=7&state=abc')
     expect(screen.getByText('/org/acme/integrations/code-repository?installation_id=7&state=abc')).toBeInTheDocument()
+  })
+
+  it('goes back to the remembered page under StrictMode, which renders twice in development', () => {
+    rememberReturnPath('/org/acme/integrations/code-repository')
+    at('/resume?installation_id=7', true)
+    expect(screen.getByText('/org/acme/integrations/code-repository?installation_id=7')).toBeInTheDocument()
+    expect(sessionStorage.length).toBe(0)
   })
 
   it('goes home without a remembered page', () => {

@@ -146,6 +146,34 @@ def test_a_collector_error_message_carrying_a_credential_it_read_is_dropped(redi
     assert result["error"] == {"code": "invalid_credentials", "message": consumer_module.SAFE_COLLECTOR_MESSAGE}
 
 
+def test_a_minted_token_the_collector_remembered_is_dropped_from_its_error_message(redis):
+    minted = f"opaque-{uuid.uuid4().hex}"  # no known shape and never read from OpenBao
+
+    def collect(_):
+        credentials.remember_secret(minted)
+        raise collectors.CollectorError("invalid_credentials", f"refused: {minted}")
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collect))
+
+    [result] = published(redis)
+    assert result["error"] == {"code": "invalid_credentials", "message": consumer_module.SAFE_COLLECTOR_MESSAGE}
+
+
+def test_redaction_is_a_backstop_an_unknown_minted_token_gets_through(redis):
+    minted = f"opaque-{uuid.uuid4().hex}"
+
+    def collect(_):
+        raise collectors.CollectorError("invalid_credentials", f"refused: {minted}")
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collect))
+
+    # Documents the limit: collectors must never put a credential in a message, or must call remember_secret.
+    [result] = published(redis)
+    assert result["error"]["message"] == f"refused: {minted}"
+
+
 @pytest.mark.parametrize(
     "message",
     ["token ghs_abc123 refused", "https://api.example/?access_token=x", "Authorization: Bearer abc", "-----BEGIN RSA PRIVATE KEY-----"],
@@ -481,3 +509,21 @@ def test_run_recreates_lost_groups_and_retries_after_redis_errors(redis, monkeyp
 
     assert [group["name"] for group in redis.xinfo_groups(STREAM)] == ["alinha-workers"]
     assert sleeps == [1, 1]
+
+
+def test_a_collector_reads_its_own_jobs_credentials_only(redis, monkeypatch):
+    monkeypatch.setenv("BAO_ADDR", "http://openbao:8200")
+    monkeypatch.setenv("BAO_TOKEN", "worker-token")
+    body = json.dumps({"data": {"data": {"github_app_id": "1"}}}).encode()
+    read = []
+
+    def collector(job):
+        read.append(credentials.platform_secret("code-repository", fetch=lambda url, token: (200, body)))
+        credentials.platform_secret("external-surface", fetch=lambda url, token: (200, body))
+        return {"ok": True}
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collector))
+
+    assert read == [{"github_app_id": "1"}]
+    assert published(redis)[0]["error"]["code"] == "invalid_connection_ref"
