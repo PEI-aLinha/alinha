@@ -70,7 +70,9 @@ group and not the role, because listing a role's users needs `view-realm`, which
 Remove a consultant from the group, or disable the account, to stop new assignments; the organizations already in
 their `tenants` stay until an admin removes them.
 An existing dev realm has no `consultants` group: recreate it (command at the top), or the assignment fails and the new
-organization stays without a consultant (logged as an error; nothing retries it yet, see docs/events.md).
+organization stays without a consultant. The listener tries four times; after the last failure it logs an error and
+the event publication stays incomplete, which nothing retries yet (see docs/events.md). For staging and production,
+where the realm cannot be recreated, see "Realm changes made by hand" in `deploy/DEPLOYMENT.md`.
 
 ## Self-registration and the provisioner (ADR 0004)
 
