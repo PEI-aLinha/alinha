@@ -24,6 +24,11 @@ For the MVP, the checks start on the **Designated Officer's declaration**, with 
   audit trail in the same transaction, so we can tell who authorized which domain and when.
 - The profile refuses domains shared by many organizations (webmail, free hosting such as `github.io`,
   `wixsite.com`), and the extra hosts must be subdomains of the profile's domain (at most 10, plus `www`).
+- The declaration is for **one domain**. The domain lives in the organization profile, and `organization:edit`
+  includes the consultant, so the authorized domain is stored at activation (`externalsurface.surface.
+  authorized_domain`). While the profile names another one, nothing is checked: the daily check records
+  `domain_changed` once, "check now" answers `409 DOMAIN_CHANGED`, and the page asks the Designated Officer to
+  authorize the new domain. That new activation is audited with the previous domain.
 - The checks are what any visitor does: a few DNS lookups, TLS handshakes and HTTPS `GET`s per host. No port scans,
   no crawling, no login attempts. `net.py` only connects to public addresses, does not follow redirects, caps the
   body size and enforces a deadline per exchange.
@@ -37,7 +42,7 @@ over `.well-known`.
 - (+) The MVP demo and pilots can activate monitoring without a DNS change at the client, which many SMEs cannot do
   quickly.
 - (+) Misuse is traceable to a named user through the audit trail, and its reach is small (a visit's worth of
-  traffic per day).
+  traffic per day). Changing the profile's domain does not move the checks: only a new declaration does.
 - (−) Until #186, the platform can be pointed at a domain the organization does not own. The terms of use must make
   the officer responsible for the declaration.
 - (−) When #186 lands, already active surfaces need a grace period and then pause until verified.
