@@ -1,5 +1,7 @@
--- A submitted NIS2 assessment of Componentes Águeda (#42): the consultant (Marta) can open it and evaluate it in the
--- demo without answering 136 questions first. Loaded only with the `demo` profile; same RNF04 exception as
+-- A draft NIS2 assessment of Componentes Águeda (#42) with every question answered: in the demo Rui (the Designated
+-- Officer) presses "Submeter avaliação" without answering 136 questions first, and the real engine computes the
+-- results and the roadmap in that same transaction. It is not seeded as SUBMITTED: submit goes draft -> evaluated in
+-- one transaction, so nothing would ever evaluate it and its results would answer 409 RESULTS_NOT_AVAILABLE. Loaded only with the `demo` profile; same RNF04 exception as
 -- R__demo_organization_profiles.sql (fixture data, no actor, so no audit history for these answers).
 --
 -- Pinned to nis2-qnrcs v1 (immutable, RNF18). Important entity, so the questionnaire goes up to the substantial
@@ -10,7 +12,7 @@
 -- ON CONFLICT only on the seed's own ids: a re-run inserts nothing twice (the assessment by id, each answer by
 -- answer_question_uq on assessment and question). Any other clash fails the start instead of skipping the seed:
 -- e.g. an open nis2-qnrcs assessment of the factory (assessment_open_uq) would otherwise leave it without the
--- submitted one the demo expects.
+-- answered draft the demo expects.
 -- Flyway runs this file again when it changes, but an edited answer does not replace the stored one: run
 -- scripts/reset-demo.sh to load the new values.
 --
@@ -30,7 +32,7 @@ insert into assessment.assessment (
                "largeScaleMonitoring": false, "largeScaleSpecialData": false},
       "aiAct": {"usesAiSystems": false, "providesAiSystems": false, "highRiskArea": false,
                 "interactsOrGeneratesContent": false}}'::jsonb,
-    'SUBMITTED', now() - interval '10 days', now() - interval '2 days'
+    'DRAFT', now() - interval '10 days', now() - interval '2 days'
 )
 on conflict (id) do nothing;
 

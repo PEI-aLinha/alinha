@@ -100,7 +100,7 @@ class DemoSeedIntegrationTest {
     }
 
     @Test
-    fun `the factory has a submitted NIS2 assessment answering exactly its questionnaire`() {
+    fun `the factory has a draft NIS2 assessment answering exactly its questionnaire, ready to submit`() {
         val assessment = jdbc.queryForMap(
             "select tenant_id::text as tenant, framework, catalogue_version, max_level, nis2_classification_official, " +
                 "status " +
@@ -108,7 +108,7 @@ class DemoSeedIntegrationTest {
             DEMO_ASSESSMENT,
         )
         assertThat(assessment["tenant"]).isEqualTo(COMPONENTES_AGUEDA)
-        assertThat(assessment["status"]).isEqualTo("SUBMITTED")
+        assertThat(assessment["status"]).isEqualTo("DRAFT")
         assertThat(assessment["nis2_classification_official"]).isEqualTo(true)
 
         val catalogue = catalogues.get(assessment["framework"] as String, assessment["catalogue_version"] as Int)!!

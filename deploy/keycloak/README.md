@@ -50,7 +50,7 @@ Dev tenant UUIDs, reused by the persona seed data (#42):
 
 | Organisation | UUID | Seed data |
 |---|---|---|
-| Componentes Águeda (Rui's factory) | `11111111-1111-4111-8111-111111111111` | profile, applicability answers, CNCS qualification (important), submitted NIS2 assessment |
+| Componentes Águeda (Rui's factory) | `11111111-1111-4111-8111-111111111111` | profile, applicability answers, CNCS qualification (important), NIS2 assessment ready to submit |
 | Metalúrgica de Aveiro | `22222222-2222-4222-8222-222222222222` | profile |
 | Ten more clients (Cerâmica do Vouga … Moldes Marinha) | `33333333-…` to `99999999-…`, `aaaaaaaa-…` to `cccccccc-…` (same pattern) | profile |
 
@@ -59,8 +59,8 @@ each organisation), loaded only when the app runs with the `demo` Spring profile
 tenant UUID instead of the organization name. `DemoSeedIntegrationTest` checks that Marta's `tenants` and the seed
 stay the same list.
 
-The NIS2 assessment of Componentes Águeda is already submitted, with every basic and substantial question answered,
-so the consultant part of the demo (evaluate, roadmap) can start without filling in the questionnaire. Assets and
+The NIS2 assessment of Componentes Águeda is a draft with every basic and substantial question answered. Rui presses
+"Submeter avaliação" in the demo, and the engine computes the results and the roadmap; nobody fills in the questionnaire. Assets and
 risks are not seeded yet: the Risk & Assets plugin has no tables so far.
 
 To put the demo organisations back to the seed state, run `./scripts/reset-demo.sh` and restart the app (add
