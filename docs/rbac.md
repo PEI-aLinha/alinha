@@ -107,3 +107,5 @@ Add a row with each new endpoint.
 | `PUT /api/external-surface/hosts` | `external-surface:manage` | yes | yes | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
 | `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
+| `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
