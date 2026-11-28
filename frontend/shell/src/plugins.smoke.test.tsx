@@ -20,7 +20,9 @@ describe('the 7 plugins in the shell', () => {
   })
 
   it('mounts the client menu and lands on the dashboard', async () => {
-    const { router } = renderApp({ url: '/org/acme', plugins, api: async () => json({ status: 'UP' }) })
+    // The tasks entry needs task:read, which a Designated Officer has (docs/rbac.md).
+    const me = meFor('responsible', { permissions: ['task:read'] })
+    const { router } = renderApp({ url: '/org/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/dashboard'))
     // Evidence providers (integrations/*) are grouped under the shell's own "Integrações" entry.
     expect(await navLabels()).toEqual([
