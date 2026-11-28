@@ -131,6 +131,21 @@ App connections then fail with `provider_not_configured` until a new key is set.
   the release cannot build.
 - **Memory:** limits add up to about 3 GB (`mem_limit` in the compose file); the VM has about 4.8 GB free.
 
+## Realm changes made by hand
+
+`--import-realm` never updates an existing realm (see **Realm** above). When a release changes
+`deploy/keycloak/alinha-realm.json`, make the same change in the admin console on staging (unless its volumes are
+recreated) and on production **before** deploying that release. Recreating the realm there would delete its users.
+
+- **`consultants` group (organization#5, automatic consultant assignment).** The app takes the pool of consultants
+  from this group. Without it, every assignment fails with `Group 'consultants' is missing in the identity provider`, and every new
+  organization is left without a consultant once the four attempts are used up. In the console:
+  1. Groups → Create group `consultants` (top level, so its path is `/consultants`).
+  2. That group → Role mapping → Assign role → realm role `consultant`.
+  3. For each existing consultant: Users → the user → Groups → Join group `consultants`, then Role mapping →
+     unassign the direct `consultant` role (it now comes from the group). An account with the role but not in the
+     group gets no new assignments.
+
 ## One-time setup of the VM
 
 1. Runner: repo → Settings → Actions → Runners → New self-hosted runner (Linux x64). On the VM:
