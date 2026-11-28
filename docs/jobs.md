@@ -63,8 +63,11 @@ A provider plugin stores the tenant's credential with `TenantSecretStore.put("<p
   with `invalid_connection_ref`. This stops a collector bug from reading another tenant's or another provider's
   secret. It is not a sandbox: collectors run in the worker's process, so only install reviewed provider packages.
 - The credential never goes into the payload, the result, the logs or an error message.
-  As a backstop, the consumer replaces a `CollectorError` message that contains a credential it read (or looks like
-  one: `ghs_…`, `Bearer …`, a private key, `?token=`) with a generic one; the code is kept.
+  As a backstop only, the consumer replaces a `CollectorError` message that contains a credential it read (or looks
+  like one: `ghs_…`, `Bearer …`, a private key, `?token=`) with a generic one; the code is kept. A collector that
+  mints a token itself (an installation or OAuth token) passes it to `credentials.remember_secret(token)` so it is
+  caught too; a minted token it does not register and that has no known shape is not. Any other exception always
+  gets the generic message.
 - A provider without credentials (external-surface) still sends `providers/<provider id>` (the contract requires the
   field) and simply does not call `provider_secret`.
 

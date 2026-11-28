@@ -146,6 +146,34 @@ def test_a_collector_error_message_carrying_a_credential_it_read_is_dropped(redi
     assert result["error"] == {"code": "invalid_credentials", "message": consumer_module.SAFE_COLLECTOR_MESSAGE}
 
 
+def test_a_minted_token_the_collector_remembered_is_dropped_from_its_error_message(redis):
+    minted = f"opaque-{uuid.uuid4().hex}"  # no known shape and never read from OpenBao
+
+    def collect(_):
+        credentials.remember_secret(minted)
+        raise collectors.CollectorError("invalid_credentials", f"refused: {minted}")
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collect))
+
+    [result] = published(redis)
+    assert result["error"] == {"code": "invalid_credentials", "message": consumer_module.SAFE_COLLECTOR_MESSAGE}
+
+
+def test_redaction_is_a_backstop_an_unknown_minted_token_gets_through(redis):
+    minted = f"opaque-{uuid.uuid4().hex}"
+
+    def collect(_):
+        raise collectors.CollectorError("invalid_credentials", f"refused: {minted}")
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collect))
+
+    # Documents the limit: collectors must never put a credential in a message, or must call remember_secret.
+    [result] = published(redis)
+    assert result["error"]["message"] == f"refused: {minted}"
+
+
 @pytest.mark.parametrize(
     "message",
     ["token ghs_abc123 refused", "https://api.example/?access_token=x", "Authorization: Bearer abc", "-----BEGIN RSA PRIVATE KEY-----"],

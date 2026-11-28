@@ -32,8 +32,12 @@ _TIMEOUT_S = 10.0
 # (url, token) -> (status, body); replaced in tests.
 Fetch = Callable[[str, str], tuple[int, bytes]]
 
-# Every credential value this worker has read (bounded, oldest forgotten first), so a collector's error message that
-# echoes one is dropped before it reaches the job result (consumer.py). Shorter values are ids and flags, not secrets.
+# Backstop only: a collector must never put a credential in an error message (collectors.CollectorError). This catches
+# the mistakes it can see. Every credential value this worker has read, or a collector minted and passed to
+# `remember_secret` (bounded, oldest forgotten first), makes a `CollectorError` message that echoes it be dropped
+# before it reaches the job result (consumer.py). Shorter values are ids and flags, not secrets. A token minted
+# without `remember_secret` and not shaped like a known one gets through, and a harmless message that only looks like
+# a credential is dropped too: the job result then carries the generic message, which is the safe side.
 _MIN_SECRET_LENGTH = 8
 _MAX_REMEMBERED = 10_000
 _seen: dict[str, None] = {}
@@ -51,6 +55,12 @@ def mentions_a_credential(text: str) -> bool:
     with _seen_lock:
         values = list(_seen)
     return any(value in text for value in values)
+
+
+def remember_secret(value: str) -> None:
+    """Register a credential a collector obtained itself (e.g. a minted installation or OAuth token), so an error
+    message that echoes it is dropped like one read from OpenBao."""
+    _remember({"minted": value})
 
 
 def _remember(data: dict[str, str]) -> None:
