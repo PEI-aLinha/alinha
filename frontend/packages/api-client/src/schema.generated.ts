@@ -998,7 +998,9 @@ export interface paths {
          * Activate the daily checks and run the first one
          * @description The Designated Officer confirms that the organization owns the domain and authorizes the checks
          *     (`authorized` must be true; it is recorded in the audit trail). Queues an `evidence.collect` job (FR37) and
-         *     checks again every day. Already active: `200`, nothing new is queued. `422` with `code` =
+         *     checks again every day. The authorized domain is stored: when the profile's domain changes, the checks pause
+         *     (`lastError` = `domain_changed`) and activating again authorizes the new domain and queues a check at once.
+         *     Already active for the profile's domain: `200`, nothing new is queued. `422` with `code` =
          *     `AUTHORIZATION_REQUIRED` or `DOMAIN_MISSING` (the organization profile has no domain). Permission
          *     `external-surface:activate` (Designated Officer only).
          */
@@ -1062,9 +1064,10 @@ export interface paths {
         put?: never;
         /**
          * Check again now
-         * @description `404` (`code` = `NOT_ACTIVE`) when not active, `409` (`code` = `COLLECTION_RUNNING`) while a check is running
-         *     (less than 15 minutes), `422` (`code` = `DOMAIN_MISSING`), `429` (`code` = `TOO_SOON`) within 10 minutes of the
-         *     last check. Permission `external-surface:manage`.
+         * @description `404` (`code` = `NOT_ACTIVE`) when not active, `409` (`code` = `DOMAIN_CHANGED`) when the profile's domain is
+         *     not the one the Designated Officer authorized (ADR 0009), `409` (`code` = `COLLECTION_RUNNING`) while a check
+         *     is running (less than 15 minutes), `422` (`code` = `DOMAIN_MISSING`), `429` (`code` = `TOO_SOON`) within 10
+         *     minutes of the last check. Permission `external-surface:manage`.
          */
         post: operations["collectExternalSurfaceEvidence"];
         delete?: never;
@@ -2044,7 +2047,9 @@ export interface components {
             status?: "PENDING" | "ACTIVE" | "FAILED" | null;
             /**
              * @description Error code of the last failed check (`domain_not_found`, `invalid_scope`, `invalid_result`,
-             *     `transient_error`, `collector_error`, ...). The page turns it into a sentence.
+             *     `transient_error`, `collector_error`, ...). The page turns it into a sentence. `domain_changed` (with
+             *     `status` FAILED and `active` true): the profile's domain is not the one authorized, so nothing is checked
+             *     until the Designated Officer activates again for the new domain (ADR 0009).
              */
             lastError?: string | null;
             /** Format: date-time */
