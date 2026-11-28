@@ -39,8 +39,17 @@ export function rememberReturnPath(path: string, now: number = Date.now()): void
 
 /** The remembered page, once: null when there is none, it expired or it is not a page inside an organization. */
 export function takeReturnPath(now: number = Date.now()): string | null {
+  const path = peekReturnPath(now)
+  forgetReturnPath()
+  return path
+}
+
+/**
+ * The remembered page without forgetting it (pure, so safe to call while rendering); pair it with
+ * [forgetReturnPath] in an effect.
+ */
+export function peekReturnPath(now: number = Date.now()): string | null {
   const raw = sessionStorage.getItem(KEY)
-  sessionStorage.removeItem(KEY)
   if (!raw) return null
   try {
     const { path, at } = JSON.parse(raw) as Partial<Stored>
@@ -49,4 +58,9 @@ export function takeReturnPath(now: number = Date.now()): string | null {
   } catch {
     return null
   }
+}
+
+/** Forgets the remembered page. */
+export function forgetReturnPath(): void {
+  sessionStorage.removeItem(KEY)
 }

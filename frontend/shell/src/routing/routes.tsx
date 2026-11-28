@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useParams, type RouteObject } from 'react-router'
-import { takeReturnPath, type FrontendPlugin, type NavArea } from '@alinha/plugin-sdk'
+import { forgetReturnPath, peekReturnPath, type FrontendPlugin, type NavArea } from '@alinha/plugin-sdk'
 import { ClientLayout } from '../layouts/ClientLayout'
 import { ConsultantLayout, PortfolioPage } from '../layouts/ConsultantLayout'
 import { OnboardingLayout } from '../layouts/OnboardingLayout'
@@ -90,7 +90,9 @@ export function HomeRedirect({ plugins }: { plugins: readonly FrontendPlugin[] }
  */
 export function ResumeRedirect() {
   const { search } = useLocation()
-  const [path] = useState(() => takeReturnPath())
+  // Read while rendering (pure), forget after the commit: React may render more than once, or drop a render.
+  const [path] = useState(() => peekReturnPath())
+  useEffect(() => forgetReturnPath(), [])
   return <Navigate to={path ? `${path}${search}` : '/'} replace />
 }
 
