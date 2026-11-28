@@ -72,6 +72,20 @@ def user_agent(provider: str) -> str:
 _EMBEDS_IPV4 = tuple(ipaddress.ip_network(n) for n in ("64:ff9b::/96", "64:ff9b:1::/48", "::/96", "::ffff:0:0:0/96"))
 
 
+# IANA special-purpose IPv6 blocks that are not globally reachable. `ip.is_global` covers most of them, but which
+# ones depends on the Python release (3.12.4 and 3.13 changed it), so they are refused explicitly.
+_NOT_GLOBAL_IPV6 = tuple(ipaddress.ip_network(n) for n in (
+    "100::/64",       # discard-only
+    "2001:2::/48",    # benchmarking
+    "2001:10::/28",   # ORCHID (deprecated)
+    "2001:db8::/32",  # documentation
+    "3fff::/20",      # documentation
+    "5f00::/16",      # SRv6 SIDs
+    "fc00::/7",       # unique local
+    "fe80::/10",      # link-local
+))
+
+
 _NOT_FOUND = {code for code in (getattr(socket, "EAI_NONAME", None), getattr(socket, "EAI_NODATA", None))
               if code is not None}
 
@@ -87,7 +101,7 @@ def is_public(address: str) -> bool:
         # whether `ipaddress` counts them as global depends on the Python version, so they are refused outright.
         if ip.is_site_local or ip.sixtofour is not None or ip.teredo is not None:
             return False
-        if any(ip in net for net in _EMBEDS_IPV4):
+        if any(ip in net for net in _EMBEDS_IPV4 + _NOT_GLOBAL_IPV6):
             return False
     return ip.is_global
 
@@ -215,7 +229,12 @@ class _PinnedConnectionMixin:
 
     def _open(self, port: int, timeout: float) -> socket.socket:
         sock = _connect(self._address, port, timeout, self._deadline_s)
-        self._watchdog = _Watchdog(sock, self._deadline_s)
+        try:
+            self._watchdog = _Watchdog(sock, self._deadline_s)
+        except BaseException:
+            # dup() or the timer thread can fail when descriptors run out: the open socket must not leak with them.
+            sock.close()
+            raise
         return sock
 
     @property

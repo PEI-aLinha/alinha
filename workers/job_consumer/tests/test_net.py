@@ -88,6 +88,40 @@ def test_addresses_that_embed_or_reach_a_non_public_target_are_refused(address):
     assert not net.is_public(address)
 
 
+@pytest.mark.parametrize("address", [
+    "100::1",                                    # discard-only
+    "2001:2::1",                                 # benchmarking
+    "2001:10::1",                                # ORCHID (deprecated)
+    "2001:db8::1",                               # documentation
+    "3fff::1",                                   # documentation (2024)
+    "5f00::1",                                   # SRv6 SIDs
+])
+def test_special_purpose_ipv6_is_refused_whatever_the_python_version(address):
+    # `ip.is_global` for these depends on the Python release; the explicit list does not.
+    assert not net.is_public(address)
+
+
+def test_a_socket_is_closed_when_the_deadline_cannot_be_armed(monkeypatch):
+    class Sock:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    sock = Sock()
+    monkeypatch.setattr(net, "_connect", lambda *args: sock)
+
+    def no_descriptors(*args):
+        raise OSError(24, "Too many open files")
+
+    monkeypatch.setattr(net, "_Watchdog", no_descriptors)
+    connection = net._PinnedHTTPConnection("example.com", 80, "93.184.216.34", 1.0)
+
+    with pytest.raises(OSError):
+        connection.connect()
+    assert sock.closed
+
+
 def test_public_ipv4_mapped_address_is_allowed():
     assert net.is_public("::ffff:8.8.8.8")
 
