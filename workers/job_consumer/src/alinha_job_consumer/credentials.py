@@ -4,9 +4,16 @@ The path is built from the envelope's `tenantId` (stamped by the core) and `prov
 so a payload cannot point a collector at another tenant's or another provider's secret. The worker's token can only
 read `secret/data/tenants/+/providers/+` and, for a provider's own platform credential (e.g. a GitHub App's private
 key, set by the operators), `secret/data/providers/+` (deploy/openbao/alinha-worker.hcl).
+
+That token can read every tenant's and every provider's secret, so both readers only answer for the job the consumer
+is running in this thread (`job_scope`): a collector bug cannot read another tenant's credential or another
+provider's platform credential. This is a guard against mistakes, not a sandbox: collectors run in this process, so a
+malicious package could still reach the token. Only install reviewed provider packages.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import os
 import re
@@ -14,7 +21,7 @@ import threading
 import urllib.error
 import urllib.request
 import uuid
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .collectors import CollectorError, TransientError
 
@@ -56,6 +63,32 @@ def _remember(data: dict[str, str]) -> None:
             del _seen[next(iter(_seen))]
 
 
+# (tenantId, provider) of the job running in this context; set by the consumer around each collector call.
+_current_job: contextvars.ContextVar[tuple[str, str] | None] = contextvars.ContextVar("alinha_job", default=None)
+
+
+@contextlib.contextmanager
+def job_scope(envelope: dict[str, Any]) -> Iterator[None]:
+    """Let the code run inside this block read the credentials of `envelope`'s tenant and provider, and no others.
+
+    A context variable: threads the collector starts itself do not inherit it, so they cannot read credentials.
+    """
+    tenant_id = _canonical_uuid(envelope.get("tenantId"))
+    provider = envelope.get("provider")
+    scope = (tenant_id, provider) if tenant_id and isinstance(provider, str) else None
+    token = _current_job.set(scope)
+    try:
+        yield
+    finally:
+        _current_job.reset(token)
+
+
+def _require_scope(provider: str, tenant_id: str | None = None) -> None:
+    scope = _current_job.get()
+    if scope is None or scope[1] != provider or (tenant_id is not None and scope[0] != tenant_id):
+        raise CollectorError("invalid_connection_ref", "a collector may only read its own job's credentials")
+
+
 def connection_ref(provider: str) -> str:
     """The only `connectionRef` a job for `provider` may carry."""
     return f"providers/{provider}"
@@ -64,8 +97,8 @@ def connection_ref(provider: str) -> str:
 def provider_secret(envelope: dict[str, Any], fetch: Fetch | None = None) -> dict[str, str]:
     """The credential the app stored for this job's tenant and provider.
 
-    Raises `CollectorError` (not retryable) when the job does not reference its own provider's credential, when
-    nothing is stored, or when the worker is not configured; `TransientError` when OpenBao does not answer.
+    Only for the job running now (`job_scope`). Raises `CollectorError` (not retryable) when the job does not
+    reference its own provider's credential, when nothing is stored, or when the worker is not configured; `TransientError` when OpenBao does not answer.
     """
     tenant_id = _canonical_uuid(envelope.get("tenantId"))
     provider = envelope.get("provider")
@@ -73,6 +106,7 @@ def provider_secret(envelope: dict[str, Any], fetch: Fetch | None = None) -> dic
         raise CollectorError("invalid_connection_ref", "the job does not name a tenant and provider")
     if envelope.get("connectionRef") != connection_ref(provider):
         raise CollectorError("invalid_connection_ref", f"connectionRef must be {connection_ref(provider)}")
+    _require_scope(provider, tenant_id)
 
     return _read(f"tenants/{tenant_id}/providers/{provider}", "connection_not_found", fetch)
 
@@ -80,10 +114,12 @@ def provider_secret(envelope: dict[str, Any], fetch: Fetch | None = None) -> dic
 def platform_secret(provider: str, fetch: Fetch | None = None) -> dict[str, str]:
     """The provider's own credential, the same for every tenant (`secret/providers/<provider>`, set by operators).
 
-    Raises `CollectorError("provider_not_configured")` when nothing is stored there.
+    Only for the provider of the job running now (`job_scope`). Raises `CollectorError("provider_not_configured")`
+    when nothing is stored there.
     """
     if not (isinstance(provider, str) and _PROVIDER_ID.fullmatch(provider)):
         raise CollectorError("invalid_connection_ref", "invalid provider id")
+    _require_scope(provider)
     return _read(f"providers/{provider}", "provider_not_configured", fetch)
 
 

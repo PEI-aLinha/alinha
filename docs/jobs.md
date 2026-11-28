@@ -58,6 +58,10 @@ A provider plugin stores the tenant's credential with `TenantSecretStore.put("<p
 - A credential that is the same for every tenant and belongs to the platform, such as a GitHub App's id and private
   key, is read with `credentials.platform_secret(provider)` from `secret/providers/<provider id>` (written by the
   deploy's `openbao-seed`, never by the app). Missing: `provider_not_configured`, not retryable.
+- Both readers only answer for the job the consumer is running in that thread (`credentials.job_scope`): its own
+  tenant and its own provider. Anything else, or a call from a thread the collector started itself, is refused
+  with `invalid_connection_ref`. This stops a collector bug from reading another tenant's or another provider's
+  secret. It is not a sandbox: collectors run in the worker's process, so only install reviewed provider packages.
 - The credential never goes into the payload, the result, the logs or an error message.
   As a backstop, the consumer replaces a `CollectorError` message that contains a credential it read (or looks like
   one: `ghs_…`, `Bearer …`, a private key, `?token=`) with a generic one; the code is kept.

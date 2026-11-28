@@ -481,3 +481,21 @@ def test_run_recreates_lost_groups_and_retries_after_redis_errors(redis, monkeyp
 
     assert [group["name"] for group in redis.xinfo_groups(STREAM)] == ["alinha-workers"]
     assert sleeps == [1, 1]
+
+
+def test_a_collector_reads_its_own_jobs_credentials_only(redis, monkeypatch):
+    monkeypatch.setenv("BAO_ADDR", "http://openbao:8200")
+    monkeypatch.setenv("BAO_TOKEN", "worker-token")
+    body = json.dumps({"data": {"data": {"github_app_id": "1"}}}).encode()
+    read = []
+
+    def collector(job):
+        read.append(credentials.platform_secret("code-repository", fetch=lambda url, token: (200, body)))
+        credentials.platform_secret("external-surface", fetch=lambda url, token: (200, body))
+        return {"ok": True}
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collector))
+
+    assert read == [{"github_app_id": "1"}]
+    assert published(redis)[0]["error"]["code"] == "invalid_connection_ref"
