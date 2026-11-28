@@ -93,6 +93,9 @@ when a grant changes there.
 | `organization:read` | organization | yes | yes | yes | no |
 | `organization:edit` | organization | yes | yes | no | no |
 | `task:read` | organization | no | yes | yes | no |
+| `member:read` | organization | no | yes | no | no |
+| `member:manage` | organization | no | yes | no | no |
+| `invitation:accept` | organization | no | no | no | yes |
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
@@ -115,3 +118,21 @@ Add a row with each new endpoint.
 | `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `GET /api/organization/tasks/mine` | `task:read` (own tasks only) | no | yes | yes | no |
+| `GET /api/risk-assets/services` | `critical-service:read` | yes | yes | yes | no |
+| `POST /api/risk-assets/services` | `critical-service:create` | no | yes | no | no |
+| `GET /api/risk-assets/services/{serviceId}` | `critical-service:read` | yes | yes | yes | no |
+| `PUT /api/risk-assets/services/{serviceId}` | `critical-service:edit` | no | yes | no | no |
+| `DELETE /api/risk-assets/services/{serviceId}` | `critical-service:delete` | no | yes | no | no |
+| `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
+| `POST /api/risk-assets/assets` | `asset:create` | no | yes | yes | no |
+| `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
+| `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
+| `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
+| `GET /api/organization/members` | `member:read` | no | yes | no | no |
+| `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
+| `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
+| `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
+| `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
+| `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
+| `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
+| `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |

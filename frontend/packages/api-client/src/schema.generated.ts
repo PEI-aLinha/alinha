@@ -100,6 +100,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/organization/members": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everyone with an account in the current organization
+         * @description The Designated Officer first, then the analysts by name (organization#6, ADR 0007). Consultants are not
+         *     members: they are assigned. Not paginated: an SME's team is a handful of people. Permission `member:read`
+         *     (Designated Officer).
+         */
+        get: operations["listMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/members/{memberId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                /** @description The member's `id` from `listMembers`. */
+                memberId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an analyst from the organization
+         * @description The analyst loses access to the organization and their sessions end; what they recorded stays. Their account
+         *     stays too, as a new account that may be invited again. The Designated Officer cannot be removed, and an id
+         *     that is not an analyst of this organization is a `404` (`code` = `MEMBER_NOT_FOUND`). Audited. Permission
+         *     `member:manage` (Designated Officer).
+         */
+        delete: operations["removeMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/invitations": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current organization's pending invitations
+         * @description Not accepted and not cancelled, newest first. Expired ones stay listed (`expired`), so they can be sent
+         *     again. The secret is never listed. Permission `member:read` (Designated Officer).
+         */
+        get: operations["listInvitations"];
+        put?: never;
+        /**
+         * Invite an analyst by email
+         * @description Creates a single-use invitation, valid for 7 days and bound to `email` (ADR 0007). Inviting the same email
+         *     again cancels the pending invitation, so this is also how an invitation is sent again. The response carries
+         *     `token` **once**: the link is `/onboarding/invitation#<token>` (in the fragment, so it never reaches a server
+         *     log). Until the invitation email exists (notifications#3) the page shows the link to copy.
+         *
+         *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); an invalid
+         *     one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited. Permission `member:manage` (Designated
+         *     Officer).
+         */
+        post: operations["inviteAnalyst"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a pending invitation
+         * @description The link stops working. An id that is not a pending invitation of this organization is a `404`
+         *     (`code` = `INVITATION_NOT_FOUND`). Audited. Permission `member:manage` (Designated Officer).
+         */
+        delete: operations["cancelInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join the organization that invited the signed-in account
+         * @description Called from the onboarding by a new account (`registrant`, no organization) whose verified email is the
+         *     invited one (ADR 0007). No `X-Alinha-Tenant`: the organization comes from the invitation. The account joins
+         *     as an analyst; the session is stale until the client calls `reauthenticate()`. Audited.
+         *
+         *     `code` on failure: `INVITATION_NOT_FOUND` (404: unknown or cancelled), `INVITATION_FOR_ANOTHER_EMAIL` (403),
+         *     `INVITATION_ALREADY_USED` (409), `INVITATION_EXPIRED` (410), `ORGANIZATION_ALREADY_EXISTS` (409: the account
+         *     already has an organization), `TOO_MANY_REGISTRATIONS` (429), `REGISTRATION_BUSY` or `IDENTITY_UNAVAILABLE`
+         *     (503); 429 and 503 carry `Retry-After`. Permission `invitation:accept` (registrant).
+         */
+        post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organization/tasks/mine": {
         parameters: {
             query?: never;
@@ -222,6 +380,168 @@ export interface paths {
         put: operations["registerCncsQualification"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/services": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization's critical services
+         * @description Critical services (the services the organization cannot do without) of the current organization,
+         *     ordered by `name` ascending (risk-assets#2). `page` below 0 or `pageSize` outside 1..100 is `400`
+         *     (`code` = `VALIDATION_FAILED`, `errors[0].field` names the parameter). Permission
+         *     `critical-service:read` (Designated Officer, analyst, consultant).
+         */
+        get: operations["listCriticalServices"];
+        put?: never;
+        /**
+         * Register a critical service
+         * @description Registers a critical service of the current organization. The `name` is unique in the organization
+         *     (case-insensitive): a repeated name is `409` (`code` = `SERVICE_NAME_TAKEN`). Permission
+         *     `critical-service:create` (Designated Officer).
+         */
+        post: operations["createCriticalService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/services/{serviceId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one critical service
+         * @description A critical service of the current organization. An id of another organization is `404`
+         *     (`code` = `SERVICE_NOT_FOUND`), never `403`. Permission `critical-service:read` (Designated Officer,
+         *     analyst, consultant).
+         */
+        get: operations["getCriticalService"];
+        /**
+         * Change a critical service
+         * @description Replaces the data of a critical service. `version` is the one that was read, otherwise `409`
+         *     (`code` = `VERSION_CONFLICT`); a name already used by another critical service is `409`
+         *     (`code` = `SERVICE_NAME_TAKEN`). An id of another organization is `404` (`code` = `SERVICE_NOT_FOUND`).
+         *     Permission `critical-service:edit` (Designated Officer).
+         */
+        put: operations["updateCriticalService"];
+        post?: never;
+        /**
+         * Delete a critical service
+         * @description Deletes a critical service. Each asset that supported it stops listing it in `serviceIds` and counts
+         *     as changed: its `version` goes up by one and `updatedAt` is the time of the deletion, so a `PUT` sent
+         *     with the old `version` is `409` (`VERSION_CONFLICT`), not a `422` about the missing service. The Audit
+         *     Trail gets `critical_service.deleted` (with how many assets were unlinked) and one `asset.updated`
+         *     per asset (`changed` = `["serviceIds"]`), in the same transaction. An id of another organization is
+         *     `404` (`code` = `SERVICE_NOT_FOUND`). Permission `critical-service:delete` (Designated Officer).
+         */
+        delete: operations["deleteCriticalService"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/assets": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization's assets
+         * @description Assets of the current organization, ordered by `name` then `id` ascending (risk-assets#2). Optional
+         *     filters combine with AND. An unknown `type` or `criticality`, a `serviceId` that is not a uuid, a `page`
+         *     below 0 or a `pageSize` outside 1..100 is `400` (`code` = `VALIDATION_FAILED`, `errors[0].field` names
+         *     the parameter). Permission `asset:read` (Designated Officer, analyst, consultant).
+         */
+        get: operations["listAssets"];
+        put?: never;
+        /**
+         * Register an asset
+         * @description Registers an asset of the current organization and publishes the `AssetRegistered` event. Every
+         *     id in `serviceIds` must be a critical service of this organization, otherwise `422`. Permission
+         *     `asset:create` (Designated Officer, analyst).
+         */
+        post: operations["createAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/assets/{assetId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assetId: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read one asset
+         * @description An asset of the current organization. An id of another organization is `404`
+         *     (`code` = `ASSET_NOT_FOUND`), never `403`. Permission `asset:read` (Designated Officer, analyst,
+         *     consultant).
+         */
+        get: operations["getAsset"];
+        /**
+         * Change an asset
+         * @description Replaces the data of an asset, including the critical services it supports (`serviceIds` is required;
+         *     `[]` removes every link). `version` is the one that was read, otherwise `409` (`code` = `VERSION_CONFLICT`). An unknown id in `serviceIds` is `422`.
+         *     An id of another organization is `404` (`code` = `ASSET_NOT_FOUND`). Permission `asset:edit`
+         *     (Designated Officer, analyst).
+         */
+        put: operations["updateAsset"];
+        post?: never;
+        /**
+         * Delete an asset
+         * @description Deletes an asset. An id of another organization is `404` (`code` = `ASSET_NOT_FOUND`). Permission
+         *     `asset:delete` (Designated Officer).
+         */
+        delete: operations["deleteAsset"];
         options?: never;
         head?: never;
         patch?: never;
@@ -412,6 +732,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard-reports/traceability/{framework}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                /** @description Framework id of a catalogue, e.g. `nis2-qnrcs`. */
+                framework: components["parameters"]["Framework"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Requirement → controls → gaps → roadmap actions → evidence, for one client
+         * @description The consultant's traceability view of the organization in `X-Alinha-Tenant` (alinha#26, FR38, FR39, US39).
+         *     Requirements and controls come from the catalogue version the latest evaluation used (NFR18), or the newest
+         *     version before any evaluation. A control's `status` is the Compliance Engine's (NFR05), never computed here.
+         *
+         *     Until the sources exist, parts are empty and say so: `evaluated` is false before the organization's
+         *     assessment is evaluated (statuses null); `actions` stay empty until the roadmap exists (assessment#6);
+         *     `evidence` stays empty until providers collect some (dashboard-reports#2).
+         *
+         *     If the latest evaluation names a catalogue version the application did not load, the answer is a `500`
+         *     (`code` = `CATALOGUE_VERSION_MISSING`) rather than statuses shown against another version's controls.
+         *
+         *     A framework with no catalogue, malformed ids included (the server does not check `framework` against its
+         *     pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`). Permission `traceability:read`
+         *     (consultant): the view shows results before the consultant validates them, so the client's people never
+         *     get it.
+         */
+        get: operations["getTraceability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboard-reports/traceability/{framework}/requirements/{requirementId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                /** @description Framework id of a catalogue, e.g. `nis2-qnrcs`. */
+                framework: components["parameters"]["Framework"];
+                /** @description Requirement id from the catalogue, e.g. `QNRCS-GR.CO-1`. */
+                requirementId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The traceability of one requirement
+         * @description Same rules as `getTraceability`, for one requirement. An id that is not in the catalogue version used is a
+         *     `404` (`code` = `REQUIREMENT_NOT_FOUND`). Permission `traceability:read` (consultant).
+         */
+        get: operations["getRequirementTrace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard-reports/portfolio": {
         parameters: {
             query?: never;
@@ -436,6 +833,111 @@ export interface paths {
          */
         get: operations["getPortfolioSummary"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risk-matrix": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The likelihood and impact scales and how they map to a risk level
+         * @description The scale is configured on the server (`alinha.risk-assets.matrix`), so the UI reads it here instead of
+         *     hardcoding it. A risk's `score` is `likelihood × impact`, and its `level` is the band that contains the
+         *     score. The bands cover every possible score exactly once. Permission `risk:read`
+         *     (consultant, Designated Officer).
+         */
+        get: operations["getRiskMatrix"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risks": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current organization's risk register
+         * @description Highest `score` first, then most recently changed (risk-assets#4, FR36). Permission `risk:read`
+         *     (consultant, Designated Officer).
+         */
+        get: operations["listRisks"];
+        put?: never;
+        /**
+         * Register a risk
+         * @description Adds a risk to the register (ISO/IEC 27005). `level` and `score` are computed by the server from
+         *     `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
+         *     values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
+         *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact` or `treatment`). Audited and published as
+         *     `RiskRegistered`. Permission `risk:edit` (consultant).
+         */
+        post: operations["registerRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risks/{riskId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One risk
+         * @description An id of another organization is a `404` (`code` = `RISK_NOT_FOUND`). Permission `risk:read`.
+         */
+        get: operations["getRisk"];
+        /**
+         * Update a risk
+         * @description Replaces the risk's data, for example to reassess it or to choose its treatment. `version` must be the
+         *     one that was read; otherwise `409` (`code` = `VERSION_CONFLICT`) and nothing changes, checked before the
+         *     data, so a stale form is a `409` even with invalid fields. A missing `version` is a `422` with `errors`
+         *     field `version`; invalid data a `422` with one entry per field, as in `registerRisk`. A `likelihood` or
+         *     `impact` the current scale no longer has (the matrix was made smaller) may be sent back unchanged; a new
+         *     value must be on the scale. Sending the data already saved changes nothing (`version` and `updatedAt`
+         *     stay) and writes no audit entry. Permission `risk:edit` (consultant).
+         */
+        put: operations["updateRisk"];
         post?: never;
         delete?: never;
         options?: never;
@@ -720,6 +1222,70 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        Traceability: {
+            framework: string;
+            /** @description The version of the latest evaluation, or the newest one before any evaluation. */
+            catalogueVersion: number;
+            catalogueTitle: string;
+            /** @description Version of the Compliance Engine rules of the latest evaluation; null before any. */
+            engineVersion: string | null;
+            /** @description False until the organization's assessment of this framework has been evaluated. */
+            evaluated: boolean;
+            /** @description In catalogue order. */
+            requirements: components["schemas"]["RequirementTrace"][];
+        };
+        RequirementTrace: {
+            id: string;
+            /** @description Where the law asks for it, e.g. `Regulamento 756/2026, anexos I e III, GR.CO-1`. */
+            reference: string;
+            /** @description The requirement, in Portuguese, from the catalogue. */
+            text: string;
+            /**
+             * @description A display roll-up of the engine's control statuses, not a compliance decision (NFR05). `gap` when any
+             *     evaluated control is `gap` or `partial`, even if others are above the assessment's level (so `onlyGaps`
+             *     always lists it); `compliant` when every control is evaluated and compliant; null when none was evaluated,
+             *     or when the evaluated ones are compliant and the others are above the assessment's level.
+             */
+            status: ("compliant" | "gap") | null;
+            controls: components["schemas"]["ControlTrace"][];
+        };
+        ControlTrace: {
+            id: string;
+            title: string;
+            /** @description Level id of the catalogue's scale, e.g. `basic`. */
+            level: string;
+            /** @description The Compliance Engine's status; null when not evaluated. */
+            status: components["schemas"]["ControlStatus"] | null;
+            /** @description Why it is a gap (`ANSWERED_NO`, `ANSWERED_UNKNOWN`, `ANSWERED_PARTIAL`); null otherwise. */
+            reason: string | null;
+            /** @description Roadmap actions for this control. Empty until the roadmap exists (assessment#6). */
+            actions: components["schemas"]["TraceAction"][];
+            /** @description Evidence collected for this control. Empty until providers collect some. */
+            evidence: components["schemas"]["TraceEvidence"][];
+        };
+        TraceAction: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            status: string;
+            /** Format: date */
+            dueDate: string | null;
+        };
+        TraceEvidence: {
+            /** @description The provider plugin's id, e.g. `code-repository`. */
+            provider: string;
+            /** Format: uuid */
+            evidenceId: string;
+            /**
+             * @description As in `EvidenceCollected`. `NOT_SATISFIED` is evidence of a gap, never of compliance.
+             * @enum {string}
+             */
+            outcome: "SATISFIED" | "NOT_SATISFIED";
+            /** @enum {string} */
+            strength: "SELF_REPORTED" | "DOCUMENT_VERIFIED" | "TECHNICALLY_VERIFIED" | "CONTINUOUSLY_VERIFIED";
+            /** Format: date-time */
+            collectedAt: string;
+        };
         PortfolioSummary: {
             items: components["schemas"]["PortfolioClientSummary"][];
         };
@@ -849,6 +1415,49 @@ export interface components {
             actDate: string;
             /** @description Optional reference of the Act, as printed on it. */
             actReference?: string | null;
+        };
+        /** @enum {string} */
+        MemberRole: "responsible" | "analyst";
+        Member: {
+            /** @description The account's id in the identity provider (the token's `sub`). */
+            id: string;
+            /** @description First and last name from the account; null when it has none. */
+            name: string | null;
+            email: string | null;
+            role: components["schemas"]["MemberRole"];
+        };
+        Invitation: {
+            /** Format: uuid */
+            id: string;
+            /** @description In lower case, as invited. */
+            email: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @description Past `expiresAt`; inviting the same email again sends a new one. */
+            expired: boolean;
+        };
+        InvitationRequest: {
+            email: string;
+        };
+        IssuedInvitation: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /**
+             * @description The invitation's secret, returned only here and never stored in clear. The link is
+             *     `/onboarding/invitation#<token>`.
+             */
+            token: string;
+        };
+        AcceptInvitationRequest: {
+            /** @description The secret from the invitation link's fragment. */
+            token: string;
         };
         OrganizationScope: {
             /** @description The saved answers; null until the first save. */
@@ -1027,6 +1636,86 @@ export interface components {
              */
             assessmentId: string;
         };
+        /**
+         * @description How much the organization depends on the service or asset.
+         * @enum {string}
+         */
+        Criticality: "low" | "medium" | "high";
+        CriticalServiceInput: {
+            /** @description Unique in the organization (case-insensitive). */
+            name: string;
+            description?: string | null;
+            /** @description Name or role of the person responsible (free text). */
+            owner: string;
+            criticality: components["schemas"]["Criticality"];
+        };
+        CriticalServiceUpdate: components["schemas"]["CriticalServiceInput"] & {
+            /**
+             * Format: int64
+             * @description The `version` that was read. A different value is `409` (`VERSION_CONFLICT`).
+             */
+            version: number;
+        };
+        CriticalService: components["schemas"]["CriticalServiceInput"] & {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            version: number;
+            /** @description Always present; null when there is none. */
+            description: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CriticalServicePage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["CriticalService"][];
+        };
+        /** @enum {string} */
+        AssetType: "server" | "network" | "application" | "database" | "equipment" | "cloud-service" | "storage" | "ot-system" | "other";
+        AssetInput: {
+            name: string;
+            description?: string | null;
+            type: components["schemas"]["AssetType"];
+            /** @description Name or role of the person responsible (free text). */
+            owner: string;
+            criticality: components["schemas"]["Criticality"];
+            /**
+             * @description Critical services of this organization that the asset supports. Empty means none; on create,
+             *     omitted also means none (on update it is required, see `AssetUpdate`). Repeated ids count once.
+             *     An id that is not a service of this organization is a `422` (field `serviceIds`).
+             */
+            serviceIds?: string[];
+        };
+        AssetUpdate: components["schemas"]["AssetInput"] & {
+            /**
+             * Format: int64
+             * @description The `version` that was read. A different value is `409` (`VERSION_CONFLICT`).
+             */
+            version: number;
+            /**
+             * @description Required here, so that a client that forgets it does not unlink every service: the full set of
+             *     services the asset supports, `[]` to remove every link. Omitted is `422` (field `serviceIds`).
+             */
+            serviceIds: string[];
+        };
+        Asset: components["schemas"]["AssetInput"] & {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            version: number;
+            /** @description Always present; null when there is none. */
+            description: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description Sorted ascending. */
+            serviceIds: string[];
+        };
+        AssetPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["Asset"][];
+        };
         AssessmentIncompleteProblem: components["schemas"]["Problem"] & {
             /** @description Ids of the questions with no answer, in catalogue order. */
             unanswered: string[];
@@ -1060,6 +1749,90 @@ export interface components {
             coverage: number;
             /** @description Every control of the assessment, in catalogue order. */
             controls: components["schemas"]["ControlResult"][];
+        };
+        /**
+         * @description Computed by the server from the risk matrix; never sent by the client.
+         * @enum {string}
+         */
+        RiskLevel: "low" | "medium" | "high";
+        /**
+         * @description ISO/IEC 27005 risk treatment option: reduce the risk (`mitigate`), keep it (`accept`), share it with
+         *     someone else, such as an insurer or a supplier (`transfer`), or stop the activity that causes it (`avoid`).
+         * @enum {string}
+         */
+        RiskTreatment: "mitigate" | "accept" | "transfer" | "avoid";
+        RiskScaleStep: {
+            value: number;
+            /** @description Short name, in Portuguese (e.g. `Alta`). */
+            label: string;
+            /** @description What the value means, in plain Portuguese, to help choose it. */
+            description: string;
+        };
+        RiskBand: {
+            level: components["schemas"]["RiskLevel"];
+            minScore: number;
+            maxScore: number;
+        };
+        RiskMatrix: {
+            /** @description Likelihood scale, lowest first. */
+            likelihood: components["schemas"]["RiskScaleStep"][];
+            /** @description Impact scale, lowest first. */
+            impact: components["schemas"]["RiskScaleStep"][];
+            /** @description Score ranges of each level, lowest first. Every possible score falls in exactly one band. */
+            bands: components["schemas"]["RiskBand"][];
+        };
+        RiskInput: {
+            /**
+             * Format: uuid
+             * @description The asset at risk, or null for a risk to the whole organization. Not checked against the asset
+             *     inventory yet (risk-assets#2).
+             */
+            assetId?: string | null;
+            /** @description What could happen (e.g. `Ransomware cifra o servidor de ficheiros`). */
+            threat: string;
+            /** @description The weakness the threat would exploit (e.g. `Cópias de segurança no mesmo servidor`). */
+            vulnerability?: string | null;
+            /** @description A `value` of the risk matrix's likelihood scale. */
+            likelihood: number;
+            /** @description A `value` of the risk matrix's impact scale. */
+            impact: number;
+            /** @description Null while the treatment is not decided. */
+            treatment?: components["schemas"]["RiskTreatment"] | null;
+            /**
+             * Format: uuid
+             * @description Account responsible for the risk (the token's `sub`), or null. Not checked against the organization's
+             *     members until they exist (organization#6).
+             */
+            ownerId?: string | null;
+        };
+        RiskUpdate: components["schemas"]["RiskInput"] & {
+            /** @description The `version` that was read. */
+            version: number;
+        };
+        Risk: {
+            /** Format: uuid */
+            id: string;
+            /** @description Changes whenever the risk's data changes; send it back in `RiskUpdate`. */
+            version: number;
+            /** Format: uuid */
+            assetId: string | null;
+            threat: string;
+            vulnerability: string | null;
+            likelihood: number;
+            impact: number;
+            /** @description `likelihood × impact`. */
+            score: number;
+            level: components["schemas"]["RiskLevel"];
+            treatment: components["schemas"]["RiskTreatment"] | null;
+            /** Format: uuid */
+            ownerId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RiskPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["Risk"][];
         };
         AuditEvent: {
             /** Format: uuid */
@@ -1167,6 +1940,11 @@ export interface components {
         /** @description Items per page. */
         PageSize: number;
         AssessmentId: string;
+        AssetId: string;
+        ServiceId: string;
+        RiskId: string;
+        /** @description Framework id of a catalogue, e.g. `nis2-qnrcs`. */
+        Framework: string;
     };
     requestBodies: never;
     headers: {
@@ -1372,6 +2150,276 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    listMembers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The members. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeMember: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                /** @description The member's `id` from `listMembers`. */
+                memberId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The analyst was removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`); nothing changed. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pending invitations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    inviteAnalyst: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description The invitation, with its secret. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedInvitation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description This email already has an account in the organization (`code` = `ALREADY_MEMBER`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+            /**
+             * @description The identity provider did not answer while checking the team (`code` = `IDENTITY_UNAVAILABLE`); no
+             *     invitation was created.
+             */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelInvitation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation was cancelled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description The account joined the organization. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /**
+             * @description With `code` = `INVITATION_FOR_ANOTHER_EMAIL`: the invitation is for another email. Without a `code`: the
+             *     account cannot accept at all, because it is not a new account (`registrant`), its email is not verified
+             *     yet, or its token has no email or subject. The page then tells the person to verify their email and sign
+             *     in again.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description The invitation expired (`code` = `INVITATION_EXPIRED`). */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+            /** @description Too many attempts from this client (`code` = `TOO_MANY_REGISTRATIONS`). */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Try again later (`REGISTRATION_BUSY`, `IDENTITY_UNAVAILABLE`). */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listMyTasks: {
         parameters: {
             query?: never;
@@ -1521,6 +2569,386 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    listCriticalServices: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page number. */
+                page?: components["parameters"]["Page"];
+                /** @description Items per page. */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of critical services. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CriticalServicePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createCriticalService: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriticalServiceInput"];
+            };
+        };
+        responses: {
+            /** @description The critical service was registered. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CriticalService"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Another critical service of this organization already has this name (`code` = `SERVICE_NAME_TAKEN`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getCriticalService: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The critical service. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CriticalService"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateCriticalService: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriticalServiceUpdate"];
+            };
+        };
+        responses: {
+            /** @description The critical service after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CriticalService"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The critical service changed since it was read (`code` = `VERSION_CONFLICT`: reload and try
+             *     again), or the name is taken (`code` = `SERVICE_NAME_TAKEN`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    deleteCriticalService: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The critical service was deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAssets: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page number. */
+                page?: components["parameters"]["Page"];
+                /** @description Items per page. */
+                pageSize?: components["parameters"]["PageSize"];
+                /** @description Only assets of this type. */
+                type?: components["schemas"]["AssetType"];
+                /** @description Only assets with this criticality. */
+                criticality?: components["schemas"]["Criticality"];
+                /** @description Only assets that support this critical service. */
+                serviceId?: string;
+            };
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of assets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetInput"];
+            };
+        };
+        responses: {
+            /** @description The asset was registered. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assetId: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The asset. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assetId: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetUpdate"];
+            };
+        };
+        responses: {
+            /** @description The asset after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The asset changed since it was read (`code` = `VERSION_CONFLICT`): reload and try again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    deleteAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assetId: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The asset was deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listAssessments: {
@@ -1804,6 +3232,79 @@ export interface operations {
             };
         };
     };
+    getTraceability: {
+        parameters: {
+            query?: {
+                /** @description Only the requirements with a gap (`status` = `gap`). */
+                onlyGaps?: boolean;
+            };
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                /** @description Framework id of a catalogue, e.g. `nis2-qnrcs`. */
+                framework: components["parameters"]["Framework"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The traceability of every requirement, in catalogue order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Traceability"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getRequirementTrace: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                /** @description Framework id of a catalogue, e.g. `nis2-qnrcs`. */
+                framework: components["parameters"]["Framework"];
+                /** @description Requirement id from the catalogue, e.g. `QNRCS-GR.CO-1`. */
+                requirementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requirement, its controls, their gaps, actions and evidence. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementTrace"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getPortfolioSummary: {
         parameters: {
             query?: never;
@@ -1824,6 +3325,186 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getRiskMatrix: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The risk matrix. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskMatrix"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listRisks: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page number. */
+                page?: components["parameters"]["Page"];
+                /** @description Items per page. */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of risks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    registerRisk: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskInput"];
+            };
+        };
+        responses: {
+            /** @description The new risk. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getRisk: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The risk. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateRisk: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskUpdate"];
+            };
+        };
+        responses: {
+            /** @description The updated risk. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The risk changed since it was read (`code` = `VERSION_CONFLICT`): reload and edit again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     listAuditEvents: {
