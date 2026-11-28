@@ -35,9 +35,9 @@ export const DEV_PERMISSIONS: Record<DevPersona, readonly string[]> = {
     'asset:read', 'asset:create', 'asset:edit', 'asset:delete', 'asset:import', 'asset:bulk-edit',
     'critical-service:read', 'critical-service:create', 'critical-service:edit', 'critical-service:delete',
     'asset-task:read', 'asset-task:assign', 'asset-comment:read', 'asset-export:read', 'roadmap:read', 'history:read',
-    'audit:read', 'member:read', 'member:manage',
+    'audit:read', 'member:read', 'member:manage', 'task:read',
   ],
-  analyst: ['plugins:read', 'asset:read', 'asset:create', 'asset:edit', 'critical-service:read', 'asset-task:read'],
+  analyst: ['plugins:read', 'asset:read', 'asset:create', 'asset:edit', 'critical-service:read', 'asset-task:read', 'task:read'],
   consultant: [
     'plugins:read', 'scope:read', 'framing:read', 'asset:read', 'critical-service:read',
     'asset-comment:read', 'asset-comment:comment', 'asset-export:read',
