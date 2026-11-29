@@ -5,6 +5,8 @@ import re
 
 import numpy as np
 
+from ai_service.knowledge.chunking import Chunk
+
 _WORD = re.compile(r"\w+")
 
 
@@ -29,3 +31,12 @@ class HashingEmbedder:
                 vectors[row, bucket] += 1.0
         norms = np.linalg.norm(vectors, axis=1, keepdims=True)
         return vectors / np.where(norms == 0, 1.0, norms)
+
+
+# A tiny stand-in for the legislation index: every app the tests build searches this, unless a test passes its own.
+TEST_LEGISLATION = [
+    Chunk(id="rjc#0", reference="Decreto-Lei n.º 125/2025, artigo 27.º",
+          text="Medidas técnicas e organizativas para gerir riscos."),
+    Chunk(id="rjc#1", reference="Decreto-Lei n.º 125/2025, artigo 42.º",
+          text="Notificação de incidentes significativos ao CNCS."),
+]

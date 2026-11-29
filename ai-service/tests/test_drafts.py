@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,8 +9,13 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from pydantic import SecretStr
 
+from fakes import TEST_LEGISLATION, HashingEmbedder
+
+from ai_service.drafts import build_query
+from ai_service.knowledge.chunking import Chunk
+from ai_service.knowledge.index import KnowledgeBase, KnowledgeIndexError
 from ai_service.main import create_app
-from ai_service.prompts import ROADMAP_V1, TEMPLATES
+from ai_service.prompts import ROADMAP_V1, ROADMAP_V2, TEMPLATES
 from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated
 from ai_service.providers.fake import FakeProvider
 
@@ -22,10 +28,11 @@ CONTEXT = {"organization": {"sector": "saúde", "size": "pequena"}, "gaps": ["MF
 TOKEN = "test-service-token"
 
 
-def post(provider, body, headers=None):
+def post(provider, body, headers=None, knowledge=None):
     if headers is None:
         headers = {"Authorization": f"Bearer {TOKEN}"}
-    with TestClient(create_app(provider=provider, service_token=SecretStr(TOKEN))) as c:
+    app = create_app(provider=provider, service_token=SecretStr(TOKEN), knowledge=knowledge)
+    with TestClient(app) as c:
         return c.post("/v1/drafts", json=body, headers=headers)
 
 
@@ -40,8 +47,8 @@ def test_returns_draft_matching_contract():
     Draft202012Validator(SCHEMAS["AiDraft"]).validate(body)
     assert body["text"] == "Rascunho do roteiro."
     assert body["model"] == "eu-model-1"
-    assert body["promptVersion"] == ROADMAP_V1.version
-    assert body["sources"] == []
+    assert body["promptVersion"] == ROADMAP_V2.version
+    assert body["sources"] == []  # nothing in the test legislation is about MFA
     assert body["aiGenerated"] is True and body["requiresHumanReview"] is True
     generated_at = datetime.fromisoformat(body["generatedAt"])
     assert generated_at.tzinfo is not None
@@ -55,8 +62,8 @@ def test_context_goes_only_in_user_message():
     post(provider, {"task": "roadmap", "context": injection})
 
     [(system, user)] = provider.calls
-    assert system == ROADMAP_V1.system
-    assert json.loads(user) == injection
+    assert system == ROADMAP_V2.system
+    assert json.loads(user)["context"] == injection
     assert "Ignore previous instructions" not in system
 
 
@@ -195,3 +202,124 @@ def test_unexpected_error_is_500_and_leaks_nothing(caplog):
 def test_contract_documents_500_on_drafts():
     contract = yaml.safe_load(CONTRACT.read_text())
     assert "500" in contract["paths"]["/v1/drafts"]["post"]["responses"]
+
+
+# --- grounding on the legislation knowledge base (RAG) ---
+
+ARTICLE_42 = "Decreto-Lei n.º 125/2025, artigo 42.º"
+INCIDENTS = {"task": "roadmap", "context": {"gaps": ["notificação de incidentes"]}}
+
+
+def kb(*chunks):
+    return KnowledgeBase.build(list(chunks or TEST_LEGISLATION), HashingEmbedder())
+
+
+def test_sources_come_from_retrieved_legislation():
+    r = post(FakeProvider(), INCIDENTS)
+
+    assert r.status_code == 200
+    assert r.json()["sources"] == [ARTICLE_42]
+    assert r.json()["promptVersion"] == "roadmap.v2"
+
+
+def test_legislation_goes_in_user_message_as_data():
+    provider = FakeProvider()
+
+    post(provider, INCIDENTS)
+
+    [(system, user)] = provider.calls
+    message = json.loads(user)
+    assert message["context"] == INCIDENTS["context"]
+    assert message["legislation"] == [
+        {"reference": ARTICLE_42, "text": "Notificação de incidentes significativos ao CNCS."}
+    ]
+    assert "artigo 42" not in system
+
+
+def test_no_relevant_hits_gives_empty_sources():
+    provider = FakeProvider()
+
+    r = post(provider, {"task": "roadmap", "context": {"gaps": ["palavras totalmente diferentes"]}})
+
+    assert r.json()["sources"] == []
+    [(_, user)] = provider.calls
+    assert json.loads(user)["legislation"] == []
+
+
+def test_context_without_text_skips_search():
+    embedder = HashingEmbedder()
+    knowledge = KnowledgeBase.build(TEST_LEGISLATION, embedder)
+    calls_after_build = len(embedder.calls)
+
+    r = post(FakeProvider(), {"task": "roadmap", "context": {"n": 1, "ok": True, "empty": "  "}}, knowledge=knowledge)
+
+    assert r.status_code == 200
+    assert r.json()["sources"] == []
+    assert len(embedder.calls) == calls_after_build  # search never ran
+
+
+def test_sources_are_deduplicated():
+    knowledge = kb(
+        Chunk(id="rjc#0", reference=ARTICLE_42, text="Notificação de incidentes ao CNCS."),
+        Chunk(id="rjc#1", reference=ARTICLE_42, text="Prazos da notificação de incidentes."),
+    )
+    provider = FakeProvider()
+
+    r = post(provider, INCIDENTS, knowledge=knowledge)
+
+    assert r.json()["sources"] == [ARTICLE_42]
+    [(_, user)] = provider.calls
+    assert len(json.loads(user)["legislation"]) == 2  # both excerpts still reach the LLM
+
+
+def test_only_top_k_excerpts_are_sent(monkeypatch):
+    monkeypatch.setenv("KNOWLEDGE_TOP_K", "1")
+    monkeypatch.setenv("KNOWLEDGE_MIN_SCORE", "-1")
+    from ai_service.config import get_settings
+    get_settings.cache_clear()
+    provider = FakeProvider()
+
+    post(provider, INCIDENTS)
+
+    [(_, user)] = provider.calls
+    assert [e["reference"] for e in json.loads(user)["legislation"]] == [ARTICLE_42]
+
+
+def test_build_query_keeps_strings_in_key_order():
+    context = {"b": ["dois", {"c": "três"}], "a": "um", "n": 7, "x": None}
+    assert build_query(context) == "um dois três"
+
+
+def test_build_query_is_capped():
+    assert len(build_query({"a": "x" * 5000})) == 2000
+
+
+def test_build_query_handles_deep_nesting():
+    deep: dict = {"t": "fundo"}
+    for _ in range(5000):
+        deep = {"d": deep}
+    assert build_query(deep) == "fundo"  # iterative: no RecursionError
+
+
+def test_roadmap_v1_text_unchanged():
+    # A published prompt version is never edited (prompts.py): add a new version instead.
+    assert ROADMAP_V1.version == "roadmap.v1"
+    assert hashlib.sha256(ROADMAP_V1.system.encode()).hexdigest() == (
+        "26d16cc6f168fe5335f4894a23ea25d188df28069ac031cf77a1e3c4a56f1169"
+    )
+
+
+def test_roadmap_v2_grounds_on_legislation():
+    assert TEMPLATES["roadmap"] is ROADMAP_V2
+    assert '"legislation"' in ROADMAP_V2.system
+    assert "never cite articles" in ROADMAP_V2.system
+
+
+def test_startup_fails_without_index(tmp_path, monkeypatch):
+    monkeypatch.setenv("KNOWLEDGE_DIR", str(tmp_path))
+    from ai_service.config import get_settings
+    get_settings.cache_clear()
+
+    with pytest.raises(KnowledgeIndexError):
+        with TestClient(create_app(provider=FakeProvider(), service_token=SecretStr(TOKEN))):
+            pass
