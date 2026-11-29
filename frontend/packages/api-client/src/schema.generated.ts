@@ -928,7 +928,8 @@ export interface paths {
          * @description Adds a risk to the register (ISO/IEC 27005). `level` and `score` are computed by the server from
          *     `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
          *     values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
-         *     `errors`: `assetId`, `threat`, `vulnerability`, `likelihood`, `impact`, `treatment` or `ownerId`). Audited and published as
+         *     `errors`: `assetId`, `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
+         *     `acceptanceJustification` or `plainLanguage`). Audited and published as
          *     `RiskRegistered`. Permission `risk:edit` (consultant).
          */
         post: operations["registerRisk"];
@@ -2202,6 +2203,17 @@ export interface components {
              *     unchanged (the person may have left since).
              */
             ownerId?: string | null;
+            /**
+             * @description Why the organization accepts the risk (ISO/IEC 27005 records an acceptance decision with its reason).
+             *     Required when `treatment` is `accept` (`422` field `acceptanceJustification`); ignored and stored as null
+             *     with any other treatment.
+             */
+            acceptanceJustification?: string | null;
+            /**
+             * @description The risk in plain words for the Designated Officer (e.g. `Um vírus pode parar a produção durante
+             *     dias.`). Optional; the client's pages show it instead of `threat` when it is set.
+             */
+            plainLanguage?: string | null;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -2224,6 +2236,9 @@ export interface components {
             treatment: components["schemas"]["RiskTreatment"] | null;
             /** Format: uuid */
             ownerId: string | null;
+            /** @description Set only when `treatment` is `accept`. */
+            acceptanceJustification: string | null;
+            plainLanguage: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

@@ -139,7 +139,7 @@ explanation next to it the first time.
 | impact | impacto | Values come from the risk matrix (`Baixo`, `Médio`, `Alto`). |
 | risk level | nível de risco | Calculated by the system: probabilidade × impacto. Never "score" in the UI. |
 | risk matrix, heat map | matriz de risco | |
-| risk treatment | tratamento | Options: mitigar (mitigate), aceitar (accept), evitar (avoid), partilhar (transfer). |
+| risk treatment | tratamento | Options: mitigar (mitigate), aceitar (accept), evitar (avoid), partilhar (transfer). Accepting needs a "justificação". |
 | risk owner | responsável pelo risco | Always with "pelo risco", so it is not confused with the Designated Officer. |
 | roadmap | plano de ação | |
 | recommendation | recomendação | |
