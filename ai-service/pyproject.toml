@@ -11,7 +11,11 @@ dependencies = [
     "httpx>=0.28",
     "hvac>=2.3",
     "requests>=2.32",  # imported directly by secrets.py (also pulled in by hvac)
-    "pyyaml>=6.0"
+    "pyyaml>=6.0",
+    "numpy>=2.0",
+    # Local embedding model for the knowledge base: no text leaves the service.
+    "sentence-transformers>=3.0",
+    "torch>=2.4",  # CPU-only build, see [tool.uv.sources]
 ]
 
 [project.optional-dependencies]
@@ -22,6 +26,15 @@ dev = [
     "respx>=0.21",
     "jsonschema[format-nongpl]>=4.23",  # validates bodies against contracts/ai, date-time included
 ]
+
+# torch comes from PyTorch's CPU-only index (no CUDA libraries: much smaller image and CI install).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]
