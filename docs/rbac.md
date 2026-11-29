@@ -96,6 +96,8 @@ when a grant changes there.
 | `member:read` | organization | no | yes | no | no |
 | `member:manage` | organization | no | yes | no | no |
 | `invitation:accept` | organization | no | no | no | yes |
+| `risk:read` | risk-assets | yes | yes | no | no |
+| `risk:edit` | risk-assets | yes | no | no | no |
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
@@ -128,6 +130,12 @@ Add a row with each new endpoint.
 | `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
+| `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
+| `GET /api/risk-assets/risks` | `risk:read` | yes | yes | no | no |
+| `POST /api/risk-assets/risks` | `risk:edit` | yes | no | no | no |
+| `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
+| `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
+| `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |

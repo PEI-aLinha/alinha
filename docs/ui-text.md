@@ -135,6 +135,12 @@ explanation next to it the first time.
 | risk | risco | |
 | threat | ameaça | |
 | vulnerability | fragilidade | "Vulnerabilidade" only on pages for specialists. |
+| likelihood | probabilidade | Values come from the risk matrix (`Baixa`, `Média`, `Alta`). |
+| impact | impacto | Values come from the risk matrix (`Baixo`, `Médio`, `Alto`). |
+| risk level | nível de risco | Calculated by the system: probabilidade × impacto. Never "score" in the UI. |
+| risk matrix, heat map | matriz de risco | |
+| risk treatment | tratamento | Options: mitigar (mitigate), aceitar (accept), evitar (avoid), partilhar (transfer). |
+| risk owner | responsável pelo risco | Always with "pelo risco", so it is not confused with the Designated Officer. |
 | roadmap | plano de ação | |
 | recommendation | recomendação | |
 | maturity level (SOC-CMM) | nível de maturidade | |
