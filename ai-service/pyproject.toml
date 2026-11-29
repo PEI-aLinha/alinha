@@ -11,6 +11,7 @@ dependencies = [
     "httpx>=0.28",
     "hvac>=2.3",
     "requests>=2.32",  # imported directly by secrets.py (also pulled in by hvac)
+    "pyyaml>=6.0"
 ]
 
 [project.optional-dependencies]
@@ -20,7 +21,6 @@ dev = [
     "pytest-cov>=6.0",
     "respx>=0.21",
     "jsonschema[format-nongpl]>=4.23",  # validates bodies against contracts/ai, date-time included
-    "pyyaml>=6.0",
 ]
 
 [build-system]

@@ -1,0 +1,1 @@
+"""Read-only knowledge base of reference legislation used to ground drafts (RAG)."""
