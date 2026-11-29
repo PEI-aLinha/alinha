@@ -8,7 +8,7 @@ import fakeredis
 import pytest
 from redis.exceptions import ConnectionError, ResponseError
 
-from alinha_job_consumer import collectors, results
+from alinha_job_consumer import collectors, credentials, results
 from alinha_job_consumer import consumer as consumer_module
 from alinha_job_consumer.consumer import Config, Consumer, _parse_job_types, stream_name
 
@@ -114,6 +114,79 @@ def test_other_collector_errors_are_not_retryable(redis):
     assert result["retryable"] is False
     assert result["error"]["message"] == "collector failed"
     assert "bad credentials" not in result["error"]["message"]
+
+
+def test_collector_error_keeps_its_code_and_message_and_is_final(redis):
+    def collect(_):
+        raise collectors.CollectorError("invalid_credentials", "the token was refused")
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collect))
+
+    [result] = published(redis)
+    assert result["status"] == "failed"
+    assert result["retryable"] is False
+    assert result["error"] == {"code": "invalid_credentials", "message": "the token was refused"}
+    assert pending(redis) == 0
+
+
+def test_a_collector_error_message_carrying_a_credential_it_read_is_dropped(redis, monkeypatch):
+    monkeypatch.setenv("BAO_ADDR", "http://openbao:8200")
+    monkeypatch.setenv("BAO_TOKEN", "worker-token")
+    body = json.dumps({"data": {"data": {"token": "s3cret-tenant-token"}}}).encode()
+
+    def collect(job):
+        secret = credentials.provider_secret(job, fetch=lambda url, token: (200, body))
+        raise collectors.CollectorError("invalid_credentials", f"refused: {secret['token']}")
+
+    add_job(redis, envelope(connectionRef="providers/code-repository"))
+    run_once(consumer(redis, collect))
+
+    [result] = published(redis)
+    assert result["error"] == {"code": "invalid_credentials", "message": consumer_module.SAFE_COLLECTOR_MESSAGE}
+
+
+def test_a_minted_token_the_collector_remembered_is_dropped_from_its_error_message(redis):
+    minted = f"opaque-{uuid.uuid4().hex}"  # no known shape and never read from OpenBao
+
+    def collect(_):
+        credentials.remember_secret(minted)
+        raise collectors.CollectorError("invalid_credentials", f"refused: {minted}")
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collect))
+
+    [result] = published(redis)
+    assert result["error"] == {"code": "invalid_credentials", "message": consumer_module.SAFE_COLLECTOR_MESSAGE}
+
+
+def test_redaction_is_a_backstop_an_unknown_minted_token_gets_through(redis):
+    minted = f"opaque-{uuid.uuid4().hex}"
+
+    def collect(_):
+        raise collectors.CollectorError("invalid_credentials", f"refused: {minted}")
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collect))
+
+    # Documents the limit: collectors must never put a credential in a message, or must call remember_secret.
+    [result] = published(redis)
+    assert result["error"]["message"] == f"refused: {minted}"
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["token ghs_abc123 refused", "https://api.example/?access_token=x", "Authorization: Bearer abc", "-----BEGIN RSA PRIVATE KEY-----"],
+)
+def test_a_collector_error_message_shaped_like_a_credential_is_dropped(redis, message):
+    def collect(_):
+        raise collectors.CollectorError("invalid_credentials", message)
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collect))
+
+    [result] = published(redis)
+    assert result["error"]["message"] == consumer_module.SAFE_COLLECTOR_MESSAGE
 
 
 def test_a_broken_provider_package_does_not_crash_the_worker(redis):
@@ -436,3 +509,21 @@ def test_run_recreates_lost_groups_and_retries_after_redis_errors(redis, monkeyp
 
     assert [group["name"] for group in redis.xinfo_groups(STREAM)] == ["alinha-workers"]
     assert sleeps == [1, 1]
+
+
+def test_a_collector_reads_its_own_jobs_credentials_only(redis, monkeypatch):
+    monkeypatch.setenv("BAO_ADDR", "http://openbao:8200")
+    monkeypatch.setenv("BAO_TOKEN", "worker-token")
+    body = json.dumps({"data": {"data": {"github_app_id": "1"}}}).encode()
+    read = []
+
+    def collector(job):
+        read.append(credentials.platform_secret("code-repository", fetch=lambda url, token: (200, body)))
+        credentials.platform_secret("external-surface", fetch=lambda url, token: (200, body))
+        return {"ok": True}
+
+    add_job(redis, envelope())
+    run_once(consumer(redis, collector))
+
+    assert read == [{"github_app_id": "1"}]
+    assert published(redis)[0]["error"]["code"] == "invalid_connection_ref"
