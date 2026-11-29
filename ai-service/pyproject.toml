@@ -46,7 +46,7 @@ packages = ["src/ai_service"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # CI installs only the locked dependencies (no build of this project), so the tests import the service from src/.
-pythonpath = ["src"]
+pythonpath = ["src", "scripts"]  # scripts/: the tests import ingest.py and eval_retrieval.py
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

@@ -1,0 +1,6 @@
+{
+  "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2@e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+  "dim": 384,
+  "count": 101,
+  "sources_sha256": "390874cf70fb014eef8f8ff4d75a27d0cbbcf26ced57fe38beabb65b2342e849"
+}

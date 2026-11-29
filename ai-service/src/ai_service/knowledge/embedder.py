@@ -23,7 +23,8 @@ class Embedder(Protocol):
 
 
 class SentenceTransformerEmbedder:
-    model_name = EMBEDDING_MODEL
+    # The revision is part of the name, so an index built with another revision of the model is rejected too.
+    model_name = f"{EMBEDDING_MODEL}@{EMBEDDING_REVISION}"
 
     def __init__(self) -> None:
         # Imported here, not at module level, so the tests (which use a fake embedder) never load torch.

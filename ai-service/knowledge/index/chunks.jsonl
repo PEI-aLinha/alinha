@@ -1,0 +1,101 @@
+{"id": "catalogue#0", "reference": "Regulamento 756/2026, anexos I e III, GR.CO-1", "text": "A missão, visão, estratégia de gestão dos riscos e objetivos da entidade são definidos e comunicados."}
+{"id": "catalogue#1", "reference": "Regulamento 756/2026, anexos I e III, GR.CO-3", "text": "Os requisitos legais, regulamentares e contratuais para a cibersegurança, são compreendidos e geridos."}
+{"id": "catalogue#2", "reference": "Regulamento 756/2026, anexos I e III, GR.CO-4", "text": "Os serviços críticos da entidade dos quais as partes interessadas externas dependem são identificados e comunicados."}
+{"id": "catalogue#3", "reference": "Regulamento 756/2026, anexos I e III, GR.CO-5", "text": "Os requisitos de resiliência necessários para suportar a prestação de serviços críticos são definidos."}
+{"id": "catalogue#4", "reference": "Regulamento 756/2026, anexos I e III, GR.CO-6", "text": "Os serviços externos dos quais a entidade depende, são identificados e comunicados."}
+{"id": "catalogue#5", "reference": "Regulamento 756/2026, anexos I e III, GR.GR-1", "text": "O apetite e a tolerância ao risco da entidade são definidos, aprovados, comunicados e revistos regularmente."}
+{"id": "catalogue#6", "reference": "Regulamento 756/2026, anexos I e III, GR.GR-2", "text": "Os processos de gestão dos riscos de cibersegurança estão incluídos na estratégia transversal de gestão dos riscos da entidade."}
+{"id": "catalogue#7", "reference": "Regulamento 756/2026, anexos I e III, GR.GR-3", "text": "A entidade define a sua estratégia de tratamento do risco."}
+{"id": "catalogue#8", "reference": "Regulamento 756/2026, anexos I e III, GR.GR-4", "text": "A entidade estabelece um canal de comunicação interno para partilha de riscos de cibersegurança."}
+{"id": "catalogue#9", "reference": "Regulamento 756/2026, anexos I e III, GR.GR-5", "text": "A entidade define uma Política de Gestão dos Riscos de Cibersegurança a qual prevê uma metodologia para a gestão dos riscos de cibersegurança."}
+{"id": "catalogue#10", "reference": "Regulamento 756/2026, anexos I e III, GR.FR-1", "text": "Os órgãos de gestão, direção e administração compreendem as suas funções e responsabilidades, e promovem uma cultura de cibersegurança, ética e de melhoria contínua."}
+{"id": "catalogue#11", "reference": "Regulamento 756/2026, anexos I e III, GR.FR-2", "text": "São atribuídos recursos adequados e proporcionais à estratégia de gestão do risco de cibersegurança, às funções, responsabilidades e políticas de cibersegurança da entidade."}
+{"id": "catalogue#12", "reference": "Regulamento 756/2026, anexos I e III, GR.FR-3", "text": "As funções, responsabilidades e autoridades em matéria de cibersegurança são definidas e comunicadas ao pessoal, fornecedores e partes interessadas."}
+{"id": "catalogue#13", "reference": "Regulamento 756/2026, anexos I e III, GR.FR-4", "text": "A cibersegurança é contemplada nos processos de gestão de recursos humanos."}
+{"id": "catalogue#14", "reference": "Regulamento 756/2026, anexos I e III, GR.PP-1", "text": "As Políticas para a gestão de Cibersegurança, incluindo a Política de Cibersegurança, são definidas com base no contexto organizacional, na estratégia de cibersegurança e nas prioridades da entidade."}
+{"id": "catalogue#15", "reference": "Regulamento 756/2026, anexos I e III, GR.PP-2", "text": "O Plano de Resposta a Incidentes é definido, comunicado, mantido e melhorado."}
+{"id": "catalogue#16", "reference": "Regulamento 756/2026, anexos I e III, GR.PP-3", "text": "O Plano de Recuperação de Desastres é definido, comunicado, mantido e melhorado."}
+{"id": "catalogue#17", "reference": "Regulamento 756/2026, anexos I e III, GR.SP-2", "text": "A estratégia de gestão de riscos de cibersegurança é regularmente revista e adaptada para garantir a cobertura dos requisitos e riscos organizacionais."}
+{"id": "catalogue#18", "reference": "Regulamento 756/2026, anexos I e III, GR.SP-3", "text": "O desempenho da gestão dos riscos de cibersegurança da entidade é avaliado e revisto para alterações necessárias."}
+{"id": "catalogue#19", "reference": "Regulamento 756/2026, anexos I e III, GR.CA-1", "text": "As políticas e processos de gestão dos riscos da cadeia de abastecimento são identificados, estabelecidos, avaliados e geridos."}
+{"id": "catalogue#20", "reference": "Regulamento 756/2026, anexos I e III, GR.CA-3", "text": "Os processos de gestão dos riscos de cibersegurança da cadeia de abastecimento da entidade estão incluídos nos processos transversais de cibersegurança e na estratégia de gestão dos riscos da entidade."}
+{"id": "catalogue#21", "reference": "Regulamento 756/2026, anexos I e III, GR.CA-5", "text": "A entidade define e integra nos contratos e outros acordos com fornecedores os requisitos para gerir os riscos de cibersegurança da cadeia de abastecimento."}
+{"id": "catalogue#22", "reference": "Regulamento 756/2026, anexos I e III, GR.CA-6", "text": "Antes da contratação de fornecedores são realizados processos de devida diligência para reduzir os riscos da entidade."}
+{"id": "catalogue#23", "reference": "Regulamento 756/2026, anexos I e III, GR.CA-7", "text": "A entidade avalia os riscos de cibersegurança da cadeia de abastecimento."}
+{"id": "catalogue#24", "reference": "Regulamento 756/2026, anexos I e III, GR.CA-8", "text": "O Plano de Resposta a Incidentes e o Plano de Recuperação de Desastres são testados com o acompanhamento dos fornecedores."}
+{"id": "catalogue#25", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-1", "text": "Os equipamentos e os demais recursos físicos geridos ou detidos pela entidade são inventariados."}
+{"id": "catalogue#26", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-2", "text": "Os recursos lógicos que suportam os processos dos serviços da entidade são inventariados"}
+{"id": "catalogue#27", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-3", "text": "As redes e fluxos de comunicação são mapeados."}
+{"id": "catalogue#28", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-4", "text": "Os serviços prestados por fornecedores são inventariados."}
+{"id": "catalogue#29", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-5", "text": "Os ativos são classificados de acordo com a sua criticidade."}
+{"id": "catalogue#30", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-6", "text": "Os dados e respetivos metadados são identificados e registados."}
+{"id": "catalogue#31", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-7", "text": "Sistemas, hardware, software, serviços e dados são geridos ao longo dos seus ciclos de vida"}
+{"id": "catalogue#32", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-8", "text": "Os dados são destruídos de acordo com a Política de Classificação e Gestão de Dados definida."}
+{"id": "catalogue#33", "reference": "Regulamento 756/2026, anexos I e III, ID.GA-9", "text": "A entidade implementa um processo de gestão de alterações."}
+{"id": "catalogue#34", "reference": "Regulamento 756/2026, anexos I e III, ID.AR-1", "text": "As vulnerabilidades dos ativos são identificadas e documentadas com base na metodologia definida."}
+{"id": "catalogue#35", "reference": "Regulamento 756/2026, anexos I e III, ID.AR-4", "text": "São identificados e registados potenciais impactos e as respetivas probabilidades de ameaças."}
+{"id": "catalogue#36", "reference": "Regulamento 756/2026, anexos I e III, ID.AR-5", "text": "A entidade avalia os riscos identificados."}
+{"id": "catalogue#37", "reference": "Regulamento 756/2026, anexos I e III, ID.AR-6", "text": "A entidade garante que as respostas aos riscos são identificadas e priorizadas."}
+{"id": "catalogue#38", "reference": "Regulamento 756/2026, anexos I e III, ID.AR-7", "text": "A entidade define processos para receber informação, analisar e responder a vulnerabilidades provenientes de fontes internas e externas."}
+{"id": "catalogue#39", "reference": "Regulamento 756/2026, anexos I e III, ID.MC-2", "text": "São identificadas melhorias a partir de testes e exercícios de cibersegurança."}
+{"id": "catalogue#40", "reference": "Regulamento 756/2026, anexos I e III, ID.MC-3", "text": "As melhorias são identificadas a partir da execução de processos, procedimentos e atividades operacionais."}
+{"id": "catalogue#41", "reference": "Regulamento 756/2026, anexos I e III, PR.GA-1", "text": "Os ciclos de vida de gestão de identidades são definidos"}
+{"id": "catalogue#42", "reference": "Regulamento 756/2026, anexos I e III, PR.GA-2", "text": "A entidade verifica a identidade dos utilizadores e vincula-a às respetivas credenciais."}
+{"id": "catalogue#43", "reference": "Regulamento 756/2026, anexos I e III, PR.GA-3", "text": "São definidos mecanismos de autenticação de utilizadores, dispositivos e outros ativos de sistemas de informação."}
+{"id": "catalogue#44", "reference": "Regulamento 756/2026, anexos I e III, PR.GA-4", "text": "As afirmações de identidade são protegidas, transmitidas e verificadas."}
+{"id": "catalogue#45", "reference": "Regulamento 756/2026, anexos I e III, PR.GA-5", "text": "As permissões de acesso, os direitos e as autorizações são definidas numa política, são geridas, aplicadas e atualizadas, e incorporam os princípios do menor privilégio e da separação de funções."}
+{"id": "catalogue#46", "reference": "Regulamento 756/2026, anexos I e III, PR.GA-6", "text": "Os controlos de acesso físico a ativos da entidade são geridos, monitorizados e aplicados em função do risco."}
+{"id": "catalogue#47", "reference": "Regulamento 756/2026, anexos I e III, PR.GA-7", "text": "A entidade gere os seus acessos remotos."}
+{"id": "catalogue#48", "reference": "Regulamento 756/2026, anexos I e III, PR.FC-1", "text": "Todo o pessoal é sensibilizado e formado em matérias de cibersegurança."}
+{"id": "catalogue#49", "reference": "Regulamento 756/2026, anexos I e III, PR.FC-2", "text": "O pessoal com funções especializadas em cibersegurança e os órgãos de gestão, direção e administração recebem formação adequada para o exercício das suas funções."}
+{"id": "catalogue#50", "reference": "Regulamento 756/2026, anexos I e III, PR.SD-1", "text": "A entidade protege a confidencialidade, integridade e disponibilidade dos dados em repouso."}
+{"id": "catalogue#51", "reference": "Regulamento 756/2026, anexos I e III, PR.SD-2", "text": "A entidade protege a confidencialidade, integridade e disponibilidade dos dados em trânsito."}
+{"id": "catalogue#52", "reference": "Regulamento 756/2026, anexos I e III, PR.SD-3", "text": "A entidade implementa proteções que evitem exfiltração de dados."}
+{"id": "catalogue#53", "reference": "Regulamento 756/2026, anexos I e III, PR.SD-4", "text": "A entidade protege a confidencialidade, integridade e disponibilidade dos dados em uso."}
+{"id": "catalogue#54", "reference": "Regulamento 756/2026, anexos I e III, PR.SD-5", "text": "São realizadas, mantidas e testadas cópias de segurança dos dados da entidade."}
+{"id": "catalogue#55", "reference": "Regulamento 756/2026, anexos I e III, PR.SP-1", "text": "É criada e mantida uma configuração base de redes e sistemas de informação que incorpora os princípios de segurança."}
+{"id": "catalogue#56", "reference": "Regulamento 756/2026, anexos I e III, PR.SP-2", "text": "Os logs de sistemas e o histórico de atividades são documentados, implementados e revistos de acordo com as Políticas da entidade."}
+{"id": "catalogue#57", "reference": "Regulamento 756/2026, anexos I e III, PR.SP-3", "text": "A instalação e execução de software não autorizado são impedidas."}
+{"id": "catalogue#58", "reference": "Regulamento 756/2026, anexos I e III, PR.SP-4", "text": "É implementado um ciclo de vida de desenvolvimento seguro de software."}
+{"id": "catalogue#59", "reference": "Regulamento 756/2026, anexos I e III, PR.RI-1", "text": "A entidade protege a integridade das redes de comunicações."}
+{"id": "catalogue#60", "reference": "Regulamento 756/2026, anexos I e III, PR.RI-2", "text": "Os ambientes de desenvolvimento e de teste são separados de ambientes de produção."}
+{"id": "catalogue#61", "reference": "Regulamento 756/2026, anexos I e III, PR.RI-3", "text": "Os ativos tecnológicos da entidade são protegidos de ameaças naturais."}
+{"id": "catalogue#62", "reference": "Regulamento 756/2026, anexos I e III, PR.RI-4", "text": "São implementados mecanismos para cumprir os requisitos de resiliência em situações adversas."}
+{"id": "catalogue#63", "reference": "Regulamento 756/2026, anexos I e III, PR.RI-5", "text": "A entidade planeia a capacidade adequada dos recursos para garantir a disponibilidade das suas redes e sistemas de informação."}
+{"id": "catalogue#64", "reference": "Regulamento 756/2026, anexos I e III, DE.MC-1", "text": "As redes e sistemas de informação são monitorizados para detetar potenciais incidentes."}
+{"id": "catalogue#65", "reference": "Regulamento 756/2026, anexos I e III, DE.MC-2", "text": "O ambiente físico é monitorizado para possibilitar a deteção de potenciais incidentes de segurança."}
+{"id": "catalogue#66", "reference": "Regulamento 756/2026, anexos I e III, DE.MC-4", "text": "A entidade identifica e implementa mecanismos para deteção de código malicioso."}
+{"id": "catalogue#67", "reference": "Regulamento 756/2026, anexos I e III, DE.MC-5", "text": "A utilização de aplicações não autorizadas em dispositivos móveis é detetada."}
+{"id": "catalogue#68", "reference": "Regulamento 756/2026, anexos I e III, DE.MC-6", "text": "As atividades dos prestadores de serviços externos são monitorizadas para deteção de incidentes."}
+{"id": "catalogue#69", "reference": "Regulamento 756/2026, anexos I e III, DE.MC-7", "text": "O hardware, software, os ambientes em produção e os seus dados são monitorizados para detetar eventos potencialmente adversos."}
+{"id": "catalogue#70", "reference": "Regulamento 756/2026, anexos I e III, DE.AE-1", "text": "Os eventos detetados são analisados."}
+{"id": "catalogue#71", "reference": "Regulamento 756/2026, anexos I e III, DE.AE-2", "text": "Os eventos são recolhidos e correlacionados a partir de várias fontes e sensores."}
+{"id": "catalogue#72", "reference": "Regulamento 756/2026, anexos I e III, DE.AE-3", "text": "O impacto estimado e o âmbito dos eventos adversos detetados são compreendidos e identificados."}
+{"id": "catalogue#73", "reference": "Regulamento 756/2026, anexos I e III, DE.AE-4", "text": "As informações sobre deteções de eventos são comunicadas."}
+{"id": "catalogue#74", "reference": "Regulamento 756/2026, anexos I e III, DE.AE-6", "text": "Os critérios para a declaração de incidentes são definidos"}
+{"id": "catalogue#75", "reference": "Regulamento 756/2026, anexos I e III, RS.GI-1", "text": "O Plano de Resposta a Incidentes é executado, em coordenação com as partes interessadas, durante ou após a ocorrência de um incidente."}
+{"id": "catalogue#76", "reference": "Regulamento 756/2026, anexos I e III, RS.GI-2", "text": "As notificações dos sistemas de deteção são triadas e validadas."}
+{"id": "catalogue#77", "reference": "Regulamento 756/2026, anexos I e III, RS.GI-3", "text": "Os incidentes são categorizados de acordo com o Plano de Resposta a Incidentes definido."}
+{"id": "catalogue#78", "reference": "Regulamento 756/2026, anexos I e III, RS.GI-5", "text": "São aplicados os critérios para iniciar a recuperação de incidentes."}
+{"id": "catalogue#79", "reference": "Regulamento 756/2026, anexos I e III, RS.AI-1", "text": "É realizada uma análise forense para determinar o que ocorreu durante um incidente e a sua causa raiz."}
+{"id": "catalogue#80", "reference": "Regulamento 756/2026, anexos I e III, RS.AI-2", "text": "As ações realizadas durante uma investigação são registadas e a integridade e proveniência dos registos são preservadas."}
+{"id": "catalogue#81", "reference": "Regulamento 756/2026, anexos I e III, RS.AI-3", "text": "Os dados e metadados do incidente são recolhidos, e a sua integridade e proveniência são preservadas."}
+{"id": "catalogue#82", "reference": "Regulamento 756/2026, anexos I e III, RS.AI-4", "text": "O impacto do incidente é estimado e validado."}
+{"id": "catalogue#83", "reference": "Regulamento 756/2026, anexos I e III, RS.NC-1", "text": "As partes interessadas internas e externas são notificadas dos incidentes."}
+{"id": "catalogue#84", "reference": "Regulamento 756/2026, anexos I e III, RS.MI-1", "text": "Os incidentes são contidos."}
+{"id": "catalogue#85", "reference": "Regulamento 756/2026, anexos I e III, RS.MI-2", "text": "Os incidentes são resolvidos."}
+{"id": "catalogue#86", "reference": "Regulamento 756/2026, anexos I e III, RC.PR-1", "text": "A entidade segue um plano de recuperação durante ou após um incidente."}
+{"id": "catalogue#87", "reference": "Regulamento 756/2026, anexos I e III, RC.PR-3", "text": "A integridade das cópias de segurança e de outros ativos de restauro é verificada antes da sua utilização."}
+{"id": "catalogue#88", "reference": "Regulamento 756/2026, anexos I e III, RC.PR-5", "text": "A integridade dos ativos restaurados é verificada, os sistemas e serviços são restaurados e o estado de normal funcionamento é confirmado."}
+{"id": "catalogue#89", "reference": "Regulamento 756/2026, anexos I e III, RC.PR-6", "text": "O fim da recuperação do incidente é documentado e declarado com base em critérios predefinidos."}
+{"id": "catalogue#90", "reference": "Regulamento 756/2026, anexos I e III, RC.CO-1", "text": "As atividades de recuperação são comunicadas às partes interessadas, bem como aos órgãos de gestão, direção e administração."}
+{"id": "catalogue#91", "reference": "Regulamento 756/2026, anexos I e III, RC.CO-2", "text": "As atualizações sobre a recuperação de incidentes são partilhadas utilizando métodos aprovados pela entidade."}
+{"id": "catalogue#92", "reference": "DL 125/2025, art. 27.º, n.º 1, al. a)", "text": "Tratamento de incidentes"}
+{"id": "catalogue#93", "reference": "DL 125/2025, art. 27.º, n.º 1, al. b)", "text": "Continuidade das atividades, como a gestão de cópias de segurança e a recuperação de desastres, e gestão de crises"}
+{"id": "catalogue#94", "reference": "DL 125/2025, art. 27.º, n.º 1, al. c)", "text": "Segurança da cadeia de abastecimento, incluindo aspetos de segurança respeitantes às relações entre cada entidade e os respetivos fornecedores ou prestadores de serviços diretos"}
+{"id": "catalogue#95", "reference": "DL 125/2025, art. 27.º, n.º 1, al. d)", "text": "Segurança na aquisição, desenvolvimento e manutenção das redes e sistemas de informação, incluindo o tratamento e a divulgação de vulnerabilidades"}
+{"id": "catalogue#96", "reference": "DL 125/2025, art. 27.º, n.º 1, al. e)", "text": "Políticas e procedimentos para avaliar a eficácia das medidas de gestão dos riscos de cibersegurança"}
+{"id": "catalogue#97", "reference": "DL 125/2025, art. 27.º, n.º 1, al. f)", "text": "Práticas básicas de ciber-higiene e formação em cibersegurança, incluindo os titulares de órgãos máximos de gestão e trabalhadores"}
+{"id": "catalogue#98", "reference": "DL 125/2025, art. 27.º, n.º 1, al. g)", "text": "Políticas e procedimentos relativos à utilização de criptografia e, se for caso disso, de cifragem, sem prejuízo das competências conferidas a outras entidades em matéria de criptografia no âmbito nacional ou perante outras organizações internacionais de que Portugal seja membro"}
+{"id": "catalogue#99", "reference": "DL 125/2025, art. 27.º, n.º 1, al. h)", "text": "Segurança dos recursos humanos, políticas seguidas em matéria de controlo do acesso e gestão de ativos"}
+{"id": "catalogue#100", "reference": "DL 125/2025, art. 27.º, n.º 1, al. i)", "text": "Utilização de autenticação multifator ou de autenticação contínua, comunicações seguras e sistemas seguros de comunicações de emergência no seio da entidade"}
