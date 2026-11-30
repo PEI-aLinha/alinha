@@ -15,6 +15,8 @@ interface AiGateway {
      *
      * @throws AiServiceException when the AI Service cannot give a usable draft. Never retried here: the caller
      * decides (a roadmap can be drafted again later).
+     * @throws IllegalArgumentException when the request itself breaks the contract (a context that cannot be written
+     * as JSON): a bug in the caller, not an AI Service failure, so it is not an [AiServiceException]. Nothing is sent.
      */
     fun draft(task: String, context: Map<String, Any?>): AiDraft
 }
