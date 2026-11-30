@@ -1190,6 +1190,76 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /api/assessment/roadmap:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [assessment]
+      operationId: getRoadmap
+      summary: The organization's current remediation roadmap, ranked by its risks
+      description: |
+        The roadmap planned from the latest submitted assessment (assessment#6). Each action keeps the `baseRank`
+        the rules gave it; `rank` is the order once the risk register is taken into account (US36): an action
+        linked to a higher risk comes first, then the base order. Computed on every read by a versioned rule
+        (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
+        equals `baseRank`.
+
+        Permission `roadmap:read`. The consultant always sees it; the Designated Officer only after the consultant
+        validates it (assessment#8): until then `404` (`code` = `ROADMAP_NOT_VALIDATED`). No roadmap yet: `404`
+        (`code` = `ROADMAP_NOT_FOUND`).
+      responses:
+        '200':
+          description: The roadmap, actions in `rank` order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Roadmap'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/assessment/roadmap/actions:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      tags: [assessment]
+      operationId: proposeRoadmapAction
+      summary: Propose a new action at the end of the current roadmap
+      description: |
+        Adds an action the catalogue did not plan, for example from the risk register ("Propor nova ação"). It goes
+        last, with low priority, no deadline and no legal basis yet; it moves up when linked to a high risk.
+        `title` of 5 to 1000 characters, otherwise `422` (`errors` field `title`). No roadmap yet: `409`
+        (`code` = `ROADMAP_NOT_FOUND`). Audited (`roadmap.action.propose`, ids only). Permission `roadmap:edit`
+        (consultant).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoadmapActionProposal'
+      responses:
+        '201':
+          description: The new action.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoadmapAction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
   /api/dashboard-reports/traceability/{framework}:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -3637,6 +3707,19 @@ components:
           description: |
             The risk in plain words for the Designated Officer (e.g. `Um vírus pode parar a produção durante
             dias.`). Optional; the client's pages show it instead of `threat` when it is set.
+        actionIds:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: |
+            Roadmap actions (`RoadmapAction.id`) that mitigate the risk (US36). The set replaces the stored one;
+            missing is the same as empty. Required, with at least one action, when `treatment` is `mitigate`
+            (`422` field `actionIds`); with any other treatment it must be empty. An id that is not an action of the
+            organization's current roadmap is a `422` field `actionIds`, and nothing is saved. A linked action moves
+            up the roadmap when the risk is high.
+          items:
+            type: string
+            format: uuid
 
     RiskUpdate:
       allOf:
@@ -3652,7 +3735,7 @@ components:
     Risk:
       type: object
       required: [id, version, assetId, threat, vulnerability, likelihood, impact, score, level, treatment, ownerId,
-                 acceptanceJustification, plainLanguage, createdAt, updatedAt]
+                 acceptanceJustification, plainLanguage, actionIds, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -3692,12 +3775,113 @@ components:
           description: Set only when `treatment` is `accept`.
         plainLanguage:
           type: [string, 'null']
+        actionIds:
+          type: array
+          description: Roadmap actions linked to the risk's mitigation. May hold actions of an older roadmap.
+          items:
+            type: string
+            format: uuid
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
+
+    Roadmap:
+      type: object
+      required: [id, assessmentId, generatedAt, rankingVersion, actions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        assessmentId:
+          type: string
+          format: uuid
+        generatedAt:
+          type: string
+          format: date-time
+        rankingVersion:
+          type: string
+          description: Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`).
+        actions:
+          type: array
+          description: In `rank` order.
+          items:
+            $ref: '#/components/schemas/RoadmapAction'
+
+    RoadmapAction:
+      type: object
+      required: [id, controlId, title, priority, owner, dueOn, legalReferences, evidence, baseRank, rank, proposed,
+                 linkedRisks]
+      properties:
+        id:
+          type: string
+          format: uuid
+        controlId:
+          type: [string, 'null']
+          description: The catalogue control the action closes; null for a proposed action.
+        title:
+          type: string
+        priority:
+          type: string
+          enum: [high, medium, low]
+        owner:
+          type: string
+          enum: [responsible, technical]
+        dueOn:
+          type: [string, 'null']
+          format: date
+        legalReferences:
+          type: array
+          description: Legal basis of the action; empty until the consultant sets it on a proposed action.
+          items:
+            type: string
+        evidence:
+          type: array
+          items:
+            type: string
+        baseRank:
+          type: integer
+          minimum: 1
+          description: Position from the roadmap rules alone (1 = first).
+        rank:
+          type: integer
+          minimum: 1
+          description: Position once the linked risks are taken into account (1 = first).
+        proposed:
+          type: boolean
+          description: Proposed by a consultant, not planned from the catalogue.
+        linkedRisks:
+          type: array
+          description: Risks whose mitigation is linked to this action, highest level first.
+          items:
+            $ref: '#/components/schemas/LinkedRisk'
+
+    LinkedRisk:
+      type: object
+      required: [riskId, level, title, plainLanguage]
+      properties:
+        riskId:
+          type: string
+          format: uuid
+        level:
+          $ref: '#/components/schemas/RiskLevel'
+        title:
+          type: string
+          description: The risk's `threat`.
+        plainLanguage:
+          type: [string, 'null']
+
+    RoadmapActionProposal:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 1000
+          description: What to do (e.g. `Isolar as cópias de segurança da rede (offline)`).
 
     RiskPage:
       allOf:

@@ -734,6 +734,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assessment/roadmap": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The organization's current remediation roadmap, ranked by its risks
+         * @description The roadmap planned from the latest submitted assessment (assessment#6). Each action keeps the `baseRank`
+         *     the rules gave it; `rank` is the order once the risk register is taken into account (US36): an action
+         *     linked to a higher risk comes first, then the base order. Computed on every read by a versioned rule
+         *     (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
+         *     equals `baseRank`.
+         *
+         *     Permission `roadmap:read`. The consultant always sees it; the Designated Officer only after the consultant
+         *     validates it (assessment#8): until then `404` (`code` = `ROADMAP_NOT_VALIDATED`). No roadmap yet: `404`
+         *     (`code` = `ROADMAP_NOT_FOUND`).
+         */
+        get: operations["getRoadmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/roadmap/actions": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose a new action at the end of the current roadmap
+         * @description Adds an action the catalogue did not plan, for example from the risk register ("Propor nova ação"). It goes
+         *     last, with low priority, no deadline and no legal basis yet; it moves up when linked to a high risk.
+         *     `title` of 5 to 1000 characters, otherwise `422` (`errors` field `title`). No roadmap yet: `409`
+         *     (`code` = `ROADMAP_NOT_FOUND`). Audited (`roadmap.action.propose`, ids only). Permission `roadmap:edit`
+         *     (consultant).
+         */
+        post: operations["proposeRoadmapAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard-reports/traceability/{framework}": {
         parameters: {
             query?: never;
@@ -2214,6 +2280,14 @@ export interface components {
              *     dias.`). Optional; the client's pages show it instead of `threat` when it is set.
              */
             plainLanguage?: string | null;
+            /**
+             * @description Roadmap actions (`RoadmapAction.id`) that mitigate the risk (US36). The set replaces the stored one;
+             *     missing is the same as empty. Required, with at least one action, when `treatment` is `mitigate`
+             *     (`422` field `actionIds`); with any other treatment it must be empty. An id that is not an action of the
+             *     organization's current roadmap is a `422` field `actionIds`, and nothing is saved. A linked action moves
+             *     up the roadmap when the risk is high.
+             */
+            actionIds?: string[];
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -2239,10 +2313,60 @@ export interface components {
             /** @description Set only when `treatment` is `accept`. */
             acceptanceJustification: string | null;
             plainLanguage: string | null;
+            /** @description Roadmap actions linked to the risk's mitigation. May hold actions of an older roadmap. */
+            actionIds: string[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        Roadmap: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            assessmentId: string;
+            /** Format: date-time */
+            generatedAt: string;
+            /** @description Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`). */
+            rankingVersion: string;
+            /** @description In `rank` order. */
+            actions: components["schemas"]["RoadmapAction"][];
+        };
+        RoadmapAction: {
+            /** Format: uuid */
+            id: string;
+            /** @description The catalogue control the action closes; null for a proposed action. */
+            controlId: string | null;
+            title: string;
+            /** @enum {string} */
+            priority: "high" | "medium" | "low";
+            /** @enum {string} */
+            owner: "responsible" | "technical";
+            /** Format: date */
+            dueOn: string | null;
+            /** @description Legal basis of the action; empty until the consultant sets it on a proposed action. */
+            legalReferences: string[];
+            evidence: string[];
+            /** @description Position from the roadmap rules alone (1 = first). */
+            baseRank: number;
+            /** @description Position once the linked risks are taken into account (1 = first). */
+            rank: number;
+            /** @description Proposed by a consultant, not planned from the catalogue. */
+            proposed: boolean;
+            /** @description Risks whose mitigation is linked to this action, highest level first. */
+            linkedRisks: components["schemas"]["LinkedRisk"][];
+        };
+        LinkedRisk: {
+            /** Format: uuid */
+            riskId: string;
+            level: components["schemas"]["RiskLevel"];
+            /** @description The risk's `threat`. */
+            title: string;
+            plainLanguage: string | null;
+        };
+        RoadmapActionProposal: {
+            /** @description What to do (e.g. `Isolar as cópias de segurança da rede (offline)`). */
+            title: string;
         };
         RiskPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["Risk"][];
@@ -3822,6 +3946,73 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    getRoadmap: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The roadmap, actions in `rank` order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Roadmap"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    proposeRoadmapAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoadmapActionProposal"];
+            };
+        };
+        responses: {
+            /** @description The new action. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapAction"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     getTraceability: {
