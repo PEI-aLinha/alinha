@@ -1,0 +1,28 @@
+package pt.alinha.core.compliance
+
+import java.util.UUID
+
+/**
+ * The actions of the current tenant's remediation roadmap, by id only. Implemented by the assessment plugin, which
+ * owns the roadmap; read by plugins that link their own records to roadmap actions (Risk & Assets links a risk's
+ * mitigation to the actions that reduce it, US36).
+ *
+ * It lives in the core so that the assessment plugin can read Risk & Assets' public API (risk levels) without the
+ * two plugins depending on each other in a cycle. Inject it with `ObjectProvider` and treat a missing bean as
+ * "no roadmap".
+ */
+interface RoadmapActions {
+    /**
+     * The actions of the current tenant's latest roadmap whose id is in [ids], for the current tenant
+     * ([pt.alinha.core.tenant.TenantContext]; use `runAs` outside a request). An id of another tenant, of an older
+     * roadmap or of nothing is simply absent from the result, so callers can refuse it (RNF03).
+     */
+    fun find(ids: Collection<UUID>): List<RoadmapActionRef>
+}
+
+/** A roadmap action as other plugins may know it: ids only, no text. [controlId] is null for a proposed action. */
+data class RoadmapActionRef(
+    val id: UUID,
+    val roadmapId: UUID,
+    val controlId: String?,
+)
