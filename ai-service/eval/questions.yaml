@@ -5,6 +5,7 @@
 - question: "Que medidas exige a lei para tratar incidentes de cibersegurança?"
   expected_sources:
     - "DL 125/2025, art. 27.º, n.º 1, al. a)"
+    - "DL 125/2025, art. 27.º"  # the full article (al. a) "Tratamento de incidentes"), from the DL text
     - "Regulamento 756/2026, anexos I e III, GR.PP-2"
     - "Regulamento 756/2026, anexos I e III, RS.GI-1"
 - question: "Temos de fazer cópias de segurança dos dados e testá-las?"
