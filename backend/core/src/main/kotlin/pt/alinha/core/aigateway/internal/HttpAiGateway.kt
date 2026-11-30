@@ -1,0 +1,153 @@
+package pt.alinha.core.aigateway.internal
+
+import io.micrometer.observation.ObservationRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.ObjectProvider
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.core.ParameterizedTypeReference
+import org.springframework.http.MediaType
+import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.stereotype.Component
+import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
+import pt.alinha.core.aigateway.AiDraft
+import pt.alinha.core.aigateway.AiDraftItem
+import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiServiceException
+import java.time.Duration
+import java.time.OffsetDateTime
+
+private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(2)
+/** Above the AI Service's own LLM timeout (LLM_TIMEOUT_SECONDS, 30 s by default), so its 504 arrives first. */
+private val READ_TIMEOUT: Duration = Duration.ofSeconds(45)
+private const val DRAFTS = "/v1/drafts"
+private val JSON_OBJECT = object : ParameterizedTypeReference<Map<String, Any?>>() {}
+
+/**
+ * The AI Gateway's transport to the AI Service (contracts/ai/ai-service.v1.yaml, RNF11): sends the service token,
+ * checks the request before sending it and the answer before trusting it ([AiContractValidator]), and maps it to
+ * [AiDraft]. For a structured task it also checks that the items name exactly the actions that were sent.
+ *
+ * Not here yet (#33): building the context from tenant data, redaction (RNF13) and the audit of the provenance
+ * (RNF14). Callers must pass an already redacted context until then.
+ *
+ * Nothing from the context or the draft is logged or put in an exception message: only the task, codes and statuses.
+ */
+@Component
+@EnableConfigurationProperties(AiServiceProperties::class)
+class HttpAiGateway internal constructor(
+    private val properties: AiServiceProperties,
+    private val validator: AiContractValidator,
+    restClientBuilder: RestClient.Builder,
+) : AiGateway {
+
+    /** With the application's observation registry, so the calls get `http.client.requests` metrics and traces. */
+    @Autowired
+    constructor(
+        properties: AiServiceProperties,
+        validator: AiContractValidator,
+        observations: ObjectProvider<ObservationRegistry>,
+    ) : this(
+        properties,
+        validator,
+        RestClient.builder()
+            .requestFactory(
+                SimpleClientHttpRequestFactory().apply {
+                    setConnectTimeout(CONNECT_TIMEOUT)
+                    setReadTimeout(READ_TIMEOUT)
+                },
+            )
+            .observationRegistry(observations.getIfAvailable { ObservationRegistry.NOOP }),
+    )
+
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val http = restClientBuilder.baseUrl(properties.baseUrl.trimEnd('/')).build()
+
+    override fun draft(task: String, context: Map<String, Any?>): AiDraft {
+        if (properties.token.isBlank()) throw AiServiceException(NOT_CONFIGURED)
+        val request = mapOf("task" to task, "context" to context)
+        validator.validate("DraftRequest", request) // a caller's bug: thrown as is, nothing is sent
+
+        val reply = try {
+            http.post().uri(DRAFTS)
+                .contentType(MediaType.APPLICATION_JSON)
+                .headers { it.setBearerAuth(properties.token) }
+                .body(request)
+                .exchange { _, response ->
+                    // An unreadable body is treated like a missing one: the status decides what is reported.
+                    val body = runCatching { response.bodyTo(JSON_OBJECT) }.getOrNull()
+                    Reply(response.statusCode.value(), body)
+                }
+        } catch (e: RestClientException) {
+            log.warn("AI Service unreachable for task {}: {}", task, e.javaClass.simpleName)
+            throw AiServiceException(UNAVAILABLE, cause = e)
+        }
+
+        if (reply.status != 200) throw failure(task, reply)
+        val body = reply.body ?: throw invalid(task, reply.status, "no body")
+        try {
+            validator.validate("AiDraft", body)
+        } catch (e: IllegalArgumentException) {
+            // The message lists locations and keywords only (AiContractValidator), never the draft's content.
+            log.warn("AI Service draft for task {} refused: {}", task, e.message)
+            throw AiServiceException(INVALID_RESPONSE, reply.status, e)
+        }
+        val draft = toDraft(body)
+        checkItems(task, context, draft)
+        return draft
+    }
+
+    private fun failure(task: String, reply: Reply): AiServiceException {
+        val error = reply.body?.takeIf { runCatching { validator.validate("Error", it) }.isSuccess }
+        val code = error?.get("code") as String? ?: INVALID_RESPONSE
+        log.warn("AI Service refused task {}: HTTP {} {}", task, reply.status, code)
+        return AiServiceException(code, reply.status)
+    }
+
+    private fun invalid(task: String, status: Int, why: String): AiServiceException {
+        log.warn("AI Service draft for task {} refused: {}", task, why)
+        return AiServiceException(INVALID_RESPONSE, status)
+    }
+
+    /**
+     * When the request sent actions and the draft has items, they must be the same ids, each once: the AI Service
+     * checks this too, but its answer is untrusted until the core has checked it (#33).
+     */
+    private fun checkItems(task: String, context: Map<String, Any?>, draft: AiDraft) {
+        if (draft.items.isEmpty()) return
+        val sent = (context["actions"] as? List<*>).orEmpty().map { (it as? Map<*, *>)?.get("id") }
+        val received = draft.items.map { it.actionId }
+        if (received.size != received.toSet().size || received.toSet() != sent.toSet() || received.size != sent.size) {
+            throw invalid(task, 200, "items do not match the actions sent")
+        }
+    }
+
+    /** [body] has passed the contract's AiDraft schema, so every required field is there with its type. */
+    @Suppress("UNCHECKED_CAST")
+    private fun toDraft(body: Map<String, Any?>) = AiDraft(
+        text = body["text"] as String,
+        model = body["model"] as String,
+        promptVersion = body["promptVersion"] as String,
+        sources = body["sources"] as List<String>,
+        generatedAt = OffsetDateTime.parse(body["generatedAt"] as String).toInstant(),
+        aiGenerated = body["aiGenerated"] as Boolean,
+        requiresHumanReview = body["requiresHumanReview"] as Boolean,
+        items = (body["items"] as List<Map<String, Any?>>?).orEmpty().map { item ->
+            AiDraftItem(
+                actionId = item["actionId"] as String,
+                rank = (item["rank"] as Number?)?.toInt(),
+                rationale = item["rationale"] as String,
+                sources = item["sources"] as List<String>,
+            )
+        },
+    )
+
+    private data class Reply(val status: Int, val body: Map<String, Any?>?)
+
+    private companion object {
+        const val NOT_CONFIGURED = "not_configured"
+        const val UNAVAILABLE = "unavailable"
+        const val INVALID_RESPONSE = "invalid_response"
+    }
+}

@@ -8,8 +8,25 @@ import java.time.Instant
  * context goes through Redaction (RNF13). Returns drafts — never decisions.
  */
 interface AiGateway {
+    /**
+     * Asks the AI Service for a draft (contracts/ai/ai-service.v1.yaml). [task] selects the prompt: "roadmap" ranks
+     * and "explanation" explains the actions in `context["actions"]` (a list of `{id, title, status, level?,
+     * reference?}`), and both answer with [AiDraft.items], one per action.
+     *
+     * @throws AiServiceException when the AI Service cannot give a usable draft. Never retried here: the caller
+     * decides (a roadmap can be drafted again later).
+     */
     fun draft(task: String, context: Map<String, Any?>): AiDraft
 }
+
+/**
+ * The AI Service gave no usable draft. [code] is the contract's Error code when the AI Service sent one
+ * (`invalid_draft`, `provider_timeout`, `draft_truncated`, ...), or one of the gateway's own: `unavailable` (no
+ * answer), `invalid_response` (an answer the contract or the request's actions refuse) and `not_configured` (no
+ * service token). The message never carries the context or the draft.
+ */
+class AiServiceException(val code: String, val status: Int? = null, cause: Throwable? = null) :
+    RuntimeException("AI Service gave no usable draft: $code" + (status?.let { " (HTTP $it)" } ?: ""), cause)
 
 /**
  * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
@@ -24,6 +41,20 @@ data class AiDraft(
     val generatedAt: Instant,
     val aiGenerated: Boolean = true,          // mandatory labelling (AI Act)
     val requiresHumanReview: Boolean = true,
+    /** One per action of the request's `context["actions"]` for structured tasks; empty for free-text ones. */
+    val items: List<AiDraftItem> = emptyList(),
 ) {
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
+
+/**
+ * One action of a structured draft. [actionId] is always one of the ids sent in `context["actions"]`. [rank] is the
+ * suggested position (1 first) for "roadmap" and null for "explanation". [sources] are the legislation references
+ * [rationale] cites.
+ */
+data class AiDraftItem(
+    val actionId: String,
+    val rank: Int?,
+    val rationale: String,
+    val sources: List<String>,
+)
