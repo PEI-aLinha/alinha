@@ -68,6 +68,7 @@ class HttpAiGateway internal constructor(
         if (properties.token.isBlank()) throw AiServiceException(NOT_CONFIGURED)
         val request = mapOf("task" to task, "context" to context)
         validator.validate("DraftRequest", request) // a caller's bug: thrown as is, nothing is sent
+        if (task in STRUCTURED_TASKS) requireActions(context)
 
         val reply = try {
             http.post().uri(DRAFTS)
@@ -108,6 +109,15 @@ class HttpAiGateway internal constructor(
     private fun invalid(task: String, status: Int, why: String): AiServiceException {
         log.warn("AI Service draft for task {} refused: {}", task, why)
         return AiServiceException(INVALID_RESPONSE, status)
+    }
+
+    /** A structured task needs a non-empty `context["actions"]` with a unique, non-blank string id each. */
+    private fun requireActions(context: Map<String, Any?>) {
+        val actions = context["actions"]
+        require(actions is List<*> && actions.isNotEmpty()) { "context.actions must be a non-empty list" }
+        val ids = actions.map { ((it as? Map<*, *>)?.get("id") as? String)?.takeIf(String::isNotBlank) }
+        require(ids.none { it == null }) { "every action needs a non-blank string id" }
+        require(ids.toSet().size == ids.size) { "action ids must be unique" }
     }
 
     /**

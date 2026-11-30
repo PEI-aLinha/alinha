@@ -249,6 +249,26 @@ class HttpAiGatewayTest {
     }
 
     @Test
+    fun `a structured task without valid actions is never sent`() {
+        server.expect(never(), requestTo("http://ai/v1/drafts"))
+        val action = mapOf("id" to "ID.GA-1-B", "title" to "Inventário", "status" to "gap")
+        val invalid = listOf(
+            emptyMap(),
+            mapOf("actions" to emptyList<Any>()),
+            mapOf("actions" to listOf(action, action)),
+            mapOf("actions" to listOf(action - "id")),
+            mapOf("actions" to listOf(action + ("id" to 7))),
+        )
+
+        invalid.forEach { context ->
+            listOf("roadmap", "explanation").forEach { task ->
+                assertThrows<IllegalArgumentException> { gateway.draft(task, context) }
+            }
+        }
+        server.verify()
+    }
+
+    @Test
     fun `without a service token nothing is sent`() {
         val builder = RestClient.builder()
         val server = MockRestServiceServer.bindTo(builder).build()
