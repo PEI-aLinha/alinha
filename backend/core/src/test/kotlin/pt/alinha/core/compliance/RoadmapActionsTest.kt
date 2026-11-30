@@ -5,7 +5,12 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
-/** The contract as callers rely on it: unknown ids are absent, and a proposed action has no control. */
+/**
+ * The contract's value type and the shape callers rely on: unknown ids are absent, and a proposed action has no
+ * control. Tenant isolation of the real implementation is tested in the assessment plugin
+ * (`RoadmapRiskRankingTest`, "the core contract finds only the current organization's actions"); this test keeps
+ * the core module's own coverage, which is measured apart from the plugins.
+ */
 class RoadmapActionsTest {
     private val roadmapId = UUID.randomUUID()
     private val fromControl = RoadmapActionRef(UUID.randomUUID(), roadmapId, "GV.OC-01")
