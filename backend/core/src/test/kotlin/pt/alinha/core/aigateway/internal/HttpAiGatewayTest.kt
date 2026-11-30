@@ -89,13 +89,13 @@ class HttpAiGatewayTest {
     }
 
     @Test
-    fun `a free-text draft has no items, and unknown fields are ignored`() {
+    fun `a draft of a free-text task has no items, and unknown fields are ignored`() {
         val body = """{"text": "Rascunho.", "model": "m", "promptVersion": "roadmap.v2", "sources": [],
                        "generatedAt": "2026-11-30T10:00:00Z", "aiGenerated": true, "requiresHumanReview": true,
                        "tokensUsed": 512}"""
         expectDraft().andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
 
-        val result = gateway.draft("roadmap", mapOf("gaps" to listOf("MFA em falta")))
+        val result = gateway.draft("summary", mapOf("gaps" to listOf("MFA em falta")))
 
         assertThat(result.text).isEqualTo("Rascunho.")
         assertThat(result.items).isEmpty()
@@ -113,7 +113,15 @@ class HttpAiGatewayTest {
                 // Send the actions the example's items answer, as a real request would.
                 val sent = (document["items"] as List<*>?).orEmpty().map { mapOf("id" to (it as Map<*, *>)["actionId"]) }
 
-                val result = gateway.draft("roadmap", if (sent.isEmpty()) emptyMap() else mapOf("actions" to sent))
+                // The task whose answer the example is: ranked items, unranked items, or free text.
+                val ranks = (document["items"] as List<*>?).orEmpty().map { (it as Map<*, *>)["rank"] }
+                val task = when {
+                    sent.isEmpty() -> "summary"
+                    ranks.all { it != null } -> "roadmap"
+                    else -> "explanation"
+                }
+
+                val result = gateway.draft(task, if (sent.isEmpty()) emptyMap() else mapOf("actions" to sent))
 
                 assertThat(result.text).isEqualTo(document["text"])
                 assertThat(result.items.map { it.actionId }).isEqualTo(sent.map { it["id"] })
@@ -170,6 +178,32 @@ class HttpAiGatewayTest {
         expectDraft().andRespond(withSuccess(draft(repeated), MediaType.APPLICATION_JSON))
 
         assertThat(assertThrows<AiServiceException> { gateway.draft("roadmap", context) }.code).isEqualTo("invalid_response")
+    }
+
+    @Test
+    fun `a structured task whose draft has no items is refused`() {
+        val body = """{"text": "Rascunho.", "model": "m", "promptVersion": "roadmap.v3", "sources": [],
+                       "generatedAt": "2026-11-30T10:00:00Z", "aiGenerated": true, "requiresHumanReview": true}"""
+        server.expect(requestTo("http://ai/v1/drafts")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON))
+        server.expect(requestTo("http://ai/v1/drafts")).andRespond(withSuccess(draft("[]"), MediaType.APPLICATION_JSON))
+
+        assertThat(assertThrows<AiServiceException> { gateway.draft("roadmap", context) }.code).isEqualTo("invalid_response")
+        assertThat(assertThrows<AiServiceException> { gateway.draft("explanation", context) }.code).isEqualTo("invalid_response")
+    }
+
+    @Test
+    fun `a roadmap whose ranks are not 1 to n is refused`() {
+        val tied = rankedItems.replace("\"rank\": 2", "\"rank\": 1")
+        val missing = rankedItems.replace("\"rank\": 2, ", "")
+        val gap = rankedItems.replace("\"rank\": 2", "\"rank\": 3")
+        listOf(tied, missing, gap).forEach { items ->
+            server.expect(requestTo("http://ai/v1/drafts")).andRespond(withSuccess(draft(items), MediaType.APPLICATION_JSON))
+        }
+
+        repeat(3) {
+            assertThat(assertThrows<AiServiceException> { gateway.draft("roadmap", context) }.code).isEqualTo("invalid_response")
+        }
+        server.verify()
     }
 
     @Test

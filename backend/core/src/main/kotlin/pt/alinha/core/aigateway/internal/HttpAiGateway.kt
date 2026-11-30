@@ -111,15 +111,23 @@ class HttpAiGateway internal constructor(
     }
 
     /**
-     * When the request sent actions and the draft has items, they must be the same ids, each once: the AI Service
-     * checks this too, but its answer is untrusted until the core has checked it (#33).
+     * The AI Service checks the items too, but its answer is untrusted until the core has checked it (#33):
+     * - a structured task ([STRUCTURED_TASKS]) must answer with one item per action sent, each once;
+     * - a ranked one must give the ranks 1..n without ties (the contract alone only says rank >= 1);
+     * - any other task may have items only for the actions it sent.
      */
     private fun checkItems(task: String, context: Map<String, Any?>, draft: AiDraft) {
-        if (draft.items.isEmpty()) return
+        val ranked = STRUCTURED_TASKS[task]
+        if (ranked == null && draft.items.isEmpty()) return
         val sent = (context["actions"] as? List<*>).orEmpty().map { (it as? Map<*, *>)?.get("id") }
         val received = draft.items.map { it.actionId }
-        if (received.size != received.toSet().size || received.toSet() != sent.toSet() || received.size != sent.size) {
+        if (received.isEmpty() || received.size != sent.size || received.toSet() != sent.toSet() ||
+            received.toSet().size != received.size
+        ) {
             throw invalid(task, 200, "items do not match the actions sent")
+        }
+        if (ranked == true && draft.items.map { it.rank }.sortedBy { it ?: 0 } != (1..received.size).toList()) {
+            throw invalid(task, 200, "ranks are not 1..n without ties")
         }
     }
 
@@ -146,6 +154,8 @@ class HttpAiGateway internal constructor(
     private data class Reply(val status: Int, val body: Map<String, Any?>?)
 
     private companion object {
+        /** Tasks whose answer is one item per action of `context["actions"]`, and whether they are ranked. */
+        val STRUCTURED_TASKS = mapOf("roadmap" to true, "explanation" to false)
         const val NOT_CONFIGURED = "not_configured"
         const val UNAVAILABLE = "unavailable"
         const val INVALID_RESPONSE = "invalid_response"
