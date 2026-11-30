@@ -3,7 +3,7 @@
 Run from ai-service/ with the service's configuration (LLM_PROVIDER=openai_compat, LLM_BASE_URL, LLM_MODEL, BAO_ADDR,
 BAO_TOKEN for the LLM key; the index in knowledge/index):
 
-    uv run python scripts/eval_roadmap.py [--out DIR]
+    uv run python scripts/eval_roadmap.py [--save]
 
 It sends eval/rui-componentes-agueda.json to the service in-process, as the AI Gateway would, for task "roadmap" and
 task "explanation", and checks each answer against eval/rui-roadmap.expectations.yaml:
@@ -13,8 +13,8 @@ task "explanation", and checks each answer against eval/rui-roadmap.expectations
 - both: European Portuguese (no Brazilian words), acronyms explained, short sentences, legislation cited only from the
   knowledge base.
 
-Prints the ranking and every failed check, writes the drafts to --out when given, and exits with code 1 if any check
-fails. The checks are heuristics for a reviewer, not a grade: read the drafts too.
+Prints the ranking and every failed check, writes the drafts to eval/out/ (not committed) with --save, and exits
+with code 1 if any check fails. The checks are heuristics for a reviewer, not a grade: read the drafts too.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ import yaml
 AI = Path(__file__).resolve().parents[1]
 FIXTURE = AI / "eval" / "rui-componentes-agueda.json"
 EXPECTATIONS = AI / "eval" / "rui-roadmap.expectations.yaml"
+OUT = AI / "eval" / "out"  # fixed, inside the repository: the script never writes where an argument says
 INDEX_CHUNKS = AI / "knowledge" / "index" / "chunks.jsonl"
 
 _CITATION = re.compile(r"\[([^\[\]]+)\]")
@@ -147,7 +148,7 @@ def report(task: str, draft: dict[str, Any], fixture: dict[str, Any], failures: 
     return "\n".join(lines)
 
 
-def run(out: Path | None) -> int:
+def run(save: bool) -> int:
     from fastapi.testclient import TestClient
     from pydantic import SecretStr
 
@@ -170,16 +171,16 @@ def run(out: Path | None) -> int:
             failures = check_draft(task, draft, fixture, expectations, references)
             failed = failed or bool(failures)
             print(report(task, draft, fixture, failures))
-            if out:
-                out.mkdir(parents=True, exist_ok=True)
-                (out / f"rui-{task}.json").write_text(json.dumps(draft, ensure_ascii=False, indent=2), encoding="utf-8")
+            if save:
+                OUT.mkdir(parents=True, exist_ok=True)
+                (OUT / f"rui-{task}.json").write_text(json.dumps(draft, ensure_ascii=False, indent=2), encoding="utf-8")
     return 1 if failed else 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", type=Path, help="folder to write the drafts to (JSON)")
-    return run(parser.parse_args().out)
+    parser.add_argument("--save", action="store_true", help="write the drafts to eval/out/ (JSON)")
+    return run(parser.parse_args().save)
 
 
 if __name__ == "__main__":

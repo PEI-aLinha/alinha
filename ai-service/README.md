@@ -121,7 +121,7 @@ tenant). It holds the 28 basic controls that the demo answers of #42 leave as ga
 With a real model configured (`LLM_PROVIDER=openai_compat` and its key in OpenBao):
 
 ```bash
-uv run python scripts/eval_roadmap.py --out /tmp/rui   # prints the ranking and every failed check; exit 1 on a failure
+uv run python scripts/eval_roadmap.py --save   # writes eval/out/; prints the ranking and every failed check; exit 1 on a failure
 ```
 
 CI never calls a model: `tests/test_eval_rui.py` tests the fixture and the checks, and sends a hand-written

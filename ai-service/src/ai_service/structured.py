@@ -10,7 +10,6 @@ Everything here is pure: no I/O, no model call.
 """
 
 import json
-import re
 from collections.abc import Callable
 from typing import Any
 
@@ -22,7 +21,7 @@ MAX_ACTIONS = 100
 MAX_ID_CHARS = 200
 
 # Some models wrap JSON in a Markdown fence even when told not to.
-_FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
+_FENCE = "```"
 
 
 class InvalidContext(Exception):
@@ -67,9 +66,11 @@ def actions_of(context: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _load(answer: str) -> Any:
     text = answer.strip()
-    fenced = _FENCE.match(text)
-    if fenced:
-        text = fenced.group(1)
+    # String operations, not a regex: the answer is the model's and can be long (no backtracking on it).
+    if len(text) >= 2 * len(_FENCE) and text.startswith(_FENCE) and text.endswith(_FENCE):
+        text = text[len(_FENCE) : -len(_FENCE)]
+        if text[:4].lower() == "json":
+            text = text[4:]
     try:
         return json.loads(text)
     except ValueError:
