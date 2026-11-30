@@ -11,7 +11,8 @@ from pydantic import SecretStr
 
 from fakes import TEST_LEGISLATION, HashingEmbedder
 
-from ai_service.drafts import build_query
+from ai_service import drafts
+from ai_service.drafts import MAX_EXCERPTS, MAX_QUERY_CHARS, build_queries, excerpt_budget, query_text
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.index import KnowledgeBase, KnowledgeIndexError
 from ai_service.main import create_app
@@ -214,8 +215,8 @@ def kb(*chunks):
     return KnowledgeBase.build(list(chunks or TEST_LEGISLATION), HashingEmbedder())
 
 
-def test_sources_come_from_retrieved_legislation():
-    r = post(FakeProvider(), INCIDENTS)
+def test_sources_are_the_retrieved_references_the_draft_cites():
+    r = post(FakeProvider(text=f"Notificar o CNCS [{ARTICLE_42}]."), INCIDENTS)
 
     assert r.status_code == 200
     assert r.json()["sources"] == [ARTICLE_42]
@@ -263,7 +264,7 @@ def test_sources_are_deduplicated():
         Chunk(id="rjc#0", reference=ARTICLE_42, text="Notificação de incidentes ao CNCS."),
         Chunk(id="rjc#1", reference=ARTICLE_42, text="Prazos da notificação de incidentes."),
     )
-    provider = FakeProvider()
+    provider = FakeProvider(text=f"[{ARTICLE_42}] e de novo [{ARTICLE_42}].")
 
     r = post(provider, INCIDENTS, knowledge=knowledge)
 
@@ -272,9 +273,10 @@ def test_sources_are_deduplicated():
     assert len(json.loads(user)["legislation"]) == 1  # only the best excerpt of each reference
 
 
-def test_only_top_k_excerpts_are_sent(monkeypatch):
-    monkeypatch.setenv("KNOWLEDGE_TOP_K", "1")
+def test_excerpts_are_capped(monkeypatch):
     monkeypatch.setenv("KNOWLEDGE_MIN_SCORE", "-1")
+    monkeypatch.setenv("KNOWLEDGE_TOP_K", "1")
+    monkeypatch.setattr(drafts, "MAX_EXCERPTS", 1)
     from ai_service.config import get_settings
     get_settings.cache_clear()
     provider = FakeProvider()
@@ -285,20 +287,107 @@ def test_only_top_k_excerpts_are_sent(monkeypatch):
     assert [e["reference"] for e in json.loads(user)["legislation"]] == [ARTICLE_42]
 
 
-def test_build_query_keeps_strings_in_key_order():
+def test_top_k_is_the_minimum_number_of_excerpts(monkeypatch):
+    monkeypatch.setenv("KNOWLEDGE_MIN_SCORE", "-1")
+    monkeypatch.setenv("KNOWLEDGE_TOP_K", "2")
+    from ai_service.config import get_settings
+    get_settings.cache_clear()
+    provider = FakeProvider()
+
+    post(provider, INCIDENTS)
+
+    [(_, user)] = provider.calls
+    assert len(json.loads(user)["legislation"]) == 2
+
+
+def test_query_text_keeps_strings_in_key_order():
     context = {"b": ["dois", {"c": "três"}], "a": "um", "n": 7, "x": None}
-    assert build_query(context) == "um dois três"
+    assert query_text(context) == "um dois três"
 
 
-def test_build_query_is_capped():
-    assert len(build_query({"a": "x" * 5000})) == 2000
+def test_query_text_is_capped_to_what_the_model_reads():
+    assert len(query_text({"a": "x" * 5000})) == MAX_QUERY_CHARS
 
 
-def test_build_query_handles_deep_nesting():
+def test_query_text_handles_deep_nesting():
     deep: dict = {"t": "fundo"}
     for _ in range(5000):
         deep = {"d": deep}
-    assert build_query(deep) == "fundo"  # iterative: no RecursionError
+    assert query_text(deep) == "fundo"  # iterative: no RecursionError
+
+
+def test_query_text_leaves_out_ids_statuses_and_answers():
+    gap = {
+        "id": "0b6c1e2d-3f4a-4b5c-8d6e-7f8091a2b3c4",
+        "controlId": "PR.GA-3-B",
+        "control_id": "PR.GA-3-B",
+        "status": "gap",
+        "level": "basic",
+        "ref": "0b6c1e2d-3f4a-4b5c-8d6e-7f8091a2b3c4",  # a UUID under any key
+        "title": "Dois fatores no acesso remoto",
+        "questions": [{"id": "Q1", "text": "Pedem um segundo fator?", "answer": "no"}],
+    }
+    assert query_text(gap) == "Pedem um segundo fator? Dois fatores no acesso remoto"
+
+
+def test_build_queries_gives_one_query_per_gap():
+    context = {
+        "organization": {"sector": "saúde"},
+        "gaps": [{"title": "Cópias de segurança"}, "MFA em falta", {"title": "Cópias de segurança"}, {"status": "gap"}],
+    }
+    assert build_queries(context) == ["Cópias de segurança", "MFA em falta"]  # repeated and empty ones dropped
+
+
+def test_build_queries_reads_controls_too():
+    assert build_queries({"controls": [{"title": "Inventário"}]}) == ["Inventário"]
+
+
+def test_build_queries_without_gaps_uses_the_whole_context():
+    assert build_queries({"organization": {"sector": "saúde"}, "note": "sem gaps"}) == ["sem gaps saúde"]
+    assert build_queries({"n": 1}) == []
+
+
+def test_build_queries_is_bounded():
+    assert len(build_queries({"gaps": [f"gap {n}" for n in range(500)]})) == 64
+
+
+def test_excerpt_budget_grows_with_the_gaps_and_is_capped():
+    assert excerpt_budget(1, 8) == 8
+    assert excerpt_budget(6, 8) == 12
+    assert excerpt_budget(100, 8) == MAX_EXCERPTS
+    assert excerpt_budget(100, 30) == 30  # KNOWLEDGE_TOP_K stays the minimum
+
+
+def test_each_gap_gets_its_own_excerpts():
+    knowledge = kb(
+        Chunk(id="a#0", reference="A", text="cópias de segurança diárias"),
+        Chunk(id="a#1", reference="B", text="autenticação multifator"),
+    )
+    provider = FakeProvider()
+    context = {"gaps": [
+        {"id": "0b6c1e2d-3f4a-4b5c-8d6e-7f8091a2b3c4", "status": "gap", "title": "cópias de segurança"},
+        {"id": "1c7d2e3f-4a5b-4c6d-9e7f-8091a2b3c4d5", "status": "gap", "title": "autenticação multifator"},
+    ]}
+
+    post(provider, {"task": "roadmap", "context": context}, knowledge=knowledge)
+
+    [(_, user)] = provider.calls
+    assert [e["reference"] for e in json.loads(user)["legislation"]] == ["A", "B"]
+
+
+def test_sources_leave_out_excerpts_the_draft_does_not_cite():
+    knowledge = kb(
+        Chunk(id="a#0", reference="DL 125/2025, art. 27.º", text="cópias de segurança diárias"),
+        Chunk(id="a#1", reference="DL 125/2025, art. 42.º", text="cópias de segurança testadas"),
+    )
+    # Cited with other spacing and case, and together with another reference in one bracket.
+    provider = FakeProvider(text="Fazer cópias [dl 125/2025,  art. 27.º; Regulamento 756/2026, PR.SD-5].")
+
+    r = post(provider, {"task": "roadmap", "context": {"gaps": ["cópias de segurança"]}}, knowledge=knowledge)
+
+    [(_, user)] = provider.calls
+    assert len(json.loads(user)["legislation"]) == 2  # both excerpts were given to the LLM
+    assert r.json()["sources"] == ["DL 125/2025, art. 27.º"]  # only the cited one; nothing outside the excerpts
 
 
 def test_roadmap_v1_text_unchanged():

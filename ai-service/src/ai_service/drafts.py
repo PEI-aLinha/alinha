@@ -39,7 +39,7 @@ QUERY_LISTS = ("gaps", "controls")
 # Bounds the embedding work of one request.
 MAX_QUERIES = 64
 # Excerpts sent to the LLM: at least KNOWLEDGE_TOP_K, and EXCERPTS_PER_QUERY for each gap, so a context with many gaps
-# does not leave most of them without legislation; at most MAX_EXCERPTS (about 3000 tokens of excerpts).
+# does not leave most of them without legislation; the per-gap share stops at MAX_EXCERPTS (about 3000 tokens).
 EXCERPTS_PER_QUERY = 2
 MAX_EXCERPTS = 24
 
@@ -98,7 +98,7 @@ def build_queries(context: dict[str, Any]) -> list[str]:
 
 def excerpt_budget(queries: int, top_k: int) -> int:
     """How many excerpts to search for, given the number of queries and the configured minimum."""
-    return min(MAX_EXCERPTS, max(top_k, EXCERPTS_PER_QUERY * queries))
+    return max(top_k, min(MAX_EXCERPTS, EXCERPTS_PER_QUERY * queries))
 
 
 def _normalise(text: str) -> str:

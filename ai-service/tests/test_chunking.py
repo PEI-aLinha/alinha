@@ -88,12 +88,11 @@ def test_short_text_is_one_piece():
 
 
 def test_split_on_sentences_with_a_short_overlap():
-    text = "Um dois três. Quatro cinco seis. Sete oito nove. Dez onze doze."
-    pieces = split_text(text, ChunkLimit(max_len=7, length=words))
+    text = "Um dois. Três quatro. Cinco seis. Sete oito. Nove dez."
+    pieces = split_text(text, ChunkLimit(max_len=6, length=words))
     assert pieces == [
-        "Um dois três. Quatro cinco seis.",
-        "Quatro cinco seis. Sete oito nove.",
-        "Sete oito nove. Dez onze doze.",
+        "Um dois. Três quatro. Cinco seis.",
+        "Cinco seis. Sete oito. Nove dez.",  # starts with the last sentence of the piece before
     ]
 
 

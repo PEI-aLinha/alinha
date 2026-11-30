@@ -28,21 +28,27 @@ EU provider.
 ## Knowledge base (RAG)
 
 Every draft is grounded on excerpts of the platform's reference legislation. The service searches a
-read-only index for the excerpts closest to the request's context, sends them to the LLM as data
-(`legislation` in the user message, never in `system`) and returns their references in `sources`
-(RNF14). Prompt `roadmap.v2` tells the LLM to cite only those excerpts; with no relevant excerpt,
-`sources` is empty and nothing is cited.
+read-only index for the excerpts closest to the request's context and sends them to the LLM as data
+(`legislation` in the user message, never in `system`). Prompt `roadmap.v2` tells the LLM to cite
+only those excerpts, with the reference in brackets. `sources` (RNF14) lists the references of the
+excerpts the draft cites, not every excerpt it was given; with no relevant excerpt, or none cited,
+`sources` is empty.
+
+**Search:** one query per item of the context's `gaps` (or `controls`), built from its text: ids,
+statuses, levels, answers and UUIDs are left out, and each query is cut at 400 characters, about what
+the model reads. A context without those lists gives one query from all its text. The results are
+merged in turns (the best excerpt of each gap, then the second of each…), at least `KNOWLEDGE_TOP_K`
+excerpts and 2 per gap, at most 24. The search runs in a worker thread, off the event loop.
 
 **What goes in** (`scripts/ingest.py`):
 
 - `knowledge/sources/*.md`: reference texts converted by hand (one file per law or guide), copied as
   published
-- the control catalogues listed in `CATALOGUES` (today `frameworks/nis2-qnrcs/v1/catalogue.yaml`):
+- the control catalogues listed in `CATALOGUES`, as folders under `frameworks/` (today `nis2-qnrcs/v1`):
   one excerpt per `requirements[]` entry, with its `reference`
 
-Format of a `.md` (a `## ` section is one excerpt; the reference is the source plus the heading up to
-` — `, here `Decreto-Lei n.º 125/2025, artigo 27.º`; a section over 1500 characters is split on blank
-lines):
+Format of a `.md` (a `## ` section gives the excerpts of one reference: the source plus the heading up
+to ` — `, here `Decreto-Lei n.º 125/2025, artigo 27.º`):
 
 ```markdown
 ---
@@ -52,15 +58,24 @@ source: "Decreto-Lei n.º 125/2025"
 Texto do artigo…
 ```
 
+**Chunk size:** the model reads at most 128 tokens of each text (about 400 characters of Portuguese)
+and drops the rest. So `ingest.py` splits every section and catalogue text, measured with the model's
+own tokenizer, into excerpts that fit: on sentence ends and line breaks, then on spaces, with one short
+sentence repeated between neighbours. Each excerpt of a `.md` starts with its heading. The manifest
+records the longest excerpt in tokens, and `tests/test_ingest.py` fails when it is over the model's
+limit. Catalogue excerpt ids use the catalogue's folder (`nis2-qnrcs/v1#12`), so two versions of a
+framework never collide.
+
 **Regenerate and evaluate** after changing a source or a catalogue (from `ai-service/`):
 
 ```bash
 uv run python scripts/ingest.py          # writes knowledge/index/ (commit it)
-uv run python scripts/eval_retrieval.py  # recall@8 over eval/questions.yaml; fails below 0.80
+uv run python scripts/eval_retrieval.py  # recall@8 over eval/questions.yaml and eval/contexts.yaml; fails below 0.80
 ```
 
 `tests/test_ingest.py` fails while the committed index is older than its sources. Do not change the
-questions in `eval/questions.yaml` to make the score go up.
+questions in `eval/questions.yaml` or the contexts in `eval/contexts.yaml` (real-shaped roadmap
+contexts, with ids and statuses, searched the way the service does) to make the score go up.
 
 **Local model:** embeddings come from `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`,
 pinned to a commit in `knowledge/embedder.py` and run on CPU inside the service: no text leaves it.
@@ -80,7 +95,7 @@ revision (run `ingest.py` again). Tests never load the model: they use a fake em
 | `LLM_MAX_OUTPUT_TOKENS` | no | `4096` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |
 | `KNOWLEDGE_DIR` | no | `knowledge/index` next to `src/` (`/app/knowledge/index` in the image) |
-| `KNOWLEDGE_TOP_K` | no | `8` (max `50`): legislation excerpts sent to the LLM per draft |
+| `KNOWLEDGE_TOP_K` | no | `8` (max `50`): least legislation excerpts sent to the LLM per draft (2 per gap, up to 24, when there are more gaps) |
 | `KNOWLEDGE_MIN_SCORE` | no | `0.35`: excerpts with a lower cosine similarity are not sent |
 | `BAO_ADDR` | no | `http://localhost:8200` |
 | `BAO_TOKEN` | always (dev: `dev-ai-token`) | — |

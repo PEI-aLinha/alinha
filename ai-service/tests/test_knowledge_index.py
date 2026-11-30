@@ -47,7 +47,14 @@ def test_save_and_load_roundtrip(tmp_path):
     loaded = KnowledgeBase.load(tmp_path, HashingEmbedder())
     assert loaded.search("riscos", k=2, min_score=0.0) == kb.search("riscos", k=2, min_score=0.0)
     manifest = json.loads((tmp_path / "manifest.json").read_text())
-    assert manifest == {"model": "fake-hashing", "dim": 256, "count": 2, "sources_sha256": "abc"}
+    assert manifest == {
+        "model": "fake-hashing",
+        "dim": 256,
+        "count": 2,
+        "sources_sha256": "abc",
+        "max_tokens": 128,
+        "max_chunk_tokens": 5,  # "notificação de incidentes": 3 words + 2 special tokens
+    }
 
 
 def test_load_rejects_other_model(tmp_path):
@@ -88,3 +95,34 @@ def test_search_keeps_the_best_chunk_of_each_reference():
     )
     hits = kb.search("notificação de incidentes", k=2, min_score=0.0)
     assert [h.reference for h in hits] == ["A", "B"]  # the second chunk of A does not take B's place
+
+
+def test_search_many_gives_each_query_a_place_before_any_gets_two():
+    kb = KnowledgeBase.build(
+        [
+            chunk("A1", "cópias de segurança diárias"),
+            chunk("A2", "cópias de segurança testadas"),
+            chunk("A3", "cópias de segurança cifradas"),
+            chunk("B1", "autenticação multifator"),
+        ],
+        HashingEmbedder(),
+    )
+    hits = kb.search_many(["cópias de segurança", "autenticação multifator"], k=2, min_score=0.1)
+    assert {h.reference for h in hits} == {"B1", hits[0].reference}
+    assert hits[0].reference.startswith("A") and hits[1].reference == "B1"
+
+
+def test_search_many_does_not_repeat_a_reference_found_by_two_queries():
+    hits = sample_kb().search_many(["notificação de incidentes", "incidentes"], k=5, min_score=0.5)
+    assert [h.reference for h in hits] == ["B"]
+
+
+def test_search_many_embeds_all_queries_in_one_batch():
+    embedder = HashingEmbedder()
+    kb = KnowledgeBase.build([chunk("A", "riscos")], embedder)
+    kb.search_many(["um", "dois", "três"], k=3, min_score=0.0)
+    assert embedder.calls[-1] == ["um", "dois", "três"]
+
+
+def test_search_many_without_queries_returns_nothing():
+    assert sample_kb().search_many([], k=3, min_score=0.0) == []

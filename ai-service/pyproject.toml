@@ -52,9 +52,10 @@ asyncio_default_fixture_loop_scope = "function"
 
 # Coverage gate (RNF19). CI runs: pytest --cov --cov-report=term-missing --cov-report=xml
 [tool.coverage.run]
-source = ["ai_service"]
+source = ["src/ai_service", "scripts"]  # scripts/: ingest.py and eval_retrieval.py are analysed by Sonar too
 branch = true
 
 [tool.coverage.report]
 fail_under = 70
 show_missing = true
+exclude_also = ['if __name__ == "__main__":']
