@@ -3,14 +3,17 @@
 The service only drafts: it returns text with provenance and never writes
 platform data (RNF11). The context arrives already redacted by the core (RNF13).
 Each draft is grounded on excerpts of the reference legislation, searched in the
-read-only knowledge base; their references are returned in `sources` (RNF14).
+read-only knowledge base. `sources` lists the references of the excerpts the draft
+cites (RNF14), not every excerpt it was given.
 """
 
 import json
+import re
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, field_validator
 from pydantic.alias_generators import to_camel
 
@@ -28,8 +31,22 @@ router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
 # a bug or abuse, and very deep values are costly to serialise for the LLM.
 MAX_CONTEXT_DEPTH = 20
 
-# The search query is built from the context's text; past this length it adds cost and little meaning.
-MAX_QUERY_CHARS = 2000
+# The embedding model reads only its first 128 tokens (about 400 characters of Portuguese) and drops the rest, so a
+# longer query would be cut anyway. Each gap gets its own query instead (build_queries).
+MAX_QUERY_CHARS = 400
+# Lists in the context whose items each get their own search query.
+QUERY_LISTS = ("gaps", "controls")
+# Bounds the embedding work of one request.
+MAX_QUERIES = 64
+# Excerpts sent to the LLM: at least KNOWLEDGE_TOP_K, and EXCERPTS_PER_QUERY for each gap, so a context with many gaps
+# does not leave most of them without legislation; at most MAX_EXCERPTS (about 3000 tokens of excerpts).
+EXCERPTS_PER_QUERY = 2
+MAX_EXCERPTS = 24
+
+# Ids, statuses, levels and answers say nothing about the legislation ("gap", "partial", "no", a UUID): left out.
+_SKIPPED_KEY = re.compile(r"^(id|status|level|answer)$|_id$|[a-z]Id$", re.IGNORECASE)
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+_SPACES = re.compile(r"\s+")
 
 
 def _depth(value: Any) -> int:
@@ -47,28 +64,55 @@ def _depth(value: Any) -> int:
     return deepest
 
 
-def build_query(context: dict[str, Any]) -> str:
-    """The strings in the context, in key order, joined by spaces: what to search the legislation for.
+def query_text(value: Any) -> str:
+    """The strings in ``value``, in key order, joined by spaces and capped at MAX_QUERY_CHARS.
 
-    Iterative like _depth. Numbers, booleans and keys are left out: they carry no meaning for the search.
+    Iterative like _depth. Numbers, booleans, keys, ids, statuses, levels and answers are left out: they carry no meaning for
+    the search, and in a query cut at the model's limit they would push out the words that do.
     """
     parts: list[str] = []
-    stack: list[Any] = [context]
+    stack: list[Any] = [value]
     while stack:
         current = stack.pop()
         if isinstance(current, str):
-            if current.strip():
-                parts.append(current.strip())
+            text = current.strip()
+            if text and not _UUID.match(text):
+                parts.append(text)
         elif isinstance(current, dict):
-            stack.extend(current[key] for key in sorted(current, reverse=True))
+            keys = sorted((k for k in current if not _SKIPPED_KEY.search(str(k))), reverse=True)
+            stack.extend(current[k] for k in keys)
         elif isinstance(current, list):
             stack.extend(reversed(current))
-    return " ".join(parts)[:MAX_QUERY_CHARS]
+    return " ".join(parts)[:MAX_QUERY_CHARS].strip()
 
 
-def _unique_references(hits: list[Hit]) -> list[str]:
-    """References in score order, each once (several excerpts can come from the same article)."""
-    return list(dict.fromkeys(h.reference for h in hits))
+def build_queries(context: dict[str, Any]) -> list[str]:
+    """What to search the legislation for: one query per item of the context's gaps (or controls).
+
+    A context without those lists gives one query from all its text. Empty and repeated queries are dropped.
+    """
+    items = [item for key in QUERY_LISTS if isinstance(context.get(key), list) for item in context[key]]
+    queries = [query_text(item) for item in items] if items else [query_text(context)]
+    return list(dict.fromkeys(q for q in queries if q))[:MAX_QUERIES]
+
+
+def excerpt_budget(queries: int, top_k: int) -> int:
+    """How many excerpts to search for, given the number of queries and the configured minimum."""
+    return min(MAX_EXCERPTS, max(top_k, EXCERPTS_PER_QUERY * queries))
+
+
+def _normalise(text: str) -> str:
+    return _SPACES.sub(" ", text).casefold()
+
+
+def cited_references(text: str, hits: list[Hit]) -> list[str]:
+    """References of the excerpts the draft cites, in hit order, each once.
+
+    The prompt asks for the reference in brackets; a reference counts as cited when it appears anywhere in the text
+    (case and spacing ignored), so "[A; B]" cites both A and B. Nothing outside the excerpts can be returned.
+    """
+    draft = _normalise(text)
+    return list(dict.fromkeys(h.reference for h in hits if _normalise(h.reference) in draft))
 
 
 class DraftRequest(BaseModel):
@@ -112,9 +156,19 @@ async def create_draft(
         raise UnknownTask()
 
     settings = get_settings()
-    query = build_query(body.context)
+    queries = build_queries(body.context)
     # No text in the context means nothing to search for: no excerpts, and no sources invented.
-    hits = knowledge.search(query, settings.knowledge_top_k, settings.knowledge_min_score) if query else []
+    # The model runs on the CPU for a while: in a worker thread, so the event loop (and /health) keeps serving.
+    hits = (
+        await run_in_threadpool(
+            knowledge.search_many,
+            queries,
+            excerpt_budget(len(queries), settings.knowledge_top_k),
+            settings.knowledge_min_score,
+        )
+        if queries
+        else []
+    )
 
     # The context and the excerpts go only in the user message, as data; the instructions stay in `system`.
     user = json.dumps(
@@ -131,6 +185,6 @@ async def create_draft(
         text=result.text,
         model=result.model,
         prompt_version=template.version,
-        sources=_unique_references(hits),
+        sources=cited_references(result.text, hits),
         generated_at=datetime.now(UTC),
     )

@@ -5,7 +5,8 @@ searches it (RNF11: the AI Service writes no platform data). Files in the index 
 
 - ``chunks.jsonl``: one ``{"id", "reference", "text"}`` per line, in the same order as the vectors
 - ``embeddings.npy``: float32 matrix ``(count, dim)`` with unit-norm rows
-- ``manifest.json``: ``{"model", "dim", "count", "sources_sha256"}``
+- ``manifest.json``: ``{"model", "dim", "count", "sources_sha256", "max_tokens", "max_chunk_tokens"}``: the model's
+  input limit and the longest chunk, in tokens, so a test can check that every chunk is embedded whole
 """
 
 from __future__ import annotations
@@ -57,6 +58,8 @@ class KnowledgeBase:
             "dim": int(self._vectors.shape[1]),
             "count": len(self._chunks),
             "sources_sha256": sources_sha256,
+            "max_tokens": self._embedder.max_tokens,
+            "max_chunk_tokens": max((self._embedder.count_tokens(c.text) for c in self._chunks), default=0),
         }
         (directory / MANIFEST_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
@@ -88,9 +91,30 @@ class KnowledgeBase:
         A long article is split into several chunks with the same reference. Only the best chunk of each reference
         is kept, so the k places go to k different sources instead of repeats of one article.
         """
-        if not self._chunks or k <= 0:
+        return self.search_many([query], k, min_score)
+
+    def search_many(self, queries: list[str], k: int, min_score: float) -> list[Hit]:
+        """Up to k hits with distinct references for several queries (one per gap, say), embedded in one batch.
+
+        The results are taken in turns: the best hit of each query, then the second best of each, and so on. So every
+        query gets a place before any query gets two, and one gap with many close matches cannot take all k places.
+        """
+        if not self._chunks or not queries or k <= 0:
             return []
-        scores = self._vectors @ self._embedder.embed([query])[0]
+        scores = self._vectors @ self._embedder.embed(queries).T  # (chunks, queries)
+        ranked = [self._ranked(scores[:, q], k, min_score) for q in range(len(queries))]
+        hits: list[Hit] = []
+        seen: set[str] = set()
+        for rank in range(k):
+            for query_hits in ranked:
+                if rank < len(query_hits) and query_hits[rank].reference not in seen:
+                    seen.add(query_hits[rank].reference)
+                    hits.append(query_hits[rank])
+                    if len(hits) == k:
+                        return hits
+        return hits
+
+    def _ranked(self, scores: np.ndarray, k: int, min_score: float) -> list[Hit]:
         hits: list[Hit] = []
         seen: set[str] = set()
         for i in np.argsort(-scores, kind="stable"):

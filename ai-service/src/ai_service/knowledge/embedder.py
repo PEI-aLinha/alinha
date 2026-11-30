@@ -18,8 +18,14 @@ class Embedder(Protocol):
     """Returns float32 vectors of shape (len(texts), dim) with unit norm, so a dot product is the cosine."""
 
     model_name: str
+    # Longest input the model reads, in tokens (special tokens included). Anything past it is silently dropped.
+    max_tokens: int
 
     def embed(self, texts: list[str]) -> np.ndarray: ...
+
+    def count_tokens(self, text: str) -> int:
+        """Tokens the model sees for this text, special tokens included."""
+        ...
 
 
 class SentenceTransformerEmbedder:
@@ -31,7 +37,11 @@ class SentenceTransformerEmbedder:
         from sentence_transformers import SentenceTransformer
 
         self._model = SentenceTransformer(EMBEDDING_MODEL, revision=EMBEDDING_REVISION, device="cpu")
+        self.max_tokens: int = self._model.max_seq_length  # 128 at the pinned revision
 
     def embed(self, texts: list[str]) -> np.ndarray:  # pragma: no cover - needs the real model
         vectors = self._model.encode(texts, normalize_embeddings=True, convert_to_numpy=True)
         return np.asarray(vectors, dtype=np.float32)
+
+    def count_tokens(self, text: str) -> int:  # pragma: no cover - needs the real model
+        return len(self._model.tokenizer(text, add_special_tokens=True, truncation=False, verbose=False)["input_ids"])

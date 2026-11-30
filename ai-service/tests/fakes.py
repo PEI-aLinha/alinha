@@ -18,9 +18,13 @@ class HashingEmbedder:
 
     model_name = "fake-hashing"
 
-    def __init__(self, dim: int = 256) -> None:
+    def __init__(self, dim: int = 256, max_tokens: int = 128) -> None:
         self.dim = dim
+        self.max_tokens = max_tokens
         self.calls: list[list[str]] = []
+
+    def count_tokens(self, text: str) -> int:
+        return len(_WORD.findall(text)) + 2  # one token per word, plus the two special tokens of a real model
 
     def embed(self, texts: list[str]) -> np.ndarray:
         self.calls.append(list(texts))
