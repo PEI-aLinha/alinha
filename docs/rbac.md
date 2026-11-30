@@ -78,6 +78,28 @@ PluginManifest(
 
 Analysts follow least privilege: never grant them global results or roadmap permissions.
 
+## Permission catalogue
+
+The permissions the endpoints below use, and the roles granted each one. The source of truth is the code
+(`CorePermissions` for the core, each plugin's `PluginManifest`, checked against its `plugin.yaml`): update this table
+when a grant changes there.
+
+| Permission | Owner | Consultant | Designated Officer | Analyst | Registrant |
+|---|---|---|---|---|---|
+| `plugins:read` | core | yes | yes | yes | yes |
+| `session:read` | core | yes | yes | yes | yes |
+| `audit:read` | core | yes | yes | no | no |
+| `organization:register` | organization | no | no | no | yes |
+| `organization:read` | organization | yes | yes | yes | no |
+| `organization:edit` | organization | yes | yes | no | no |
+| `task:read` | organization | no | yes | yes | no |
+| `member:read` | organization | no | yes | no | no |
+| `member:manage` | organization | no | yes | no | no |
+| `invitation:accept` | organization | no | no | no | yes |
+
+`task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
+`GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
+
 ## Endpoint x role matrix
 
 Add a row with each new endpoint.
@@ -95,6 +117,7 @@ Add a row with each new endpoint.
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
 | `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
+| `GET /api/organization/tasks/mine` | `task:read` (own tasks only) | no | yes | yes | no |
 | `GET /api/risk-assets/services` | `critical-service:read` | yes | yes | yes | no |
 | `POST /api/risk-assets/services` | `critical-service:create` | no | yes | no | no |
 | `GET /api/risk-assets/services/{serviceId}` | `critical-service:read` | yes | yes | yes | no |
@@ -111,5 +134,11 @@ Add a row with each new endpoint.
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
+| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | yes | no |
+| `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
+| `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
+| `PUT /api/external-surface/hosts` | `external-surface:manage` | yes | yes | no | no |
+| `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
+| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
