@@ -12,9 +12,16 @@ from pydantic import SecretStr
 from fakes import TEST_LEGISLATION, HashingEmbedder
 
 from ai_service import drafts
-from ai_service.drafts import MAX_EXCERPTS, MAX_QUERY_CHARS, build_queries, excerpt_budget, query_text
+from ai_service.drafts import (
+    MAX_EXCERPTS,
+    MAX_QUERY_CHARS,
+    build_queries,
+    cited_references,
+    excerpt_budget,
+    query_text,
+)
 from ai_service.knowledge.chunking import Chunk
-from ai_service.knowledge.index import KnowledgeBase, KnowledgeIndexError
+from ai_service.knowledge.index import Hit, KnowledgeBase, KnowledgeIndexError
 from ai_service.main import create_app
 from ai_service.prompts import ROADMAP_V1, ROADMAP_V2, TEMPLATES
 from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated
@@ -388,6 +395,27 @@ def test_sources_leave_out_excerpts_the_draft_does_not_cite():
     [(_, user)] = provider.calls
     assert len(json.loads(user)["legislation"]) == 2  # both excerpts were given to the LLM
     assert r.json()["sources"] == ["DL 125/2025, art. 27.º"]  # only the cited one; nothing outside the excerpts
+
+
+def test_citing_a_longer_reference_does_not_cite_its_prefix():
+    short, long = "DL 125/2025, art. 27.º", "DL 125/2025, art. 27.º, n.º 1, al. a)"
+    hits = [Hit(short, "x", 1.0), Hit(long, "y", 1.0)]
+
+    assert cited_references(f"Faça X [{long}].", hits) == [long]
+    assert cited_references(f"Faça X [{short}; {long}].", hits) == [short, long]
+
+
+def test_annex_prefixes_are_told_apart():
+    hits = [Hit("Regulamento 756/2026, anexo I", "x", 1.0), Hit("Regulamento 756/2026, anexo II", "y", 1.0)]
+
+    assert cited_references("Ver [Regulamento 756/2026, anexo II].", hits) == ["Regulamento 756/2026, anexo II"]
+
+
+def test_only_bracketed_citations_count():
+    hits = [Hit(ARTICLE_42, "x", 1.0)]
+
+    assert cited_references(f"Segundo o {ARTICLE_42}, notificar o CNCS.", hits) == []
+    assert cited_references(f"Notificar [ {ARTICLE_42.upper()} ].", hits) == [ARTICLE_42]
 
 
 def test_roadmap_v1_text_unchanged():

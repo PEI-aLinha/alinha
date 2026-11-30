@@ -47,6 +47,7 @@ MAX_EXCERPTS = 24
 _SKIPPED_KEY = re.compile(r"^(id|status|level|answer)$|_id$|[a-z]Id$", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 _SPACES = re.compile(r"\s+")
+_CITATION = re.compile(r"\[([^\[\]]+)\]")
 
 
 def _depth(value: Any) -> int:
@@ -108,11 +109,13 @@ def _normalise(text: str) -> str:
 def cited_references(text: str, hits: list[Hit]) -> list[str]:
     """References of the excerpts the draft cites, in hit order, each once.
 
-    The prompt asks for the reference in brackets; a reference counts as cited when it appears anywhere in the text
-    (case and spacing ignored), so "[A; B]" cites both A and B. Nothing outside the excerpts can be returned.
+    The prompt asks for the reference in brackets. A reference counts as cited only when a bracketed citation, or one
+    of its ";"-separated parts ("[A; B]" cites A and B), equals it (case and spacing ignored). Equality, not a substring
+    test: "art. 27.º" is a prefix of "art. 27.º, n.º 1" and must not count when only the longer one is cited.
+    Nothing outside the excerpts can be returned.
     """
-    draft = _normalise(text)
-    return list(dict.fromkeys(h.reference for h in hits if _normalise(h.reference) in draft))
+    cited = {_normalise(part).strip() for group in _CITATION.findall(text) for part in group.split(";")}
+    return list(dict.fromkeys(h.reference for h in hits if _normalise(h.reference).strip() in cited))
 
 
 class DraftRequest(BaseModel):
