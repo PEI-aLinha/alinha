@@ -83,15 +83,27 @@ class KnowledgeBase:
         return cls(chunks, vectors.astype(np.float32, copy=False), embedder)
 
     def search(self, query: str, k: int, min_score: float) -> list[Hit]:
+        """Up to k hits with distinct references, best first.
+
+        A long article is split into several chunks with the same reference. Only the best chunk of each reference
+        is kept, so the k places go to k different sources instead of repeats of one article.
+        """
         if not self._chunks or k <= 0:
             return []
         scores = self._vectors @ self._embedder.embed([query])[0]
-        best = np.argsort(-scores, kind="stable")[:k]
-        return [
-            Hit(reference=self._chunks[i].reference, text=self._chunks[i].text, score=float(scores[i]))
-            for i in best
-            if scores[i] >= min_score
-        ]
+        hits: list[Hit] = []
+        seen: set[str] = set()
+        for i in np.argsort(-scores, kind="stable"):
+            if scores[i] < min_score:
+                break  # sorted: every later score is lower
+            chunk = self._chunks[i]
+            if chunk.reference in seen:
+                continue
+            seen.add(chunk.reference)
+            hits.append(Hit(reference=chunk.reference, text=chunk.text, score=float(scores[i])))
+            if len(hits) == k:
+                break
+        return hits
 
     @property
     def references(self) -> set[str]:

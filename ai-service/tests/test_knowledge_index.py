@@ -75,3 +75,16 @@ def test_fake_embedder_gives_unit_vectors():
     assert vectors.dtype == np.float32
     assert np.isclose(np.linalg.norm(vectors[0]), 1.0)
     assert not vectors[1].any()  # no words: zero vector, never NaN
+
+
+def test_search_keeps_the_best_chunk_of_each_reference():
+    kb = KnowledgeBase.build(
+        [
+            chunk("A", "notificação de incidentes ao CNCS"),
+            Chunk(id="test#A2", reference="A", text="notificação de incidentes em 24 horas"),
+            chunk("B", "incidentes significativos"),
+        ],
+        HashingEmbedder(),
+    )
+    hits = kb.search("notificação de incidentes", k=2, min_score=0.0)
+    assert [h.reference for h in hits] == ["A", "B"]  # the second chunk of A does not take B's place

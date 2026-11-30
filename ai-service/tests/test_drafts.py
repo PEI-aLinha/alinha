@@ -269,7 +269,7 @@ def test_sources_are_deduplicated():
 
     assert r.json()["sources"] == [ARTICLE_42]
     [(_, user)] = provider.calls
-    assert len(json.loads(user)["legislation"]) == 2  # both excerpts still reach the LLM
+    assert len(json.loads(user)["legislation"]) == 1  # only the best excerpt of each reference
 
 
 def test_only_top_k_excerpts_are_sent(monkeypatch):
