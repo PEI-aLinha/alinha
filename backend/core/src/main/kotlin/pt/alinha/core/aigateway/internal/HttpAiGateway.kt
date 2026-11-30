@@ -113,7 +113,8 @@ class HttpAiGateway internal constructor(
     /**
      * The AI Service checks the items too, but its answer is untrusted until the core has checked it (#33):
      * - a structured task ([STRUCTURED_TASKS]) must answer with one item per action sent, each once;
-     * - a ranked one must give the ranks 1..n without ties (the contract alone only says rank >= 1);
+     * - a ranked one must give the ranks 1..n without ties (the contract alone only says rank >= 1), and an unranked
+     *   one no rank at all;
      * - any other task may have items only for the actions it sent.
      */
     private fun checkItems(task: String, context: Map<String, Any?>, draft: AiDraft) {
@@ -128,6 +129,9 @@ class HttpAiGateway internal constructor(
         }
         if (ranked == true && draft.items.map { it.rank }.sortedBy { it ?: 0 } != (1..received.size).toList()) {
             throw invalid(task, 200, "ranks are not 1..n without ties")
+        }
+        if (ranked == false && draft.items.any { it.rank != null }) {
+            throw invalid(task, 200, "ranks in an unranked task")
         }
     }
 

@@ -207,6 +207,13 @@ class HttpAiGatewayTest {
     }
 
     @Test
+    fun `an explanation with ranks is refused`() {
+        expectDraft().andRespond(withSuccess(draft(rankedItems), MediaType.APPLICATION_JSON))
+
+        assertThat(assertThrows<AiServiceException> { gateway.draft("explanation", context) }.code).isEqualTo("invalid_response")
+    }
+
+    @Test
     fun `a 200 without a body is invalid_response`() {
         expectDraft().andRespond(withSuccess())
 
