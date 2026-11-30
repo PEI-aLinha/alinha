@@ -756,9 +756,8 @@ export interface paths {
          *     (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
          *     equals `baseRank`.
          *
-         *     Permission `roadmap:read`. The consultant always sees it; the Designated Officer only after the consultant
-         *     validates it (assessment#8): until then `404` (`code` = `ROADMAP_NOT_VALIDATED`). No roadmap yet: `404`
-         *     (`code` = `ROADMAP_NOT_FOUND`).
+         *     Permission `roadmap:read` (consultant). The Designated Officer gets it once the consultant can validate the
+         *     roadmap (assessment#8), as an additive change. No roadmap yet: `404` (`code` = `ROADMAP_NOT_FOUND`).
          */
         get: operations["getRoadmap"];
         put?: never;

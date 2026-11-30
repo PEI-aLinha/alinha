@@ -98,7 +98,7 @@ when a grant changes there.
 | `invitation:accept` | organization | no | no | no | yes |
 | `risk:read` | risk-assets | yes | yes | no | no |
 | `risk:edit` | risk-assets | yes | no | no | no |
-| `roadmap:read` | assessment | yes | yes (after validation) | no | no |
+| `roadmap:read` | assessment | yes | no (after validation, assessment#8) | no | no |
 | `roadmap:edit` | assessment | yes | no | no | no |
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
@@ -138,7 +138,7 @@ Add a row with each new endpoint.
 | `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
 | `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
-| `GET /api/assessment/roadmap` | `roadmap:read` | yes | yes (after validation) | no | no |
+| `GET /api/assessment/roadmap` | `roadmap:read` | yes | no (after validation, assessment#8) | no | no |
 | `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
