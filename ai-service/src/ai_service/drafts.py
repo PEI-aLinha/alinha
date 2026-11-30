@@ -194,17 +194,21 @@ async def create_draft(
 
     items = None
     text = result.text
+    cited_text = result.text
     if structured:
         items = parse_items(
             result.text, actions, ranked=template.ranked, cite=lambda t: cited_references(t, hits)
         )
         text = render_text(items, actions, ranked=template.ranked)
+        # Only what the model wrote counts: the rendered text also holds the caller's action titles, and a bracketed
+        # reference in a title must not become a source the model never cited (RNF14).
+        cited_text = "\n".join(i.rationale for i in items)
 
     return AiDraft(
         text=text,
         model=result.model,
         prompt_version=template.version,
-        sources=cited_references(text, hits),
+        sources=cited_references(cited_text, hits),
         generated_at=datetime.now(UTC),
         items=items,
     )

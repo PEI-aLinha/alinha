@@ -286,6 +286,16 @@ def test_a_citation_outside_the_excerpts_is_not_a_source():
     assert body["sources"] == [] and body["items"][0]["sources"] == []
 
 
+def test_a_reference_in_an_action_title_is_not_a_source():
+    provider = FakeProvider(text=answer(item("ID.GA-1-B", 1), item("PR.SD-5-B", 2), item("RS.GI-1-B", 3)))
+    context = {**CONTEXT, "actions": [{**ACTIONS[0], "title": f"Medidas para gerir riscos [{ARTICLE_27}]"}, *ACTIONS[1:]]}
+
+    body = post(provider, {"task": "roadmap", "context": context}).json()
+
+    assert f"[{ARTICLE_27}]" in body["text"]
+    assert body["sources"] == [] and all(i["sources"] == [] for i in body["items"])
+
+
 def test_each_action_gets_its_own_legislation_search():
     assert build_queries(CONTEXT) == [a["title"] for a in ACTIONS]
 
