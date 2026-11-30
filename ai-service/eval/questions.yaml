@@ -1,0 +1,65 @@
+# Retrieval evaluation set (scripts/eval_retrieval.py, tests/test_eval_set.py).
+# Questions an SME manager or consultant would ask, in their own words (not copied from the catalogue).
+# A question passes when ANY of its expected_sources is in the top-k results. expected_sources must exist in the
+# index. Do not change a question to make the score go up: change the chunking or the threshold instead.
+- question: "Que medidas exige a lei para tratar incidentes de cibersegurança?"
+  expected_sources:
+    - "DL 125/2025, art. 27.º, n.º 1, al. a)"
+    - "DL 125/2025, art. 27.º"  # the full article (al. a) "Tratamento de incidentes"), from the DL text
+    - "Regulamento 756/2026, anexos I e III, GR.PP-2"
+    - "Regulamento 756/2026, anexos I e III, RS.GI-1"
+- question: "Temos de fazer cópias de segurança dos dados e testá-las?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, PR.SD-5"
+    - "DL 125/2025, art. 27.º, n.º 1, al. b)"
+- question: "É obrigatório usar autenticação multifator?"
+  expected_sources:
+    - "DL 125/2025, art. 27.º, n.º 1, al. i)"
+    - "Regulamento 756/2026, anexos I e III, PR.GA-3"
+- question: "Como devemos gerir a segurança dos nossos fornecedores?"
+  expected_sources:
+    - "DL 125/2025, art. 27.º, n.º 1, al. c)"
+    - "Regulamento 756/2026, anexos I e III, GR.CA-1"
+    - "Regulamento 756/2026, anexos I e III, GR.CA-5"
+    - "Regulamento 756/2026, anexos I e III, GR.CA-7"
+- question: "Os funcionários precisam de formação em cibersegurança?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, PR.FC-1"
+    - "DL 125/2025, art. 27.º, n.º 1, al. f)"
+- question: "Temos de ter um inventário dos equipamentos da empresa?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, ID.GA-1"
+- question: "Que regras há sobre o uso de criptografia?"
+  expected_sources:
+    - "DL 125/2025, art. 27.º, n.º 1, al. g)"
+- question: "Quem tem de ser informado quando acontece um incidente?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, RS.NC-1"
+- question: "Precisamos de um plano de recuperação de desastres?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, GR.PP-3"
+    - "Regulamento 756/2026, anexos I e III, RC.PR-1"
+- question: "Como devemos controlar quem tem acesso aos sistemas?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, PR.GA-5"
+    - "DL 125/2025, art. 27.º, n.º 1, al. h)"
+- question: "Temos de monitorizar as redes para detetar ataques?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, DE.MC-1"
+- question: "É preciso separar o ambiente de testes do de produção?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, PR.RI-2"
+- question: "Como devemos tratar as vulnerabilidades dos nossos sistemas?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, ID.AR-1"
+    - "Regulamento 756/2026, anexos I e III, ID.AR-7"
+- question: "A administração da empresa tem responsabilidades em cibersegurança?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, GR.FR-1"
+    - "Regulamento 756/2026, anexos I e III, PR.FC-2"
+- question: "Temos de nos proteger contra vírus e software malicioso?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, DE.MC-4"
+- question: "Os registos (logs) dos sistemas têm de ser guardados e revistos?"
+  expected_sources:
+    - "Regulamento 756/2026, anexos I e III, PR.SP-2"
