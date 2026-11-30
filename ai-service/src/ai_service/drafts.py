@@ -5,6 +5,8 @@ platform data (RNF11). The context arrives already redacted by the core (RNF13).
 Each draft is grounded on excerpts of the reference legislation, searched in the
 read-only knowledge base. `sources` lists the references of the excerpts the draft
 cites (RNF14), not every excerpt it was given.
+Tasks with a structured answer (roadmap, explanation) also return `items`, one per
+action of context.actions, checked by ai_service.structured.
 """
 
 import json
@@ -24,6 +26,7 @@ from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
 from ai_service.prompts import get_template
 from ai_service.providers.base import LlmProvider
+from ai_service.structured import DraftItem, actions_of, parse_items, render_text
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
 
@@ -35,7 +38,7 @@ MAX_CONTEXT_DEPTH = 20
 # longer query would be cut anyway. Each gap gets its own query instead (build_queries).
 MAX_QUERY_CHARS = 400
 # Lists in the context whose items each get their own search query.
-QUERY_LISTS = ("gaps", "controls")
+QUERY_LISTS = ("gaps", "controls", "actions")
 # Bounds the embedding work of one request.
 MAX_QUERIES = 64
 # Excerpts sent to the LLM: at least KNOWLEDGE_TOP_K, and EXCERPTS_PER_QUERY for each gap, so a context with many gaps
@@ -146,9 +149,11 @@ class AiDraft(BaseModel):
     generated_at: datetime
     ai_generated: Literal[True] = True
     requires_human_review: Literal[True] = True
+    # Only for tasks with a structured answer; left out of the JSON otherwise (response_model_exclude_none).
+    items: list[DraftItem] | None = None
 
 
-@router.post("/drafts", response_model=AiDraft)
+@router.post("/drafts", response_model=AiDraft, response_model_exclude_none=True)
 async def create_draft(
     body: DraftRequest,
     provider: LlmProvider = Depends(get_provider),
@@ -157,6 +162,8 @@ async def create_draft(
     template = get_template(body.task)
     if template is None:
         raise UnknownTask()
+    # Checked before the search and the model: a structured task without actions has nothing to answer about.
+    actions = actions_of(body.context) if template.output == "items" else []
 
     settings = get_settings()
     queries = build_queries(body.context)
@@ -182,12 +189,22 @@ async def create_draft(
         ensure_ascii=False,
         sort_keys=True,
     )
-    result = await provider.complete(system=template.system, user=user)
+    structured = template.output == "items"
+    result = await provider.complete(system=template.system, user=user, json_output=structured)
+
+    items = None
+    text = result.text
+    if structured:
+        items = parse_items(
+            result.text, actions, ranked=template.ranked, cite=lambda t: cited_references(t, hits)
+        )
+        text = render_text(items, actions, ranked=template.ranked)
 
     return AiDraft(
-        text=result.text,
+        text=text,
         model=result.model,
         prompt_version=template.version,
-        sources=cited_references(result.text, hits),
+        sources=cited_references(text, hits),
         generated_at=datetime.now(UTC),
+        items=items,
     )

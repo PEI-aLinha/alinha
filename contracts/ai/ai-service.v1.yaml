@@ -54,8 +54,9 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '502':
           description: >
-            LLM provider failed (code provider_error), or the draft hit the output limit
-            LLM_MAX_OUTPUT_TOKENS and was cut off (code draft_truncated)
+            LLM provider failed (code provider_error), the draft hit the output limit
+            LLM_MAX_OUTPUT_TOKENS and was cut off (code draft_truncated), or a structured task's
+            answer is not valid JSON or does not match the actions it was given (code invalid_draft)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -106,13 +107,21 @@ components:
       properties:
         task:
           type: string
-          description: What to draft (e.g. "roadmap"). Selects the prompt template.
-          examples: [roadmap]
+          description: >
+            What to draft. Selects the prompt template. "roadmap" ranks the actions in
+            context.actions and gives each a short rationale; "explanation" explains each action
+            in plain language. Both answer with AiDraft.items, one per action.
+          examples: [roadmap, explanation]
         context:
           type: object
           description: >
             Redacted input data for the task. Untrusted; never treated as instructions.
             At most 20 levels of nested objects/arrays (otherwise 422).
+            The "roadmap" and "explanation" tasks read context.actions, a list of
+            {id, title, status, level?, reference?}: id is opaque to the AI Service (a roadmap
+            action id or a control id) and is what AiDraft.items[].actionId refers to.
+            Without a non-empty list of actions with unique string ids (at most 100) they have
+            nothing to answer about: 422 invalid_request, and the LLM is not called.
           additionalProperties: true
 
     AiDraft:
@@ -134,6 +143,35 @@ components:
         generatedAt: { type: string, format: date-time }
         aiGenerated: { type: boolean, const: true }
         requiresHumanReview: { type: boolean, const: true }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DraftItem' }
+          description: >
+            Structured answer of the tasks that have one (roadmap, explanation): one item per
+            action of context.actions, each action exactly once. Absent for free-text tasks.
+            text then holds the same content as plain text, for consumers that read only text.
+
+    DraftItem:
+      description: >
+        One action of a structured draft. actionId is always one of the ids the request sent in
+        context.actions; the AI Service refuses an answer that invents or leaves out an action.
+      type: object
+      additionalProperties: false
+      required: [actionId, rationale, sources]
+      properties:
+        actionId: { type: string, minLength: 1 }
+        rank:
+          type: integer
+          minimum: 1
+          description: Position in the suggested order, 1 first (roadmap only; ranks are 1..n, no ties)
+        rationale:
+          type: string
+          minLength: 1
+          description: Why this position (roadmap) or what the action is and why it matters (explanation), in European Portuguese
+        sources:
+          type: array
+          items: { type: string }
+          description: References this item cites, among the excerpts given to the model
 
     Error:
       type: object

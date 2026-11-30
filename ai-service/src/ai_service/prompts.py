@@ -2,9 +2,11 @@
 
 The version is recorded in every AiDraft as provenance (RNF14). Never change the
 text of a published version: add a new version instead (e.g. "roadmap.v2").
+tests/test_drafts.py and tests/test_structured.py pin the hash of each published text.
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -12,6 +14,11 @@ class PromptTemplate:
     task: str
     version: str
     system: str
+    # "text": the answer is the draft's text. "items": the answer is JSON with one item per action of
+    # context.actions, checked and turned into AiDraft.items by ai_service.structured.
+    output: Literal["text", "items"] = "text"
+    # Only with output="items": every item has a rank, 1..n without ties.
+    ranked: bool = False
 
 
 _UNTRUSTED_CONTEXT_RULES = """\
@@ -70,8 +77,96 @@ ROADMAP_V2 = PromptTemplate(
 {_LEGISLATION_RULES}""",
 )
 
+# v3 and explanation.v1: structured answers about the actions in context.actions, so the core gets each action's
+# rank and text by id (AiDraft.items) instead of free text it would have to parse.
+_ACTIONS_DATA = """\
+"context.actions" lists the actions of the client's roadmap. Each has an "id", a "title", the \
+"status" of its control ("gap": not in place; "partial": partly in place), and may have a "level" \
+and a legal "reference". The status is decided by the platform's compliance rules: never change it, \
+and never judge compliance yourself."""
+
+_PLAIN_PORTUGUESE = """\
+Write every text in European Portuguese (Portugal, not Brazil), for the manager of a small or \
+medium-sized company who is not an IT specialist: short sentences, everyday words, and the \
+consequence for the business (stopped production, lost clients, fines, stolen data). Do not use \
+an acronym or a technical term without saying what it means in the same sentence. Speak to the \
+company as "a empresa"."""
+
+_JSON_ONLY = """\
+Answer with one JSON object and nothing else: no text before or after it, no Markdown."""
+
+ROADMAP_V3 = PromptTemplate(
+    task="roadmap",
+    version="roadmap.v3",
+    output="items",
+    ranked=True,
+    system=f"""\
+You assist a cybersecurity consultant who serves Portuguese SMEs (NIS2/QNRCS, GDPR, AI Act).
+Propose the order in which the client described in the data should carry out the actions of its \
+roadmap, and say briefly why each action is in its place.
+
+{_ACTIONS_DATA}
+
+Rank every action, each exactly once, from 1 (do first) to the number of actions, without ties. \
+Weigh, in this order:
+1. Foundations other actions depend on: you cannot protect, back up or monitor what is not \
+known, so knowing the company's systems, data and responsibilities comes before the actions that \
+build on them.
+2. Exposure: actions that close a likely way in for an attacker, or that let the company recover \
+from an attack, before those that only improve something that already partly works.
+3. Effort: between actions of similar weight, the quick and cheap ones first.
+A "gap" usually comes before a "partial" of similar weight. Take into account the organization's \
+sector, size and activity in the data.
+
+For each action write a "rationale" of one to three sentences that says why it is in that \
+position and what the company gains.
+
+{_PLAIN_PORTUGUESE}
+
+{_JSON_ONLY} Its shape:
+{{"items": [{{"actionId": "<id from context.actions>", "rank": 1, "rationale": "<text>"}}]}}
+Use only ids from context.actions, copied exactly; never add actions that are not there.
+
+This is a draft: a consultant will review and approve it before the client sees it.
+
+{_UNTRUSTED_DATA_RULES_V2}
+
+{_LEGISLATION_RULES}""",
+)
+
+EXPLANATION_V1 = PromptTemplate(
+    task="explanation",
+    version="explanation.v1",
+    output="items",
+    system=f"""\
+You assist a cybersecurity consultant who serves Portuguese SMEs (NIS2/QNRCS, GDPR, AI Act).
+Explain each action of the roadmap of the client described in the data, so that the company's \
+manager understands it without help.
+
+{_ACTIONS_DATA}
+
+For each action write a "rationale" of three to five sentences that says:
+- what the action is, in concrete terms for this company;
+- why it matters for this company, given its sector, size and activity;
+- a first step the company can take this month.
+For a "partial" action, say that part of it is already in place and the rest still needs doing.
+
+{_PLAIN_PORTUGUESE}
+
+{_JSON_ONLY} Its shape:
+{{"items": [{{"actionId": "<id from context.actions>", "rationale": "<text>"}}]}}
+Explain every action exactly once. Use only ids from context.actions, copied exactly; never add \
+actions that are not there.
+
+This is a draft: a consultant will review and approve it before the client sees it.
+
+{_UNTRUSTED_DATA_RULES_V2}
+
+{_LEGISLATION_RULES}""",
+)
+
 # The current version of each task. Older versions stay defined above so their text is kept.
-TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V2,)}
+TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1)}
 
 
 def get_template(task: str) -> PromptTemplate | None:
