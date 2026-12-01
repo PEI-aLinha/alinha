@@ -4,6 +4,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.api.assertTimeoutPreemptively
+import java.time.Duration
 import tools.jackson.databind.json.JsonMapper
 
 class RedactorTest {
@@ -73,6 +75,15 @@ class RedactorTest {
             "title" to "Decreto-Lei n.º 125/2025, anexos I e III, GR.CO-1",
         )
         assertThat(redactor.redact(context, PERSONAL_DATA)).isEqualTo(context)
+    }
+
+    @Test
+    fun `a 256 KiB document is redacted in linear time`() {
+        val document = "a".repeat(256 * 1024) + " ana@x.pt " + "b1 ".repeat(30_000)
+        val out = assertTimeoutPreemptively(Duration.ofSeconds(2)) {
+            redactor.redact(mapOf("body" to document), setOf("Ana Sofia Marques"))
+        }
+        assertThat(out["body"] as String).contains("<email>").doesNotContain("ana@x.pt")
     }
 
     @Test

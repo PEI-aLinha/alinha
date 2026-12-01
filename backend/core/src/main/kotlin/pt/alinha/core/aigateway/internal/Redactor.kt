@@ -93,7 +93,8 @@ class Redactor {
             "NO" to 15, "GR" to 27, "CZ" to 24, "RO" to 24, "HU" to 28, "BR" to 29,
         )
         val IBAN_CANDIDATE =Regex("\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]){11,30}")
-        val EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+        // Bounded (RFC 5321 limits): an unbounded run before "@" makes a long text without "@" take quadratic time.
+        val EMAIL = Regex("[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\\.[A-Za-z]{2,63}")
         // 9 digits, optionally in groups of 3; the first digit is one a NIF can start with.
         val NIF = Regex("(?<![\\d+])([1235689]\\d{2}) ?(\\d{3}) ?(\\d{3})(?!\\d)")
         val PHONE = Regex("(?:(?:\\+|\\b00)351 ?)?(?<!\\d)[29]\\d{2} ?\\d{3} ?\\d{3}(?!\\d)")
