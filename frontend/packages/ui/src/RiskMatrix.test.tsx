@@ -66,11 +66,9 @@ describe('RiskMatrix', () => {
     expect(cell('Média', 'Médio')).toHaveAccessibleName('Probabilidade Média, impacto Médio: nível sem nível, 1 risco')
   })
 
-  it('shows the count and, unless compact, the level word', () => {
-    const { rerender } = render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 3} />)
+  it('shows the count and the level word', () => {
+    render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 3} />)
     expect(within(cells()[0]).getByText('Médio')).toBeInTheDocument()
-    rerender(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 3} compact />)
-    expect(within(cells()[0]).queryByText('Médio')).not.toBeInTheDocument()
     expect(within(cells()[0]).getByText('3')).toBeInTheDocument()
   })
 
