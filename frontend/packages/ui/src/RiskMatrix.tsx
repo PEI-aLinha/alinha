@@ -41,15 +41,13 @@ interface RiskMatrixProps {
   selected?: MatrixCell | null
   /** Without it the cells are not clickable. Called with null when the selected cell is pressed again. */
   onSelect?: (cell: MatrixCell | null) => void
-  /** Smaller cells, without the level word (the aria-label still says it). */
-  compact?: boolean
 }
 
 /**
  * Likelihood × impact heat map, drawn from the scales and bands it receives: a 5×5 configuration needs no code
  * change. Likelihood in rows (highest at the top), impact in columns (lowest on the left).
  */
-export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelect, compact }: RiskMatrixProps) {
+export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelect }: RiskMatrixProps) {
   const rows = [...likelihood].reverse()
   return (
     <div className="flex gap-3">
@@ -78,7 +76,6 @@ export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelec
                       n={count(l.value, i.value)}
                       isSelected={selected?.likelihood === l.value && selected?.impact === i.value}
                       onSelect={onSelect}
-                      compact={compact}
                     />
                   </td>
                 ))}
@@ -106,10 +103,9 @@ interface MatrixButtonProps {
   n: number
   isSelected: boolean
   onSelect?: (cell: MatrixCell | null) => void
-  compact?: boolean
 }
 
-function MatrixButton({ likelihood, impact, level, n, isSelected, onSelect, compact }: MatrixButtonProps) {
+function MatrixButton({ likelihood, impact, level, n, isSelected, onSelect }: MatrixButtonProps) {
   const levelText = level ? LEVEL_LABEL[level] : 'sem nível'
   const label = `Probabilidade ${likelihood.label}, impacto ${impact.label}: nível ${levelText}, ${n} ${n === 1 ? 'risco' : 'riscos'}`
   return (
@@ -121,16 +117,15 @@ function MatrixButton({ likelihood, impact, level, n, isSelected, onSelect, comp
       data-level={level ?? 'none'}
       onClick={() => onSelect?.(isSelected ? null : { likelihood: likelihood.value, impact: impact.value })}
       className={cn(
-        'relative flex w-full flex-col items-center justify-center rounded-[10px] transition-[transform,box-shadow] duration-150',
-        compact ? 'h-14' : 'h-[72px]',
+        'relative flex h-[72px] w-full flex-col items-center justify-center rounded-[10px] transition-[transform,box-shadow] duration-150',
         level ? levelClass(level) : NEUTRAL_CELL,
         onSelect && 'hover:-translate-y-px hover:shadow-[0_4px_12px_rgb(var(--shadow-rgb)/0.1)]',
         isSelected && 'ring-2 ring-ink ring-offset-2 ring-offset-paper',
         n === 0 && 'opacity-55',
       )}
     >
-      <span className={cn('font-extrabold leading-none', compact ? 'text-[0.9375rem]' : 'text-[1.125rem]')}>{n}</span>
-      {!compact && level && <span className="mt-1 text-[0.6875rem] font-bold opacity-80">{LEVEL_LABEL[level]}</span>}
+      <span className="text-[1.125rem] font-extrabold leading-none">{n}</span>
+      {level && <span className="mt-1 text-[0.6875rem] font-bold opacity-80">{LEVEL_LABEL[level]}</span>}
     </button>
   )
 }
