@@ -10,6 +10,16 @@ import java.time.Instant
  * Single entry point to the AI Service (RNF11). Before leaving the core, the context is built for the current
  * tenant only and goes through Redaction (RNF13); the response is checked before it is trusted. Returns drafts —
  * never decisions.
+ *
+ * Use it in two steps:
+ * ```
+ * val draft = aiGateway.draft(AiRequest(AiTask.ROADMAP, catalogue, evaluation, clientData))   // no transaction
+ * transactions.executeWithoutResult {
+ *     val id = roadmaps.save(draft)                                                          // your write
+ *     aiGateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", id.toString())            // same transaction
+ * }
+ * ```
+ * Nothing AI-generated reaches the client before a consultant approves it (RNF12).
  */
 interface AiGateway {
     /**

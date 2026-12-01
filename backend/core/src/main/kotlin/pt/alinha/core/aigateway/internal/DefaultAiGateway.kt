@@ -1,6 +1,8 @@
 package pt.alinha.core.aigateway.internal
 
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiGateway
@@ -11,8 +13,9 @@ import tools.jackson.databind.json.JsonMapper
 
 /**
  * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
- * limits, the call, then the output checks. Client content is only ever sent under `context.untrusted`, and the task
- * (which picks the AI Service's prompt) comes from [AiTask], never from client text (prompt injection).
+ * limits, the call, then the output checks; and the draft's provenance in the Audit Trail (RNF14). Client content is
+ * only ever sent under `context.untrusted`, and the task (which picks the AI Service's prompt) comes from [AiTask],
+ * never from client text (prompt injection).
  */
 @Component
 class DefaultAiGateway(
@@ -32,21 +35,29 @@ class DefaultAiGateway(
         val context = contextBuilder.build(request)
         require((context["gaps"] as List<*>).isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
 
-        val redacted = redactor.redact(context, request.personalData)
-        require(depth(redacted) <= MAX_CONTEXT_DEPTH) { "context is nested more than $MAX_CONTEXT_DEPTH levels" }
-        val body = mapOf("task" to request.task.wireName, "context" to redacted)
-        val size = json.writeValueAsBytes(body).size
-        require(size <= MAX_BODY_BYTES) { "AI request is $size bytes, over the AI Service's limit of $MAX_BODY_BYTES" }
+        // Limits first, on the raw context: redacting text that will be refused anyway is wasted work.
+        requireWithinLimits(mapOf("task" to request.task.wireName, "context" to context))
+        val body = mapOf("task" to request.task.wireName, "context" to redactor.redact(context, request.personalData))
+        requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
 
         return checks.check(client.createDraft(body))
     }
 
+    private fun requireWithinLimits(body: Map<String, Any?>) {
+        require(depth(body["context"]) <= MAX_CONTEXT_DEPTH) { "context is nested more than $MAX_CONTEXT_DEPTH levels" }
+        val size = json.writeValueAsBytes(body).size
+        require(size <= MAX_BODY_BYTES) { "AI request is $size bytes, over the AI Service's limit of $MAX_BODY_BYTES" }
+    }
+
+    /** MANDATORY: the entry commits or rolls back with the write that stores the draft (RNF04). Never the text. */
+    @Transactional(propagation = Propagation.MANDATORY)
     override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
-        TODO("Task 6")
+        audit.record(DRAFT_CREATED, entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
     }
 
     companion object {
+        const val DRAFT_CREATED = "ai.draft.created"
         /** contracts/ai/ai-service.v1.yaml: `context` nests at most 20 objects/arrays (the AI Service answers 422). */
         const val MAX_CONTEXT_DEPTH = 20
         /** The AI Service's MAX_REQUEST_BYTES default, 256 KiB (it answers 413). */
