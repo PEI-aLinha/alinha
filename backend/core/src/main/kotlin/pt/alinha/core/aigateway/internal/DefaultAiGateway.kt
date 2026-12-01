@@ -1,0 +1,72 @@
+package pt.alinha.core.aigateway.internal
+
+import org.springframework.stereotype.Component
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import pt.alinha.core.aigateway.AiDraft
+import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiRequest
+import pt.alinha.core.aigateway.AiTask
+import pt.alinha.core.audit.AuditTrail
+import tools.jackson.databind.json.JsonMapper
+
+/**
+ * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
+ * limits, the call, then the output checks. Client content is only ever sent under `context.untrusted`, and the task
+ * (which picks the AI Service's prompt) comes from [AiTask], never from client text (prompt injection).
+ */
+@Component
+class DefaultAiGateway(
+    private val contextBuilder: AiContextBuilder,
+    private val redactor: Redactor,
+    private val validator: AiContractValidator,
+    private val client: AiServiceClient,
+    private val checks: AiOutputChecks,
+    private val audit: AuditTrail,
+) : AiGateway {
+    private val json = JsonMapper.builder().build()
+
+    override fun draft(request: AiRequest): AiDraft {
+        check(!TransactionSynchronizationManager.isActualTransactionActive()) {
+            "call AiGateway.draft() outside a transaction: it holds the database connection while the LLM runs"
+        }
+        val context = contextBuilder.build(request)
+        require((context["gaps"] as List<*>).isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
+
+        val redacted = redactor.redact(context, request.personalData)
+        require(depth(redacted) <= MAX_CONTEXT_DEPTH) { "context is nested more than $MAX_CONTEXT_DEPTH levels" }
+        val body = mapOf("task" to request.task.wireName, "context" to redacted)
+        val size = json.writeValueAsBytes(body).size
+        require(size <= MAX_BODY_BYTES) { "AI request is $size bytes, over the AI Service's limit of $MAX_BODY_BYTES" }
+        validator.validate("DraftRequest", body)
+
+        return checks.check(client.createDraft(body))
+    }
+
+    override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
+        TODO("Task 6")
+    }
+
+    companion object {
+        /** contracts/ai/ai-service.v1.yaml: `context` nests at most 20 objects/arrays (the AI Service answers 422). */
+        const val MAX_CONTEXT_DEPTH = 20
+        /** The AI Service's MAX_REQUEST_BYTES default, 256 KiB (it answers 413). */
+        const val MAX_BODY_BYTES = 256 * 1024
+    }
+}
+
+/** Nesting depth of maps and lists, counted like the AI Service's `_depth`: the context itself is level 1. */
+internal fun depth(value: Any?): Int {
+    var deepest = 0
+    val stack = ArrayDeque(listOf(value to 1))
+    while (stack.isNotEmpty()) {
+        val (current, level) = stack.removeLast()
+        val children = when (current) {
+            is Map<*, *> -> current.values
+            is List<*> -> current
+            else -> continue
+        }
+        deepest = maxOf(deepest, level)
+        children.forEach { stack.addLast(it to level + 1) }
+    }
+    return deepest
+}

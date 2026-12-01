@@ -113,7 +113,7 @@ class AiContextBuilderTest {
 }
 
 /** Always the same tenant; runAs is not used by the builder. */
-private class FixedTenant(private val tenant: TenantId) : TenantContext {
+internal class FixedTenant(private val tenant: TenantId) : TenantContext {
     override fun current() = tenant
     override fun <T> runAs(tenantId: TenantId, block: () -> T): T = error("not used")
     override fun <T> runAs(event: DomainEvent, block: () -> T): T = error("not used")
