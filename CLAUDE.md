@@ -172,7 +172,9 @@ Avoid this unless the task needs it. Before starting, say so explicitly and list
 ## Don't
 
 - Don't edit `frontend/shell/src/plugins.generated.ts`. It is generated.
-- Don't add dependencies between plugins, or from the core to a plugin.
+- Don't add dependencies from the core to a plugin. A plugin may depend on another plugin (Gradle
+  `implementation(project(":<id>"))`) only to use its `.api` or `.events`, never in a cycle; `ModularityTest` holds it
+  there. Prefer a core interface when both plugins would need each other (e.g. `core.compliance.RoadmapActions`).
 - Don't commit secrets or `.env*` files (`.env.example` is allowed). Dev credentials live only in
   `deploy/docker-compose.dev.yml` and `deploy/openbao/init.sh`. Runtime secrets come from OpenBao
   (`secret/alinha/app`); per-tenant provider credentials go through `TenantSecretStore`
