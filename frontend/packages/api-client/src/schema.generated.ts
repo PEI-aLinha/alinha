@@ -789,7 +789,9 @@ export interface paths {
          * @description Adds an action the catalogue did not plan, for example from the risk register ("Propor nova ação"). It goes
          *     last, with low priority, no deadline and no legal basis yet; it moves up when linked to a high risk.
          *     `title` of 5 to 1000 characters, otherwise `422` (`errors` field `title`). No roadmap yet: `409`
-         *     (`code` = `ROADMAP_NOT_FOUND`). Audited (`roadmap.action.propose`, ids only). Permission `roadmap:edit`
+         *     (`code` = `ROADMAP_NOT_FOUND`), not `404`: the path exists, but the organization is not in a state that
+         *     allows the write until an assessment is submitted. Clients branch on `code`, which is the same as on `GET`.
+         *     Audited (`roadmap.action.propose`, ids only). Permission `roadmap:edit`
          *     (consultant).
          */
         post: operations["proposeRoadmapAction"];
