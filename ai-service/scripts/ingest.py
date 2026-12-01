@@ -4,13 +4,16 @@ Run from ai-service/ after changing a file in knowledge/sources/ or a catalogue:
 
     uv run python scripts/ingest.py
 
-It writes knowledge/index/ (chunks.jsonl, embeddings.npy, manifest.json), which is committed. The manifest keeps a
+It writes knowledge/index/ (chunks.jsonl, embeddings.npy, manifest.json, references.json), which is committed.
+references.json lists every reference once, sorted: the core's AI Gateway ships it and refuses a draft citing any other. The manifest keeps a
 hash of the sources, and tests/test_ingest.py fails while the index is older than them.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
+from collections.abc import Iterable
 from pathlib import Path
 
 from ai_service.knowledge.chunking import Chunk, ChunkLimit, chunk_catalogue, chunk_markdown
@@ -26,6 +29,7 @@ FRAMEWORKS_DIR = REPO / "frameworks"
 # two versions of a framework never collide.
 CATALOGUES = ["nis2-qnrcs/v1"]
 CATALOGUE_FILE = "catalogue.yaml"
+REFERENCES_FILE = "references.json"
 
 
 def catalogue_paths(frameworks_dir: Path, catalogues: list[str]) -> list[Path]:
@@ -59,6 +63,12 @@ def collect_chunks(sources_dir: Path, frameworks_dir: Path, catalogues: list[str
     return chunks
 
 
+def write_references(references: Iterable[str], index_dir: Path) -> None:
+    """Every reference once, sorted: the only sources the core's AI Gateway accepts in a draft."""
+    text = json.dumps(sorted(set(references)), ensure_ascii=False, indent=2) + "\n"
+    (index_dir / REFERENCES_FILE).write_text(text, encoding="utf-8")
+
+
 def model_limit(embedder: Embedder) -> ChunkLimit:
     """Chunks measured in the model's own tokens, so none is longer than what the model reads."""
     return ChunkLimit(max_len=embedder.max_tokens, length=embedder.count_tokens)
@@ -75,6 +85,7 @@ def main(
     paths = source_files(sources_dir, frameworks_dir, catalogues)
     chunks = collect_chunks(sources_dir, frameworks_dir, catalogues, model_limit(embedder))
     KnowledgeBase.build(chunks, embedder).save(index_dir, sources_sha256(paths))
+    write_references((c.reference for c in chunks), index_dir)
     print(f"{len(chunks)} chunks from {len(paths)} files -> {index_dir}")
 
 

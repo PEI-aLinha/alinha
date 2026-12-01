@@ -50,6 +50,12 @@ tasks.processResources {
         include("*.yaml")
         into("contracts/ai")
     }
+    // The legislation references of the AI Service's knowledge index (written by ai-service/scripts/ingest.py): the
+    // AI Gateway refuses a draft whose sources are not in this list.
+    from(rootProject.file("ai-service/knowledge/index/references.json")) {
+        into("ai")
+        rename { "known-sources.json" }
+    }
 }
 
 // OpenBaoTenantSecretStoreTest runs with the real app policy from deploy/openbao.
