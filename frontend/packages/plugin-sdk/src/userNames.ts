@@ -60,7 +60,7 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
  */
 export function useUserNames(subjects: readonly (string | null | undefined)[]): UseUserNames {
   const { api } = useHost()
-  const key = [...new Set(subjects.filter((s): s is string => !!s && s !== SYSTEM_SUBJECT))].sort().join('\n')
+  const key = [...new Set(subjects.filter((s): s is string => !!s && s !== SYSTEM_SUBJECT))].sort((a, b) => a.localeCompare(b)).join('\n')
   const people = useMemo(() => (key ? key.split('\n') : []), [key])
 
   const query = useQuery<Record<string, UserName>, Error>({
