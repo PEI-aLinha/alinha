@@ -69,7 +69,7 @@ export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelec
                 <th scope="row" className="w-16 pr-1 text-right text-[0.75rem] font-semibold text-ink-soft">{l.label}</th>
                 {impact.map((i) => (
                   <td key={i.value} className="p-0">
-                    <MatrixButton
+                    <MatrixCellView
                       likelihood={l}
                       impact={i}
                       level={levelForScore(l.value * i.value, bands)}
@@ -96,7 +96,7 @@ export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelec
   )
 }
 
-interface MatrixButtonProps {
+interface MatrixCellProps {
   likelihood: ScaleStep
   impact: ScaleStep
   level: Level | null
@@ -105,27 +105,43 @@ interface MatrixButtonProps {
   onSelect?: (cell: MatrixCell | null) => void
 }
 
-function MatrixButton({ likelihood, impact, level, n, isSelected, onSelect }: MatrixButtonProps) {
+function MatrixCellView({ likelihood, impact, level, n, isSelected, onSelect }: MatrixCellProps) {
   const levelText = level ? LEVEL_LABEL[level] : 'sem nível'
   const label = `Probabilidade ${likelihood.label}, impacto ${impact.label}: nível ${levelText}, ${n} ${n === 1 ? 'risco' : 'riscos'}`
+  const className = cn(
+    'relative flex h-[72px] w-full flex-col items-center justify-center rounded-[10px]',
+    level ? levelClass(level) : NEUTRAL_CELL,
+    n === 0 && 'opacity-55',
+  )
+  const content = (
+    <>
+      <span className="text-[1.125rem] font-extrabold leading-none">{n}</span>
+      {level && <span className="mt-1 text-[0.6875rem] font-bold opacity-80">{LEVEL_LABEL[level]}</span>}
+    </>
+  )
+  // A read-only cell is not a disabled button: its count and level are the content, so a screen reader must read them.
+  if (!onSelect) {
+    return (
+      <div data-level={level ?? 'none'} className={className}>
+        <span className="sr-only">{label}</span>
+        <span aria-hidden className="flex flex-col items-center">{content}</span>
+      </div>
+    )
+  }
   return (
     <button
       type="button"
-      disabled={!onSelect}
-      aria-pressed={onSelect ? isSelected : undefined}
+      aria-pressed={isSelected}
       aria-label={label}
       data-level={level ?? 'none'}
-      onClick={() => onSelect?.(isSelected ? null : { likelihood: likelihood.value, impact: impact.value })}
+      onClick={() => onSelect(isSelected ? null : { likelihood: likelihood.value, impact: impact.value })}
       className={cn(
-        'relative flex h-[72px] w-full flex-col items-center justify-center rounded-[10px] transition-[transform,box-shadow] duration-150',
-        level ? levelClass(level) : NEUTRAL_CELL,
-        onSelect && 'hover:-translate-y-px hover:shadow-[0_4px_12px_rgb(var(--shadow-rgb)/0.1)]',
+        className,
+        'transition-[transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-[0_4px_12px_rgb(var(--shadow-rgb)/0.1)]',
         isSelected && 'ring-2 ring-ink ring-offset-2 ring-offset-paper',
-        n === 0 && 'opacity-55',
       )}
     >
-      <span className="text-[1.125rem] font-extrabold leading-none">{n}</span>
-      {level && <span className="mt-1 text-[0.6875rem] font-bold opacity-80">{LEVEL_LABEL[level]}</span>}
+      {content}
     </button>
   )
 }

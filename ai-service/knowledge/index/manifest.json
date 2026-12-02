@@ -1,0 +1,8 @@
+{
+  "model": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2@e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+  "dim": 384,
+  "count": 1271,
+  "sources_sha256": "292a72eec9801acfbf0506b394140184d39cb2ed29e6871049d2bba8f6c21fe1",
+  "max_tokens": 128,
+  "max_chunk_tokens": 128
+}

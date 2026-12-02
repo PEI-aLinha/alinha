@@ -9,6 +9,8 @@ from pydantic import SecretStr
 from ai_service.config import get_settings
 from ai_service.drafts import router as drafts_router
 from ai_service.errors import register_error_handlers
+from ai_service.knowledge.embedder import SentenceTransformerEmbedder
+from ai_service.knowledge.index import KnowledgeBase
 from ai_service.limits import BodySizeLimit
 from ai_service.providers import build_provider
 from ai_service.providers.base import LlmProvider
@@ -19,18 +21,25 @@ def create_app(
     provider: LlmProvider | None = None,
     service_token: SecretStr | None = None,
     max_request_bytes: int | None = None,
+    knowledge: KnowledgeBase | None = None,
 ) -> FastAPI:
     """Builds the app. Tests pass these in; in production they come from Settings/OpenBao.
 
     Both are loaded at startup, so a bad config or an unreachable OpenBao
     stops the process from starting instead of failing on the first request.
-    The token is read first so a failure there never leaves an unclosed provider.
+    The token and the knowledge index are loaded before the provider, so a failure there never
+    leaves an unclosed provider. A missing or stale index stops the start (KnowledgeIndexError).
     """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         app.state.service_token = service_token or read_service_token(get_settings())
         app.state.max_request_bytes = max_request_bytes or get_settings().max_request_bytes
+        app.state.knowledge = (
+            knowledge
+            if knowledge is not None
+            else KnowledgeBase.load(get_settings().knowledge_dir, SentenceTransformerEmbedder())
+        )
         app.state.provider = provider or build_provider(get_settings())
         try:
             yield
