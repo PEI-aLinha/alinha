@@ -40,6 +40,29 @@ class AiOutputChecksTest {
         assertThat(draft.generatedAt).isEqualTo(Instant.parse("2026-12-01T10:00:00Z"))
         assertThat(draft.aiGenerated).isTrue()
         assertThat(draft.requiresHumanReview).isTrue()
+        assertThat(draft.notAnswered).isFalse()
+    }
+
+    @Test
+    fun `a not answered draft with no sources passes and keeps its own text`() {
+        val text = "Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor."
+
+        val draft = checks.check(body(text = text, sources = emptyList()) + ("notAnswered" to true))
+
+        assertThat(draft.notAnswered).isTrue()
+        assertThat(draft.text).isEqualTo(text)
+        assertThat(draft.sources).isEmpty()
+    }
+
+    @Test
+    fun `a not answered draft with sources is INVALID_FORMAT`() {
+        assertThat(rejection(body() + ("notAnswered" to true)).reason).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+    }
+
+    @Test
+    fun `a not answered draft with a blank text is INVALID_FORMAT`() {
+        assertThat(rejection(body(text = " ", sources = emptyList()) + ("notAnswered" to true)).reason)
+            .isEqualTo(AiDraftRejection.INVALID_FORMAT)
     }
 
     @Test

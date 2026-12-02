@@ -30,6 +30,15 @@ interface AiGateway {
     fun draft(request: AiRequest): AiDraft
 
     /**
+     * Answers a free-form legal question from the platform's reference legislation (FR21). Same rules as [draft]: no
+     * transaction, redacted before it leaves the core, the answer checked before it is trusted.
+     * @throws UnknownControlException when the page context names a framework or control the catalogues do not have.
+     * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     */
+    fun ask(request: AiQuestionRequest): AiDraft
+
+    /**
      * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
      * next to the write that stores the draft, so both commit or roll back together (RNF04).
      */
@@ -39,6 +48,7 @@ interface AiGateway {
 /** What to draft. Selects the AI Service's prompt: never taken from text the client wrote. */
 enum class AiTask(val wireName: String) {
     ROADMAP("roadmap"),
+    QUESTION("question"),
 }
 
 data class AiRequest(
@@ -70,6 +80,18 @@ enum class ClientDataKind(val key: String) {
 }
 
 /**
+ * A free-form question about one page (FR21). [framework] and [controlId] are typed fields the page sends, never
+ * parsed from the question: they select the catalogue entries the AI Service gets as context.
+ */
+data class AiQuestionRequest(
+    val question: String,
+    val framework: String? = null,
+    val controlId: String? = null,
+    /** Names and other identifiers the plugin knows belong to people (e.g. in the question): redacted. */
+    val personalData: Set<String> = emptySet(),
+)
+
+/**
  * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
  * Nothing client-facing is published without a consultant's approval (RNF12);
  * in the MVP that approval is the roadmap validation (RoadmapValidated).
@@ -82,6 +104,8 @@ data class AiDraft(
     val generatedAt: Instant,
     val aiGenerated: Boolean = true,          // mandatory labelling (AI Act)
     val requiresHumanReview: Boolean = true,
+    /** A question the reference legislation did not cover: [text] is the platform's own answer and [sources] is empty. */
+    val notAnswered: Boolean = false,
 ) {
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
@@ -90,6 +114,13 @@ enum class AiDraftRejection { INVALID_FORMAT, NOT_LABELLED, NO_SOURCES, UNKNOWN_
 
 /** The AI Service's answer failed a check. The message never contains the draft. */
 class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
+
+/**
+ * The question's page context names a framework or control the catalogues do not have: the question would leave the
+ * core with an empty page instead of the control's text, so it is refused (FR21).
+ */
+class UnknownControlException(val framework: String?, val controlId: String?) :
+    RuntimeException("unknown control (framework=$framework, controlId=$controlId)")
 
 /** The AI Service could not be reached or answered with an error. The message never contains the response body. */
 class AiServiceUnavailableException(val status: Int?, val code: String?) :

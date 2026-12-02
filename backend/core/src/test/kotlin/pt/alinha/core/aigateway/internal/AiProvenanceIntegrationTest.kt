@@ -22,6 +22,7 @@ import pt.alinha.core.audit.internal.AuditActor
 import pt.alinha.core.audit.internal.AuditDatabase
 import pt.alinha.core.audit.internal.AuditEventEntity
 import pt.alinha.core.audit.internal.JpaAuditTrail
+import pt.alinha.core.compliance.CatalogueRegistry
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.core.tenant.internal.HibernateTenantResolver
 import pt.alinha.core.tenant.internal.JwtTenantContext
@@ -41,6 +42,8 @@ import java.util.UUID
     JpaAuditTrail::class,
     AiGatewayConfig::class,
     AiContextBuilder::class,
+    QuestionContextBuilder::class,
+    CatalogueRegistry::class,
     Redactor::class,
     AiContractValidator::class,
     AiOutputChecks::class,
@@ -50,7 +53,11 @@ import java.util.UUID
 class AiProvenanceTestApplication
 
 // No mock web environment: it binds a fake request to the test thread, and runAs refuses to run inside one.
-@SpringBootTest(classes = [AiProvenanceTestApplication::class], webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(
+    classes = [AiProvenanceTestApplication::class],
+    webEnvironment = SpringBootTest.WebEnvironment.NONE,
+    properties = ["alinha.frameworks.dir=../../frameworks"],
+)
 class AiProvenanceIntegrationTest {
     companion object {
         @DynamicPropertySource

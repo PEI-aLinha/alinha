@@ -1,0 +1,42 @@
+package pt.alinha.core.aigateway.internal
+
+import org.springframework.stereotype.Component
+import pt.alinha.core.aigateway.AiQuestionRequest
+import pt.alinha.core.aigateway.UnknownControlException
+import pt.alinha.core.compliance.Catalogue
+import pt.alinha.core.compliance.CatalogueRegistry
+
+/**
+ * Builds the context of a free-form question (FR21): `question` and the `page` it was asked from.
+ *
+ * The AI Service drops ids from its retrieval query, so an id alone would ground a question about a control on the
+ * user's words only. The control's title and the text of its requirements are resolved here, from the catalogue the
+ * page named. Framework and control id are typed request fields: nothing in the question's text selects them.
+ */
+@Component
+class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
+
+    fun build(request: AiQuestionRequest): Map<String, Any?> {
+        val catalogue = request.framework?.let { framework ->
+            catalogues.latest(framework) ?: throw UnknownControlException(framework, request.controlId)
+        }
+        val control = request.controlId?.let { id ->
+            catalogue?.control(id) ?: throw UnknownControlException(request.framework, id)
+        }
+
+        return mapOf(
+            "question" to request.question,
+            "page" to buildMap<String, Any?> {
+                request.framework?.let { put("framework", it) }
+                control?.let {
+                    put("controlId", it.id)
+                    put("controlTitle", it.title)
+                }
+                // The law's own words for the control, so the search finds the article and not just the question.
+                put("requirements", catalogue?.requirements.orEmpty().filter { it.controls.contains(control?.id) }.map { it.text })
+            },
+        )
+    }
+
+    private fun Catalogue.control(id: String) = controls.firstOrNull { it.id == id }
+}

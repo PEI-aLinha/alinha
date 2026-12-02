@@ -4,6 +4,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionOperations
+import org.springframework.context.ApplicationEventPublisher
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiRequest
@@ -17,6 +19,7 @@ import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.Catalogue
+import pt.alinha.core.compliance.CatalogueRegistry
 import pt.alinha.core.compliance.ComplianceLevel.BASIC
 import pt.alinha.core.compliance.Control
 import pt.alinha.core.compliance.ControlEvaluation
@@ -36,6 +39,10 @@ class DefaultAiGatewayTest {
     private val stub = StubAiService()
     private val gateway = DefaultAiGateway(
         AiContextBuilder(FixedTenant(tenantA)),
+        QuestionContextBuilder(
+            CatalogueRegistry("../../frameworks", ApplicationEventPublisher {}, TransactionOperations.withoutTransaction())
+                .apply { onStartup() },
+        ),
         Redactor(),
         AiContractValidator(json),
         stub,
