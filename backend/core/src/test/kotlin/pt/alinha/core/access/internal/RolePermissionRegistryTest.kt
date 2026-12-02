@@ -2,7 +2,11 @@ package pt.alinha.core.access.internal
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.security.authentication.TestingAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
 import pt.alinha.core.registry.PluginRegistry
 import pt.alinha.pluginapi.AlinhaPlugin
 import pt.alinha.pluginapi.PluginKind
@@ -81,4 +85,30 @@ class RolePermissionRegistryTest {
             .hasMessageContaining("a:edit")
     }
 
+    @AfterEach
+    fun clearCaller() = SecurityContextHolder.clearContext()
+
+    private fun callerWithRole(role: String) {
+        SecurityContextHolder.getContext().authentication = TestingAuthenticationToken("user", "", "ROLE_$role")
+    }
+
+    @Test
+    fun `checks a permission of the current caller`() {
+        val registry = registry(plugin("a", setOf("a:read", "a:edit"), mapOf("analyst" to setOf("a:read"), "consultant" to setOf("a:edit"))))
+        callerWithRole("analyst")
+
+        assertThat(registry.has("a", "read")).isTrue()
+        assertThat(registry.has("a", "edit")).isFalse()
+    }
+
+    @Test
+    fun `require refuses a caller without the permission`() {
+        val registry = registry(plugin("a", setOf("a:read", "a:edit"), mapOf("analyst" to setOf("a:read"), "consultant" to setOf("a:edit"))))
+        callerWithRole("analyst")
+
+        registry.require("a", "read")
+        assertThatThrownBy { registry.require("a", "edit") }
+            .isInstanceOf(AccessDeniedException::class.java)
+            .hasMessageContaining("a:edit")
+    }
 }
