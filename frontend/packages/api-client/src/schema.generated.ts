@@ -2291,6 +2291,14 @@ export interface components {
              *     action moves up the roadmap when the risk is high.
              */
             actionIds?: string[];
+            /**
+             * @description Titles of new actions to add at the end of the organization's current roadmap and link to this risk, in
+             *     the same transaction as the risk: they exist only if the risk is saved. They count as links for the
+             *     `mitigate` rule and towards the 20-link limit (`422` field `actionIds`). Blank and repeated titles are
+             *     dropped. Each needs 5 to 1000 characters; without a roadmap yet, `422` field `proposedActions`. Missing
+             *     is the same as empty. The new ids come back in `Risk.actionIds`.
+             */
+            proposedActions?: string[];
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
