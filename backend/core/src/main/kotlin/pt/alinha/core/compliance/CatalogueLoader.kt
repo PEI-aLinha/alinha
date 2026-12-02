@@ -150,8 +150,10 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
      * catalogues published before ADR 0007 (they are immutable and listed in RELEASES); every other one must say
      * which scale it uses, or a SOC-CMM-shaped typo would be evaluated against basic/substantial/high.
      */
-    private fun checkDeclaredLevels(catalogue: Catalogue, declared: Map<String, Any?>): List<String> =
-        if (!declared.containsKey("levels") && released != null && "${catalogue.framework}/v${catalogue.version}" !in released!!) {
+    private fun checkDeclaredLevels(catalogue: Catalogue, declared: Map<String, Any?>): List<String> {
+        val released = this.released ?: return emptyList()
+        val id = "${catalogue.framework}/v${catalogue.version}"
+        return if (!declared.containsKey("levels") && id !in released) {
             listOf(
                 "has no 'levels': only a released v1 catalogue may omit the level scale (ADR 0007); " +
                     "declare levels: [{id, label}, ...]",
@@ -159,6 +161,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         } else {
             emptyList()
         }
+    }
 
     private fun checkLevels(catalogue: Catalogue): List<String> {
         val problems = mutableListOf<String>()
