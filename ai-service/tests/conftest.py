@@ -1,6 +1,9 @@
 import pytest
+from fakes import TEST_LEGISLATION, HashingEmbedder
 
 from ai_service import config
+from ai_service import main as main_module
+from ai_service.knowledge.index import KnowledgeBase
 
 # Hosts used by the tests' fake endpoints; never real providers.
 TEST_HOSTS = {"llm.example.eu", "llm.example"}
@@ -17,3 +20,17 @@ def _test_config(monkeypatch):
     config.get_settings.cache_clear()
     yield
     config.get_settings.cache_clear()
+
+
+@pytest.fixture(scope="session")
+def test_index_dir(tmp_path_factory):
+    directory = tmp_path_factory.mktemp("knowledge-index")
+    KnowledgeBase.build(TEST_LEGISLATION, HashingEmbedder()).save(directory, sources_sha256="test")
+    return directory
+
+
+@pytest.fixture(autouse=True)
+def _test_knowledge(monkeypatch, test_index_dir):
+    # Apps built without `knowledge=` load this small index with the fake embedder: never the real model.
+    monkeypatch.setenv("KNOWLEDGE_DIR", str(test_index_dir))
+    monkeypatch.setattr(main_module, "SentenceTransformerEmbedder", HashingEmbedder)
