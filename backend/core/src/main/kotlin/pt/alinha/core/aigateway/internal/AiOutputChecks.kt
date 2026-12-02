@@ -44,6 +44,20 @@ class AiOutputChecks(
 
         val text = body["text"] as String
         val sources = (body["sources"] as List<*>).map { it as String }
+        // A "not sure" answer that still cites something is a guess dressed as an answer: the AI Service sends the
+        // platform's own text and no sources, or it is refused.
+        if (body["notAnswered"] == true) {
+            if (sources.isNotEmpty() || text.isBlank()) reject(AiDraftRejection.INVALID_FORMAT)
+            return AiDraft(
+                text = text,
+                model = body["model"] as String,
+                promptVersion = body["promptVersion"] as String,
+                sources = sources,
+                generatedAt = Instant.parse(body["generatedAt"] as String),
+                notAnswered = true,
+            )
+        }
+
         if (sources.isEmpty() && actionIds == null) reject(AiDraftRejection.NO_SOURCES)
         if (!sources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)

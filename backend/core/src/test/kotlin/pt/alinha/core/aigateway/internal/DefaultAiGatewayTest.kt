@@ -7,6 +7,8 @@ import pt.alinha.core.aigateway.AiServiceUnavailableException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionOperations
+import org.springframework.context.ApplicationEventPublisher
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiRequest
@@ -20,6 +22,11 @@ import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.Catalogue
+<<<<<<< HEAD
+=======
+import pt.alinha.core.compliance.CatalogueRegistry
+import pt.alinha.core.compliance.ComplianceLevel.BASIC
+>>>>>>> f117ddc3 (core: question-shaped AI request and not-answered output check (FR21))
 import pt.alinha.core.compliance.Control
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.compliance.ControlStatus.COMPLIANT
@@ -43,8 +50,16 @@ class DefaultAiGatewayTest {
         override fun <T> runAs(event: DomainEvent, block: () -> T): T = error("not used")
     }
     private val gateway = DefaultAiGateway(
+<<<<<<< HEAD
         tenants,
         AiContextBuilder(tenants),
+=======
+        AiContextBuilder(FixedTenant(tenantA)),
+        QuestionContextBuilder(
+            CatalogueRegistry("../../frameworks", ApplicationEventPublisher {}, TransactionOperations.withoutTransaction())
+                .apply { onStartup() },
+        ),
+>>>>>>> f117ddc3 (core: question-shaped AI request and not-answered output check (FR21))
         Redactor(),
         AiContractValidator(json),
         stub,
