@@ -19,8 +19,6 @@ export type AssistantAnswer = {
 }
 
 export type LegalAssistantProps = {
-  /** The page the question is about. The host page sends it with the question in its own `onAsk` closure. */
-  context?: { framework?: string; controlId?: string }
   /** Asks the backend. The host page wires it to `POST /api/ai/assistant/ask`, with the tenant from its session. */
   onAsk: (question: string) => Promise<AssistantAnswer>
 }
