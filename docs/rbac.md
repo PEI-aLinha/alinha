@@ -154,3 +154,8 @@ Add a row with each new endpoint.
 | `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
+
+`POST`/`PUT /api/risk-assets/risks` with a non-empty `proposedActions` also adds actions to the roadmap (audited as
+`roadmap.action.propose`) while checking only `risk:edit`. That is safe only while every role with `risk:edit` also has
+`roadmap:edit` (today: consultant only). Before giving `risk:edit` to a role without `roadmap:edit`, make the risk
+endpoints also require `roadmap:edit` when `proposedActions` is not empty.
