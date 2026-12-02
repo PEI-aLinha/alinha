@@ -1981,8 +1981,8 @@ export interface components {
             answer: components["schemas"]["AnswerValue"] | null;
             /** Format: date-time */
             answeredAt: string | null;
-            /** @description Version of `answer`, to send back when saving it; 0 while unanswered. */
-            version: number;
+            /** @description Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered. */
+            version?: number;
         };
         SaveAnswerRequest: {
             answer: components["schemas"]["AnswerValue"];
@@ -2001,7 +2001,7 @@ export interface components {
              */
             answeredAt: string;
             /** @description Version of the saved answer; unchanged when the same value is sent again. */
-            version: number;
+            version?: number;
             progress: components["schemas"]["Progress"];
         };
         AssessmentPage: components["schemas"]["PageMeta"] & {

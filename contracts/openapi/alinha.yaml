@@ -3176,7 +3176,7 @@ components:
 
     QuestionnaireQuestion:
       type: object
-      required: [id, text, explanation, example, options, answer, answeredAt, version]
+      required: [id, text, explanation, example, options, answer, answeredAt]
       properties:
         id:
           type: string
@@ -3202,7 +3202,7 @@ components:
         version:
           type: integer
           minimum: 0
-          description: Version of `answer`, to send back when saving it; 0 while unanswered.
+          description: Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered.
 
     SaveAnswerRequest:
       type: object
@@ -3219,7 +3219,7 @@ components:
 
     SavedAnswer:
       type: object
-      required: [questionId, answer, answeredAt, version, progress]
+      required: [questionId, answer, answeredAt, progress]
       properties:
         questionId:
           type: string
