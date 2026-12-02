@@ -12,7 +12,7 @@ COPY workers/job_consumer /app/worker
 # Dependencies only from wheels, so no third-party setup script runs at build time, and only the versions locked in
 # uv.lock (requirements.txt, hashed): the image runs what the tests ran (#224).
 RUN pip install --no-cache-dir --only-binary :all: --require-hashes -r /app/worker/requirements.txt \
-    && pip install --no-cache-dir --no-deps /app/worker \
+    && pip install --no-cache-dir --only-binary :all: --no-deps /app/worker \
     && useradd --create-home worker
 
 # Provider collectors (plugins/provider/<id>/worker, git submodules), registered through the `alinha.collectors`
