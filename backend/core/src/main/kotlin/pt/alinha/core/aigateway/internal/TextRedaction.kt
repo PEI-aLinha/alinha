@@ -98,7 +98,8 @@ internal object TextRedaction {
         Regex("-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
         Regex("\\beyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+"),
         Regex("(?i)\\bbearer\\s+[\\w.~+/=-]+"),
-        Regex("(?i)\\bbasic\\s+[A-Za-z0-9+/]{8,}={0,2}"),
+        // Only what looks like Base64 (a digit, +, /, = or a capital after a small letter): "basic security" stays.
+        Regex("(?i:\\bbasic)\\s+(?=[A-Za-z0-9+/]{0,256}?(?:[0-9+/=]|[a-z][A-Z]))[A-Za-z0-9+/]{8,}={0,2}"),
         Regex("\\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}"),
         Regex("\\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}"),
         Regex("\\bgh[pousr]_[A-Za-z0-9]{36,}"),

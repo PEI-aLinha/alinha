@@ -69,6 +69,12 @@ class RedactorLeakTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = ["apply basic security controls", "Basic configuration and basic information", "BASIC HYGIENE"])
+    fun `the word basic in prose is not taken for a Basic credential`(text: String) {
+        assertThat(redactor.redact(mapOf("note" to text), emptySet())).isEqualTo(mapOf("note" to text))
+    }
+
+    @ParameterizedTest
     @ValueSource(
         strings = [
             "frameworkName", "controlName", "assetName", "fileName", "hostName", "domain_name", "nomeDoAtivo",
