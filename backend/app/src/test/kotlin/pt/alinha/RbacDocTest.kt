@@ -1,0 +1,139 @@
+package pt.alinha
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider
+import org.springframework.core.annotation.AnnotatedElementUtils
+import org.springframework.core.type.filter.AnnotationTypeFilter
+import org.springframework.core.type.filter.AssignableTypeFilter
+import org.springframework.stereotype.Component
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+import pt.alinha.core.access.RequiresPermission
+import pt.alinha.core.access.internal.RolePermissionRegistry
+import pt.alinha.core.registry.PluginRegistry
+import pt.alinha.core.tenant.TenantAgnostic
+import pt.alinha.pluginapi.AlinhaPlugin
+import java.lang.reflect.Method
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+
+private const val START = "<!-- rbac:generated:start -->"
+private const val END = "<!-- rbac:generated:end -->"
+private val ROLES = listOf("consultant", "responsible", "analyst", "registrant")
+
+/**
+ * `docs/rbac.md` lists every endpoint of the app with the permission it requires and the roles that have it, generated
+ * from `@RequiresPermission`, `@TenantAgnostic` and the plugin manifests (alinha#222). The test fails when the
+ * document drifts from the code; run it with `RBAC_WRITE=true` to rewrite the generated part.
+ */
+class RbacDocTest {
+    @Test
+    fun `docs rbac md matches the endpoints and grants in the code`() {
+        val doc = repoRoot().resolve("docs/rbac.md")
+        val text = Files.readString(doc)
+        val start = text.indexOf(START)
+        val end = text.indexOf(END)
+        assertThat(start).describedAs("$START … $END markers in docs/rbac.md").isNotNegative().isLessThan(end)
+
+        val generated = "$START\n${generate()}$END"
+        val current = text.substring(start, end + END.length)
+        if (System.getenv("RBAC_WRITE") == "true" && current != generated) {
+            Files.writeString(doc, text.replace(current, generated))
+            return
+        }
+        assertThat(current)
+            .describedAs("docs/rbac.md is out of date: run `RBAC_WRITE=true ./gradlew :app:test --tests '*RbacDocTest*'`")
+            .isEqualTo(generated)
+    }
+
+    private fun generate(): String {
+        val registry = RolePermissionRegistry(PluginRegistry(plugins()))
+        val byRole = ROLES.associateWith { registry.permissionsFor(setOf(it)) }
+        val endpoints = endpoints()
+        val permissions = (byRole.values.flatten() + endpoints.mapNotNull { it.permission }).toSortedSet()
+        return buildString {
+            appendLine("### Permission catalogue")
+            appendLine()
+            appendLine("| Permission | Consultant | Designated Officer | Analyst | Registrant | Endpoints |")
+            appendLine("|---|---|---|---|---|---|")
+            for (permission in permissions) {
+                val used = endpoints.count { it.permission == permission }
+                append("| `$permission` | ")
+                append(ROLES.joinToString(" | ") { yesNo(permission in byRole.getValue(it)) })
+                appendLine(" | ${if (used == 0) "none" else used} |")
+            }
+            appendLine()
+            appendLine("### Endpoint × role")
+            appendLine()
+            appendLine("A registrant has no organization yet, so it reaches only `@TenantAgnostic` endpoints.")
+            appendLine()
+            appendLine("| Endpoint | Permission | Consultant | Designated Officer | Analyst | Registrant |")
+            appendLine("|---|---|---|---|---|---|")
+            for (e in endpoints) {
+                val permission = e.permission ?: "none (refused: deny by default)"
+                append("| `${e.method} ${e.path}` | ${if (e.permission == null) permission else "`$permission`"} | ")
+                append(
+                    ROLES.joinToString(" | ") { role ->
+                        val granted = e.permission != null && e.permission in byRole.getValue(role)
+                        yesNo(granted && (role != "registrant" || e.tenantAgnostic))
+                    },
+                )
+                appendLine(" |")
+            }
+        }
+    }
+
+    private fun yesNo(value: Boolean) = if (value) "yes" else "no"
+
+    private data class Endpoint(val method: String, val path: String, val permission: String?, val tenantAgnostic: Boolean)
+
+    private fun endpoints(): List<Endpoint> =
+        ClassPathScanningCandidateComponentProvider(false)
+            .apply { addIncludeFilter(AnnotationTypeFilter(RestController::class.java)) }
+            .findCandidateComponents("pt.alinha")
+            .map { Class.forName(it.beanClassName) }
+            .flatMap(::endpointsOf)
+            .distinct()
+            .sortedWith(compareBy({ it.path }, { METHOD_ORDER.indexOf(it.method) }))
+
+    private fun endpointsOf(type: Class<*>): List<Endpoint> {
+        val base = AnnotatedElementUtils.findMergedAnnotation(type, RequestMapping::class.java)?.path?.firstOrNull().orEmpty()
+        return type.declaredMethods.flatMap { method ->
+            val mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping::class.java)
+                ?: return@flatMap emptyList()
+            val paths = mapping.path.ifEmpty { arrayOf("") }
+            val methods = mapping.method.map { it.name }.ifEmpty { listOf("ANY") }
+            paths.flatMap { path -> methods.map { Endpoint(it, base + path, permissionOf(method, type), tenantAgnostic(method, type)) } }
+        }
+    }
+
+    private fun permissionOf(method: Method, type: Class<*>): String? =
+        (
+            AnnotatedElementUtils.findMergedAnnotation(method, RequiresPermission::class.java)
+                ?: AnnotatedElementUtils.findMergedAnnotation(type, RequiresPermission::class.java)
+            )?.let { "${it.resource}:${it.action}" }
+
+    private fun tenantAgnostic(method: Method, type: Class<*>): Boolean =
+        AnnotatedElementUtils.hasAnnotation(method, TenantAgnostic::class.java) ||
+            AnnotatedElementUtils.hasAnnotation(type, TenantAgnostic::class.java)
+
+    /** The plugin beans, as [PluginYamlConsistencyTest] finds them. */
+    private fun plugins(): List<AlinhaPlugin> =
+        ClassPathScanningCandidateComponentProvider(false)
+            .apply { addIncludeFilter(AssignableTypeFilter(AlinhaPlugin::class.java)) }
+            .apply { addExcludeFilter { reader, _ -> !reader.annotationMetadata.isAnnotated(Component::class.java.name) } }
+            .findCandidateComponents("pt.alinha")
+            .map { Class.forName(it.beanClassName).getDeclaredConstructor().newInstance() as AlinhaPlugin }
+
+    private fun repoRoot(): Path {
+        var dir = Paths.get("").toAbsolutePath()
+        while (!Files.exists(dir.resolve("settings.gradle.kts"))) dir = requireNotNull(dir.parent) { "repo root not found" }
+        return dir
+    }
+
+    private companion object {
+        val METHOD_ORDER = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "ANY")
+    }
+}
