@@ -145,6 +145,17 @@ class AiAssistantControllerTest {
     }
 
     @Test
+    fun `a question without letters is a 422 like a blank one`() {
+        for (question in listOf("?!", "😀😀", "123 456")) {
+            ask(question).andExpect {
+                status { isUnprocessableContent() }
+                jsonPath("$.code") { value("VALIDATION_FAILED") }
+            }
+        }
+        assertThat(gateway.questions).isEmpty()
+    }
+
+    @Test
     fun `1000 characters are accepted and sent trimmed`() {
         ask(" " + "a".repeat(1000) + " ").andExpect { status { isOk() } }
 

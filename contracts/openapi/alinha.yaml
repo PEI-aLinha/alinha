@@ -2833,7 +2833,7 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           description: |
-            The question is empty, whitespace only or longer than 1000 characters (`code` =
+            The question is empty, whitespace only, has no letters, or is longer than 1000 characters (`code` =
             `VALIDATION_FAILED`), or the page's framework, control id or catalogue version is not in the
             catalogues (`code` = `UNKNOWN_CONTROL`).
           content:

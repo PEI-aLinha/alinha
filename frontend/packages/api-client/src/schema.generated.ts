@@ -6562,7 +6562,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             /**
-             * @description The question is empty, whitespace only or longer than 1000 characters (`code` =
+             * @description The question is empty, whitespace only, has no letters, or is longer than 1000 characters (`code` =
              *     `VALIDATION_FAILED`), or the page's framework, control id or catalogue version is not in the
              *     catalogues (`code` = `UNKNOWN_CONTROL`).
              */
