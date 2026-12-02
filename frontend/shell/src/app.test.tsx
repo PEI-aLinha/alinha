@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
@@ -33,6 +34,19 @@ function Draft() {
   return <input aria-label="Rascunho" value={text} onChange={(e) => setText(e.target.value)} />
 }
 
+/** An onboarding page that reads its secret from the address, like the invitation page. */
+function InvitationProbe() {
+  const { hash } = useLocation()
+  return <h1>Convite {hash}</h1>
+}
+
+/** Starts a login from [path], as SessionGate does on a 401, without leaving the test page. */
+function loginFrom(path: string) {
+  vi.stubGlobal('location', { ...window.location, assign: vi.fn() })
+  login.go(path)
+  vi.unstubAllGlobals()
+}
+
 const Boom = () => { throw new Error('boom') }
 const Denied = () => { throw new ApiError(403, '/x') }
 
@@ -59,6 +73,7 @@ const testPlugin = definePlugin({
     ],
     onboarding: [
       { path: 'registration', Component: TenantProbe },
+      { path: 'invitation', Component: InvitationProbe },
     ],
     portfolio: [
       { path: 'overview', handle: { title: 'Visão geral' }, Component: TenantProbe },
@@ -81,10 +96,13 @@ const testPlugin = definePlugin({
 })
 const plugins = [testPlugin]
 
+const registrant = () => meFor('registrant', { organizations: [], permissions: ['organization:register'] })
+
 const nav = () => within(screen.getByRole('navigation', { name: 'Navegação principal' }))
 
 beforeEach(() => {
   sessionStorage.clear()
+  localStorage.clear()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -126,14 +144,33 @@ describe('session bootstrap', () => {
   })
 
   it('goes back to the page saved before the login', async () => {
-    sessionStorage.setItem('alinha.return-to', '/org/acme/probe')
+    loginFrom('/org/acme/probe')
     const { router } = renderApp({ url: '/', plugins, api: async () => json({ value: 'x' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/probe'))
-    expect(sessionStorage.getItem('alinha.return-to')).toBeNull()
+    expect(login.returnPath()).toBeNull()
+  })
+
+  it('goes back to the saved page instead of the first onboarding page, in StrictMode too', async () => {
+    loginFrom('/onboarding/invitation#secret')
+    const { router } = renderApp({ url: '/', plugins, me: registrant(), strict: true })
+    expect(await screen.findByRole('heading', { name: 'Convite #secret' })).toBeInTheDocument()
+    // StrictMode runs the effects twice: the redirect to the first onboarding page must not win afterwards.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(router.state.location.pathname).toBe('/onboarding/invitation')
+    expect(router.state.location.hash).toBe('#secret')
+    expect(login.returnPath()).toBeNull()
+  })
+
+  it('goes back to the saved page when the login ends in another tab (e.g. the email verification link)', async () => {
+    loginFrom('/onboarding/invitation#secret')
+    sessionStorage.clear() // a new tab starts with an empty sessionStorage
+    const { router } = renderApp({ url: '/', plugins, me: registrant() })
+    expect(await screen.findByRole('heading', { name: 'Convite #secret' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/onboarding/invitation')
   })
 
   it('lets the person move on after going back to the saved page', async () => {
-    sessionStorage.setItem('alinha.return-to', '/org/acme/probe')
+    loginFrom('/org/acme/probe')
     const { router } = renderApp({ url: '/', plugins, api: async () => json({ value: 'x' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/probe'))
     // The URL changes before the layout renders: wait for the menu, not just the address.
@@ -145,7 +182,7 @@ describe('session bootstrap', () => {
   })
 
   it('goes back to a saved page with a query string, once', async () => {
-    sessionStorage.setItem('alinha.return-to', '/org/acme/probe?filter=open')
+    loginFrom('/org/acme/probe?filter=open')
     const { router } = renderApp({ url: '/', plugins, api: async () => json({ value: 'x' }) })
     await waitFor(() => expect(router.state.location.search).toBe('?filter=open'))
     await router.navigate('/org/acme/assets')
@@ -456,7 +493,6 @@ describe('error pages', () => {
 })
 
 describe('onboarding (/onboarding)', () => {
-  const registrant = () => meFor('registrant', { organizations: [], permissions: ['organization:register'] })
 
   it('sends a new account without an organization to the first onboarding page, with no tenant', async () => {
     const { router, calls } = renderApp({ url: '/', plugins, me: registrant(), api: () => json({ value: 'ok' }) })
