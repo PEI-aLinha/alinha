@@ -2,6 +2,7 @@ package pt.alinha.bff.session
 
 import org.springframework.stereotype.Component
 import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import pt.alinha.bff.BffProperties
 import reactor.core.publisher.Mono
 
@@ -23,9 +24,18 @@ class AppClient(builder: WebClient.Builder, props: BffProperties) {
             .bodyToMono(InternalMe::class.java)
             .timeout(timeout)
 
+    /**
+     * The organization's name, from `GET /api/organization/summary`, which every member may read (an analyst may
+     * not read the profile, alinha#223). An application whose organization plugin has no summary yet answers 404:
+     * the profile is asked then. Remove that fallback once the summary is on main.
+     */
     fun organization(token: String, tenantId: String): Mono<AppOrganization> =
+        organizationFrom(SUMMARY, token, tenantId)
+            .onErrorResume(WebClientResponseException.NotFound::class.java) { organizationFrom(PROFILE, token, tenantId) }
+
+    private fun organizationFrom(path: String, token: String, tenantId: String): Mono<AppOrganization> =
         client.get()
-            .uri("/api/organization/profile")
+            .uri(path)
             .headers {
                 it.setBearerAuth(token)
                 it.set("X-Alinha-Tenant", tenantId)
@@ -33,4 +43,9 @@ class AppClient(builder: WebClient.Builder, props: BffProperties) {
             .retrieve()
             .bodyToMono(AppOrganization::class.java)
             .timeout(timeout)
+
+    private companion object {
+        const val SUMMARY = "/api/organization/summary"
+        const val PROFILE = "/api/organization/profile"
+    }
 }
