@@ -73,7 +73,10 @@ class CatalogueRegistry(
         }
     }
 
-    /** A specific version — what an existing assessment uses, whether or not it is still offered. */
+    /**
+     * A specific version, offered or not: for what an existing assessment already pinned. New work takes its version
+     * from [latest] or [all], never from the client through this, or a draft could be started (#233).
+     */
     fun get(framework: String, version: Int): Catalogue? = catalogues.byKey[CatalogueKey(framework, version)]
 
     /** The newest offered version of a framework — what a new assessment starts with. */
