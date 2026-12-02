@@ -56,7 +56,9 @@ data class AiRequest(
 
 /**
  * Anything the client wrote or that was collected from them. Always untrusted (prompt injection): sent only as data,
- * never as instructions. [tenantId] must be the current tenant, or the request is refused.
+ * never as instructions. [tenantId] must be the current tenant, or the request is refused. It is the caller's own
+ * label, so the check catches mistakes only: the gateway cannot tell whether [content] was read with a tenant filter.
+ * Filtering every query by tenant (RNF03) stays the plugin's job.
  */
 data class ClientData(
     val tenantId: TenantId,
