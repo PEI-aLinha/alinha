@@ -69,15 +69,13 @@ function Panel({ onAsk }: LegalAssistantProps) {
   }
 
   // Without a consultant address there is nothing to address the email to: hand the question over instead.
-  const copy = () => {
-    const copied = navigator.clipboard?.writeText(asked)
-    if (!copied) {
-      toast.show('Copie a pergunta e envie-a ao seu consultor.', 'info')
-      return
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(asked)
+      toast.show('Pergunta copiada. Envie-a ao seu consultor.', 'info')
+    } catch {
+      toast.show('Não foi possível copiar a pergunta. Copie-a à mão.', 'error')
     }
-    void copied
-      .then(() => toast.show('Pergunta copiada. Envie-a ao seu consultor.', 'info'))
-      .catch(() => toast.show('Não foi possível copiar a pergunta. Copie-a à mão.', 'error'))
   }
 
   return (
