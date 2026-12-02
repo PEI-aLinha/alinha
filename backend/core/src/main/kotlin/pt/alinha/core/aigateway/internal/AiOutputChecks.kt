@@ -56,8 +56,8 @@ private val CHECKLIST_MARKS = setOf("", "x")
 
 /**
  * Every bracketed citation, split on ";" ("[A; B]" cites A and B), normalised. Equality with a source, not a substring
- * test: "art. 27.º" must not count when only "art. 27.º, n.º 1" is cited. Same rule as the AI Service's
- * `cited_references`.
+ * test: "art. 27.º" must not count when only "art. 27.º, n.º 1" is cited. Same split and equality as the AI Service's
+ * `cited_references`, which only picks the sources and refuses nothing.
  */
 private fun citations(text: String): Set<String> =
     CITATION.findAll(text).flatMap { it.groupValues[1].split(";") }.map(::normaliseReference)
