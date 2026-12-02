@@ -38,15 +38,18 @@ handler cannot pick a tenant either. Nothing in the platform creates a tenant.
 - **Registration is limited** because each one holds a database connection while it calls the identity provider:
   at most 4 at once on the instance and one in flight per account (checked first, so a double submit is a 503; across
   instances an advisory lock held until the rollback undo ends, so a retry cannot be assigned a tenant that the undo then
-  strips). Over time there are two limits per hour (changed by PEI-aLinha/alinha#220):
+  strips). Over time there are hourly limits (changed by PEI-aLinha/alinha#220):
   - an **allowance** of 5 attempts (`alinha.provisioning.max-per-client-per-hour`): per account and IP to register, per
     account to accept an invitation (ADR 0007), so colleagues behind one office IP do not block each other;
   - a **ceiling** of 20 attempts (`alinha.provisioning.ceiling-per-hour`; unset, 20 or four times a raised allowance): per
     IP to register, so many accounts from one place cannot keep taking the provisioning slots, and per account to accept
-    an invitation.
+    an invitation;
+  - an **invitation ceiling per IP** of 100 attempts (`alinha.provisioning.invitation-ip-ceiling-per-hour`; unset, five
+    times the ceiling): far above what one office accepts in an hour, it keeps many self-registered accounts behind one
+    address from guessing tokens or taking the slots.
 
   A refusal of what the person sent (the core's own 409 and 422, or an exception the plugin marks with
-  `core.tenant.RejectedInput`, such as a NIF already registered) is given back to the allowance, not to the ceiling: those
+  `core.tenant.RejectedInput`, such as a NIF already registered) is given back to the allowance, not to the ceilings: those
   refusals take a lock and a slot, and a duplicate NIF says whether an organization is registered. A status code alone,
   thrown by caller code, gives nothing back. An attempt that ends in one of the core's 503s counts toward neither: the
   platform could not serve it. Over the limits: 503 `REGISTRATION_BUSY` or 429 `TOO_MANY_REGISTRATIONS`, both with
