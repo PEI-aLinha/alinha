@@ -16,6 +16,7 @@ from ai_service import drafts
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.index import KnowledgeBase
 from ai_service.main import create_app
+from ai_service.prompts import TEMPLATES
 from ai_service.providers.fake import FakeProvider
 
 TOKEN = "test-service-token"
@@ -81,3 +82,23 @@ def test_question_ignores_instructions_inside_the_text():
     [(system, user)] = provider.calls
     assert json.loads(user)["context"]["question"] == injection
     assert "Lei 99/2099" not in system
+
+
+def test_a_citation_that_does_not_match_an_excerpt_is_not_a_source():
+    # Near miss: the model adds a paragraph number the excerpt does not have. References match exactly, so this is not
+    # a source, and an answer with no source is not answered at all (the shared matching belongs to #197).
+    provider = FakeProvider(text=f"Adote medidas técnicas [{ARTICLE}, n.º 1].")
+
+    r = ask(provider)
+
+    body = r.json()
+    assert body["sources"] == []
+    assert body["notAnswered"] is True
+    assert body["text"] == drafts.NOT_ANSWERED_TEXT
+
+
+def test_question_prompt_asks_for_the_reference_exactly_as_printed():
+    system = TEMPLATES["question"].system
+
+    assert TEMPLATES["question"].version == "question.v1"
+    assert "exactly as it is printed" in system

@@ -78,7 +78,9 @@ reference legislation (NIS2/QNRCS, GDPR, AI Act), when they ask about the page t
 
 Answer the question in "context.question", in European Portuguese, in plain, non-technical language. \
 Base every statement only on the "legislation" excerpts and cite the reference of each one you use in \
-brackets, exactly as it is written there, e.g. [Decreto-Lei n.º 125/2025, artigo 27.º].
+brackets, copied exactly as it is printed in the excerpt, e.g. [Decreto-Lei n.º 125/2025, artigo 27.º]. \
+A citation that adds or drops a word or a number does not match its excerpt, and the platform then treats the \
+answer as not grounded: copy the reference word for word.
 
 When the excerpts do not cover the question, say plainly that the platform's reference legislation does not \
 cover it, and cite nothing: the person will ask their consultant. Never guess, and never cite an article, \
