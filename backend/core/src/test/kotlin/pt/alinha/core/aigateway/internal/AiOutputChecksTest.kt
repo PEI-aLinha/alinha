@@ -43,6 +43,13 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `the sources of a checked draft cannot be changed afterwards`() {
+        val draft = checks.check(body(text = "Fazer X [$REG; $RJC].", sources = listOf(REG, RJC)))
+
+        assertThrows<UnsupportedOperationException> { (draft.sources as MutableList<String>).add("Lei 99/2099") }
+    }
+
+    @Test
     fun `aiGenerated missing or false is NOT_LABELLED`() {
         assertThat(rejection(body() - "aiGenerated").reason).isEqualTo(AiDraftRejection.NOT_LABELLED)
         assertThat(rejection(body() + ("aiGenerated" to false)).reason).isEqualTo(AiDraftRejection.NOT_LABELLED)

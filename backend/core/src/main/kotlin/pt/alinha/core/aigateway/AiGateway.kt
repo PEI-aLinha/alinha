@@ -32,8 +32,8 @@ interface AiGateway {
     /**
      * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
      * next to the write that stores the draft, so both commit or roll back together (RNF04).
-     * @throws IllegalArgumentException when [draft] is not one [draft] returned (e.g. a changed copy): only a checked
-     * draft gets provenance (alinha#237).
+     * @throws IllegalArgumentException when [draft] is not the object [draft] returned to the current tenant (a copy,
+     * changed or not, is refused): only a checked draft gets provenance (alinha#237).
      */
     fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
 }

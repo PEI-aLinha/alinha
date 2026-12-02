@@ -40,7 +40,7 @@ class AiOutputChecks(
             text = text,
             model = body["model"] as String,
             promptVersion = body["promptVersion"] as String,
-            sources = sources,
+            sources = java.util.List.copyOf(sources), // what was checked is what gets recorded
             generatedAt = Instant.parse(body["generatedAt"] as String),
         )
     }
