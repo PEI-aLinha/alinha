@@ -285,6 +285,9 @@ describe('consultant area (/portfolio)', () => {
     // While Beta's answer is pending, Acme's cached data must not appear.
     expect(await screen.findByText('Dados de Beta, S.A.: a carregar')).toBeInTheDocument()
     expect(screen.queryByText(/dados A/)).not.toBeInTheDocument()
+    // "a carregar" shows before the request is sent: answer only once Beta's probe is really waiting.
+    await waitFor(() => expect(calls.some((c) =>
+      c.url === '/api/probe' && new Headers(c.init.headers).get('X-Alinha-Tenant') === BETA.id)).toBe(true))
     answerBeta(json({ value: 'dados B' }))
     expect(await screen.findByText('Dados de Beta, S.A.: dados B')).toBeInTheDocument()
     expect(calls.filter((c) => c.url === '/api/probe').map((c) => new Headers(c.init.headers).get('X-Alinha-Tenant')))
