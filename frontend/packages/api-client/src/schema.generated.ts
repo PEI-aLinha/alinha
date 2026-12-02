@@ -1868,7 +1868,10 @@ export interface components {
             nis2Classification: components["schemas"]["Nis2Classification"];
             /** @description The CNCS may still cover the organization or raise its classification. */
             cncsMayQualify: boolean;
-            /** @description Always true; the official qualification is the CNCS's. */
+            /**
+             * @deprecated
+             * @description Always true; the official qualification is the CNCS's. Deprecated: kept, and still sent, so v1 clients keep working (never remove a required field from a response); new code should not read it.
+             */
             indicative: boolean;
             /**
              * @description The official CNCS qualification, when registered. It overrides `nis2Classification`, which stays the
