@@ -96,8 +96,11 @@ class MeService(
                     .onErrorResume { error ->
                         val noProfileYet = error is WebClientResponseException &&
                             error.statusCode.value() in setOf(404, 501)
-                        if (!noProfileYet && failingProfiles.add(tenantId)) {
-                            // No stack trace, and only the first time until the lookup works again.
+                        if (noProfileYet) {
+                            // The lookup answers again, so the next failure is news.
+                            failingProfiles.remove(tenantId)
+                        } else if (failingProfiles.add(tenantId)) {
+                            // No stack trace, and only the first time until the lookup answers again.
                             log.warn(
                                 "Organization {} profile lookup failed: {}",
                                 tenantId, (error as? WebClientResponseException)?.statusCode ?: error.message,
