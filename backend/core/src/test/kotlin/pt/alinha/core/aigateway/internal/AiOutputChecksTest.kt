@@ -77,6 +77,21 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `a checklist box in brackets is not a citation`() {
+        val draft = checks.check(body(text = "- [ ] Definir a política [$REG].\n- [x] Rever. - [X] Aprovar."))
+
+        assertThat(draft.sources).containsExactly(REG)
+    }
+
+    @Test
+    fun `a placeholder or a numbered note in brackets is refused like any citation that is not a source`() {
+        listOf("[Nome da empresa]", "[1]").forEach { bracket ->
+            assertThat(rejection(body(text = "Definir a política [$REG] de $bracket.")).reason)
+                .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        }
+    }
+
+    @Test
     fun `a source the text does not cite in brackets is SOURCE_NOT_CITED`() {
         assertThat(rejection(body(text = "Definir a política, segundo o $REG.")).reason)
             .isEqualTo(AiDraftRejection.SOURCE_NOT_CITED)

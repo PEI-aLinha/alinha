@@ -9,7 +9,9 @@ import java.time.Instant
 /**
  * Checks the AI Service's answer before it is trusted (#33): it is a separate process, and its text comes from an LLM.
  * In order: the AI-generated label, the contract, then the sources — there is at least one, each is a known legislation
- * reference, each is cited in the text in brackets, and every bracketed citation is one of the sources. Unknown response fields are ignored (contract v1).
+ * reference, each is cited in the text in brackets, and every bracketed citation is one of the sources. Only a
+ * checklist box (`[ ]`, `[x]`) is not read as a citation: a placeholder or a numbered note is refused, because
+ * telling them apart from a made-up reference would be a guess. Unknown response fields are ignored (contract v1).
  */
 @Component
 class AiOutputChecks(
@@ -49,10 +51,15 @@ class AiOutputChecks(
 
 private val CITATION = Regex("\\[([^\\[\\]]+)]")
 
+/** What a ticked or empty checklist box leaves between the brackets, normalised. */
+private val CHECKLIST_MARKS = setOf("", "x")
+
 /**
  * Every bracketed citation, split on ";" ("[A; B]" cites A and B), normalised. Equality with a source, not a substring
  * test: "art. 27.º" must not count when only "art. 27.º, n.º 1" is cited. Same rule as the AI Service's
  * `cited_references`.
  */
 private fun citations(text: String): Set<String> =
-    CITATION.findAll(text).flatMap { it.groupValues[1].split(";") }.map(::normaliseReference).toSet()
+    CITATION.findAll(text).flatMap { it.groupValues[1].split(";") }.map(::normaliseReference)
+        .filterNot { it in CHECKLIST_MARKS }
+        .toSet()
