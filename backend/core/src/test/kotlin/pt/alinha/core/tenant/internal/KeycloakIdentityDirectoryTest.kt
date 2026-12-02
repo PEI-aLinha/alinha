@@ -1,6 +1,7 @@
 package pt.alinha.core.tenant.internal
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
@@ -25,7 +26,6 @@ import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import pt.alinha.pluginapi.TenantId
-import java.net.URI
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -505,49 +505,121 @@ class KeycloakIdentityDirectoryTest {
         server.verify() // members read from g-cons, not g-sub
     }
 
-    private fun expectGroupCreated() {
+    private val search = """[{"id":"g-new","name":"consultants","path":"/consultants"}]"""
+    private val newGroup = "http://kc/admin/realms/alinha/groups/g-new"
+    private val newMembers = "$newGroup/members?first=0&max=100&briefRepresentation=false"
+    private val available = """[{"id":"r-resp","name":"responsible"},{"id":"r-cons","name":"consultant"}]"""
+    private val granted = """[{"id":"r-cons","name":"consultant"}]"""
+
+    private fun expectGroupPost() =
         server.expect(requestTo("http://kc/admin/realms/alinha/groups")).andExpect(method(HttpMethod.POST))
             .andExpect(header("Authorization", "Bearer tok"))
             .andExpect(content().json("""{"name":"consultants"}""", JsonCompareMode.STRICT))
-            .andRespond(withStatus(HttpStatus.CREATED).location(URI("http://kc/admin/realms/alinha/groups/g-new")))
-        expectGet(
-            "http://kc/admin/realms/alinha/groups/g-new/role-mappings/realm/available",
-            """[{"id":"r-resp","name":"responsible"},{"id":"r-cons","name":"consultant"}]""",
-        )
-        server.expect(requestTo("http://kc/admin/realms/alinha/groups/g-new/role-mappings/realm"))
-            .andExpect(method(HttpMethod.POST))
-            .andExpect(content().json("""[{"id":"r-cons","name":"consultant"}]""", JsonCompareMode.STRICT))
+
+    private fun expectRoleGrant() {
+        expectGet("$newGroup/role-mappings/realm", "[]")
+        expectGet("$newGroup/role-mappings/realm/available", available)
+        server.expect(requestTo("$newGroup/role-mappings/realm")).andExpect(method(HttpMethod.POST))
+            .andExpect(content().json(granted, JsonCompareMode.STRICT))
             .andRespond(withNoContent())
     }
 
     @Test
-    fun `creates the consultants group, granting the consultant role, when the realm lacks it`() {
-        // An existing production realm is never re-imported, so the group from alinha-realm.json may be missing (#212).
+    fun `listing consultants never creates the group`() {
         expectToken()
         expectGet(groups, """[{"id":"g-x","name":"consultants-old","path":"/consultants-old"}]""")
-        expectGroupCreated()
-        expectGet("http://kc/admin/realms/alinha/groups/g-new/members?first=0&max=100&briefRepresentation=false", "[]")
 
-        assertThat(directory.consultants()).isEmpty()
-        server.verify()
+        assertThatThrownBy { directory.consultants() }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Group 'consultants' is missing")
+        server.verify() // and no POST
     }
 
     @Test
-    fun `ensuring the consultants group does nothing when it exists`() {
+    fun `ensuring the consultants group changes nothing when it exists with the role`() {
         expectToken()
-        expectGet(groups, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        expectGet(groups, search)
+        expectGet("$newGroup/role-mappings/realm", granted)
+        expectGet(newMembers, """[{"id":"$joao","enabled":true}]""")
 
         directory.ensureConsultantsGroup()
+
         server.verify()
     }
 
     @Test
-    fun `ensuring the consultants group creates it when missing`() {
+    fun `ensuring the consultants group creates it, with the consultant role, when the realm lacks it`() {
+        // An existing production realm is never re-imported, so the group from alinha-realm.json may be missing (#212).
         expectToken()
         expectGet(groups, "[]")
-        expectGroupCreated()
+        expectGroupPost().andRespond(withStatus(HttpStatus.CREATED))
+        expectGet(groups, search)
+        expectRoleGrant()
+        expectGet(newMembers, "[]")
 
         directory.ensureConsultantsGroup()
+
+        server.verify()
+    }
+
+    @Test
+    fun `a group left without the consultant role gets it`() {
+        expectToken()
+        expectGet(groups, search)
+        expectRoleGrant()
+        expectGet(newMembers, "[]")
+
+        directory.ensureConsultantsGroup()
+
+        server.verify()
+    }
+
+    @Test
+    fun `a conflict on create uses the group that already exists`() {
+        expectToken()
+        expectGet(groups, "[]")
+        expectGroupPost().andRespond(withStatus(HttpStatus.CONFLICT))
+        expectGet(groups, search)
+        expectGet("$newGroup/role-mappings/realm", granted)
+        expectGet(newMembers, "[]")
+
+        directory.ensureConsultantsGroup()
+
+        server.verify()
+    }
+
+    @Test
+    fun `ensuring fails when the created group cannot be read back`() {
+        expectToken()
+        expectGet(groups, "[]")
+        expectGroupPost().andRespond(withStatus(HttpStatus.CREATED))
+        expectGet(groups, "[]")
+
+        assertThatThrownBy { directory.ensureConsultantsGroup() }.hasMessageContaining("could not be read back")
+        server.verify()
+    }
+
+    @Test
+    fun `ensuring fails when the group cannot get the consultant role`() {
+        expectToken()
+        expectGet(groups, search)
+        expectGet("$newGroup/role-mappings/realm", "[]")
+        expectGet("$newGroup/role-mappings/realm/available", """[{"id":"r-resp","name":"responsible"}]""")
+
+        assertThatThrownBy { directory.ensureConsultantsGroup() }.hasMessageContaining("Realm role 'consultant' not found")
+        server.verify()
+    }
+
+    @Test
+    fun `a failed role mapping propagates, so the next check repairs the group`() {
+        expectToken()
+        expectGet(groups, search)
+        expectGet("$newGroup/role-mappings/realm", "[]")
+        expectGet("$newGroup/role-mappings/realm/available", available)
+        server.expect(requestTo("$newGroup/role-mappings/realm")).andExpect(method(HttpMethod.POST))
+            .andRespond(withServerError())
+
+        assertThatThrownBy { directory.ensureConsultantsGroup() }.isInstanceOf(RestClientException::class.java)
         server.verify()
     }
 }

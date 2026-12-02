@@ -70,7 +70,7 @@ spring:
   task:
     scheduling:
       pool:
-        size: 4                   # outbox relay, dead job notifier and results consumer never queue behind each other
+        size: 4                   # outbox relay, dead job notifier, results consumer and consultants group check
   modulith:
     events:
       jdbc:

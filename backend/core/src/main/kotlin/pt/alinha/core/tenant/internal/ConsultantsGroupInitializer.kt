@@ -1,13 +1,13 @@
 package pt.alinha.core.tenant.internal
 
 import org.slf4j.LoggerFactory
-import org.springframework.boot.context.event.ApplicationReadyEvent
-import org.springframework.context.event.EventListener
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
 /**
- * Makes sure the consultants group exists once the app is up (#212), instead of a manual step on the production realm.
- * Best effort: with the identity provider down, startup goes on and the next consultant listing creates the group.
+ * Keeps the consultants group in place (#212), instead of a manual step on the production realm: checked right after
+ * start-up and then every `alinha.identity.consultants-group-check`, on a scheduler thread, so a slow identity provider
+ * delays neither readiness nor a request. A failed check is logged and tried again at the next one.
  */
 @Component
 internal class ConsultantsGroupInitializer(
@@ -16,14 +16,17 @@ internal class ConsultantsGroupInitializer(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    @EventListener(ApplicationReadyEvent::class)
-    fun onReady() {
+    @Scheduled(fixedDelayString = "\${alinha.identity.consultants-group-check:5m}")
+    fun check() {
         // No admin credentials (tests, a frontend-only run): nothing to check against.
         if (properties.clientSecret.isBlank()) return
         try {
             directory.ensureConsultantsGroup()
         } catch (e: Exception) {
-            log.warn("Could not check the '{}' group in the identity provider: {}", properties.consultantsGroup, e.message)
+            log.error(
+                "Could not check the '{}' group in the identity provider: consultant assignment may fail until it is fixed",
+                properties.consultantsGroup, e,
+            )
         }
     }
 }
