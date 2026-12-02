@@ -82,7 +82,8 @@ export interface paths {
         };
         /**
          * The current organization's data
-         * @description Permission `organization:read` (Designated Officer, consultant, analyst).
+         * @description Permission `organization:read` (Designated Officer, consultant). An analyst reads only the name, through
+         *     `GET /api/organization/summary` (alinha#223).
          */
         get: operations["getOrganizationProfile"];
         /**
@@ -95,6 +96,35 @@ export interface paths {
          *     (Designated Officer, consultant).
          */
         put: operations["updateOrganizationProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/summary": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current organization's id and name
+         * @description What every member may know of their organization, e.g. its name in the session (the BFF's `/api/me`).
+         *     `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the organization registers. Permission
+         *     `organization-summary:read` (Designated Officer, consultant, analyst).
+         */
+        get: operations["getOrganizationSummary"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -313,7 +343,7 @@ export interface paths {
          *     applicability rules (`docs/applicability.md`), so a later change to the number of employees or the
          *     turnover shows at once; `rulesVersion` says which rules produced it (NFR05). The result is indicative:
          *     once registered, the CNCS qualification is the one that counts (`nis2`). Permission `organization:read`
-         *     (Designated Officer, consultant, analyst). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
+         *     (Designated Officer, consultant). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
          *     organization registers.
          */
         get: operations["getOrganizationScope"];
@@ -1558,6 +1588,11 @@ export interface components {
             /** Format: date-time */
             completedAt: string | null;
         };
+        OrganizationSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         OrganizationProfile: {
             /** Format: uuid */
             id: string;
@@ -2685,6 +2720,37 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getOrganizationSummary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's id and name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listMembers: {

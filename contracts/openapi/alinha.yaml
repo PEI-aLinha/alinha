@@ -161,7 +161,9 @@ paths:
       tags: [organization]
       operationId: getOrganizationProfile
       summary: The current organization's data
-      description: Permission `organization:read` (Designated Officer, consultant, analyst).
+      description: |
+        Permission `organization:read` (Designated Officer, consultant). An analyst reads only the name, through
+        `GET /api/organization/summary` (alinha#223).
       responses:
         '200':
           description: The organization's data.
@@ -218,6 +220,33 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/organization/summary:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [organization]
+      operationId: getOrganizationSummary
+      summary: The current organization's id and name
+      description: |
+        What every member may know of their organization, e.g. its name in the session (the BFF's `/api/me`).
+        `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the organization registers. Permission
+        `organization-summary:read` (Designated Officer, consultant, analyst).
+      responses:
+        '200':
+          description: The organization's id and name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/organization/members:
     parameters:
@@ -511,7 +540,7 @@ paths:
         applicability rules (`docs/applicability.md`), so a later change to the number of employees or the
         turnover shows at once; `rulesVersion` says which rules produced it (NFR05). The result is indicative:
         once registered, the CNCS qualification is the one that counts (`nis2`). Permission `organization:read`
-        (Designated Officer, consultant, analyst). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
+        (Designated Officer, consultant). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
         organization registers.
       responses:
         '200':
@@ -2455,6 +2484,16 @@ components:
         completedAt:
           type: [string, 'null']
           format: date-time
+
+    OrganizationSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
 
     OrganizationProfile:
       type: object
