@@ -162,6 +162,11 @@ components:
             Structured answer of the tasks that have one (roadmap, explanation): one item per
             action of context.actions, each action exactly once. Absent for free-text tasks.
             text then holds the same content as plain text, for consumers that read only text.
+        notAnswered:
+          type: boolean
+          default: false
+          description: >
+            The excerpts did not cover the question; text is the platform's canned answer and sources is empty.
 
     DraftItem:
       description: >
