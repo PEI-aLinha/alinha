@@ -47,6 +47,8 @@ function Panel({ onAsk }: LegalAssistantProps) {
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null)
+  // The question the answer belongs to: the box may change (or be emptied) before the person asks the consultant.
+  const [asked, setAsked] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const text = question.trim()
@@ -59,9 +61,10 @@ function Panel({ onAsk }: LegalAssistantProps) {
     setAnswer(null)
     try {
       setAnswer(await onAsk(text))
-    } catch {
-      // The AI Service down, the network or a 403: the panel stays usable and the question stays in the box.
-      setError(FAILED)
+      setAsked(text)
+    } catch (failure) {
+      // The host page maps the API's problem detail to a Portuguese message; anything else gets the generic one.
+      setError(failure instanceof Error && failure.message ? failure.message : FAILED)
     } finally {
       setAsking(false)
     }
@@ -69,7 +72,7 @@ function Panel({ onAsk }: LegalAssistantProps) {
 
   // Without a consultant address there is nothing to address the email to: hand the question over instead.
   const copy = () => {
-    const copied = navigator.clipboard?.writeText(text)
+    const copied = navigator.clipboard?.writeText(asked)
     if (!copied) {
       toast.show('Copie a pergunta e envie-a ao seu consultor.', 'info')
       return
@@ -100,6 +103,7 @@ function Panel({ onAsk }: LegalAssistantProps) {
               placeholder="Por exemplo: quem tem de notificar um incidente e em quanto tempo?"
             />
             <p className="self-end text-[0.75rem] text-muted">{question.length}/{MAX_QUESTION}</p>
+            <p className="text-[0.75rem] text-muted">Não escreva dados pessoais (nomes, contactos, números de identificação).</p>
           </div>
           <div className="flex justify-end">
             <Button type="submit" disabled={!text || asking} loading={asking}>Enviar</Button>
@@ -124,7 +128,7 @@ function Panel({ onAsk }: LegalAssistantProps) {
               <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
                 <p className="text-[0.875rem] text-ink-soft">Se precisar de mais ajuda, pergunte ao seu consultor.</p>
                 {answer.consultantEmail
-                  ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(answer.consultantEmail, text)}>Perguntar ao consultor</a>
+                  ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(answer.consultantEmail, asked)}>Perguntar ao consultor</a>
                   : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar ao consultor</Button>}
               </div>
             )}

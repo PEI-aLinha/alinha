@@ -49,14 +49,38 @@ describe('LegalAssistant', () => {
     expect(screen.queryByRole('list', { name: 'Fontes da resposta' })).not.toBeInTheDocument()
   })
 
-  it('keeps the panel usable when the call fails', async () => {
+  it('keeps the panel usable when the call fails and shows what the backend said', async () => {
     ask(async () => {
-      throw new Error('HTTP 503 on /api/ai/assistant/ask')
+      throw new Error('O assistente não está disponível de momento. Tente mais tarde ou pergunte ao seu consultor.')
     })
 
-    expect(await screen.findByText(/Não foi possível obter uma resposta/)).toBeInTheDocument()
+    expect(await screen.findByText('O assistente não está disponível de momento. Tente mais tarde ou pergunte ao seu consultor.')).toBeInTheDocument()
     expect(screen.getByLabelText('A sua pergunta')).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled()
+  })
+
+  it('falls back to a generic message when the failure carries none', async () => {
+    ask(async () => {
+      throw 'boom'
+    })
+
+    expect(await screen.findByText(/Não foi possível obter uma resposta agora/)).toBeInTheDocument()
+  })
+
+  it('the consultant action uses the question that was answered, not what the box says afterwards', async () => {
+    ask(async () => ({
+      ...ANSWER,
+      sources: [],
+      notAnswered: true,
+      consultantEmail: 'consultor@exemplo.pt',
+    }), 'Qual é o prazo de notificação?')
+    expect(await screen.findByRole('link', { name: 'Perguntar ao consultor' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('A sua pergunta'), { target: { value: 'Outra coisa entretanto.' } })
+
+    const href = screen.getByRole('link', { name: 'Perguntar ao consultor' }).getAttribute('href')!
+    expect(href).toContain(encodeURIComponent('Qual é o prazo de notificação?'))
+    expect(href).not.toContain(encodeURIComponent('Outra coisa entretanto.'))
   })
 
   it('disables the send button while a question is in flight', async () => {
