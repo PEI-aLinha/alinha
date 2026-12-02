@@ -85,7 +85,7 @@ function SideLink({ link, active }: { link: FrameLink; active: boolean }) {
       to={link.to}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-10 items-center gap-2.5 rounded-[10px] px-3 text-[0.875rem] transition-colors duration-150',
+        'flex h-10 items-center gap-2.5 rounded-[10px] px-3 text-[0.9375rem] transition-colors duration-150',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
         active ? 'bg-brand-soft font-bold text-brand' : 'font-semibold text-ink-soft hover:bg-paper-deep/60 hover:text-ink',
       )}
