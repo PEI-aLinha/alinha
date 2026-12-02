@@ -52,6 +52,11 @@ export interface FrontendPlugin {
   name: string
   routes: Partial<Record<Area, RouteObject[]>>
   nav?: NavItem[]
+  /**
+   * Runs when the person signs out, before the session ends: forget whatever the plugin keeps in this browser
+   * (drafts with personal data, caches). Must be quick and synchronous; an error is logged and ignored.
+   */
+  onSignOut?: () => void
 }
 
 /** Lets TypeScript validate the object each plugin exports. */
