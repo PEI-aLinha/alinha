@@ -176,20 +176,27 @@ class SecurityConfig(private val props: BffProperties) {
      * RP-initiated logout: clear the BFF session, then end the Keycloak SSO session too. It names the client with
      * `client_id`, never `id_token_hint`: this is a browser redirect, and the ID token would end up in the address
      * bar, the history and proxy logs (#218). Without the hint Keycloak asks the person to confirm the logout.
+     * Without the client registration there is no client to name, so the browser goes straight to the post logout
+     * address instead of getting an empty response.
      */
-    private fun keycloakLogoutSuccessHandler(registrations: ReactiveClientRegistrationRepository) =
+    internal fun keycloakLogoutSuccessHandler(registrations: ReactiveClientRegistrationRepository) =
         ServerLogoutSuccessHandler { exchange, _ ->
-            registrations.findByRegistrationId(props.registrationId).flatMap { registration ->
-                val location = UriComponentsBuilder.fromUriString(props.endSessionUri)
-                    .queryParam("client_id", registration.clientId)
-                    .queryParam("post_logout_redirect_uri", props.postLogoutUri)
-                    .encode()
-                    .build()
-                    .toUri()
-                val response = exchange.exchange.response
-                response.statusCode = HttpStatus.FOUND
-                response.headers.location = location
-                response.setComplete()
-            }
+            registrations.findByRegistrationId(props.registrationId)
+                .map { endSessionLocation(it.clientId) }
+                .defaultIfEmpty(URI.create(props.postLogoutUri))
+                .flatMap { location ->
+                    val response = exchange.exchange.response
+                    response.statusCode = HttpStatus.FOUND
+                    response.headers.location = location
+                    response.setComplete()
+                }
         }
+
+    private fun endSessionLocation(clientId: String): URI =
+        UriComponentsBuilder.fromUriString(props.endSessionUri)
+            .queryParam("client_id", clientId)
+            .queryParam("post_logout_redirect_uri", props.postLogoutUri)
+            .encode()
+            .build()
+            .toUri()
 }
