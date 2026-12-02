@@ -138,9 +138,11 @@ App connections then fail with `provider_not_configured` until a new key is set.
 recreated) and on production **before** deploying that release. Recreating the realm there would delete its users.
 
 - **`consultants` group (organization#5, automatic consultant assignment).** The app takes the pool of consultants
-  from this group. It creates the group (top level, with the realm role `consultant`) at startup when the realm lacks
-  it, and again on the next assignment if that failed; the log says `Created the missing 'consultants' group`. What
-  stays manual: each consultant must be **in** the group. For an existing consultant: Users → the user → Groups →
+  from this group. In the background, after start-up and then every 5 minutes, it creates the group (top level) when
+  the realm lacks it and grants it the realm role `consultant` when it lacks that. A failed check is logged as an
+  error, `Could not check the 'consultants' group`; assigning a consultant never changes the realm.
+  What stays manual, and until it is done new organizations get no consultant (the log warns that the group has no
+  enabled members): each consultant must be **in** the group. For an existing consultant: Users → the user → Groups →
   Join group `consultants`, then Role mapping → unassign the direct `consultant` role (it now comes from the group).
   An account with the role but not in the group gets no new assignments.
 
