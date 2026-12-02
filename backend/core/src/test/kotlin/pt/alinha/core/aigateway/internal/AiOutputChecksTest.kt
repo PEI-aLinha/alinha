@@ -67,6 +67,16 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `a bracketed citation that is not one of the draft's sources is CITATION_NOT_A_SOURCE (alinha#237)`() {
+        val madeUp = "Lei 99/2099, art. 1.º"
+        assertThat(rejection(body(text = "Definir a política [$REG] e rever [$madeUp].")).reason)
+            .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        // A known reference cited but not listed as a source is refused too: sources must say what the text cites.
+        assertThat(rejection(body(text = "Definir a política [$REG] e rever [$RJC].")).reason)
+            .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+    }
+
+    @Test
     fun `a source the text does not cite in brackets is SOURCE_NOT_CITED`() {
         assertThat(rejection(body(text = "Definir a política, segundo o $REG.")).reason)
             .isEqualTo(AiDraftRejection.SOURCE_NOT_CITED)

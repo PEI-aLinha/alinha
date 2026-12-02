@@ -32,6 +32,8 @@ interface AiGateway {
     /**
      * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
      * next to the write that stores the draft, so both commit or roll back together (RNF04).
+     * @throws IllegalArgumentException when [draft] is not one [draft] returned (e.g. a changed copy): only a checked
+     * draft gets provenance (alinha#237).
      */
     fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
 }
@@ -86,7 +88,16 @@ data class AiDraft(
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
 
-enum class AiDraftRejection { INVALID_FORMAT, NOT_LABELLED, NO_SOURCES, UNKNOWN_SOURCE, SOURCE_NOT_CITED }
+enum class AiDraftRejection {
+    INVALID_FORMAT,
+    NOT_LABELLED,
+    NO_SOURCES,
+    UNKNOWN_SOURCE,
+    SOURCE_NOT_CITED,
+
+    /** The text cites, in brackets, a reference that is not one of the draft's sources (alinha#237). */
+    CITATION_NOT_A_SOURCE,
+}
 
 /** The AI Service's answer failed a check. The message never contains the draft. */
 class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")

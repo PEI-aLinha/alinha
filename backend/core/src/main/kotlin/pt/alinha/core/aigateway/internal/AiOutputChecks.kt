@@ -9,7 +9,7 @@ import java.time.Instant
 /**
  * Checks the AI Service's answer before it is trusted (#33): it is a separate process, and its text comes from an LLM.
  * In order: the AI-generated label, the contract, then the sources — there is at least one, each is a known legislation
- * reference, and each is cited in the text in brackets. Unknown response fields are ignored (contract v1).
+ * reference, each is cited in the text in brackets, and every bracketed citation is one of the sources. Unknown response fields are ignored (contract v1).
  */
 @Component
 class AiOutputChecks(
@@ -30,6 +30,9 @@ class AiOutputChecks(
         if (!sources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
         if (!sources.all { normaliseReference(it) in cited }) reject(AiDraftRejection.SOURCE_NOT_CITED)
+        // Every citation must be a source, so none is made up or slipped past the known list (alinha#237).
+        val listed = sources.map(::normaliseReference).toSet()
+        if (!cited.all { it in listed }) reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
 
         return AiDraft(
             text = text,
