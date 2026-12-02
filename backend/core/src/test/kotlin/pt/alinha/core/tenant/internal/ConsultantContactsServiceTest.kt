@@ -87,12 +87,14 @@ class ConsultantContactsServiceTest {
     @Test
     fun `lists again at once when the cached listing has nobody for the tenant, so a new assignment is seen`() {
         givenConsultant("marta", otherClient)
+        countListings()
         tenants.runAs(otherClient) { contacts.consultantEmails() }
         identity.pool.getValue("marta") += client
 
         val emails = tenants.runAs(client) { contacts.consultantEmails() }
 
         assertThat(emails.keys).containsExactly("marta")
+        assertThat(listings).isEqualTo(2)
     }
 
     @Test
