@@ -51,6 +51,32 @@ class JwtTenantContextTest {
     }
 
     @Test
+    fun `an assigned tenant can be bound inside a tenant-agnostic request, and only for the block`() {
+        RequestContextHolder.setRequestAttributes(ServletRequestAttributes(MockHttpServletRequest()))
+        signIn("consultant", mapOf(ASSIGNED_TENANTS_CLAIM to listOf(otherTenant.value.toString())))
+
+        assertEquals(otherTenant, context.runAsAssignedTenant(otherTenant) { context.current() })
+        assertNull(context.currentOrNull())
+    }
+
+    @Test
+    fun `a tenant outside the token's claim cannot be bound as assigned`() {
+        signIn("consultant", mapOf(ASSIGNED_TENANTS_CLAIM to listOf(otherTenant.value.toString())))
+
+        assertThrows<IllegalStateException> { context.runAsAssignedTenant(requestTenant) { } }
+    }
+
+    @Test
+    fun `an assigned tenant cannot be bound inside a tenant-scoped request`() {
+        val request = MockHttpServletRequest().apply { setAttribute(TENANT_ATTRIBUTE, requestTenant) }
+        RequestContextHolder.setRequestAttributes(ServletRequestAttributes(request))
+        signIn("consultant", mapOf(ASSIGNED_TENANTS_CLAIM to listOf(otherTenant.value.toString())))
+
+        assertThrows<IllegalStateException> { context.runAsAssignedTenant(otherTenant) { } }
+        assertEquals(requestTenant, context.current())
+    }
+
+    @Test
     fun `without an authenticated token there are no assigned tenants`() {
         assertEquals(emptySet<TenantId>(), context.assignedTenants())
     }

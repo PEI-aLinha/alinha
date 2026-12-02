@@ -52,6 +52,17 @@ class JwtTenantContext : TenantContext {
         return bind(tenantId, block)
     }
 
+    /**
+     * Binds one of the consultant's own organizations (the token's `tenants` claim) for a portfolio read, inside a
+     * tenant-agnostic request (ADR 0010). Safe because the tenant comes from the token, as with `X-Alinha-Tenant`.
+     * Only [AssignedTenantReader] may use it, with a read-only transaction.
+     */
+    internal fun <T> runAsAssignedTenant(tenantId: TenantId, block: () -> T): T {
+        check(requestTenant() == null) { "Cannot read across tenants from a tenant-scoped request" }
+        check(tenantId in assignedTenants()) { "Organization not assigned to this consultant" }
+        return bind(tenantId, block)
+    }
+
     private fun <T> bind(tenantId: TenantId, block: () -> T): T {
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
             "runAs must start outside a transaction: the open JPA session keeps its tenant"
