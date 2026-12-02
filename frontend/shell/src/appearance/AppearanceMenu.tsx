@@ -1,7 +1,7 @@
 import * as Popover from '@radix-ui/react-popover'
-import { Check, Palette } from 'lucide-react'
+import { Check, LogOut, Palette } from 'lucide-react'
 import { useAppearance, type ColorVision, type ThemePreference } from './AppearanceProvider'
-import { Avatar, cn, Segmented } from '@alinha/ui'
+import { Avatar, Button, cn, Segmented } from '@alinha/ui'
 
 const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
   { value: 'system', label: 'Sistema' },
@@ -37,7 +37,7 @@ interface Account {
  * Header tool: theme (system/light/dark) and colour-vision mode. With `account`, the trigger is the person's avatar
  * (mobile header): one control for who is signed in and how the app looks.
  */
-export function AppearanceMenu({ compact, account }: { compact?: boolean; account?: Account }) {
+export function AppearanceMenu({ compact, account, onSignOut }: { compact?: boolean; account?: Account; onSignOut?: () => void }) {
   const { theme, setTheme, cvd, setCvd } = useAppearance()
   return (
     <Popover.Root>
@@ -89,6 +89,13 @@ export function AppearanceMenu({ compact, account }: { compact?: boolean; accoun
               )
             })}
           </fieldset>
+          {onSignOut && (
+            <div className="border-t border-line-soft pt-3">
+              <Button variant="ghost" size="sm" icon={<LogOut className="size-4" aria-hidden />} onClick={onSignOut}>
+                Terminar sessão
+              </Button>
+            </div>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
