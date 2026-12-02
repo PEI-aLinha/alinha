@@ -23,6 +23,7 @@
   ],
   "defaultLocale": "pt",
   "accessTokenLifespan": 300,
+  "revokeRefreshToken": false,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
   "smtpServer": {

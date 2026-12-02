@@ -38,6 +38,13 @@ describe('toProdRealm', () => {
     assert.equal(bff.attributes['backchannel.logout.session.required'], 'true')
   })
 
+  // #218: the BFF does not serialize the refreshes of one session (two tabs, /api/me next to an /api call). With
+  // rotation on, the second use of a refresh token is `invalid_grant`, which ends the session.
+  it('keeps refresh tokens reusable, in dev and in production', () => {
+    assert.equal(devRealm.revokeRefreshToken, false)
+    assert.equal(prod.revokeRefreshToken, false)
+  })
+
   it('keeps the bff protocol mappers', () => {
     assert.deepEqual(client('bff').protocolMappers, devRealm.clients.find((c) => c.clientId === 'bff').protocolMappers)
   })

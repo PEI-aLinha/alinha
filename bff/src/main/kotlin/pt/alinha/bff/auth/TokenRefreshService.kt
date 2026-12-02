@@ -48,6 +48,9 @@ class TokenRefreshService(
      * Swaps [client]'s tokens for new ones, stores them in the session and answers the new client. Keycloak's
      * errors pass through unchanged ([OAuth2AuthorizationException]); the caller decides what they mean. A client
      * without a refresh token is answered as it is.
+     *
+     * Renewals of one session are not serialized, which is safe only while the realm lets a refresh token be used
+     * again (`revokeRefreshToken: false`). Turning rotation on needs a per-session lock here and in the token relay.
      */
     fun renew(
         client: OAuth2AuthorizedClient,
