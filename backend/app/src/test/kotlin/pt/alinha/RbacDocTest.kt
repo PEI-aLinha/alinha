@@ -1,6 +1,7 @@
 package pt.alinha
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.fail
 import org.junit.jupiter.api.Test
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider
 import org.springframework.core.annotation.AnnotatedElementUtils
@@ -19,6 +20,7 @@ import java.lang.reflect.Method
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 
 private const val START = "<!-- rbac:generated:start -->"
 private const val END = "<!-- rbac:generated:end -->"
@@ -34,7 +36,8 @@ private val ROLE_TITLES = mapOf(
 /**
  * `docs/rbac.md` lists every endpoint of the app with the permission it requires and the roles that have it, generated
  * from `@RequiresPermission`, `@TenantAgnostic` and the plugin manifests (alinha#222). The test fails when the
- * document drifts from the code; run it with `RBAC_WRITE=true` to rewrite the generated part.
+ * document drifts from the code; run it with `RBAC_WRITE=true` to rewrite the generated part. That run still fails, so
+ * a variable left exported cannot turn the check into one that repairs itself.
  */
 class RbacDocTest {
     @Test
@@ -48,12 +51,23 @@ class RbacDocTest {
         val generated = "$START\n${generate()}$END"
         val current = text.substring(start, end + END.length)
         if (System.getenv("RBAC_WRITE") == "true" && current != generated) {
-            Files.writeString(doc, text.replace(current, generated))
-            return
+            replaceAtomically(doc, text.replace(current, generated))
+            fail<Unit>("docs/rbac.md rewritten: review the diff and run the test again")
         }
         assertThat(current)
             .describedAs("docs/rbac.md is out of date: run `RBAC_WRITE=true ./gradlew :app:test --tests '*RbacDocTest*'`")
             .isEqualTo(generated)
+    }
+
+    /** Through a temporary file, so an interrupted run cannot leave the tracked document truncated. */
+    private fun replaceAtomically(file: Path, text: String) {
+        val temp = Files.createTempFile(file.parent, file.fileName.toString(), ".tmp")
+        try {
+            Files.writeString(temp, text)
+            Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            Files.deleteIfExists(temp)
+        }
     }
 
     private fun generate(): String {
