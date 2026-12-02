@@ -645,15 +645,20 @@ export interface paths {
         /**
          * Save the answer to one question
          * @description Saves one answer (autosave). Idempotent: sending the value already saved changes nothing, keeps
-         *     `answeredAt` and writes no audit entry. Every real change is audited with the previous and the
-         *     new value (NFR04).
+         *     `answeredAt` and the version, and writes no audit entry, also when the `version` sent is older.
+         *     Every real change is audited with the previous and the new value (NFR04).
          *
          *     Answers can only change while the assessment is `draft`; otherwise `409`
-         *     (`code` = `ASSESSMENT_NOT_EDITABLE`). With `version` (the answer's version the client last saw), a
-         *     save over a different answer that changed since is a `409` (`code` = `ANSWER_CHANGED`) whose body
-         *     has the answer the server has (`answer`, `answeredAt`, `version`). A value the question does not offer is a `422`
-         *     (`code` = `VALIDATION_FAILED`, field `answer`). Permission `assessment:answer`
-         *     (Designated Officer, analyst).
+         *     (`code` = `ASSESSMENT_NOT_EDITABLE`).
+         *
+         *     Stale saves: clients send `version`, the version of the answer they are replacing (`0` when the
+         *     question had no answer). If the saved answer has another version and another value, the save is
+         *     refused with `409` (`code` = `ANSWER_CHANGED`) and the body carries the saved answer. A request
+         *     without `version` is not checked, so the last save wins: it stays optional so that clients built
+         *     before it keep working.
+         *
+         *     A value the question does not offer is a `422` (`code` = `VALIDATION_FAILED`, field `answer`).
+         *     Permission `assessment:answer` (Designated Officer, analyst).
          */
         put: operations["saveAnswer"];
         post?: never;
@@ -1987,8 +1992,8 @@ export interface components {
         SaveAnswerRequest: {
             answer: components["schemas"]["AnswerValue"];
             /**
-             * @description The answer's version the client last saw (0 when unanswered). Without it the save is not checked
-             *     against changes made elsewhere.
+             * @description The version of the answer being replaced, as last received; `0` when the question had no answer.
+             *     Without it the save is not checked against changes made elsewhere.
              */
             version?: number;
         };
