@@ -212,7 +212,7 @@ class KeycloakIdentityDirectory internal constructor(
     override fun consultants(): List<Consultant> = forgettingRejectedToken {
         val deadline = Deadline(CONSULTANT_DEADLINE, "consultant listing")
         val token = deadline.step { token() }
-        consultantMembers(token, deadline).map { Consultant(it.id, tenantsOf(it.attributes)) }
+        consultantMembers(token, deadline).map { Consultant(it.id, tenantsOf(it.attributes), it.email) }
     }
 
     /**
@@ -262,13 +262,14 @@ class KeycloakIdentityDirectory internal constructor(
             .any { it.path == "/$name" }
     }
 
-    private data class Member(val id: String, val attributes: Map<String, List<String>>)
+    private data class Member(val id: String, val attributes: Map<String, List<String>>, val email: String?)
 
     /** Enabled members of the consultants group, every page. The group must exist (deploy/keycloak/alinha-realm.json). */
     private fun consultantMembers(token: String, deadline: Deadline): List<Member> {
         val group = consultantsGroup(token, deadline)
             ?: error("Group '${properties.consultantsGroup}' is missing in the identity provider")
-        return groupMembers(token, group, deadline).map { Member(it["id"] as String, attributesOf(it)) }
+        return groupMembers(token, group, deadline)
+            .map { Member(it["id"] as String, attributesOf(it), (it["email"] as String?)?.takeIf { e -> e.isNotBlank() }) }
     }
 
     private fun consultantsGroup(token: String, deadline: Deadline): GroupRepresentation? {
