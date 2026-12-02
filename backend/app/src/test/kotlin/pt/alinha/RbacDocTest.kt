@@ -84,7 +84,9 @@ class RbacDocTest {
             appendLine("|---|---|$separator")
             for (e in endpoints) {
                 val permission = e.permission ?: "none (refused: deny by default)"
-                append("| `${e.method} ${e.path}` | ${if (e.permission == null) permission else "`$permission`"} | ")
+                // `/internal/**` is the BFF's own call with the user's token: the browser cannot reach it.
+                val caller = if (e.path.startsWith("/internal/")) " (BFF only)" else ""
+                append("| `${e.method} ${e.path}`$caller | ${if (e.permission == null) permission else "`$permission`"} | ")
                 append(
                     roles.joinToString(" | ") { role ->
                         val granted = e.permission != null && e.permission in byRole.getValue(role)

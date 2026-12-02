@@ -186,5 +186,5 @@ A registrant has no organization yet, so it reaches only `@TenantAgnostic` endpo
 | `POST /api/risk-assets/risks` | `risk:edit` | yes | no | no | no |
 | `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
 | `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
-| `GET /internal/me` | `session:read` | yes | yes | yes | yes |
+| `GET /internal/me` (BFF only) | `session:read` | yes | yes | yes | yes |
 <!-- rbac:generated:end -->
