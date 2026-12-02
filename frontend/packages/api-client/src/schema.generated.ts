@@ -2014,9 +2014,9 @@ export interface paths {
          *     is empty and `text` is the platform's own answer: ask the consultant with `consultantEmail`.
          *
          *     The question is at most 1000 characters; only its first 400 characters are used to search the
-         *     legislation, so a long question still reaches the model in full. A `framework`/`controlId` the catalogues
-         *     do not have is a `422` (`code` = `UNKNOWN_CONTROL`). The AI Service being unavailable is a `503`
-         *     (`code` = `ASSISTANT_UNAVAILABLE`).
+         *     legislation, so a long question still reaches the model in full. A `framework`, `controlId` or
+         *     `catalogueVersion` the catalogues do not have is a `422` (`code` = `UNKNOWN_CONTROL`). The AI Service being
+         *     unavailable is a `503` (`code` = `ASSISTANT_UNAVAILABLE`).
          *
          *     Nothing is stored: each answer is ephemeral, and the Audit Trail records only its provenance (model,
          *     prompt version, sources), never the question. Permission `assistant:ask` (consultant, Designated Officer,
@@ -3266,6 +3266,11 @@ export interface components {
              *     unknown framework or control id is a `422`.
              */
             controlId?: string;
+            /**
+             * @description Catalogue version the page was made with (an assessment keeps its own, RNF18). The context is resolved
+             *     from that version; without it, the newest version of the framework. An unknown version is a `422`.
+             */
+            catalogueVersion?: number;
         };
         /** @description An ephemeral answer (FR21): labelled AI-generated and never stored. Consumers must ignore unknown fields. */
         AssistantAnswer: {
@@ -6558,8 +6563,8 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             /**
              * @description The question is empty, whitespace only or longer than 1000 characters (`code` =
-             *     `VALIDATION_FAILED`), or the page's framework/control id is not in the catalogues (`code` =
-             *     `UNKNOWN_CONTROL`).
+             *     `VALIDATION_FAILED`), or the page's framework, control id or catalogue version is not in the
+             *     catalogues (`code` = `UNKNOWN_CONTROL`).
              */
             422: {
                 headers: {

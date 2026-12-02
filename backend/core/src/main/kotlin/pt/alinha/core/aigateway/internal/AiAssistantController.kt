@@ -18,11 +18,13 @@ import pt.alinha.core.audit.AuditTrail
 import java.time.Instant
 import java.util.UUID
 
-/** A question from a page. `framework` and `controlId` say which control the question is about; the tenant comes from the token. */
+/** A question from a page. `framework`, `controlId` and `catalogueVersion` say which control it is about; the tenant comes from the token. */
 data class AssistantQuestionRequest(
     val question: String,
     val framework: String? = null,
     val controlId: String? = null,
+    /** The catalogue version the page was made with (an assessment keeps its own, RNF18); the newest when absent. */
+    val catalogueVersion: Int? = null,
 )
 
 /** An ephemeral answer (FR21): labelled AI-generated, with its sources, never stored. */
@@ -59,7 +61,9 @@ class AiAssistantController(
         val question = request.question.trim()
         if (question.length !in 1..MAX_QUESTION_CHARS) throw InvalidQuestionException()
 
-        val draft = gateway.ask(AiQuestionRequest(question, request.framework, request.controlId))
+        val draft = gateway.ask(
+            AiQuestionRequest(question, request.framework, request.controlId, request.catalogueVersion),
+        )
         // AuditTrail.record throws outside a transaction (RNF04), and an answer has no write of its own to join.
         transactions.executeWithoutResult {
             audit.record(

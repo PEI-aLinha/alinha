@@ -52,6 +52,21 @@ class QuestionContextBuilderTest {
     }
 
     @Test
+    fun `a catalogue version is resolved from that version, not the newest`() {
+        val context = builder.build(AiQuestionRequest("Que obrigações legais tenho?", "nis2-qnrcs", "GR.CO-3-B", 1))
+
+        assertThat(pageOf(context)["controlTitle"]).isEqualTo("Conhecer as obrigações legais de cibersegurança")
+    }
+
+    @Test
+    fun `an unknown catalogue version is refused`() {
+        // `latest()` has every framework: resolving version 99 proves the requested version is the one looked up.
+        assertThrows<UnknownControlException> {
+            builder.build(AiQuestionRequest("Que obrigações legais tenho?", "nis2-qnrcs", "GR.CO-3-B", 99))
+        }
+    }
+
+    @Test
     fun `a question without a control sends no page ids`() {
         val page = pageOf(builder.build(AiQuestionRequest("O que é o RGPD?")))
 
