@@ -278,12 +278,11 @@ class KeycloakIdentityDirectory internal constructor(
         val id = checkNotNull(location?.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }) {
             "The identity provider created group '$name' without returning its location"
         }
-        val role = checkNotNull(
-            deadline.step {
-                http.get().uri("/admin/realms/{realm}/roles/{role}", properties.realm, CONSULTANT_ROLE)
-                    .headers { it.setBearerAuth(token) }.retrieve().body<RoleRepresentation>()
-            },
-        ) { "Realm role '$CONSULTANT_ROLE' not found" }
+        // The roles the group can get, as for users: the provisioner has manage-users, not view-realm.
+        val role = deadline.step {
+            http.get().uri("/admin/realms/{realm}/groups/{id}/role-mappings/realm/available", properties.realm, id)
+                .headers { it.setBearerAuth(token) }.retrieve().body<List<RoleRepresentation>>().orEmpty()
+        }.firstOrNull { it.name == CONSULTANT_ROLE } ?: error("Realm role '$CONSULTANT_ROLE' not found")
         deadline.step {
             http.post().uri("/admin/realms/{realm}/groups/{id}/role-mappings/realm", properties.realm, id)
                 .headers { it.setBearerAuth(token) }

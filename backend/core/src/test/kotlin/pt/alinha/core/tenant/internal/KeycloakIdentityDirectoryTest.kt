@@ -510,7 +510,10 @@ class KeycloakIdentityDirectoryTest {
             .andExpect(header("Authorization", "Bearer tok"))
             .andExpect(content().json("""{"name":"consultants"}""", JsonCompareMode.STRICT))
             .andRespond(withStatus(HttpStatus.CREATED).location(URI("http://kc/admin/realms/alinha/groups/g-new")))
-        expectGet("http://kc/admin/realms/alinha/roles/consultant", """{"id":"r-cons","name":"consultant"}""")
+        expectGet(
+            "http://kc/admin/realms/alinha/groups/g-new/role-mappings/realm/available",
+            """[{"id":"r-resp","name":"responsible"},{"id":"r-cons","name":"consultant"}]""",
+        )
         server.expect(requestTo("http://kc/admin/realms/alinha/groups/g-new/role-mappings/realm"))
             .andExpect(method(HttpMethod.POST))
             .andExpect(content().json("""[{"id":"r-cons","name":"consultant"}]""", JsonCompareMode.STRICT))
