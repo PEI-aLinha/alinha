@@ -89,6 +89,7 @@ when a grant changes there.
 | `plugins:read` | core | yes | yes | yes | yes |
 | `session:read` | core | yes | yes | yes | yes |
 | `audit:read` | core | yes | yes | no | no |
+| `assistant:ask` | core | yes | yes | yes | no |
 | `organization:register` | organization | no | no | no | yes |
 | `organization:read` | organization | yes | yes | yes | no |
 | `organization:edit` | organization | yes | yes | no | no |
@@ -110,6 +111,7 @@ Add a row with each new endpoint.
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/<plugin-id>/ping` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
+| `POST /api/ai/assistant/ask` | `assistant:ask` | yes | yes | yes | no |
 | `GET /api/me` | authenticated (BFF) | yes | yes | yes | yes |
 | `GET /internal/me` | `session:read` (BFF only) | yes | yes | yes | yes |
 | `POST /auth/refresh` | authenticated (BFF) | yes | yes | yes | yes |
