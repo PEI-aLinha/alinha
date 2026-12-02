@@ -888,7 +888,7 @@ export interface paths {
         };
         /**
          * The people who may be responsible for a risk
-         * @description Everyone with an account in the current organization (Designated Officer and analysts), sorted by name, to
+         * @description Everyone with an account in the current organization (Designated Officer and analysts), the Designated Officer first and then by name, to
          *     choose a risk's `ownerId` and to show who is responsible. Consultants are not members: they are assigned.
          *     Only the id and a display name: no email or role (least privilege). Permission `risk:read`
          *     (consultant, Designated Officer).
