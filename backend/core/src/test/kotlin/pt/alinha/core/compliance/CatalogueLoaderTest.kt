@@ -297,6 +297,15 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    fun `a bare levels key does not fall back to the QNRCS scale`() {
+        // `levels:` with no value is the key present and null: it must not read as "declared" nor as "absent".
+        write("soc-cmm", "v1", validCatalogue().replace("framework: nis2-qnrcs", "framework: soc-cmm").replace("sources:", "levels:\nsources:"))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+    }
+
+    @Test
     fun `a released v1 catalogue may rely on the QNRCS scale`() {
         write("nis2-qnrcs", "v1", validCatalogue())
 
