@@ -24,6 +24,8 @@ private val CORE_REFUSALS = setOf(HttpStatus.CONFLICT, HttpStatus.UNPROCESSABLE_
 
 private const val DEFAULT_CEILING = 20
 private const val CEILING_PER_ALLOWANCE = 4
+/** The invitation ceiling per IP, in per-account ceilings: far above what one office accepts in an hour. */
+private const val CEILINGS_PER_INVITATION_IP = 5
 
 internal const val TOO_MANY_REGISTRATIONS = "TOO_MANY_REGISTRATIONS"
 
@@ -37,12 +39,18 @@ data class ProvisioningProperties(
      * or four times a raised allowance, so raising the allowance alone is enough.
      */
     val ceilingPerHour: Int? = null,
+    /** The ceiling per hour and IP to accept invitations, whatever the accounts. Unset, five times [ceiling] (100). */
+    val invitationIpCeilingPerHour: Int? = null,
 ) {
     val ceiling: Int get() = ceilingPerHour ?: maxOf(DEFAULT_CEILING, maxPerClientPerHour * CEILING_PER_ALLOWANCE)
+    val invitationIpCeiling: Int get() = invitationIpCeilingPerHour ?: ceiling * CEILINGS_PER_INVITATION_IP
 }
 
 /** One counter of attempts: whose they are ([key]) and how many fit in the hour. */
 private data class Quota(val key: String, val max: Int)
+
+/** The limits of one attempt: the [allowance], and the [ceilings] that refused data still counts toward. */
+private data class Quotas(val allowance: Quota, val ceilings: List<Quota>)
 
 /** What is being limited, and so who counts as one client (alinha#220). */
 enum class LimitedAction {
@@ -53,9 +61,11 @@ enum class LimitedAction {
 }
 
 /**
- * Two hourly limits (ADR 0004). The allowance, [ProvisioningProperties.maxPerClientPerHour] for each client
- * ([LimitedAction] says which). And the higher ceiling, [ProvisioningProperties.ceiling], so neither many accounts
- * from one IP nor refused data can keep taking the provisioning slots. One registration at a time per account is
+ * Hourly limits (ADR 0004). The allowance, [ProvisioningProperties.maxPerClientPerHour] for each client
+ * ([LimitedAction] says which). And the higher ceilings, which refused data does not escape:
+ * [ProvisioningProperties.ceiling] per IP to register and per account to accept an invitation, plus
+ * [ProvisioningProperties.invitationIpCeiling] per IP for invitations, so many accounts from one IP cannot keep
+ * guessing tokens or taking the provisioning slots. One registration at a time per account is
  * [TenantProvisioner]'s job. The IP is the request's remote address; with
  * `server.forward-headers-strategy: native` Tomcat replaces it with `X-Forwarded-For` only when the request comes from
  * an internal proxy (the BFF), so a client cannot choose its own.
@@ -76,25 +86,25 @@ class RegistrationRateLimiter internal constructor(
 
     /**
      * Runs [block] if [account] may start [action] now; otherwise throws 429 `TOO_MANY_REGISTRATIONS` with
-     * `Retry-After`: the time until both limits have room again.
+     * `Retry-After`: the time until all its limits have room again.
      *
      * An attempt the platform could not serve (the core's 503 `REGISTRATION_BUSY`, `IDENTITY_UNAVAILABLE`) is given
-     * back to both, so a client following `Retry-After` through an outage keeps them. A refusal of what the person sent
-     * (a [RejectedInput], or the core's own 409 and 422) is given back to the allowance only, so correcting a form does
-     * not lock anyone out, but it still counts toward the ceiling. Everything else counts, including any other
+     * back to all of them, so a client following `Retry-After` through an outage keeps them. A refusal of what the person
+     * sent (a [RejectedInput], or the core's own 409 and 422) is given back to the allowance only, so correcting a form
+     * does not lock anyone out, but it still counts toward the ceilings. Everything else counts, including any other
      * exception from [block], whatever its status.
      */
     fun <T> limit(action: LimitedAction, account: String, block: () -> T): T {
         val ip = currentClient() ?: return block()
-        val (allowance, ceiling) = quotas(action, account, ip)
+        val (allowance, ceilings) = quotas(action, account, ip)
+        val all = listOf(allowance) + ceilings
         val attempt = clock.instant()
-        take(listOf(allowance, ceiling), attempt)?.let { throw tooMany(it) }
+        take(all, attempt)?.let { throw tooMany(it) }
         try {
             return block()
         } catch (e: Exception) {
             if (isOutage(e)) {
-                giveBack(allowance.key, attempt)
-                giveBack(ceiling.key, attempt)
+                all.forEach { giveBack(it.key, attempt) }
             } else if (isRefusal(e)) {
                 giveBack(allowance.key, attempt)
             }
@@ -102,12 +112,18 @@ class RegistrationRateLimiter internal constructor(
         }
     }
 
-    private fun quotas(action: LimitedAction, account: String, ip: String): Pair<Quota, Quota> {
-        val (client, source) = when (action) {
-            LimitedAction.REGISTRATION -> "registration|$account|$ip" to "registration-ceiling|$ip"
-            LimitedAction.INVITATION -> "invitation|$account" to "invitation-ceiling|$account"
-        }
-        return Quota(client, properties.maxPerClientPerHour) to Quota(source, properties.ceiling)
+    private fun quotas(action: LimitedAction, account: String, ip: String): Quotas = when (action) {
+        LimitedAction.REGISTRATION -> Quotas(
+            Quota("registration|$account|$ip", properties.maxPerClientPerHour),
+            listOf(Quota("registration-ceiling|$ip", properties.ceiling)),
+        )
+        LimitedAction.INVITATION -> Quotas(
+            Quota("invitation|$account", properties.maxPerClientPerHour),
+            listOf(
+                Quota("invitation-ceiling|$account", properties.ceiling),
+                Quota("invitation-ip|$ip", properties.invitationIpCeiling),
+            ),
+        )
     }
 
     /** [RegistrationProblem] is internal to the core, so caller code cannot give itself a free attempt with a status. */

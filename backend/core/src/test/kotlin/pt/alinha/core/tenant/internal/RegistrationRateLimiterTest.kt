@@ -201,12 +201,48 @@ class RegistrationRateLimiterTest {
     }
 
     @Test
-    fun `accepting invitations has its ceiling per account, never shared between colleagues`() {
+    fun `accepting invitations has its own ceiling per account`() {
         from("10.0.0.1")
         repeat(4) { runCatching { ceilinged.limit(LimitedAction.INVITATION, "u1") { throw refusal(HttpStatus.CONFLICT) } } }
 
         assertTooMany { ceilinged.limit(LimitedAction.INVITATION, "u1") { } }
         (1..10).forEach { ceilinged.limit(LimitedAction.INVITATION, "analyst-$it") { } }
+    }
+
+    private val officeLimited = RegistrationRateLimiter(
+        ProvisioningProperties(maxPerClientPerHour = 2, ceilingPerHour = 4, invitationIpCeilingPerHour = 6),
+        clock,
+    )
+
+    @Test
+    fun `many accounts behind one IP share the invitation IP ceiling`() {
+        from("10.0.0.1")
+        val unknown = RegistrationProblem(HttpStatus.NOT_FOUND, "no invitation", "INVITATION_NOT_FOUND")
+        (1..6).forEach { n -> runCatching { officeLimited.limit(LimitedAction.INVITATION, "account-$n") { throw unknown } } }
+
+        assertTooMany { officeLimited.limit(LimitedAction.INVITATION, "account-7") { } }
+        from("10.0.0.2")
+        assertThat(officeLimited.limit(LimitedAction.INVITATION, "account-7") { "ok" }).isEqualTo("ok")
+    }
+
+    @Test
+    fun `refused data counts toward the invitation IP ceiling and an outage does not`() {
+        from("10.0.0.1")
+        repeat(10) { n ->
+            runCatching { officeLimited.limit(LimitedAction.INVITATION, "out-$n") { throw refusal(HttpStatus.SERVICE_UNAVAILABLE) } }
+        }
+        (1..6).forEach { n ->
+            runCatching { officeLimited.limit(LimitedAction.INVITATION, "account-$n") { throw refusal(HttpStatus.CONFLICT) } }
+        }
+
+        assertTooMany { officeLimited.limit(LimitedAction.INVITATION, "account-7") { } }
+    }
+
+    @Test
+    fun `an unset invitation IP ceiling is five ceilings`() {
+        assertThat(ProvisioningProperties().invitationIpCeiling).isEqualTo(100)
+        assertThat(ProvisioningProperties(ceilingPerHour = 30).invitationIpCeiling).isEqualTo(150)
+        assertThat(ProvisioningProperties(invitationIpCeilingPerHour = 7).invitationIpCeiling).isEqualTo(7)
     }
 
     @Test
