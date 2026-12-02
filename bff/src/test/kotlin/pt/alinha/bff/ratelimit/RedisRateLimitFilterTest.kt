@@ -27,10 +27,15 @@ class RedisRateLimitFilterTest {
     private val guard = RateLimitGuard(redis, props)
     private val filter = RedisRateLimitFilter(guard, props)
 
-    private fun exchange(path: String = "/api/me", principal: Any = UsernamePasswordAuthenticationToken("rui", null, emptyList())) =
-        MockServerWebExchange.builder(MockServerHttpRequest.get(path).build())
-            .principal(principal as org.springframework.security.core.Authentication)
-            .build()
+    private fun exchange(
+        path: String = "/api/me",
+        principal: Any = UsernamePasswordAuthenticationToken("rui", null, emptyList()),
+        tenant: String? = null,
+    ) = MockServerWebExchange.builder(
+        MockServerHttpRequest.get(path).apply { tenant?.let { header("X-Alinha-Tenant", it) } }.build(),
+    )
+        .principal(principal as org.springframework.security.core.Authentication)
+        .build()
 
     /** What the script answers: 0 under the limit, otherwise the milliseconds left in the window. */
     private fun redisAnswers(waitMillis: Long) {
@@ -131,5 +136,93 @@ class RedisRateLimitFilterTest {
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
         verify(chain).filter(exchange)
+    }
+
+    @Test
+    fun `the assistant route counts against its own, tighter per-user bucket`() {
+        redisAnswers(0)
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    /** The quota is per client organization: one user under their own limit can still meet a busy tenant. */
+    @Test
+    fun `an assistant call over the tenant quota is a 429 with the time left`() {
+        Mockito.`when`(
+            redis.execute(
+                Mockito.any<RedisScript<Long>>(),
+                Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
+                Mockito.anyList<Any>(),
+            ),
+        ).thenReturn(Flux.just(0L))
+        Mockito.`when`(
+            redis.execute(
+                Mockito.any<RedisScript<Long>>(),
+                Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-1")),
+                Mockito.anyList<Any>(),
+            ),
+        ).thenReturn(Flux.just(5_000L))
+        Mockito.`when`(chain.filter(Mockito.any())).thenReturn(Mono.empty())
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+            tenant = "org-1",
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        assertThat(exchange.response.statusCode).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+        assertThat(exchange.response.headers.getFirst("Retry-After")).isEqualTo("5")
+        verify(chain, never()).filter(Mockito.any())
+    }
+
+    @Test
+    fun `without a tenant header the token's tenants claim is the bucket`() {
+        redisAnswers(0)
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        Mockito.`when`(oidc.getClaimAsStringList("tenants")).thenReturn(listOf("org-2"))
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-2")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    @Test
+    fun `another API path keeps the plain per-user bucket`() {
+        redisAnswers(0)
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()))
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:user:stable-sub")),
+            Mockito.anyList<Any>(),
+        )
     }
 }
