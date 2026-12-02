@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import tools.jackson.databind.json.JsonMapper
 import java.util.Base64
 
@@ -81,6 +82,28 @@ class RedactorLeakTest {
         assertThat(out).doesNotContain("jo", "nica").contains("<email> e <email>")
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "2026-12-02 10:30",
+            "2026-12-02 09:15:00",
+            "02-12-2026 10:30",
+            "IP 212.113.174.9",
+            "IP 10.212.113.174",
+            "IP 192.168.100.200",
+            "versão 2.912.345.678",
+        ],
+    )
+    fun `dates with times, IP addresses and versions are not read as phones or NIFs`(text: String) {
+        assertThat(redactor.redact(mapOf("f" to text), emptySet())).isEqualTo(mapOf("f" to text))
+    }
+
+    @Test
+    fun `two phones side by side are both redacted`() {
+        assertThat(redactor.redact(mapOf("f" to "912 345 678 934 567 890."), emptySet()))
+            .isEqualTo(mapOf("f" to "<phone> <phone>."))
+    }
+
     @Test
     fun `ordinary text, dates and amounts stay`() {
         val context = mapOf(
@@ -122,6 +145,9 @@ class RedactorLeakTest {
             "９１２３４５６７８" to "<phone>",
             "91 234 56 78" to "<phone>",
             "+351 91 234 56 78" to "<phone>",
+            "+351.912.345.678" to "<phone>",
+            "00351912345678" to "<phone>",
+            "234 12 34 56" to "<phone>",
             // Secrets in text
             "pwd=hunter2" to "<secret>",
             "palavra-passe: hunter2" to "<secret>",

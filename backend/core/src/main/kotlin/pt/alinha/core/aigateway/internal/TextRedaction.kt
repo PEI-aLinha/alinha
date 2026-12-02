@@ -113,10 +113,21 @@ internal object TextRedaction {
     // Letters of any script: "joão@x.pt" is one address, not "jo" plus a leaked "ão@x.pt".
     private val EMAIL = Regex("[\\p{L}\\p{N}._%+-]{1,64}@[\\p{L}\\p{N}.-]{1,253}\\.\\p{L}{2,63}")
 
-    // 9 digits with optional single separators (space, dot, hyphen) between them; the check digit decides.
-    private val NIF = Regex("(?<![\\d+])[1-9](?:[ .-]?\\d){8}(?![\\d])")
-    // 9 digits starting with 2 or 9, any grouping (912 345 678, 91 234 56 78, 912.345.678), optional +351 / 00351.
-    private val PHONE = Regex("(?:(?:\\+|\\b00)351[ .-]?)?(?<!\\d)[29](?:[ .-]?\\d){8}(?!\\d)")
+    // Digits are read only in the groupings people write, never with a separator between any two of them: that would
+    // take "2026-12-02 10:30" for a phone. A dot next to more digits means an IP address or a version, not either.
+    private const val NOT_AFTER_DOTTED = "(?<!\\d)(?<!\\d\\.)"
+    private const val NOT_BEFORE_DOTTED = "(?!\\d)(?!\\.\\d)"
+    private const val SEP = "[ .-]?"
+
+    // 9 digits, together or 3-3-3; the check digit decides.
+    private val NIF = Regex("$NOT_AFTER_DOTTED(?<!\\+)[1-9]\\d{2}$SEP\\d{3}$SEP\\d{3}$NOT_BEFORE_DOTTED")
+
+    // 9 digits starting with 2 or 9: together, 3-3-3, 2-3-2-2 or 3-2-2-2, with an optional +351 / 00351.
+    private val PHONE = Regex(
+        "(?:(?:\\+|\\b00)351$SEP|$NOT_AFTER_DOTTED)[29]" +
+            "(?:\\d{2}$SEP\\d{3}$SEP\\d{3}|\\d$SEP\\d{3}$SEP\\d{2}$SEP\\d{2}|\\d{2}$SEP\\d{2}$SEP\\d{2}$SEP\\d{2})" +
+            NOT_BEFORE_DOTTED,
+    )
 }
 
 /** Portuguese NIF check digit (mod 11, weights 9..2). */
