@@ -1,6 +1,7 @@
 package pt.alinha.core.tenant.internal
 
 import org.springframework.orm.jpa.EntityManagerHolder
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.context.request.RequestAttributes
@@ -41,6 +42,27 @@ class JwtTenantContext : TenantContext {
         return bind(tenantId, block)
     }
 
+    /**
+     * Binds the tenant of an invitation the caller is accepting, inside its own request (ADR 0007). The caller has no
+     * tenant yet, and the block only marks the invitation as used and records it. Only [TenantMembershipService] may
+     * use it.
+     */
+    internal fun <T> runAsInvitedTenant(tenantId: TenantId, block: () -> T): T {
+        check(requestTenant() == null) { "Cannot accept an invitation from a tenant-scoped request" }
+        return bind(tenantId, block)
+    }
+
+    /**
+     * Binds one of the consultant's own organizations (the token's `tenants` claim) for a portfolio read, inside a
+     * tenant-agnostic request (ADR 0010). Safe because the tenant comes from the token, as with `X-Alinha-Tenant`.
+     * Only [AssignedTenantReader] may use it, with a read-only transaction.
+     */
+    internal fun <T> runAsAssignedTenant(tenantId: TenantId, block: () -> T): T {
+        check(requestTenant() == null) { "Cannot read across tenants from a tenant-scoped request" }
+        check(tenantId in assignedTenants()) { "Organization not assigned to this consultant" }
+        return bind(tenantId, block)
+    }
+
     private fun <T> bind(tenantId: TenantId, block: () -> T): T {
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
             "runAs must start outside a transaction: the open JPA session keeps its tenant"
@@ -61,4 +83,6 @@ class JwtTenantContext : TenantContext {
 
     override fun <T> runAs(event: DomainEvent, block: () -> T): T =
         runAs(event.tenantId) { CorrelationScope.runWith(event.correlationId, block) }
+
+    override fun assignedTenants(): Set<TenantId> = consultantTenantIds(SecurityContextHolder.getContext().authentication)
 }

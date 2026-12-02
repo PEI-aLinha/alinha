@@ -44,7 +44,7 @@ export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps)
         <nav aria-label="Navegação principal" className="mt-9 flex flex-1 flex-col gap-5 overflow-y-auto">
           {sections.map((section, i) => (
             <div key={section.heading ?? i} className="flex flex-col gap-1">
-              {section.heading && <p className="eyebrow mb-1 truncate px-3 text-[0.6563rem] text-muted">{section.heading}</p>}
+              {section.heading && <p className="eyebrow mb-1 truncate px-3 text-[0.75rem] text-muted">{section.heading}</p>}
               <ul className="flex flex-col gap-1">
                 {section.links.map((link) => <li key={link.to}><SideLink link={link} active={isLinkActive(link, pathname)} /></li>)}
               </ul>
@@ -63,8 +63,7 @@ export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps)
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line-soft bg-paper/95 px-5 backdrop-blur md:hidden">
         <Link to="/" aria-label="aLinha, página inicial"><Logo className="h-7" /></Link>
         <div className="flex items-center gap-1">
-          <AppearanceMenu compact />
-          <Avatar initials={initials} size={28} label={me.user.name} />
+          <AppearanceMenu account={{ initials, name: me.user.name, subtitle }} />
         </div>
       </header>
 

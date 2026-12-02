@@ -130,7 +130,7 @@ components:
         sources:
           type: array
           items: { type: string }
-          description: References used (e.g. legislation articles from RAG)
+          description: References the text cites, among the excerpts given to the model (e.g. legislation articles from RAG)
         generatedAt: { type: string, format: date-time }
         aiGenerated: { type: boolean, const: true }
         requiresHumanReview: { type: boolean, const: true }

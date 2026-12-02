@@ -15,6 +15,7 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent
+import org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound
 import org.springframework.test.web.client.response.MockRestResponseCreators.withServerError
 import org.springframework.test.web.client.response.MockRestResponseCreators.withUnauthorizedRequest
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
@@ -256,6 +257,280 @@ class KeycloakIdentityDirectoryTest {
         assertThrows<HttpClientErrorException.Unauthorized> { directory.assignTenant(subject, tenant) }
         directory.revokeTenant(subject, tenant) // not ours: stops after reading the user
 
+        server.verify()
+    }
+
+    @Test
+    fun `joining by invitation maps the analyst role, not responsible`() {
+        val analyst = """{"id":"r-an","name":"analyst"}"""
+        expectToken()
+        expectGet(users, user)
+        server.expect(requestTo(users)).andExpect(method(HttpMethod.PUT))
+            .andExpect(content().json("""{"attributes":{"tenant_id":["${tenant.value}"]}}"""))
+            .andRespond(withNoContent())
+        expectGet("$users/role-mappings/realm", "[$defaultRoles]")
+        expectGet("$users/role-mappings/realm/available", """[$responsible,$analyst]""")
+        expectGet("$users/role-mappings/realm/composite", """[$defaultRoles,{"id":"r-reg","name":"registrant"}]""")
+        server.expect(requestTo("$users/role-mappings/realm")).andExpect(method(HttpMethod.POST))
+            .andExpect(content().json("[$analyst]", JsonCompareMode.STRICT))
+            .andRespond(withNoContent())
+        server.expect(requestTo("$users/role-mappings/realm")).andExpect(method(HttpMethod.DELETE))
+            .andExpect(content().json("""[{"id":"r-default","name":"default-roles-alinha"}]"""))
+            .andRespond(withNoContent())
+
+        directory.joinTenant(subject, tenant, "analyst")
+
+        server.verify()
+    }
+
+    @Test
+    fun `members are the accounts with the tenant attribute, with their roles`() {
+        val other = "8d0c1f4e-0000-4000-8000-000000000002"
+        expectToken()
+        server.expect(requestTo(containsString("/admin/realms/alinha/users?q=tenant_id:${tenant.value}")))
+            .andExpect(method(HttpMethod.GET))
+            .andRespond(
+                withSuccess(
+                    """[{"id":"$subject","email":"ana@empresa.pt","firstName":"Ana","lastName":"Silva",
+                        "attributes":{"tenant_id":["${tenant.value}"]}},
+                       {"id":"$other","email":"x@outra.pt","attributes":{"tenant_id":["${UUID.randomUUID()}"]}}]""",
+                    MediaType.APPLICATION_JSON,
+                ),
+            )
+        expectGet("$users/role-mappings/realm", """[{"id":"r-an","name":"analyst"}]""")
+
+        val members = directory.members(tenant)
+
+        // The second account came back from the search but is in another tenant: dropped, and its roles never read.
+        assertThat(members).containsExactly(DirectoryMember(subject, "ana@empresa.pt", "Ana Silva", setOf("analyst")))
+        server.verify()
+    }
+
+    @Test
+    fun `ending sessions signs the account out`() {
+        expectToken()
+        server.expect(requestTo("$users/logout")).andExpect(method(HttpMethod.POST))
+            .andExpect(header("Authorization", "Bearer tok"))
+            .andRespond(withNoContent())
+
+        directory.endSessions(subject)
+
+        server.verify()
+    }
+
+    // --- Consultants (FR04) -------------------------------------------------------------------------------------
+
+    private val groups = "http://kc/admin/realms/alinha/groups?search=consultants&exact=true"
+    private val members = "http://kc/admin/realms/alinha/groups/g-cons/members?first=0&max=100&briefRepresentation=false"
+    private val marta = "8d0c1f4e-0000-4000-8000-0000000000aa"
+    private val joao = "8d0c1f4e-0000-4000-8000-0000000000bb"
+    private val other = TenantId(UUID.fromString("44444444-4444-4444-8444-444444444444"))
+
+    private fun expectConsultantsGroup() {
+        // `exact` search still returns groups whose subgroups match, so the path is checked again
+        expectGet(groups, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        expectGet(
+            members,
+            """[
+              {"id":"$marta","username":"marta@alinha.pt","enabled":true,
+               "attributes":{"tenants":["${tenant.value}","${other.value}","not-a-uuid"]}},
+              {"id":"$joao","username":"joao@alinha.pt","enabled":true},
+              {"id":"gone","username":"ex@alinha.pt","enabled":false,"attributes":{"tenants":["${tenant.value}"]}}
+            ]""",
+        )
+    }
+
+    @Test
+    fun `lists the enabled members of the consultants group with their organizations`() {
+        expectToken()
+        expectConsultantsGroup()
+
+        val consultants = directory.consultants()
+
+        assertThat(consultants).containsExactly(
+            Consultant(marta, setOf(tenant, other)),
+            Consultant(joao, emptySet()),
+        )
+        server.verify()
+    }
+
+    @Test
+    fun `lists each consultant's email, null when the account has none`() {
+        expectToken()
+        expectGet(groups, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        expectGet(
+            members,
+            """[
+              {"id":"$marta","username":"marta","email":"marta@alinha.pt","enabled":true,
+               "attributes":{"tenants":["${tenant.value}"]}},
+              {"id":"$joao","username":"joao","enabled":true}
+            ]""",
+        )
+
+        val consultants = directory.consultants()
+
+        assertThat(consultants).containsExactly(
+            Consultant(marta, setOf(tenant), email = "marta@alinha.pt"),
+            Consultant(joao, emptySet(), email = null),
+        )
+        server.verify()
+    }
+
+    private fun expectGroupsOf(subject: String, groupsJson: String) =
+        expectGet("http://kc/admin/realms/alinha/users/$subject/groups?search=consultants&briefRepresentation=true", groupsJson)
+
+    @Test
+    fun `assigning adds the organization to the consultant's tenants and keeps the other attributes`() {
+        expectToken()
+        val joaoUrl = "http://kc/admin/realms/alinha/users/$joao"
+        expectGet(
+            joaoUrl,
+            """{"id":"$joao","username":"joao@alinha.pt","enabled":true,"attributes":{"locale":["pt"],"tenants":["${other.value}"]}}""",
+        )
+        expectGroupsOf(joao, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        server.expect(requestTo(joaoUrl)).andExpect(method(HttpMethod.PUT))
+            .andExpect(
+                content().json(
+                    """{"id":"$joao","username":"joao@alinha.pt","enabled":true,"attributes":{"locale":["pt"],"tenants":["${other.value}","${tenant.value}"]}}""",
+                    JsonCompareMode.STRICT,
+                ),
+            )
+            .andRespond(withNoContent())
+        expectGet(joaoUrl, """{"id":"$joao","enabled":true,"attributes":{"tenants":["${other.value}","${tenant.value}"]}}""")
+
+        directory.assign(joao, tenant)
+
+        server.verify()
+    }
+
+    @Test
+    fun `assigning writes again when another write replaced the consultant's tenants in between`() {
+        expectToken()
+        val joaoUrl = "http://kc/admin/realms/alinha/users/$joao"
+        expectGet(joaoUrl, """{"id":"$joao","enabled":true,"attributes":{"tenants":["${other.value}"]}}""")
+        expectGroupsOf(joao, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        server.expect(requestTo(joaoUrl)).andExpect(method(HttpMethod.PUT)).andRespond(withNoContent())
+        // An admin saved the account right after: our organization is gone, theirs is new.
+        val third = UUID.randomUUID()
+        expectGet(joaoUrl, """{"id":"$joao","enabled":true,"attributes":{"tenants":["${other.value}","$third"]}}""")
+        server.expect(requestTo(joaoUrl)).andExpect(method(HttpMethod.PUT))
+            .andExpect(
+                content().json(
+                    """{"id":"$joao","enabled":true,"attributes":{"tenants":["${other.value}","$third","${tenant.value}"]}}""",
+                    JsonCompareMode.STRICT,
+                ),
+            )
+            .andRespond(withNoContent())
+        expectGet(joaoUrl, """{"id":"$joao","enabled":true,"attributes":{"tenants":["${other.value}","$third","${tenant.value}"]}}""")
+
+        directory.assign(joao, tenant)
+
+        server.verify()
+    }
+
+    @Test
+    fun `assigning fails when the consultant's tenants keep being replaced, so nothing is recorded`() {
+        expectToken()
+        val joaoUrl = "http://kc/admin/realms/alinha/users/$joao"
+        val without = """{"id":"$joao","enabled":true,"attributes":{"tenants":["${other.value}"]}}"""
+        expectGet(joaoUrl, without)
+        expectGroupsOf(joao, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        repeat(ASSIGN_ATTEMPTS) {
+            if (it > 0) expectGet(joaoUrl, without)
+            server.expect(requestTo(joaoUrl)).andExpect(method(HttpMethod.PUT)).andRespond(withNoContent())
+        }
+        expectGet(joaoUrl, without)
+
+        assertThrows<IllegalStateException> { directory.assign(joao, tenant) }
+        server.verify()
+    }
+
+    @Test
+    fun `assigning an organization the consultant already has writes nothing`() {
+        expectToken()
+        expectGet("http://kc/admin/realms/alinha/users/$marta", """{"id":"$marta","enabled":true,"attributes":{"tenants":["${tenant.value}"]}}""")
+        expectGroupsOf(marta, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+
+        directory.assign(marta, tenant)
+
+        server.verify() // no PUT expected
+    }
+
+    @Test
+    fun `refuses to assign an account that left the consultants group`() {
+        expectToken()
+        expectGet("http://kc/admin/realms/alinha/users/$joao", """{"id":"$joao","enabled":true}""")
+        // `search` also matches groups whose subgroups match, so the path is checked again
+        expectGroupsOf(joao, """[{"id":"g-x","name":"consultants-old","path":"/consultants-old"}]""")
+
+        assertThrows<ConsultantNotEligibleException> { directory.assign(joao, tenant) }
+        server.verify()
+    }
+
+    @Test
+    fun `refuses to assign an account only in a subgroup named like the consultants group`() {
+        expectToken()
+        expectGet("http://kc/admin/realms/alinha/users/$joao", """{"id":"$joao","enabled":true}""")
+        expectGroupsOf(joao, """[{"id":"g-sub","name":"consultants","path":"/partners/consultants"}]""")
+
+        assertThrows<ConsultantNotEligibleException> { directory.assign(joao, tenant) }
+        server.verify()
+    }
+
+    @Test
+    fun `refuses to assign a disabled account`() {
+        expectToken()
+        expectGet("http://kc/admin/realms/alinha/users/gone", """{"id":"gone","enabled":false}""")
+
+        assertThrows<ConsultantNotEligibleException> { directory.assign("gone", tenant) }
+        server.verify() // stops before reading its groups
+    }
+
+    @Test
+    fun `refuses to assign an account deleted since the listing, as not a consultant`() {
+        expectToken()
+        server.expect(requestTo("http://kc/admin/realms/alinha/users/gone")).andExpect(method(HttpMethod.GET))
+            .andRespond(withResourceNotFound())
+
+        assertThrows<ConsultantNotEligibleException> { directory.assign("gone", tenant) }
+        server.verify()
+    }
+
+    @Test
+    fun `reads every page of the consultants group`() {
+        expectToken()
+        expectGet(groups, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        val firstPage = (1..100).joinToString(",", "[", "]") { """{"id":"c-$it","enabled":true}""" }
+        expectGet(members, firstPage)
+        expectGet(
+            "http://kc/admin/realms/alinha/groups/g-cons/members?first=100&max=100&briefRepresentation=false",
+            """[{"id":"c-101","enabled":true,"attributes":{"tenants":["${tenant.value}"]}}]""",
+        )
+
+        val consultants = directory.consultants()
+
+        assertThat(consultants).hasSize(101)
+        assertThat(consultants.last()).isEqualTo(Consultant("c-101", setOf(tenant)))
+        server.verify() // and no third page: the second was not full
+    }
+
+    @Test
+    fun `a subgroup named like the consultants group is not the consultants group`() {
+        expectToken()
+        expectGet(groups, """[{"id":"g-partners","name":"partners","path":"/partners","subGroups":[{"id":"g-sub","name":"consultants","path":"/partners/consultants"}]},{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        expectGet(members, """[{"id":"$joao","enabled":true}]""")
+
+        assertThat(directory.consultants()).containsExactly(Consultant(joao, emptySet()))
+        server.verify() // members read from g-cons, not g-sub
+    }
+
+    @Test
+    fun `fails clearly when the consultants group is missing`() {
+        expectToken()
+        expectGet(groups, """[{"id":"g-x","name":"consultants-old","path":"/consultants-old"}]""")
+
+        val error = assertThrows<IllegalStateException> { directory.consultants() }
+        assertThat(error.message).contains("consultants")
         server.verify()
     }
 }

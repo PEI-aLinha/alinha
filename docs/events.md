@@ -6,7 +6,8 @@ This page lists every event, who publishes it and who consumes it.
 ## How an event works
 
 - An event is a Kotlin `data class` in the publishing plugin's `events` package that implements
-  `pt.alinha.pluginapi.DomainEvent`: `tenantId`, `correlationId` and `occurredAt`.
+  `pt.alinha.pluginapi.DomainEvent`: `tenantId`, `correlationId` and `occurredAt`. The one exception is an event
+  that several plugins publish, such as `EvidenceCollected`: it is defined once in `plugin-api` (see below).
 - Publish it with Spring's `ApplicationEventPublisher` **inside the transaction** that made the change.
   Transactional listeners (the recipe in `docs/tenancy.md`) run only after that transaction commits: published
   outside one, the event never reaches them.
@@ -54,18 +55,32 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 `correlationId` and `occurredAt`. Issues are in the plugin's own repository (e.g. organization #2 is
 `PEI-aLinha/alinha-plugin-organization#2`).
 
-| Event | Published by | Consumed by | Fields | Issue |
-|---|---|---|---|---|
-| `OrganizationRegistered` | organization | organization (automatic consultant assignment) | `organizationId` | organization #2, #5 |
-| `ConsultantAssigned` | organization | dashboard-reports, notifications ("new client assigned") | `organizationId`, `consultantId` | organization #5, notifications #3 |
-| `AssetRegistered` | risk-assets | none yet | `assetId` | risk-assets #2 |
-| `RiskRegistered` | risk-assets | dashboard-reports | `riskId` | risk-assets #4, dashboard-reports #2 |
-| `AssessmentSubmitted` | assessment | notifications (warns the consultant) | `assessmentId` | assessment #5, notifications #4 |
-| `AssessmentEvaluated` | assessment | dashboard-reports | `assessmentId`, `framework`, `catalogueVersion` | assessment #5, dashboard-reports #2 |
-| `RoadmapValidated` | assessment | dashboard-reports, notifications (warns the Designated Officer) | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4 |
-| `EvidenceCollected` | code-repository, external-surface | assessment (verifies or pre-fills answers), dashboard-reports | `provider`, `evidenceId`, `controlIds` | code-repository #1, external-surface #1, assessment #10 |
-| `JobCompleted` / `JobFailed` | core (`core.jobs`) | the plugin that dispatched the job (filter by `requestedBy`) | `jobId`, `type`, `requestedBy`, `attempt` (+ `error` on `JobFailed`) | alinha #13 |
-| `CatalogueVersionPublished` | core (`core.compliance`) | none yet | `framework`, `version`, `title` | alinha #21 |
+| Event | Published by | Consumed by | Planned consumers | Fields | Issue |
+|---|---|---|---|---|---|
+| `OrganizationRegistered` | organization | organization (automatic consultant assignment) | | `organizationId` | organization #2, #5 |
+| `ConsultantAssigned` | organization | none yet | dashboard-reports (read models, dashboard-reports #2), notifications (e-mail to the consultant and the Designated Officer, notifications #3) | `organizationId`, `consultantId` | organization #5, notifications #3 |
+| `TaskAssigned` | organization | none yet | notifications (assignment e-mail; also sent on a new due date, notifications #3) | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #7, notifications #3 |
+| `TaskCompleted` | organization | none yet | | `taskId`, `type`, `reference`, `assigneeId` | organization #7 |
+| `AssetRegistered` | risk-assets | none yet | | `assetId` | risk-assets #2 |
+| `RiskRegistered` | risk-assets | none yet | dashboard-reports (read models, dashboard-reports #2) | `riskId` | risk-assets #4, dashboard-reports #2 |
+| `AssessmentSubmitted` | assessment | none yet | notifications (e-mail to the consultant, notifications #4) | `assessmentId` | assessment #5, notifications #4 |
+| `AssessmentEvaluated` | assessment | none yet | dashboard-reports (read models, dashboard-reports #2) | `assessmentId`, `framework`, `catalogueVersion` | assessment #5, dashboard-reports #2 |
+| `RoadmapValidated` | assessment (assessment #8, not published yet) | none yet | dashboard-reports (dashboard-reports #26), notifications (warns the Designated Officer, notifications #4) | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4 |
+| `EvidenceCollected` | code-repository, external-surface | none yet | assessment (verifies or pre-fills answers, assessment #10), dashboard-reports (read models, dashboard-reports #2) | `provider`, `evidenceId`, `controlIds`, `outcome`, `strength` | code-repository #1, external-surface #1, assessment #10 |
+| `JobCompleted` / `JobFailed` | core (`core.jobs`) | code-repository, external-surface (each the plugin that dispatched the job: filter by `requestedBy`) | | `jobId`, `type`, `requestedBy`, `attempt` (+ `error` on `JobFailed`) | alinha #13 |
+| `CatalogueVersionPublished` | core (`core.compliance`) | none yet | | `framework`, `version`, `title` | alinha #21 |
+
+**"Consumed by" is checked in CI** (`scripts/check-event-consumers.mjs`, alinha#217): each plugin named there lists the
+event in its `plugin.yaml` `consumes` and has a listener for it in the code the main repo points at, and each event
+a plugin consumes names that plugin there. A consumer that is not built yet, or not merged and pointed at yet, goes
+in "Planned consumers" with its issue. So the pull request that moves a plugin's pointer to a commit with a new
+listener also moves that consumer to "Consumed by" (as with `pnpm-lock.yaml`, push it to Dependabot's branch).
+
+`EvidenceCollected` and `EvidenceStrength` are defined once in `plugin-api` (`pt.alinha.pluginapi`),
+not in a provider's `events/` package: every provider publishes the same event, so a consumer depends on
+`plugin-api` only and never on a provider plugin. One event per stored piece of evidence; the evidence itself stays
+in the provider's schema until the Policy & Evidence plugin exists (post-MVP). `outcome` is
+`SATISFIED` or `NOT_SATISFIED`: a failed check is evidence of a gap, never of compliance.
 
 `RoadmapValidated` is also the consultant's approval of the AI-drafted roadmap: nothing AI-generated reaches the
 client before it (see `CLAUDE.md` > "AI drafts, humans decide").
@@ -80,4 +95,4 @@ consumers must be idempotent. Do not call `runAs` in its listeners.
 
 Each plugin lists the names of the events it publishes and consumes in its `PluginManifest`
 (`publishes`, `consumes`). Update the manifest in the same PR that adds the publisher or the listener, and keep
-this page in sync.
+this page in sync: `node scripts/check-event-consumers.mjs` (also run by `pnpm test` and CI) says where it is not.
