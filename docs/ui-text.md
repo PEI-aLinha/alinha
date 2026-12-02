@@ -51,7 +51,8 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
   | 404, 410 | Não encontrámos o que procura. Pode ter sido apagado. |
   | 409, 412 | Estes dados foram alterados entretanto. Atualize a página e tente de novo. |
   | 413 | O ficheiro é demasiado grande. |
-  | 429 | Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo. |
+  | 429 with `Retry-After` | Fez muitos pedidos seguidos. Tente de novo dentro de N segundos. (from 2 minutes on, "N minutos"; 0, "instantes") |
+  | 429 without it | Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo. |
   | 5xx | O serviço está com dificuldades. Tente de novo dentro de alguns minutos. |
   | no connection (`NetworkError`) | Não foi possível ligar ao serviço. Verifique a sua ligação à internet. |
   | anything else | Ocorreu um erro inesperado. Tente de novo. |

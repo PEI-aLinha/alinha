@@ -7,12 +7,15 @@ import { ApiError, type Problem } from './index'
  * ready to show to the user. Pages show this, never `error.message`, which is technical and in English.
  *
  * When the backend sends an aLinha Problem Details body (ADR 0003: it has a `code`, and `detail` is written for
- * the user in Portuguese), its `detail` is used. Otherwise the message depends only on the HTTP status.
+ * the user in Portuguese), its `detail` is used. Otherwise the message depends on the HTTP status and, for a 429,
+ * on how long `Retry-After` says to wait.
  */
 export function errorMessage(error: unknown): string {
   const problem = problemOf(error)
   if (problem?.code && problem.detail?.trim()) return problem.detail
-  if (error instanceof ApiError && error.status === 429 && error.retryAfter) return tooManyRequests(error.retryAfter)
+  if (error instanceof ApiError && error.status === 429 && error.retryAfter !== undefined) {
+    return tooManyRequests(error.retryAfter)
+  }
   if (error instanceof ApiError) return messageForStatus(error.status)
   if (error instanceof NetworkError) return ERROR_MESSAGES.network
   return ERROR_MESSAGES.unexpected
@@ -46,6 +49,10 @@ export class NetworkError extends Error {
   }
 }
 
+const TOO_MANY_REQUESTS = 'Fez muitos pedidos seguidos.'
+/** From this wait on, minutes read better than seconds. */
+const WAIT_IN_MINUTES_FROM_SECONDS = 120
+
 /** Default messages. Plain language: say what happened and what the person can do, without technical terms. */
 export const ERROR_MESSAGES = {
   badRequest: 'Alguns dados não estão corretos. Reveja-os e tente de novo.',
@@ -54,15 +61,21 @@ export const ERROR_MESSAGES = {
   notFound: 'Não encontrámos o que procura. Pode ter sido apagado.',
   conflict: 'Estes dados foram alterados entretanto. Atualize a página e tente de novo.',
   tooLarge: 'O ficheiro é demasiado grande.',
-  tooManyRequests: 'Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo.',
+  tooManyRequests: `${TOO_MANY_REQUESTS} Aguarde um pouco e tente de novo.`,
   unavailable: 'O serviço está com dificuldades. Tente de novo dentro de alguns minutos.',
   network: 'Não foi possível ligar ao serviço. Verifique a sua ligação à internet.',
   unexpected: 'Ocorreu um erro inesperado. Tente de novo.',
 } as const
 
 function tooManyRequests(seconds: number): string {
-  const wait = seconds === 1 ? '1 segundo' : `${seconds} segundos`
-  return `Fez muitos pedidos seguidos. Tente de novo dentro de ${wait}.`
+  return `${TOO_MANY_REQUESTS} Tente de novo dentro de ${waitFor(seconds)}.`
+}
+
+/** `Retry-After` in words; 0 (or a date already past) means the wait is over. */
+function waitFor(seconds: number): string {
+  if (seconds <= 0) return 'instantes'
+  if (seconds >= WAIT_IN_MINUTES_FROM_SECONDS) return `${Math.ceil(seconds / 60)} minutos`
+  return seconds === 1 ? '1 segundo' : `${seconds} segundos`
 }
 
 function messageForStatus(status: number): string {

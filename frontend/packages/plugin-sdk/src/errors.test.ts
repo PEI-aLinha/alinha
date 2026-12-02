@@ -33,6 +33,17 @@ describe('errorMessage', () => {
     )
   })
 
+  it.each([
+    [0, 'instantes'],
+    [119, '119 segundos'],
+    [120, '2 minutos'],
+    [3601, '61 minutos'],
+  ])('says a wait of %i seconds as "%s"', (seconds, wait) => {
+    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, seconds))).toBe(
+      `Fez muitos pedidos seguidos. Tente de novo dentro de ${wait}.`,
+    )
+  })
+
   it('uses the detail of an aLinha problem (one with a code)', () => {
     const error = withProblem(409, { code: 'NIF_ALREADY_REGISTERED', detail: 'Já existe uma organização com este NIF.' })
     expect(errorMessage(error)).toBe('Já existe uma organização com este NIF.')
