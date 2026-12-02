@@ -49,6 +49,26 @@ class DefaultAiGatewayQuestionTest {
         assertThat(context.keys).containsExactly("question", "page")
         assertThat((context["page"] as Map<*, *>)["controlId"]).isEqualTo("GR.CO-3-B")
     }
+
+    @Test
+    fun `a typed e-mail and NIF are redacted even though no caller knows them`() {
+        // A name nobody declared the gateway cannot know; an e-mail and a NIF it finds by pattern (RNF13).
+        gateway.ask(
+            AiQuestionRequest(
+                question = "Sou ana.silva@exemplo.pt, NIF 123456789. Que medidas técnicas tenho de tomar?",
+                framework = "nis2-qnrcs",
+                controlId = "GR.CO-3-B",
+            ),
+        )
+
+        val sent = json.writeValueAsString(stub.requests.single())
+        assertThat(sent)
+            .doesNotContain("ana.silva@exemplo.pt")
+            .doesNotContain("123456789")
+            .contains("<email>")
+            .contains("<nif>")
+            .contains("medidas técnicas")
+    }
 }
 
 /** ask() never writes to the Audit Trail: the endpoint records the answer it returns. */
