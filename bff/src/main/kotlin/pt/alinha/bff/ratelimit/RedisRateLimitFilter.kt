@@ -52,10 +52,16 @@ class RedisRateLimitFilter(
             .flatMap { wait -> if (wait == 0L) chain.filter(exchange) else guard.tooManyRequests(exchange, wait) }
     }
 
-    /** The organization the call is for, or null when the token carries none (a client user without a chosen tenant). */
-    private fun tenantOf(exchange: ServerWebExchange, auth: Authentication): String? =
-        exchange.request.headers.getFirst(TENANT_HEADER)
-            ?: (auth.principal as? OidcUser)?.getClaimAsStringList(TENANTS_CLAIM)?.firstOrNull()
+    /**
+     * The organization the call is for, or null when the token carries none (a client user without a chosen tenant).
+     * Only a tenant the token already lists is used: a client-supplied value must never create a fresh bucket (which
+     * would evade the tenant quota) or make another organization's bucket pay for this call.
+     */
+    private fun tenantOf(exchange: ServerWebExchange, auth: Authentication): String? {
+        val tenants = (auth.principal as? OidcUser)?.getClaimAsStringList(TENANTS_CLAIM).orEmpty()
+        val header = exchange.request.headers.getFirst(TENANT_HEADER)
+        return if (header != null && header in tenants) header else tenants.firstOrNull()
+    }
 
     private companion object {
         const val ASSISTANT_PATH = "/api/ai/assistant/ask"
