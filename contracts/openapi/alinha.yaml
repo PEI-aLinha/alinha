@@ -1302,6 +1302,38 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/risk-assets/export:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [risk-assets]
+      operationId: exportInventory
+      summary: The organization's critical services and assets as CSV, for the CNCS
+      description: |
+        The inventory the CNCS asks for (Regulamento 756/2026, risk-assets#7), as one CSV file: UTF-8 with a byte
+        order mark (so spreadsheets keep the accents), `;` between columns, CRLF between rows, every cell quoted.
+        The header row is `Tipo de registo;Nome;Categoria;Descrição;Responsável;Criticidade;Serviços críticos
+        suportados`. Critical services come first, then assets, each ordered by `name` then `id`. Values are in
+        Portuguese (`Serviço crítico`, `Ativo`, `Servidor`, `Alta`, ...); an asset's critical services are joined
+        with `, `. A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a
+        spreadsheet never runs it as a formula (CSV injection).
+
+        Only the current organization's inventory. Not paged: an SME has tens of records. A read, so not audited.
+        Permission `asset:read` (Designated Officer, analyst, consultant), as the inventory.
+      responses:
+        '200':
+          description: The CSV file, with `Content-Disposition` `attachment; filename="inventario-ativos.csv"`.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/risk-assets/risk-matrix:
     parameters:
       - $ref: '#/components/parameters/Tenant'
