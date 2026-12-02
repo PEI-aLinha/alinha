@@ -108,7 +108,7 @@ function Panel({ onAsk }: LegalAssistantProps) {
           </div>
         </form>
 
-        {error && <p role="alert" className="mt-4 text-[0.875rem] font-semibold text-danger">{error}</p>}
+        {error && <p role="alert" className="mt-4 text-[0.8125rem] font-semibold text-danger">{error}</p>}
 
         {answer && (
           <section aria-live="polite" className="mt-5 flex flex-col gap-3 rounded-[14px] border border-line-soft bg-paper-soft p-4">
@@ -124,7 +124,7 @@ function Panel({ onAsk }: LegalAssistantProps) {
             )}
             {answer.notAnswered && (
               <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
-                <p className="text-[0.875rem] text-ink-soft">Se precisar de mais ajuda, pergunte ao seu consultor.</p>
+                <p className="text-[0.8125rem] text-ink-soft">Se precisar de mais ajuda, pergunte ao seu consultor.</p>
                 {answer.consultantEmail
                   ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(answer.consultantEmail, asked)}>Perguntar ao consultor</a>
                   : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar ao consultor</Button>}
