@@ -11,8 +11,12 @@ import { fileURLToPath } from 'node:url'
 
 export const PUBLIC_URL = '${ALINHA_PUBLIC_URL}'
 
-/** Where Keycloak posts logout tokens: the `bff` service of docker-compose.prod.yml, never the public URL. */
-export const BFF_BACKCHANNEL_LOGOUT_URL = 'http://bff:8081/logout/connect/back-channel/keycloak'
+/**
+ * Where Keycloak posts logout tokens: the `bff` service of docker-compose.prod.yml, never the public URL.
+ * Plain HTTP on purpose: the call stays on the private compose network, like every call between the services (TLS
+ * ends at the proxy), and the BFF checks the logout token's signature.
+ */
+export const BFF_BACKCHANNEL_LOGOUT_URL = 'http://bff:8081/logout/connect/back-channel/keycloak' // NOSONAR
 
 /**
  * Returns a production copy of the dev realm. The input is not modified.
