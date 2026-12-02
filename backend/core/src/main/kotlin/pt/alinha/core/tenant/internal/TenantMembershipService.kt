@@ -30,6 +30,7 @@ import java.util.concurrent.Semaphore
 internal const val ANALYST_ROLE = "analyst"
 internal const val RESPONSIBLE_MEMBER_ROLE = "responsible"
 internal const val INVITATION_CREATED = "tenant.invitation-created"
+internal const val INVITATION_REFUSED = "tenant.invitation-refused"
 internal const val INVITATION_REVOKED = "tenant.invitation-revoked"
 internal const val INVITATION_ACCEPTED = "tenant.invitation-accepted"
 internal const val MEMBER_REMOVED = "tenant.member-removed"
@@ -105,6 +106,11 @@ class TenantMembershipService(
     private fun refuseInviteeWithOrganization(email: String) {
         val account = identity("looking up an invited email") { directory.accountByEmail(email) } ?: return
         if (account.consultant || account.tenantId != null) {
+            // The answer says something about an account elsewhere, so who asked stays on record. No email nor
+            // account id: the history is visible to the client (docs/audit.md).
+            tx.executeWithoutResult {
+                audit.record(INVITATION_REFUSED, INVITATION_ENTITY, UUID.randomUUID().toString(), mapOf("reason" to INVITEE_HAS_ORGANIZATION))
+            }
             throw RegistrationProblem(HttpStatus.CONFLICT, "This email already has an organization", INVITEE_HAS_ORGANIZATION)
         }
     }

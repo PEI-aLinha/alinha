@@ -349,6 +349,10 @@ class TenantMembershipIntegrationTest {
         assertThat(code(error)).isEqualTo(INVITEE_HAS_ORGANIZATION)
         assertThat(asOfficer { membership.pendingInvitations() }).isEmpty()
         assertThat(audit(INVITATION_CREATED)).isZero()
+        // The refusal says something about an account elsewhere: it is on record, without the email.
+        assertThat(audit(INVITATION_REFUSED)).isEqualTo(1)
+        assertThat(jdbc.queryForObject("select details::text from audit.audit_event where tenant_id = ? and action = ?",
+            String::class.java, tenant.value, INVITATION_REFUSED)).contains(INVITEE_HAS_ORGANIZATION).doesNotContainIgnoringCase("outra.pt")
     }
 
     @Test

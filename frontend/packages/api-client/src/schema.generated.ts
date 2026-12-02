@@ -194,7 +194,8 @@ export interface paths {
          *
          *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); one whose
          *     account belongs to another organization, or to a consultant, can never accept and is a `409` too (`code` =
-         *     `INVITEE_HAS_ORGANIZATION`); an invalid one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited.
+         *     `INVITEE_HAS_ORGANIZATION`); an invalid one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited,
+         *     the `INVITEE_HAS_ORGANIZATION` refusal included (without the email).
          *     Permission `member:manage` (Designated Officer).
          */
         post: operations["inviteAnalyst"];
