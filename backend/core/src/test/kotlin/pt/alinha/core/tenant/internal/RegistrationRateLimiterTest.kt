@@ -121,14 +121,92 @@ class RegistrationRateLimiterTest {
 
     private class NifTaken : RuntimeException("NIF already registered"), RejectedInput
 
-    @Test
-    fun `refusals of the data (409, 422, a RejectedInput) cost nothing (alinha#220)`() {
-        from("10.0.0.1")
-        val conflict = RegistrationProblem(HttpStatus.CONFLICT, "exists", "ORGANIZATION_ALREADY_EXISTS")
-        repeat(5) { runCatching { limiter.limit(LimitedAction.REGISTRATION, "u1") { throw NifTaken() } } }
-        repeat(5) { runCatching { limiter.limit(LimitedAction.REGISTRATION, "u1") { throw conflict } } }
+    private val ceilinged = RegistrationRateLimiter(ProvisioningProperties(maxPerClientPerHour = 2, ceilingPerHour = 4), clock)
 
-        assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok")
+    private fun refusal(status: HttpStatus) = RegistrationProblem(status, "refused", "REFUSED")
+
+    private fun assertTooMany(block: () -> Unit) {
+        val error = assertThrows<ResponseStatusException> { block() }
+        assertThat(error.statusCode).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+    }
+
+    @Test
+    fun `refusals of the data (a RejectedInput, the core's 409 and 422) leave the allowance (alinha#220)`() {
+        from("10.0.0.1")
+        val refusals = listOf(NifTaken(), refusal(HttpStatus.CONFLICT), refusal(HttpStatus.UNPROCESSABLE_CONTENT))
+        refusals.forEach { thrown -> runCatching { limiter.limit(LimitedAction.REGISTRATION, "u1") { throw thrown } } }
+
+        repeat(2) { assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok") }
+    }
+
+    @Test
+    fun `refusals count toward the ceiling, so they are not unlimited`() {
+        from("10.0.0.1")
+        repeat(4) { assertThrows<NifTaken> { ceilinged.limit(LimitedAction.REGISTRATION, "u1") { throw NifTaken() } } }
+
+        assertTooMany { ceilinged.limit(LimitedAction.REGISTRATION, "u1") { } }
+    }
+
+    @Test
+    fun `a status thrown by caller code without the marker counts, whatever it is`() {
+        listOf(HttpStatus.CONFLICT, HttpStatus.UNPROCESSABLE_CONTENT, HttpStatus.SERVICE_UNAVAILABLE).forEach { status ->
+            from("10.0.1.${status.value() % 200}")
+            repeat(2) {
+                runCatching { limiter.limit(LimitedAction.REGISTRATION, "u-$status") { throw ResponseStatusException(status) } }
+            }
+
+            assertTooMany { limiter.limit(LimitedAction.REGISTRATION, "u-$status") { } }
+        }
+    }
+
+    @Test
+    fun `many accounts behind one IP share the registration ceiling (ADR 0004)`() {
+        from("10.0.0.1")
+        (1..4).forEach { ceilinged.limit(LimitedAction.REGISTRATION, "account-$it") { } }
+
+        assertTooMany { ceilinged.limit(LimitedAction.REGISTRATION, "account-5") { } }
+        from("10.0.0.2")
+        assertThat(ceilinged.limit(LimitedAction.REGISTRATION, "account-5") { "ok" }).isEqualTo("ok")
+    }
+
+    @Test
+    fun `an attempt refused by the ceiling takes nothing from the account's allowance`() {
+        from("10.0.0.1")
+        (1..4).forEach { ceilinged.limit(LimitedAction.REGISTRATION, "account-$it") { } }
+        repeat(3) { assertTooMany { ceilinged.limit(LimitedAction.REGISTRATION, "u1") { } } }
+
+        from("10.0.0.2")
+        assertThat(ceilinged.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok")
+    }
+
+    @Test
+    fun `the ceiling's Retry-After is the time until its oldest attempt leaves the hour`() {
+        from("10.0.0.1")
+        (1..4).forEach { ceilinged.limit(LimitedAction.REGISTRATION, "account-$it") { } }
+        clock.now = clock.now.plusSeconds(600)
+
+        val error = assertThrows<ResponseStatusException> { ceilinged.limit(LimitedAction.REGISTRATION, "u1") { } }
+
+        assertThat(error.headers.getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("3000")
+    }
+
+    @Test
+    fun `an outage counts toward neither the allowance nor the ceiling`() {
+        from("10.0.0.1")
+        repeat(10) {
+            runCatching { ceilinged.limit(LimitedAction.REGISTRATION, "u1") { throw refusal(HttpStatus.SERVICE_UNAVAILABLE) } }
+        }
+
+        assertThat(ceilinged.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok")
+    }
+
+    @Test
+    fun `accepting invitations has its ceiling per account, never shared between colleagues`() {
+        from("10.0.0.1")
+        repeat(4) { runCatching { ceilinged.limit(LimitedAction.INVITATION, "u1") { throw refusal(HttpStatus.CONFLICT) } } }
+
+        assertTooMany { ceilinged.limit(LimitedAction.INVITATION, "u1") { } }
+        (1..10).forEach { ceilinged.limit(LimitedAction.INVITATION, "analyst-$it") { } }
     }
 
     @Test

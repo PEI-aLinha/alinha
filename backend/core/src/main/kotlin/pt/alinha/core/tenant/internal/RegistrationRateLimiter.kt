@@ -7,7 +7,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.stereotype.Component
 import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
-import org.springframework.web.server.ResponseStatusException
 import pt.alinha.core.tenant.RejectedInput
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -20,17 +19,22 @@ import java.util.concurrent.atomic.AtomicInteger
 private val WINDOW: Duration = Duration.ofHours(1)
 /** Sweep idle clients after this many calls, so the map cannot grow without bound. */
 private const val SWEEP_EVERY = 1_000
-/** 409 and 422 refuse the data, 503 is the platform's fault: none of them costs an attempt. */
-private val FREE_STATUSES = setOf(409, 422, 503)
+/** The core's own refusals of the data: they leave the allowance, as a [RejectedInput] does. */
+private val CORE_REFUSALS = setOf(HttpStatus.CONFLICT, HttpStatus.UNPROCESSABLE_CONTENT)
 
 internal const val TOO_MANY_REGISTRATIONS = "TOO_MANY_REGISTRATIONS"
 
 /** Limits per client of self-registration and invitation acceptance (ADR 0004). */
 @ConfigurationProperties("alinha.provisioning")
 data class ProvisioningProperties(
-    /** Attempts one client may start per hour: per account and IP to register, per account to accept an invitation. */
+    /** The allowance per hour: per account and IP to register, per account to accept an invitation. */
     val maxPerClientPerHour: Int = 5,
+    /** The ceiling per hour, refused data included: per IP to register, per account to accept an invitation. */
+    val ceilingPerHour: Int = 20,
 )
+
+/** One counter of attempts: whose they are ([key]) and how many fit in the hour. */
+private data class Quota(val key: String, val max: Int)
 
 /** What is being limited, and so who counts as one client (alinha#220). */
 enum class LimitedAction {
@@ -41,9 +45,10 @@ enum class LimitedAction {
 }
 
 /**
- * [ProvisioningProperties.maxPerClientPerHour] attempts per hour for each client ([LimitedAction] says which), so one
- * account cannot keep taking the provisioning slots. One registration at a time per account is [TenantProvisioner]'s
- * job. The IP is the request's remote address; with
+ * Two hourly limits (ADR 0004). The allowance, [ProvisioningProperties.maxPerClientPerHour] for each client
+ * ([LimitedAction] says which). And the higher ceiling, [ProvisioningProperties.ceilingPerHour], so neither many accounts
+ * from one IP nor refused data can keep taking the provisioning slots. One registration at a time per account is
+ * [TenantProvisioner]'s job. The IP is the request's remote address; with
  * `server.forward-headers-strategy: native` Tomcat replaces it with `X-Forwarded-For` only when the request comes from
  * an internal proxy (the BFF), so a client cannot choose its own.
  *
@@ -63,31 +68,52 @@ class RegistrationRateLimiter internal constructor(
 
     /**
      * Runs [block] if [account] may start [action] now; otherwise throws 429 `TOO_MANY_REGISTRATIONS` with
-     * `Retry-After`: the time until its oldest attempt leaves the hour.
+     * `Retry-After`: the time until both limits have room again.
      *
-     * Given back, so they cost nothing: an attempt the platform could not serve (503 `REGISTRATION_BUSY`,
-     * `IDENTITY_UNAVAILABLE`), so a client following `Retry-After` through an outage keeps its allowance; and a
-     * refusal of what the person sent (409, 422, or any [RejectedInput], such as a NIF already registered), so
-     * correcting a form does not lock anyone out. Unknown invitation tokens (404) and errors still count.
+     * An attempt the platform could not serve (the core's 503 `REGISTRATION_BUSY`, `IDENTITY_UNAVAILABLE`) is given
+     * back to both, so a client following `Retry-After` through an outage keeps them. A refusal of what the person sent
+     * (a [RejectedInput], or the core's own 409 and 422) is given back to the allowance only, so correcting a form does
+     * not lock anyone out, but it still counts toward the ceiling. Everything else counts, including any other
+     * exception from [block], whatever its status.
      */
     fun <T> limit(action: LimitedAction, account: String, block: () -> T): T {
         val ip = currentClient() ?: return block()
-        val client = when (action) {
-            LimitedAction.REGISTRATION -> "registration|$account|$ip"
-            LimitedAction.INVITATION -> "invitation|$account"
-        }
+        val (allowance, ceiling) = quotas(action, account, ip)
         val attempt = clock.instant()
-        record(client, attempt)?.let { throw tooMany(it) }
+        take(listOf(allowance, ceiling), attempt)?.let { throw tooMany(it) }
         try {
             return block()
         } catch (e: Exception) {
-            if (costsNothing(e)) giveBack(client, attempt)
+            if (isOutage(e)) {
+                giveBack(allowance.key, attempt)
+                giveBack(ceiling.key, attempt)
+            } else if (isRefusal(e)) {
+                giveBack(allowance.key, attempt)
+            }
             throw e
         }
     }
 
-    private fun costsNothing(e: Exception): Boolean =
-        e is RejectedInput || (e is ResponseStatusException && e.statusCode.value() in FREE_STATUSES)
+    private fun quotas(action: LimitedAction, account: String, ip: String): Pair<Quota, Quota> {
+        val (client, source) = when (action) {
+            LimitedAction.REGISTRATION -> "registration|$account|$ip" to "registration-ceiling|$ip"
+            LimitedAction.INVITATION -> "invitation|$account" to "invitation-ceiling|$account"
+        }
+        return Quota(client, properties.maxPerClientPerHour) to Quota(source, properties.ceilingPerHour)
+    }
+
+    /** [RegistrationProblem] is internal to the core, so caller code cannot give itself a free attempt with a status. */
+    private fun isOutage(e: Exception) = e is RegistrationProblem && e.statusCode == HttpStatus.SERVICE_UNAVAILABLE
+
+    private fun isRefusal(e: Exception) = e is RejectedInput || (e is RegistrationProblem && e.statusCode in CORE_REFUSALS)
+
+    /** Records the attempt in every quota, or in none: then returns how long until all of them have room. */
+    private fun take(quotas: List<Quota>, now: Instant): Duration? {
+        val results = quotas.map { it to record(it, now) }
+        val wait = results.mapNotNull { (_, wait) -> wait }.maxOrNull() ?: return null
+        results.filter { (_, refused) -> refused == null }.forEach { (quota, _) -> giveBack(quota.key, now) }
+        return wait
+    }
 
     private fun giveBack(client: String, attempt: Instant) {
         attempts.computeIfPresent(client) { _, times ->
@@ -100,13 +126,13 @@ class RegistrationRateLimiter internal constructor(
         HttpStatus.TOO_MANY_REQUESTS, "Too many registrations from this client", TOO_MANY_REGISTRATIONS, retryAfter,
     )
 
-    /** Records an attempt and returns null, or, over the limit, how long until the client may try again. */
-    private fun record(client: String, now: Instant): Duration? {
+    /** Records an attempt and returns null, or, over the limit, how long until the quota has room again. */
+    private fun record(quota: Quota, now: Instant): Duration? {
         val since = now.minus(WINDOW)
         var wait: Duration? = null
-        attempts.compute(client) { _, previous ->
+        attempts.compute(quota.key) { _, previous ->
             val recent = previous.orEmpty().filter { it.isAfter(since) }
-            if (recent.size < properties.maxPerClientPerHour) {
+            if (recent.size < quota.max) {
                 recent + now
             } else {
                 wait = recent.minOrNull()?.let { Duration.between(now, it.plus(WINDOW)) } ?: WINDOW
