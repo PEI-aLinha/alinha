@@ -10,6 +10,7 @@ import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 import org.springframework.web.server.ResponseStatusException
+import pt.alinha.core.tenant.RejectedInput
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -34,25 +35,25 @@ class RegistrationRateLimiterTest {
     @Test
     fun `a client over its hourly attempts gets 429 until the window passes`() {
         from("10.0.0.1")
-        repeat(2) { limiter.limit { } }
+        repeat(2) { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
         clock.now = clock.now.plusSeconds(600)
 
-        val error = assertThrows<ResponseStatusException> { limiter.limit { } }
+        val error = assertThrows<ResponseStatusException> { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
 
         assertThat(error.statusCode).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
         assertThat(error.body.properties?.get("code")).isEqualTo(TOO_MANY_REGISTRATIONS)
         // The oldest attempt leaves the hour 3000 s from now.
         assertThat(error.headers.getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("3000")
         clock.now = clock.now.plusSeconds(3001)
-        assertThat(limiter.limit { "ok" }).isEqualTo("ok")
+        assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok")
     }
 
     @Test
     fun `failed attempts count too`() {
         from("10.0.0.1")
-        repeat(2) { runCatching { limiter.limit { error("boom") } } }
+        repeat(2) { runCatching { limiter.limit(LimitedAction.REGISTRATION, "u1") { error("boom") } } }
 
-        assertThrows<ResponseStatusException> { limiter.limit { } }
+        assertThrows<ResponseStatusException> { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
     }
 
     @Test
@@ -62,20 +63,20 @@ class RegistrationRateLimiterTest {
             HttpStatus.SERVICE_UNAVAILABLE, "Identity provider unavailable", IDENTITY_UNAVAILABLE, IDENTITY_RETRY_AFTER,
         )
         // A user following Retry-After through a Keycloak outage must not end up with an hour-long 429.
-        repeat(5) { assertThrows<ResponseStatusException> { limiter.limit { throw outage } } }
+        repeat(5) { assertThrows<ResponseStatusException> { limiter.limit(LimitedAction.REGISTRATION, "u1") { throw outage } } }
 
-        assertThat(limiter.limit { "ok" }).isEqualTo("ok")
-        assertThat(limiter.limit { "ok" }).isEqualTo("ok")
-        assertThrows<ResponseStatusException> { limiter.limit { } }
+        assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok")
+        assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok")
+        assertThrows<ResponseStatusException> { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
     }
 
     @Test
     fun `other clients keep their own allowance`() {
         from("10.0.0.1")
-        repeat(2) { limiter.limit { } }
+        repeat(2) { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
 
         from("10.0.0.2")
-        assertThat(limiter.limit { "ok" }).isEqualTo("ok")
+        assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok")
     }
 
     @Test
@@ -83,13 +84,13 @@ class RegistrationRateLimiterTest {
         // A double submit is the provisioner's 503 REGISTRATION_BUSY (one per account), not a 429 from here.
         from("10.0.0.1")
 
-        assertThat(limiter.limit { limiter.limit { "ok" } }).isEqualTo("ok")
-        assertThrows<ResponseStatusException> { limiter.limit { } }
+        assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" } }).isEqualTo("ok")
+        assertThrows<ResponseStatusException> { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
     }
 
     @Test
     fun `calls outside an HTTP request are not limited`() {
-        repeat(5) { limiter.limit { } }
+        repeat(5) { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
     }
 
     @Test
@@ -116,5 +117,44 @@ class RegistrationRateLimiterTest {
         assertThat(clientKey("cafe1")).isEqualTo("cafe1")
         assertThat(clientKey("1.2.3")).isEqualTo("1.2.3")
         assertThat(clientKey("256.0.0.1")).isEqualTo("256.0.0.1")
+    }
+
+    private class NifTaken : RuntimeException("NIF already registered"), RejectedInput
+
+    @Test
+    fun `refusals of the data (409, 422, a RejectedInput) cost nothing (alinha#220)`() {
+        from("10.0.0.1")
+        val conflict = RegistrationProblem(HttpStatus.CONFLICT, "exists", "ORGANIZATION_ALREADY_EXISTS")
+        repeat(5) { runCatching { limiter.limit(LimitedAction.REGISTRATION, "u1") { throw NifTaken() } } }
+        repeat(5) { runCatching { limiter.limit(LimitedAction.REGISTRATION, "u1") { throw conflict } } }
+
+        assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok")
+    }
+
+    @Test
+    fun `an unknown invitation token (404) still counts`() {
+        from("10.0.0.1")
+        val unknown = RegistrationProblem(HttpStatus.NOT_FOUND, "no invitation", "INVITATION_NOT_FOUND")
+        repeat(2) { runCatching { limiter.limit(LimitedAction.INVITATION, "u1") { throw unknown } } }
+
+        assertThrows<ResponseStatusException> { limiter.limit(LimitedAction.INVITATION, "u1") { } }
+    }
+
+    @Test
+    fun `five colleagues behind one office IP accept their invitations in a row (alinha#220)`() {
+        from("10.0.0.1")
+        val accepted = (1..5).map { n -> limiter.limit(LimitedAction.INVITATION, "analyst-$n") { "ok" } }
+
+        assertThat(accepted).containsOnly("ok")
+    }
+
+    @Test
+    fun `registering is per account and IP, apart from accepting invitations`() {
+        from("10.0.0.1")
+        repeat(2) { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
+
+        assertThat(limiter.limit(LimitedAction.REGISTRATION, "u2") { "ok" }).isEqualTo("ok")
+        assertThat(limiter.limit(LimitedAction.INVITATION, "u1") { "ok" }).isEqualTo("ok")
+        assertThrows<ResponseStatusException> { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
     }
 }

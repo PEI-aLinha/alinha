@@ -7,6 +7,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.stereotype.Component
 import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
+import org.springframework.web.server.ResponseStatusException
+import pt.alinha.core.tenant.RejectedInput
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.time.Clock
@@ -18,19 +20,30 @@ import java.util.concurrent.atomic.AtomicInteger
 private val WINDOW: Duration = Duration.ofHours(1)
 /** Sweep idle clients after this many calls, so the map cannot grow without bound. */
 private const val SWEEP_EVERY = 1_000
+/** 409 and 422 refuse the data, 503 is the platform's fault: none of them costs an attempt. */
+private val FREE_STATUSES = setOf(409, 422, 503)
 
 internal const val TOO_MANY_REGISTRATIONS = "TOO_MANY_REGISTRATIONS"
 
-/** Limits per client (IP) of self-registration (ADR 0004). */
+/** Limits per client of self-registration and invitation acceptance (ADR 0004). */
 @ConfigurationProperties("alinha.provisioning")
 data class ProvisioningProperties(
-    /** Registration attempts one client may start per hour. */
+    /** Attempts one client may start per hour: per account and IP to register, per account to accept an invitation. */
     val maxPerClientPerHour: Int = 5,
 )
 
+/** What is being limited, and so who counts as one client (alinha#220). */
+enum class LimitedAction {
+    /** Registering an organization: per account and IP, so one office behind one IP does not share an allowance. */
+    REGISTRATION,
+    /** Accepting an invitation: per account, so colleagues accepting theirs from the same office never block each other. */
+    INVITATION,
+}
+
 /**
- * [ProvisioningProperties.maxPerClientPerHour] attempts per hour for each client IP, so many accounts from one place
- * cannot keep taking the provisioning slots. One registration at a time per account is [TenantProvisioner]'s job. The IP is the request's remote address; with
+ * [ProvisioningProperties.maxPerClientPerHour] attempts per hour for each client ([LimitedAction] says which), so one
+ * account cannot keep taking the provisioning slots. One registration at a time per account is [TenantProvisioner]'s
+ * job. The IP is the request's remote address; with
  * `server.forward-headers-strategy: native` Tomcat replaces it with `X-Forwarded-For` only when the request comes from
  * an internal proxy (the BFF), so a client cannot choose its own.
  *
@@ -49,23 +62,32 @@ class RegistrationRateLimiter internal constructor(
     private val calls = AtomicInteger()
 
     /**
-     * Runs [block] if this client may start a registration now; otherwise throws 429 `TOO_MANY_REGISTRATIONS` with
+     * Runs [block] if [account] may start [action] now; otherwise throws 429 `TOO_MANY_REGISTRATIONS` with
      * `Retry-After`: the time until its oldest attempt leaves the hour.
      *
-     * An attempt that ends in a 503 (`REGISTRATION_BUSY`, `IDENTITY_UNAVAILABLE`) is given back: the platform could
-     * not serve it, so a client following `Retry-After` through an outage keeps its allowance.
+     * Given back, so they cost nothing: an attempt the platform could not serve (503 `REGISTRATION_BUSY`,
+     * `IDENTITY_UNAVAILABLE`), so a client following `Retry-After` through an outage keeps its allowance; and a
+     * refusal of what the person sent (409, 422, or any [RejectedInput], such as a NIF already registered), so
+     * correcting a form does not lock anyone out. Unknown invitation tokens (404) and errors still count.
      */
-    fun <T> limit(block: () -> T): T {
-        val client = currentClient() ?: return block()
+    fun <T> limit(action: LimitedAction, account: String, block: () -> T): T {
+        val ip = currentClient() ?: return block()
+        val client = when (action) {
+            LimitedAction.REGISTRATION -> "registration|$account|$ip"
+            LimitedAction.INVITATION -> "invitation|$account"
+        }
         val attempt = clock.instant()
         record(client, attempt)?.let { throw tooMany(it) }
         try {
             return block()
-        } catch (e: RegistrationProblem) {
-            if (e.statusCode == HttpStatus.SERVICE_UNAVAILABLE) giveBack(client, attempt)
+        } catch (e: Exception) {
+            if (costsNothing(e)) giveBack(client, attempt)
             throw e
         }
     }
+
+    private fun costsNothing(e: Exception): Boolean =
+        e is RejectedInput || (e is ResponseStatusException && e.statusCode.value() in FREE_STATUSES)
 
     private fun giveBack(client: String, attempt: Instant) {
         attempts.computeIfPresent(client) { _, times ->
