@@ -8,15 +8,26 @@ internal enum class KeyKind { NAME, SECRET, PLAIN }
 /**
  * Classifies a map key by its words, whatever the spelling: camelCase, snake_case, kebab-case, upper case, accents
  * and Portuguese synonyms (`responsibleName`, `nome_completo`, `responsável`, `palavra-passe`, `GITHUB_TOKEN`).
+ *
+ * A bare "name" is a person's unless the key says it names a thing ([THING_WORDS]: `assetName`, `nome_ficheiro`):
+ * an unknown qualifier (`clientName`) is still redacted.
  */
 internal object SensitiveKeys {
     private val WORD = Regex("[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\\d+")
     private val MARKS = Regex("\\p{M}+")
 
-    private val NAME_WORDS = setOf(
-        "name", "names", "fullname", "firstname", "lastname", "surname", "username", "nome", "nomes", "apelido",
-        "apelidos", "responsible", "responsavel", "owner", "dono", "person", "pessoa", "titular", "author", "autor",
-        "assignee",
+    /** Words that alone say the value is about a person. */
+    private val PERSON_WORDS = setOf(
+        "fullname", "firstname", "lastname", "surname", "username", "apelido", "apelidos", "responsible",
+        "responsavel", "owner", "dono", "person", "pessoa", "titular", "author", "autor", "assignee",
+    )
+    /** The name of something: a person's, unless the key has one of [THING_WORDS] and none of [CONTACT_WORDS]. */
+    private val NAME_WORDS = setOf("name", "names", "nome", "nomes")
+    private val CONTACT_WORDS = setOf("contact", "contacto", "user", "utilizador")
+    /** What the platform and its plugins name that is not a person. */
+    private val THING_WORDS = setOf(
+        "framework", "catalogue", "control", "domain", "dominio", "asset", "ativo", "file", "ficheiro", "host",
+        "repository", "repositorio", "branch", "package", "service", "servico", "system", "sistema",
     )
     private val SECRET_WORDS = setOf(
         "password", "passwd", "pwd", "passphrase", "passe", "senha", "secret", "secrets", "segredo", "token",
@@ -29,10 +40,14 @@ internal object SensitiveKeys {
         val words = words(key)
         return when {
             words.any { it in SECRET_WORDS } || words.zipWithNext().any { it in SECRET_PAIRS } -> KeyKind.SECRET
-            words.any { it in NAME_WORDS } -> KeyKind.NAME
+            words.any { it in PERSON_WORDS } -> KeyKind.NAME
+            words.any { it in NAME_WORDS } && namesAPerson(words) -> KeyKind.NAME
             else -> KeyKind.PLAIN
         }
     }
+
+    private fun namesAPerson(words: List<String>): Boolean =
+        words.none { it in THING_WORDS } || words.any { it in CONTACT_WORDS }
 
     private fun words(key: String): List<String> {
         val plain = MARKS.replace(Normalizer.normalize(key, Normalizer.Form.NFD), "")

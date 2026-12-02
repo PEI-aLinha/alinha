@@ -42,6 +42,28 @@ class RedactorLeakTest {
         assertThat(redactor.redact(mapOf(key to "s3cr3t-value"), emptySet())).isEqualTo(mapOf(key to "<secret>"))
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "frameworkName", "controlName", "assetName", "fileName", "hostName", "domain_name", "nomeDoAtivo",
+            "nome_ficheiro", "repositoryNames",
+        ],
+    )
+    fun `the name of a thing stays`(key: String) {
+        assertThat(redactor.redact(mapOf(key to "srv-backup"), emptySet())).isEqualTo(mapOf(key to "srv-backup"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "name", "clientName", "employee_name", "nomeDoGestor", "assetOwnerName", "hostContactName",
+            "fileAuthorName", "responsavelDoAtivo",
+        ],
+    )
+    fun `any other name key, or one that mentions a person, is still replaced`(key: String) {
+        assertThat(redactor.redact(mapOf(key to "Rui Silva"), emptySet())).isEqualTo(mapOf(key to "<name>"))
+    }
+
     @Test
     fun `lists and maps under a name or secret key are replaced throughout`() {
         val context = mapOf(
