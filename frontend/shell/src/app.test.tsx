@@ -169,6 +169,20 @@ describe('client area (/org/:org)', () => {
     expect(screen.getByText('Responsável')).toBeInTheDocument()
   })
 
+  it('opens the page named in ?to= inside the user organization', async () => {
+    // A plugin that cannot know the new organization's address yet (registration, then reauthenticate) names
+    // only the page: `reauthenticate('/?to=organization/scope')` (organization#35).
+    const { router } = renderApp({ url: '/?to=risks', plugins, me: meFor('responsible', { permissions: ['risk:read'] }) })
+    expect(await screen.findByRole('heading', { name: 'Página de riscos' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/org/acme/risks')
+  })
+
+  it('ignores a ?to= that is not a plain page path', async () => {
+    const { router } = renderApp({ url: '/?to=%2F%2Fevil.example', plugins })
+    expect(await screen.findByRole('heading', { name: 'Página de ativos' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/org/acme/assets')
+  })
+
   it('shows only the menu entries the role may see, in order', async () => {
     renderApp({ url: '/org/acme/assets', plugins, me: meFor('responsible', { permissions: ['risk:read'] }) })
     await screen.findByRole('heading', { name: 'Página de ativos' })
@@ -421,6 +435,61 @@ describe('a 401 on a plugin call', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByRole('heading', { name: 'Algo correu mal' })).not.toBeInTheDocument()
     expect(screen.getByText('Pedidos recusados')).toBeInTheDocument()
+  })
+})
+
+// #218: a consultant removed from a client, or assigned a new one, sees it without a new login.
+describe('a 403 for an organization the token no longer holds', () => {
+  const refreshCalls = (calls: { url: string }[]) => calls.filter((c) => c.url === '/auth/refresh').length
+  const tenantForbidden = () => new Response(JSON.stringify({ status: 403, code: 'TENANT_FORBIDDEN' }), {
+    status: 403, headers: { 'Content-Type': 'application/problem+json' },
+  })
+
+  it('refreshes the session once and drops the removed client from the switcher', async () => {
+    let refreshed = false
+    const { calls } = renderApp({
+      url: '/portfolio/beta/probe',
+      plugins,
+      me: async () => json(refreshed ? meFor('consultant', { organizations: [ACME] }) : meFor('consultant')),
+      api: async (path) => {
+        if (path === '/auth/refresh') { refreshed = true; return new Response(null, { status: 204 }) }
+        return tenantForbidden()
+      },
+    })
+    expect(await screen.findByRole('heading', { name: 'Não tem acesso a esta organização' })).toBeInTheDocument()
+    expect(refreshCalls(calls)).toBe(1)
+    const refresh = calls.find((c) => c.url === '/auth/refresh')!
+    expect(refresh.init.method).toBe('POST')
+    expect(screen.queryByRole('option', { name: 'Beta, S.A.' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Acme, Lda.' })).toBeInTheDocument()
+  })
+
+  it('refreshes once for several refused calls, and does not loop when the client is still listed', async () => {
+    const { calls } = renderApp({
+      url: '/org/acme/two-calls',
+      plugins,
+      api: async (path) => (path === '/auth/refresh' ? new Response(null, { status: 204 }) : tenantForbidden()),
+    })
+    expect(await screen.findByText('Pedidos recusados')).toBeInTheDocument()
+    await waitFor(() => expect(refreshCalls(calls)).toBe(1))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(refreshCalls(calls)).toBe(1)
+  })
+
+  it('goes to the login when the refresh shows the session has ended', async () => {
+    const go = vi.spyOn(login, 'go').mockImplementation(() => {})
+    let sessionAlive = true
+    renderApp({
+      url: '/org/acme/probe',
+      plugins,
+      me: async () => (sessionAlive ? json(meFor('responsible')) : json({}, 401)),
+      api: async (path) => {
+        if (path === '/auth/refresh') { sessionAlive = false; return json({}, 401) }
+        return tenantForbidden()
+      },
+    })
+    expect(await screen.findByText('A abrir a página de entrada…')).toBeInTheDocument()
+    expect(go).toHaveBeenCalledTimes(1)
   })
 })
 

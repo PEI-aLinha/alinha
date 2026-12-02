@@ -23,5 +23,8 @@ interface ConsultantIdentity {
 /** [ConsultantIdentity.assign]'s "this account cannot take organizations": the only failure the caller skips. */
 class ConsultantNotEligibleException(subject: String) : RuntimeException("Not an enabled consultant: $subject")
 
-/** A consultant: the token's `sub` and the organizations in their `tenants` claim. */
-data class Consultant(val subject: String, val tenants: Set<TenantId>)
+/**
+ * A consultant: the token's `sub`, the organizations in their `tenants` claim and their e-mail (null when the account
+ * has none). The e-mail is personal data: only [ConsultantContactsService] hands it out, to send an e-mail.
+ */
+data class Consultant(val subject: String, val tenants: Set<TenantId>, val email: String? = null)

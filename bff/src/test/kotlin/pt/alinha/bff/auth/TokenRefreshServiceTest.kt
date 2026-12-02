@@ -77,6 +77,19 @@ class TokenRefreshServiceTest {
     }
 
     @Test
+    fun `renew answers the stored client, for callers that need the new token at once`() {
+        val current = client(OAuth2RefreshToken("refresh", Instant.now()))
+        givenTokenResponse(OAuth2AccessTokenResponse.withToken("new").tokenType(OAuth2AccessToken.TokenType.BEARER)
+            .expiresIn(300).build())
+        Mockito.`when`(clients.saveAuthorizedClient(Mockito.any(), Mockito.eq(authentication), Mockito.eq(exchange)))
+            .thenReturn(Mono.empty())
+
+        StepVerifier.create(service.renew(current, authentication, exchange))
+            .assertNext { assertThat(it.accessToken.tokenValue).isEqualTo("new") }
+            .verifyComplete()
+    }
+
+    @Test
     fun `keeps the current refresh token when Keycloak does not rotate it`() {
         givenSession(OAuth2RefreshToken("refresh", Instant.now()))
         givenTokenResponse(OAuth2AccessTokenResponse.withToken("new").tokenType(OAuth2AccessToken.TokenType.BEARER)
@@ -99,6 +112,41 @@ class TokenRefreshServiceTest {
         StepVerifier.create(service.refresh(exchange, authentication))
             .expectErrorMatches { it is ResponseStatusException && it.statusCode == HttpStatus.UNAUTHORIZED }
             .verify()
+    }
+
+    /** invalid_grant: the refresh token, the Keycloak session or the account is gone. Nothing in the session works. */
+    @Test
+    fun `a rejected refresh token ends the BFF session`() {
+        val session = startedSession()
+        givenSession(OAuth2RefreshToken("refresh", Instant.now()))
+        Mockito.`when`(tokenClient.getTokenResponse(Mockito.any()))
+            .thenReturn(Mono.error(ClientAuthorizationException(OAuth2Error("invalid_grant"), "keycloak")))
+
+        StepVerifier.create(service.refresh(exchange, authentication))
+            .expectErrorMatches { it is ResponseStatusException && it.statusCode == HttpStatus.UNAUTHORIZED }
+            .verify()
+
+        assertThat(session.isExpired).isTrue()
+    }
+
+    /** Any other token endpoint error (e.g. Keycloak briefly unreachable) says nothing about the account. */
+    @Test
+    fun `another token endpoint error keeps the BFF session`() {
+        val session = startedSession()
+        givenSession(OAuth2RefreshToken("refresh", Instant.now()))
+        Mockito.`when`(tokenClient.getTokenResponse(Mockito.any()))
+            .thenReturn(Mono.error(ClientAuthorizationException(OAuth2Error("invalid_token_response"), "keycloak")))
+
+        StepVerifier.create(service.refresh(exchange, authentication))
+            .expectErrorMatches { it is ResponseStatusException && it.statusCode == HttpStatus.UNAUTHORIZED }
+            .verify()
+
+        assertThat(session.isExpired).isFalse()
+    }
+
+    private fun startedSession() = exchange.session.block()!!.apply {
+        attributes["marker"] = "logged in"
+        start()
     }
 
     private fun givenTokenResponse(response: OAuth2AccessTokenResponse) {

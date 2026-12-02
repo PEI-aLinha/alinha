@@ -175,7 +175,7 @@ class KeycloakIdentityDirectory internal constructor(
     override fun consultants(): List<Consultant> = forgettingRejectedToken {
         val deadline = Deadline(CONSULTANT_DEADLINE, "consultant listing")
         val token = deadline.step { token() }
-        consultantMembers(token, deadline).map { Consultant(it.id, tenantsOf(it.attributes)) }
+        consultantMembers(token, deadline).map { Consultant(it.id, tenantsOf(it.attributes), it.email) }
     }
 
     /**
@@ -225,7 +225,7 @@ class KeycloakIdentityDirectory internal constructor(
             .any { it.path == "/$name" }
     }
 
-    private data class Member(val id: String, val attributes: Map<String, List<String>>)
+    private data class Member(val id: String, val attributes: Map<String, List<String>>, val email: String?)
 
     /** Enabled members of the consultants group, every page. The group must exist (deploy/keycloak/alinha-realm.json). */
     private fun consultantMembers(token: String, deadline: Deadline): List<Member> {
@@ -246,7 +246,8 @@ class KeycloakIdentityDirectory internal constructor(
             }
             members += page
         } while (page.size == MEMBERS_PAGE)
-        return members.filter { it["enabled"] == true }.map { Member(it["id"] as String, attributesOf(it)) }
+        return members.filter { it["enabled"] == true }
+            .map { Member(it["id"] as String, attributesOf(it), (it["email"] as String?)?.takeIf { e -> e.isNotBlank() }) }
     }
 
     /** The `tenants` attribute as tenant ids. A value that is not a UUID is skipped, as token resolution does. */

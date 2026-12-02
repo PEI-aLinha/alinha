@@ -354,6 +354,28 @@ class KeycloakIdentityDirectoryTest {
         server.verify()
     }
 
+    @Test
+    fun `lists each consultant's email, null when the account has none`() {
+        expectToken()
+        expectGet(groups, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        expectGet(
+            members,
+            """[
+              {"id":"$marta","username":"marta","email":"marta@alinha.pt","enabled":true,
+               "attributes":{"tenants":["${tenant.value}"]}},
+              {"id":"$joao","username":"joao","enabled":true}
+            ]""",
+        )
+
+        val consultants = directory.consultants()
+
+        assertThat(consultants).containsExactly(
+            Consultant(marta, setOf(tenant), email = "marta@alinha.pt"),
+            Consultant(joao, emptySet(), email = null),
+        )
+        server.verify()
+    }
+
     private fun expectGroupsOf(subject: String, groupsJson: String) =
         expectGet("http://kc/admin/realms/alinha/users/$subject/groups?search=consultants&briefRepresentation=true", groupsJson)
 
