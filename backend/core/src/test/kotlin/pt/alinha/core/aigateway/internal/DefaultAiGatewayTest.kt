@@ -20,7 +20,6 @@ import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.Catalogue
 import pt.alinha.core.compliance.CatalogueRegistry
-import pt.alinha.core.compliance.ComplianceLevel.BASIC
 import pt.alinha.core.compliance.Control
 import pt.alinha.core.compliance.ControlEvaluation
 import pt.alinha.core.compliance.ControlStatus
@@ -56,7 +55,7 @@ class DefaultAiGatewayTest {
         title = "NIS2",
         sources = emptyList(),
         requirements = listOf(Requirement("R-1", "Regulamento 756/2026, anexos I e III, GR.CO-3", "Texto.", listOf("C-1"))),
-        controls = listOf(Control("C-1", "Requisitos legais conhecidos", BASIC, false, emptyList(), emptyList())),
+        controls = listOf(Control("C-1", "Requisitos legais conhecidos", "basic", false, emptyList(), emptyList())),
     )
 
     private fun request(
@@ -66,7 +65,14 @@ class DefaultAiGatewayTest {
     ) = AiRequest(
         task = AiTask.ROADMAP,
         catalogue = catalogue,
-        evaluation = Evaluation("rules.v1", null, BASIC, 0.0, listOf(ControlEvaluation("C-1", BASIC, status))),
+        evaluation = Evaluation(
+            "rules.v1", null, "basic", 0.0,
+            listOf(ControlEvaluation("C-1", "basic", status, "C", null)),
+            framework = "nis2-qnrcs",
+            catalogueVersion = 1,
+            domains = emptyList(),
+            gaps = emptyList(),
+        ),
         clientData = clientData,
         personalData = personalData,
     )

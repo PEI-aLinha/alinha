@@ -9,7 +9,6 @@ import pt.alinha.core.aigateway.ClientData
 import pt.alinha.core.aigateway.ClientDataKind.DOCUMENT
 import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.compliance.Catalogue
-import pt.alinha.core.compliance.ComplianceLevel.BASIC
 import pt.alinha.core.compliance.Control
 import pt.alinha.core.compliance.ControlEvaluation
 import pt.alinha.core.compliance.ControlStatus
@@ -37,7 +36,7 @@ class AiContextBuilderTest {
             Requirement("R-1", "Ref R-1", "Texto R-1", controls = listOf("C-2")),
             Requirement("R-2", "Ref R-2", "Texto R-2", controls = listOf("C-1", "C-3")),
         ),
-        controls = listOf("C-1", "C-2", "C-3").map { Control(it, "Título $it", BASIC, false, emptyList(), emptyList()) },
+        controls = listOf("C-1", "C-2", "C-3").map { Control(it, "Título $it", "basic", false, emptyList(), emptyList()) },
     )
 
     private fun request(
@@ -49,9 +48,15 @@ class AiContextBuilderTest {
         evaluation = Evaluation(
             engineVersion = "rules.v1",
             currentLevel = null,
-            targetLevel = BASIC,
+            targetLevel = "basic",
             coverage = 0.5,
-            controls = statuses.map { (id, status) -> ControlEvaluation(id, BASIC, status) },
+            controls = statuses.map { (id, status) ->
+                ControlEvaluation(id, "basic", status, id.substringBefore('.'), null)
+            },
+            framework = "nis2-qnrcs",
+            catalogueVersion = 1,
+            domains = emptyList(),
+            gaps = emptyList(),
         ),
         clientData = clientData,
     )

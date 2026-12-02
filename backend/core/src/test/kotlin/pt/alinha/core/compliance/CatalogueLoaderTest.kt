@@ -22,6 +22,14 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    fun `the real SOC-CMM catalogue resolves level 0 and its label`() {
+        val soc = CatalogueLoader(Path.of("../../frameworks")).loadAll().single { it.framework == "soc-cmm" }
+
+        assertThat(soc.levelIndex("0")).isZero()
+        assertThat(soc.levels.first().label).isEqualTo("Inexistente")
+    }
+
+    @Test
     fun `reads requirements, controls and questions`() {
         write("nis2-qnrcs", "v1", validCatalogue())
 
@@ -29,7 +37,7 @@ class CatalogueLoaderTest {
 
         assertThat(catalogue.requirements.single().controls).containsExactly("CTRL-MFA")
         val control = catalogue.controls.single()
-        assertThat(control.level).isEqualTo(ComplianceLevel.BASIC)
+        assertThat(control.level).isEqualTo("basic")
         assertThat(control.technical).isTrue()
         assertThat(control.questions.single().answers)
             .containsExactly(Answer.YES, Answer.PARTIAL, Answer.NO, Answer.UNKNOWN)
@@ -185,6 +193,141 @@ class CatalogueLoaderTest {
             .isInstanceOf(InvalidCatalogueException::class.java)
             .hasMessageContaining("text must not be blank")
     }
+
+    @Test
+    fun `a v1 catalogue without levels has the QNRCS compliance levels`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+
+        val catalogue = CatalogueLoader(frameworksDir).loadAll().single()
+
+        assertThat(catalogue.levels).containsExactly(
+            Level("basic", "Básico"), Level("substantial", "Substancial"),
+            Level("high", "Elevado", EvidenceStrength.DOCUMENT_VERIFIED, EvidenceStrength.TECHNICALLY_VERIFIED),
+        )
+    }
+
+    @Test
+    fun `a v2 catalogue declares its own ordered level scale`() {
+        write("soc-cmm", "v1", v2Catalogue())
+
+        val catalogue = CatalogueLoader(frameworksDir).loadAll().single()
+
+        assertThat(catalogue.levels.map { it.id }).containsExactly("1", "2", "3")
+        assertThat(catalogue.levels.first().label).isEqualTo("Inicial")
+        assertThat(catalogue.controls.single().level).isEqualTo("2")
+    }
+
+    @Test
+    fun `rejects a control whose level is not in the catalogue's scale`() {
+        write("soc-cmm", "v1", v2Catalogue().replace("level: \"2\"", "level: high"))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("control 'BUS.1' level 'high' is not in the catalogue's levels")
+    }
+
+    @Test
+    fun `rejects a v1 control level outside the QNRCS levels`() {
+        write("nis2-qnrcs", "v1", validCatalogue().replace("level: basic", "level: \"3\""))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("level '3' is not in the catalogue's levels")
+    }
+
+    @Test
+    fun `rejects duplicate, malformed or unlabelled levels`() {
+        val catalogue = v2Catalogue()
+            .replace("id: \"3\", label: \"Definido\"", "id: \"1\", label: \" \"")
+            .replace("id: \"2\", label: \"Gerido\"", "id: \"Level 2\", label: \"Gerido\"")
+        write("soc-cmm", "v1", catalogue)
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("duplicate level '1'")
+            .hasMessageContaining("level id 'Level 2' does not match level id pattern")
+            .hasMessageContaining("level '1' label must not be blank")
+    }
+
+    @Test
+    fun `rejects an empty level scale`() {
+        write("soc-cmm", "v1", v2Catalogue().replace(Regex("levels:\\n(  - .*\\n)+"), "levels: []\n"))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("levels must not be empty")
+    }
+
+    @Test
+    fun `a v2 level declares its evidence bar, which defaults to self-reported`() {
+        write("soc-cmm", "v1", v2Catalogue().replace(
+            "  - { id: \"3\", label: \"Definido\" }",
+            "  - { id: \"3\", label: \"Definido\", requiredStrength: DOCUMENT_VERIFIED }",
+        ))
+
+        val levels = CatalogueLoader(frameworksDir).loadAll().single().levels
+
+        assertThat(levels[0].requiredStrength).isEqualTo(EvidenceStrength.SELF_REPORTED)
+        assertThat(levels[0].requiredStrengthTechnical).isEqualTo(EvidenceStrength.SELF_REPORTED)
+        assertThat(levels[2].requiredStrength).isEqualTo(EvidenceStrength.DOCUMENT_VERIFIED)
+        // The technical bar is the same as the plain one unless declared.
+        assertThat(levels[2].requiredStrengthTechnical).isEqualTo(EvidenceStrength.DOCUMENT_VERIFIED)
+    }
+
+    @Test
+    fun `rejects a technical bar weaker than the plain one`() {
+        write("soc-cmm", "v1", v2Catalogue().replace(
+            "  - { id: \"3\", label: \"Definido\" }",
+            "  - { id: \"3\", label: \"Definido\", requiredStrength: DOCUMENT_VERIFIED, requiredStrengthTechnical: SELF_REPORTED }",
+        ))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("level '3' requiredStrengthTechnical must not be weaker than requiredStrength")
+    }
+
+    @Test
+    fun `the real soc-cmm catalogue asks for verified evidence at maturity 4 and 5`() {
+        val socCmm = CatalogueLoader(Path.of("../../frameworks")).loadAll().single { it.framework == "soc-cmm" }
+
+        assertThat(socCmm.levels.map { it.id to it.requiredStrength }).containsExactly(
+            "0" to EvidenceStrength.SELF_REPORTED, "1" to EvidenceStrength.SELF_REPORTED,
+            "2" to EvidenceStrength.SELF_REPORTED,
+            "3" to EvidenceStrength.SELF_REPORTED, "4" to EvidenceStrength.DOCUMENT_VERIFIED,
+            "5" to EvidenceStrength.DOCUMENT_VERIFIED,
+        )
+        assertThat(socCmm.levels.last().requiredStrengthTechnical).isEqualTo(EvidenceStrength.TECHNICALLY_VERIFIED)
+    }
+
+    private fun v2Catalogue() = """
+        framework: soc-cmm
+        version: 1
+        title: "SOC-CMM"
+        sources:
+          - "SOC-CMM v3"
+        levels:
+          - { id: "1", label: "Inicial" }
+          - { id: "2", label: "Gerido" }
+          - { id: "3", label: "Definido" }
+        requirements:
+          - id: SOC-BUS
+            reference: "SOC-CMM v3, Business"
+            text: "Negócio"
+            controls: [BUS.1]
+        controls:
+          - id: BUS.1
+            title: "Missão do SOC"
+            level: "2"
+            technical: false
+            evidence:
+              - "Documento"
+            questions:
+              - id: BUS.1-Q1
+                text: "Tem missão?"
+                explanation: "Explicação."
+                example: "Exemplo."
+                answers: ["yes", "partial", "no", "unknown"]
+    """.trimIndent()
 
     private fun write(framework: String, version: String, content: String) {
         val dir = frameworksDir.resolve(framework).resolve(version).createDirectories()
