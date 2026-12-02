@@ -91,3 +91,7 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
   unassigned organization or a client user's other organization. Decision: `docs/adr/0002-tenant-selection-header.md`.
 - A `401` from any other `/api` call makes the shell re-check `/api/me`; it only goes to the login when `/api/me`
   also answers `401`.
+- A `403` for the organization (`TENANT_FORBIDDEN`, or an empty `403`) makes the shell call `POST /auth/refresh` and
+  then `/api/me` again, once per burst and at most every 30 s (`frontend/shell/src/session/refresh.ts`, #218). A
+  client removed from a consultant leaves the switcher and its pages show "no access"; a refused refresh ends the
+  session, so `/api/me` answers `401` and the shell goes to the login.
