@@ -8,6 +8,8 @@ import org.springframework.core.annotation.AnnotatedElementUtils
 import org.springframework.core.type.filter.AnnotationTypeFilter
 import org.springframework.core.type.filter.AssignableTypeFilter
 import org.springframework.stereotype.Component
+import org.springframework.util.ReflectionUtils
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import pt.alinha.core.access.RequiresPermission
@@ -70,6 +72,20 @@ class RbacDocTest {
         }
     }
 
+    private open class BaseController {
+        @GetMapping("/inherited")
+        fun inherited() = Unit
+    }
+
+    @RequestMapping("/base")
+    private class ChildController : BaseController()
+
+    @Test
+    fun `an endpoint inherited from a base controller is listed`() {
+        assertThat(endpointsOf(ChildController::class.java).map { "${it.method} ${it.path}" })
+            .containsExactly("GET /base/inherited")
+    }
+
     private fun generate(): String {
         val registry = RolePermissionRegistry(PluginRegistry(plugins()))
         val roles = Roles.KNOWN.toList()
@@ -127,7 +143,8 @@ class RbacDocTest {
 
     private fun endpointsOf(type: Class<*>): List<Endpoint> {
         val base = AnnotatedElementUtils.findMergedAnnotation(type, RequestMapping::class.java)?.path?.firstOrNull().orEmpty()
-        return type.declaredMethods.flatMap { method ->
+        // Inherited mappings too, as Spring serves them: a base controller or interface must not hide an endpoint.
+        return ReflectionUtils.getUniqueDeclaredMethods(type, ReflectionUtils.USER_DECLARED_METHODS).flatMap { method ->
             val mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping::class.java)
                 ?: return@flatMap emptyList()
             val paths = mapping.path.ifEmpty { arrayOf("") }
