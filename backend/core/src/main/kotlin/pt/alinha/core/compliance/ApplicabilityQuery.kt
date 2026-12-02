@@ -9,6 +9,7 @@ interface ApplicabilityQuery {
     /**
      * For the current tenant ([pt.alinha.core.tenant.TenantContext]; use `runAs` outside a request), so no caller can
      * read another tenant's scope (RNF03). Null when the organization has not answered the scope questions yet.
+     * With no tenant bound, `TenantContext.current()` throws: the read fails instead of guessing a tenant.
      */
     fun current(): ApplicabilityResult?
 }

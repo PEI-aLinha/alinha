@@ -27,7 +27,8 @@ class ApplicabilityResultTest {
 
         val json = mapper.writeValueAsString(result)
 
-        assertFalse("indicative" in json || "effectiveNis2Classification" in json, json)
+        assertFalse("effectiveNis2Classification" in json, json)
+        assertTrue("\"indicative\":true" in json, json)
         assertTrue("officialNis2Classification" in json, json)
         assertEquals(result, mapper.readValue<ApplicabilityResult>(json))
     }
