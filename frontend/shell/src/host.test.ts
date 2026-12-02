@@ -109,16 +109,11 @@ describe('createApi', () => {
     expect(settled).toBe(true)
   })
 
-  it('reports an empty 403 on an organization call (the app before Problem Details)', async () => {
-    const onTenantForbidden = vi.fn()
-    await api('t-1', async () => new Response('', { status: 403 }), () => {}, onTenantForbidden)('/x').catch(() => {})
-    expect(onTenantForbidden).toHaveBeenCalledTimes(1)
-  })
-
-  it('does not report a 403 for a missing permission, or outside an organization', async () => {
+  it('does not report a 403 for a missing permission, an empty one, or one outside an organization', async () => {
     const onTenantForbidden = vi.fn()
     await api('t-1', async () => problem(403, { code: 'FORBIDDEN' }), () => {}, onTenantForbidden)('/x').catch(() => {})
-    await api(null, async () => new Response('', { status: 403 }), () => {}, onTenantForbidden)('/x').catch(() => {})
+    await api('t-1', async () => new Response('', { status: 403 }), () => {}, onTenantForbidden)('/x').catch(() => {})
+    await api(null, async () => problem(403, { code: 'TENANT_FORBIDDEN' }), () => {}, onTenantForbidden)('/x').catch(() => {})
     expect(onTenantForbidden).not.toHaveBeenCalled()
   })
 
