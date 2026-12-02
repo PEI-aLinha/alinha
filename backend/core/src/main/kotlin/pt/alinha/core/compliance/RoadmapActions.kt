@@ -26,6 +26,13 @@ interface RoadmapActions {
      * only reads (the default).
      */
     fun addProposed(title: String): RoadmapActionRef? = null
+
+    /**
+     * Whether the consultant has validated the current tenant's latest roadmap (`RoadmapValidated`). Until then the
+     * client sees neither the roadmap nor the risk register built on it (alinha#240). False with no roadmap, and in
+     * the default implementation.
+     */
+    fun isValidated(): Boolean = false
 }
 
 /** A roadmap action as other plugins may know it: ids only, no text. [controlId] is null for a proposed action. */

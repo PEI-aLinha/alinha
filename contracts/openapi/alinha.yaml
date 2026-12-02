@@ -1445,7 +1445,7 @@ paths:
       summary: The current organization's risk register
       description: |
         Highest `score` first, then most recently changed (risk-assets#4, FR36). Permission `risk:read`
-        (consultant, Designated Officer).
+        (consultant, Designated Officer). The Designated Officer reads it once the roadmap is validated (PRODUCT.md).
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
@@ -1462,6 +1462,14 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            The caller may read the register only after the consultant validates the roadmap (`code` =
+            `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:edit` (the consultant) is never refused.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
     post:
       tags: [risk-assets]
       operationId: registerRisk
@@ -1529,6 +1537,14 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            The caller may read the register only after the consultant validates the roadmap (`code` =
+            `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:edit` (the consultant) is never refused.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
     put:
       tags: [risk-assets]
       operationId: updateRisk
