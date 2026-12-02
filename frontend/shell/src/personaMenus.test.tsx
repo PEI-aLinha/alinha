@@ -96,6 +96,34 @@ describe('each persona sees the menu of the prototype', () => {
   })
 })
 
+/** The header's bell: every link named "Notificações" (desktop sidebar top and mobile header) and where it goes. */
+const bellTargets = async () =>
+  (await screen.findAllByRole('link', { name: 'Notificações' })).map((l) => l.getAttribute('href'))
+
+describe('every persona has the notifications bell in the header, not in the side menu', () => {
+  it.each([
+    ['analyst', analyst],
+    ['Designated Officer', responsible],
+  ])('%s: the bell opens their notifications in the organization', async (_, me) => {
+    renderApp({ url: '/org/acme', plugins, me, api: up })
+    const targets = await bellTargets()
+    expect(targets.length).toBeGreaterThan(0)
+    expect(new Set(targets)).toEqual(new Set(['/org/acme/notifications']))
+    expect(await navLabels()).not.toContain('Notificações')
+  })
+
+  it('consultant: the bell opens their notifications across clients', async () => {
+    renderApp({ url: '/portfolio/acme', plugins, me: consultant, api: up })
+    expect(new Set(await bellTargets())).toEqual(new Set(['/portfolio/notifications']))
+    expect(await navLabels()).not.toContain('Notificações')
+  })
+
+  it('consultant: the notifications page opens', async () => {
+    renderApp({ url: '/portfolio/notifications', plugins, me: consultant, api: up })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Notificações' })).toBeInTheDocument()
+  })
+})
+
 /**
  * Pages every role of their area may open, so they name no permission. Anything else without a `resource` would
  * show to every role of the area (alinha#209).
@@ -103,6 +131,7 @@ describe('each persona sees the menu of the prototype', () => {
 const OPEN_TO_EVERY_ROLE = new Set([
   // Each person's own notifications; the plugin declares no permission.
   'notifications client notifications',
+  'notifications portfolio notifications',
 ])
 
 const AREAS: Area[] = ['client', 'consultant', 'portfolio', 'onboarding']
