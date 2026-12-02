@@ -135,7 +135,9 @@ export interface PluginHost {
    * Gets the session a fresh token, without leaving the page. Use it when the backend changed the account's roles or
    * organization (e.g. right after registering an organization, ADR 0004): until then `/api/me` still shows the old
    * session. Once it resolves the shell has the new session, re-routes where needed (an account that now has an
-   * organization leaves the onboarding) and, when given, goes to `returnTo` (a same-origin path).
+   * organization leaves the onboarding) and, when given, goes to `returnTo` (a same-origin path). A plugin that does not
+   * know the new organization's address yet passes `'/?to=<page>'` (e.g. `'/?to=organization/scope'`): the shell opens
+   * that page inside the person's organization.
    * Rejects with [ApiError] or [NetworkError] when the refresh fails; show it with `errorMessage`. Only when the
    * session can no longer be refreshed (expired) does the person sign in again, which leaves the page.
    */

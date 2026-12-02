@@ -169,6 +169,20 @@ describe('client area (/org/:org)', () => {
     expect(screen.getByText('Responsável')).toBeInTheDocument()
   })
 
+  it('opens the page named in ?to= inside the user organization', async () => {
+    // A plugin that cannot know the new organization's address yet (registration, then reauthenticate) names
+    // only the page: `reauthenticate('/?to=organization/scope')` (organization#35).
+    const { router } = renderApp({ url: '/?to=risks', plugins, me: meFor('responsible', { permissions: ['risk:read'] }) })
+    expect(await screen.findByRole('heading', { name: 'Página de riscos' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/org/acme/risks')
+  })
+
+  it('ignores a ?to= that is not a plain page path', async () => {
+    const { router } = renderApp({ url: '/?to=%2F%2Fevil.example', plugins })
+    expect(await screen.findByRole('heading', { name: 'Página de ativos' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/org/acme/assets')
+  })
+
   it('shows only the menu entries the role may see, in order', async () => {
     renderApp({ url: '/org/acme/assets', plugins, me: meFor('responsible', { permissions: ['risk:read'] }) })
     await screen.findByRole('heading', { name: 'Página de ativos' })
