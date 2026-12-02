@@ -1868,6 +1868,13 @@ export interface components {
             nis2Classification: components["schemas"]["Nis2Classification"];
             /** @description The CNCS may still cover the organization or raise its classification. */
             cncsMayQualify: boolean;
+            /** @description Always true; the official qualification is the CNCS's. */
+            indicative: boolean;
+            /**
+             * @description The official CNCS qualification, when registered. It overrides `nis2Classification`, which stays the
+             *     indicative one. Null when the CNCS has not qualified the organization yet.
+             */
+            officialNis2Classification?: components["schemas"]["Nis2Classification"] | null;
             /** @description NIS2 (`nis2-qnrcs`), GDPR (`gdpr`) and the AI Act (`ai-act`), in that order. */
             frameworks: components["schemas"]["FrameworkApplicability"][];
         };
