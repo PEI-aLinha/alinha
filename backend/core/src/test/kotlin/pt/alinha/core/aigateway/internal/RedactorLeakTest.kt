@@ -88,6 +88,12 @@ class RedactorLeakTest {
             .isEqualTo(mapOf("note" to "falar com <name> hoje"))
     }
 
+    @Test
+    fun `a URL password holding an at sign is replaced whole`() {
+        assertThat(redactor.redact(mapOf("note" to "git https://user:p@ss@host.test/repo"), emptySet()))
+            .isEqualTo(mapOf("note" to "git https://<secret>@host.test/repo"))
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

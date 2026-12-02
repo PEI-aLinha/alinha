@@ -108,8 +108,8 @@ internal object TextRedaction {
         Regex("\\bAIza[0-9A-Za-z_-]{35}"),
         Regex("\\bAKIA[0-9A-Z]{16}\\b"),
         Regex("\\bxox[abprs]-[A-Za-z0-9-]{10,}"),
-        // user:password in a URL
-        Regex("(?<=://)[^\\s/:@]{1,256}:[^\\s/@]{1,256}(?=@)"),
+        // user:password in a URL, up to the last "@" before the path: a password may hold one.
+        Regex("(?<=://)[^\\s/:@]{1,256}:[^\\s/]{1,256}(?=@)"),
     )
     // A quoted value is taken whole, spaces and commas included; an unquoted one ends at the first of them.
     private val SECRET_ASSIGNMENT = Regex(
