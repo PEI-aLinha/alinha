@@ -7,6 +7,7 @@ import kotlin.io.path.inputStream
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
+import kotlin.io.path.readLines
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.dataformat.yaml.YAMLMapper
@@ -17,9 +18,13 @@ import tools.jackson.module.kotlin.readValue
  * Reads framework catalogues from a folder on disk, not from the jar, so a new version needs no
  * recompile or new build (RNF18). Expected layout: <frameworksDir>/<framework>/v<n>/catalogue.yaml
  *
+ * With [releasedOnly], only the versions listed in `<frameworksDir>/RELEASES` are returned (#233): a draft version
+ * can be mounted in production without anyone starting an assessment on it. Drafts are still loaded and checked,
+ * so a broken one fails here, before its release.
+ *
  * Internal to the core: plugins read catalogues through [CatalogueRegistry].
  */
-internal class CatalogueLoader(private val frameworksDir: Path) {
+internal class CatalogueLoader(private val frameworksDir: Path, private val releasedOnly: Boolean = false) {
 
     private val mapper = YAMLMapper.builder()
         .addModule(kotlinModule())
@@ -32,6 +37,8 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
             "Frameworks folder not found: ${frameworksDir.toAbsolutePath().normalize()} (set FRAMEWORKS_DIR)"
         }
 
+        val released = if (releasedOnly) releases() else null
+
         return frameworksDir.listDirectoryEntries()
             .filter { it.isDirectory() }
             .sortedBy { it.name }
@@ -42,6 +49,16 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
                     .sortedBy { it.name.removePrefix("v").toInt() }
                     .map { versionDir -> load(versionDir.resolve(CATALOGUE_FILE)) }
             }
+            .filter { released == null || "${it.framework}/v${it.version}" in released }
+    }
+
+    /** `framework/vN` lines of the RELEASES file; `#` comments and blank lines are ignored. */
+    private fun releases(): Set<String> {
+        val file = frameworksDir.resolve(RELEASES_FILE)
+        require(file.exists()) {
+            "$RELEASES_FILE not found in ${frameworksDir.toAbsolutePath().normalize()}: it lists the versions to serve"
+        }
+        return file.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
     }
 
     /** A misnamed or empty version folder must stop the load, not be skipped in silence. */
@@ -158,6 +175,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
 
     companion object {
         const val CATALOGUE_FILE = "catalogue.yaml"
+        const val RELEASES_FILE = "RELEASES"
 
         // At most 9 digits, so the number always fits in an Int.
         private val VERSION_DIR_PATTERN = Regex("v[1-9]\\d{0,8}")

@@ -22,6 +22,45 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    fun `serves only the versions listed in RELEASES when asked to`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        write("nis2-qnrcs", "v2", validCatalogue().replace("version: 1", "version: 2"))
+        frameworksDir.resolve("RELEASES").writeText("# comment\n\nnis2-qnrcs/v1\n")
+
+        val released = CatalogueLoader(frameworksDir, releasedOnly = true).loadAll()
+        val everything = CatalogueLoader(frameworksDir).loadAll()
+
+        assertThat(released.map { it.version }).containsExactly(1)
+        assertThat(everything.map { it.version }).containsExactly(1, 2)
+    }
+
+    @Test
+    fun `an unreleased version is still validated, so a broken draft fails before it is released`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        write("nis2-qnrcs", "v2", validCatalogue().replace("version: 1", "version: 2").replace("controls: [CTRL-MFA]", "controls: [CTRL-MISSING]"))
+        frameworksDir.resolve("RELEASES").writeText("nis2-qnrcs/v1\n")
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir, releasedOnly = true).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+    }
+
+    @Test
+    fun `released only without a RELEASES file stops the load`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir, releasedOnly = true).loadAll() }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("RELEASES")
+    }
+
+    @Test
+    fun `the repo's released catalogues load in released-only mode`() {
+        val catalogues = CatalogueLoader(Path.of("../../frameworks"), releasedOnly = true).loadAll()
+
+        assertThat(catalogues).anyMatch { it.framework == "nis2-qnrcs" && it.version == 1 }
+    }
+
+    @Test
     fun `reads requirements, controls and questions`() {
         write("nis2-qnrcs", "v1", validCatalogue())
 

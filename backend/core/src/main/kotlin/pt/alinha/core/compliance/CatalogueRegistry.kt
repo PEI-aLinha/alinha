@@ -31,8 +31,10 @@ class CatalogueRegistry(
     @Value("\${alinha.frameworks.dir}") frameworksDir: String,
     private val events: ApplicationEventPublisher,
     private val transactions: TransactionOperations,
+    // Only versions listed in frameworks/RELEASES (#233). Off unless set, so plugin test fixtures need no RELEASES.
+    @Value("\${alinha.frameworks.released-only:false}") releasedOnly: Boolean = false,
 ) {
-    private val loader = CatalogueLoader(Path.of(frameworksDir))
+    private val loader = CatalogueLoader(Path.of(frameworksDir), releasedOnly)
 
     @Volatile
     private var catalogues: Map<CatalogueKey, Catalogue> = emptyMap()
