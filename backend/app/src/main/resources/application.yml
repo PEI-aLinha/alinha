@@ -126,6 +126,8 @@ alinha:
   ai-service:
     # AI Gateway -> AI Service (contracts/ai). The token comes from OpenBao (ai-service.token); without it every
     # draft is refused (not_configured) and the rest of the app runs.
+    # Off until the gateway redacts the context (RNF13) and audits the draft (RNF14, #33): no AiGateway bean exists.
+    enabled: false
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
     token: ${ai-service.token:}
 

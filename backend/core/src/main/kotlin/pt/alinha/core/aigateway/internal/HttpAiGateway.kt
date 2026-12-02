@@ -4,6 +4,7 @@ import io.micrometer.observation.ObservationRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.http.MediaType
@@ -30,11 +31,13 @@ private val JSON_OBJECT = object : ParameterizedTypeReference<Map<String, Any?>>
  * [AiDraft]. For a structured task it also checks that the items name exactly the actions that were sent.
  *
  * Not here yet (#33): building the context from tenant data, redaction (RNF13) and the audit of the provenance
- * (RNF14). Callers must pass an already redacted context until then.
+ * (RNF14). Until then it is not wired: only `alinha.ai-service.enabled=true` creates the bean, and whoever calls it
+ * must pass an already redacted context.
  *
  * Nothing from the context or the draft is logged or put in an exception message: only the task, codes and statuses.
  */
 @Component
+@ConditionalOnProperty("alinha.ai-service.enabled", havingValue = "true")
 @EnableConfigurationProperties(AiServiceProperties::class)
 class HttpAiGateway internal constructor(
     private val properties: AiServiceProperties,
