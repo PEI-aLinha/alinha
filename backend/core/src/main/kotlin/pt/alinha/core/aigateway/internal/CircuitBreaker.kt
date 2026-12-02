@@ -6,7 +6,8 @@ import java.time.Instant
 
 /**
  * Stops calling a service that keeps failing (#35): after [threshold] consecutive failures the circuit opens and
- * [allows] says no for [openFor]; then one call is let through, and its outcome closes or reopens the circuit.
+ * [allows] says no for [openFor]; then one call, the probe, is let through, and nothing else until it reports back
+ * ([succeeded], [failed] or [refused]), which closes or reopens the circuit. Every allowed call must report.
  * The user's page then carries on without AI at once, instead of waiting for a timeout on every request.
  */
 internal class CircuitBreaker(
@@ -20,14 +21,13 @@ internal class CircuitBreaker(
 
     private var failures = 0
     private var openUntil: Instant? = null
+    private var probing = false
 
     @Synchronized
     fun allows(): Boolean {
         val until = openUntil ?: return true
-        if (clock.instant().isBefore(until)) return false
-        // Half open: let this call through; one more failure reopens the circuit at once.
-        openUntil = null
-        failures = threshold - 1
+        if (probing || clock.instant().isBefore(until)) return false
+        probing = true // half open
         return true
     }
 
@@ -35,11 +35,19 @@ internal class CircuitBreaker(
     fun succeeded() {
         failures = 0
         openUntil = null
+        probing = false
     }
 
     @Synchronized
     fun failed() {
         failures += 1
-        if (failures >= threshold) openUntil = clock.instant().plus(openFor)
+        if (probing || failures >= threshold) openUntil = clock.instant().plus(openFor)
+        probing = false
+    }
+
+    /** The service answered but refused the request (4xx): not a failure; from a probe, proof that it is back. */
+    @Synchronized
+    fun refused() {
+        if (probing) succeeded()
     }
 }

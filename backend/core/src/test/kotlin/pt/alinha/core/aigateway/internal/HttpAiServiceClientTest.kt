@@ -18,11 +18,7 @@ import org.springframework.test.web.client.response.MockRestResponseCreators.wit
 import org.springframework.web.client.RestClient
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import java.io.IOException
-import java.time.Clock
 import java.time.Duration
-import java.time.Instant
-import java.time.ZoneId
-import java.time.ZoneOffset
 
 class HttpAiServiceClientTest {
     private val builder = RestClient.builder()
@@ -107,15 +103,23 @@ class HttpAiServiceClientTest {
         server.verify()
     }
 
-    /** A clock the test moves by hand. */
-    private class MutableClock(private var now: Instant = Instant.parse("2026-12-02T10:00:00Z")) : Clock() {
-        fun advance(by: Duration) {
-            now = now.plus(by)
-        }
+    @Test
+    fun `a probe that fails unexpectedly reopens the circuit instead of leaving it stuck`() {
+        val clock = MutableClock()
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, clock)
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw IOException("connection refused") }
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw IllegalStateException("bug") }
+        server.expect(requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withSuccess("""{"text":"Rascunho"}""", MediaType.APPLICATION_JSON))
+        assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }
+        clock.advance(properties.openFor.plusSeconds(1))
+        assertThrows<IllegalStateException> { breaking.createDraft(request) }
 
-        override fun instant(): Instant = now
-        override fun getZone(): ZoneId = ZoneOffset.UTC
-        override fun withZone(zone: ZoneId?): Clock = this
+        clock.advance(properties.openFor.plusSeconds(1))
+
+        assertThat(breaking.createDraft(request)).containsEntry("text", "Rascunho")
+        server.verify()
     }
 
     @Test

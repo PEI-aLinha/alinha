@@ -54,7 +54,10 @@ class HttpAiServiceClient internal constructor(
         return try {
             call(body).also { circuit.succeeded() }
         } catch (e: AiServiceUnavailableException) {
-            if (e.status == null || e.status >= SERVER_ERROR) circuit.failed()
+            if (e.status == null || e.status >= SERVER_ERROR) circuit.failed() else circuit.refused()
+            throw e
+        } catch (e: RuntimeException) {
+            circuit.failed() // every allowed call reports, or a probe would keep the circuit open for good
             throw e
         }
     }
