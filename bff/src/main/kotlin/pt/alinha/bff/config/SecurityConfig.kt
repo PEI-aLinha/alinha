@@ -11,6 +11,8 @@ import org.springframework.security.config.annotation.web.reactive.EnableWebFlux
 import org.springframework.security.config.web.server.ServerHttpSecurity
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientProviderBuilder
+import org.springframework.security.oauth2.client.oidc.server.session.ReactiveOidcSessionRegistry
+import org.springframework.security.oauth2.client.registration.ClientRegistration
 import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository
 import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGrantRequest
 import org.springframework.security.oauth2.client.endpoint.ReactiveOAuth2AccessTokenResponseClient
@@ -29,11 +31,13 @@ import org.springframework.security.web.server.csrf.CookieServerCsrfTokenReposit
 import org.springframework.security.web.server.csrf.CsrfToken
 import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers
+import org.springframework.session.ReactiveSessionRepository
 import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
 import org.springframework.web.util.UriComponentsBuilder
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.auth.SessionRevokingLogoutHandler
 import pt.alinha.bff.auth.endSession
 import pt.alinha.bff.auth.isRejectedRefreshToken
 import reactor.core.publisher.Mono
@@ -48,6 +52,8 @@ class SecurityConfig(private val props: BffProperties) {
     fun securityWebFilterChain(
         http: ServerHttpSecurity,
         registrations: ReactiveClientRegistrationRepository,
+        oidcSessions: ReactiveOidcSessionRegistry,
+        sessions: ReactiveSessionRepository<*>,
     ): SecurityWebFilterChain =
         http
             .csrf {
@@ -63,6 +69,17 @@ class SecurityConfig(private val props: BffProperties) {
             .exceptionHandling { it.authenticationEntryPoint { exchange, _ -> unauthorizedOrLogin(exchange) } }
             .oauth2Login {
                 it.authenticationSuccessHandler(RedirectServerAuthenticationSuccessHandler(props.afterLoginUri))
+                // Links each login to its Keycloak session (`sid`), for the back-channel logout below.
+                it.oidcSessionRegistry(oidcSessions)
+            }
+            // Back-channel logout (#218): Keycloak posts a logout token to /logout/connect/back-channel/keycloak when
+            // its session ends (member removed, account disabled, admin logout); the BFF session ends at once.
+            .oidcLogout {
+                it.clientRegistrationRepository(withIssuer(registrations))
+                it.oidcSessionRegistry(oidcSessions)
+                it.backChannel { backChannel ->
+                    backChannel.logoutHandler(SessionRevokingLogoutHandler(oidcSessions, sessions))
+                }
             }
             .logout {
                 // POST, not GET: a link must not be able to end someone's session (CSRF).
@@ -74,6 +91,17 @@ class SecurityConfig(private val props: BffProperties) {
                 it.logoutSuccessHandler(keycloakLogoutSuccessHandler(registrations))
             }
             .build()
+
+    /**
+     * Back-channel logout checks the token's `iss` against the registration's issuer, which application.yml leaves
+     * unset (see [BffProperties.issuerUri]).
+     */
+    private fun withIssuer(registrations: ReactiveClientRegistrationRepository) =
+        ReactiveClientRegistrationRepository { id ->
+            registrations.findByRegistrationId(id).map {
+                ClientRegistration.withClientRegistration(it).issuerUri(props.issuerUri).build()
+            }
+        }
 
     /** The tokens live in the WebSession (Redis), not in this instance's memory: Boot's default keeps them in memory. */
     @Bean

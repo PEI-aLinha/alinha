@@ -9,6 +9,8 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
+import org.springframework.security.oauth2.client.oidc.server.session.InMemoryReactiveOidcSessionRegistry
 import org.springframework.http.MediaType
 import org.springframework.security.oauth2.client.ClientAuthorizationException
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest
@@ -96,6 +98,11 @@ class TokenRelayFailureTest {
     class InMemorySessions {
         @Bean
         fun sessionRepository() = ReactiveMapSessionRepository(STORED_SESSIONS)
+
+        /** The back-channel logout registry is in Redis too. */
+        @Bean
+        @Primary
+        fun oidcSessionRegistry() = InMemoryReactiveOidcSessionRegistry()
     }
 
     private companion object {

@@ -39,6 +39,7 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
 | `BFF_CLIENT_ID` / `BFF_CLIENT_SECRET` | `bff` / none (`dev-bff-secret` in `dev`) | Keycloak client; required outside `dev` |
 | `BFF_REDIRECT_URI` | `http://localhost:8081/login/oauth2/code/keycloak` | OIDC callback |
 | `BFF_AFTER_LOGIN_URI` / `BFF_POST_LOGOUT_URI` | `http://localhost:5173/` | where the browser returns |
+| `KEYCLOAK_ISSUER_URI` | `http://localhost:8180/realms/alinha` | issuer the tokens carry (public URL); back-channel logout tokens must name it |
 | `BFF_COOKIE_SECURE` | `true` (`false` in `dev`) | `false` only for local http |
 | `BFF_RATE_LIMIT_ENABLED` / `BFF_RATE_LIMIT_REQUESTS` / `BFF_RATE_LIMIT_WINDOW` | `true` / `120` / `1m` | fixed-window limit per user, and per address on the login |
 | `BFF_RATE_LIMIT_IP_API_REQUESTS` | `1200` | per-address limit on `/api/**` + `/auth/**` (one office NAT shares it) |
@@ -59,6 +60,14 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
 - When Keycloak refuses the refresh token (`invalid_grant`: the SSO session ended, the account was removed or
   disabled), on `/auth/refresh`, `/api/me` or a relayed `/api` call, the BFF session is deleted and the call answers
   401. Other token endpoint errors (Keycloak unreachable) keep the session.
+- **Back-channel logout** (#218): when a Keycloak session ends (a member removed, which calls Keycloak's user
+  logout; an admin logout; a session revoked in the console), Keycloak posts a signed logout token to
+  `/logout/connect/back-channel/keycloak` and the BFF deletes the matching sessions from Redis at once, so the
+  person's next call answers 401. Spring Security checks the token (signature from the JWK set, `iss` =
+  `KEYCLOAK_ISSUER_URI`, `aud` = the client, the logout event). The `sid` → session links live in Redis
+  (`alinha:bff:oidc:*`, `RedisOidcSessionRegistry`) so any instance can answer. The endpoint needs no session or
+  CSRF token and is only for Keycloak: Nginx does not route `/logout/**`, so it is reachable only inside the network.
+  The `bff` client's *Backchannel logout URL* points at it (`deploy/keycloak/README.md`).
 - Rate limiting, all before authentication except the per-user limit; it fails open when Redis is unavailable:
   - `/oauth2/**` + `/login/**`: per address (`BFF_RATE_LIMIT_REQUESTS`).
   - `/api/**` + `/auth/**`: per address in a separate, higher bucket (`BFF_RATE_LIMIT_IP_API_REQUESTS`, since a

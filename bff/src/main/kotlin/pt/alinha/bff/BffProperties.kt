@@ -15,6 +15,11 @@ data class BffProperties(
     val postLogoutUri: String = "http://localhost:5173/",
     /** Keycloak's RP-initiated logout endpoint. */
     val endSessionUri: String = "http://localhost:8180/realms/alinha/protocol/openid-connect/logout",
+    /**
+     * Keycloak's issuer, as the tokens carry it (the public URL). Back-channel logout tokens must name it. Not set
+     * as the registration's `issuer-uri`, which would make Boot fetch Keycloak's discovery document at startup.
+     */
+    val issuerUri: String = "http://localhost:8180/realms/alinha",
     /** Spring Security registration id; must match the one in application.yml. */
     val registrationId: String = "keycloak",
     /**
