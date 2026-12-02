@@ -1,0 +1,144 @@
+package pt.alinha.core.aigateway.internal
+
+internal const val NAME_PLACEHOLDER = "<name>"
+internal const val SECRET_PLACEHOLDER = "<secret>"
+
+/**
+ * Finds personal data and secrets inside free text (RNF13). The text is normalised first, so other ways of writing
+ * the same number match too: Unicode digits (full-width, Arabic-Indic, ...) become ASCII, every Unicode space becomes
+ * a space and every dash a hyphen. Only those characters change; the rest of the text is kept as it was.
+ *
+ * Every pattern runs in linear time over the text: runs are bounded, and no pattern nests repetitions.
+ */
+internal object TextRedaction {
+
+    fun redact(text: String, names: List<Regex>): String {
+        // Known names first: a placeholder such as <email> must not be matched by a short name afterwards.
+        var out = names.fold(normalise(text)) { acc, name -> name.replace(acc, NAME_PLACEHOLDER) }
+        out = SECRETS.fold(out) { acc, secret -> secret.replace(acc, SECRET_PLACEHOLDER) }
+        out = SECRET_ASSIGNMENT.replace(out) { "${it.groupValues[1]}${it.groupValues[2]}$SECRET_PLACEHOLDER" }
+        out = IBAN_CANDIDATE.replace(out, ::redactIban)
+        out = EMAIL.replace(out, "<email>")
+        out = NIF.replace(out) { if (isNif(digitsOf(it.value))) "<nif>" else it.value }
+        return PHONE.replace(out, "<phone>")
+    }
+
+    /** ASCII digits, plain spaces and hyphens in place of their Unicode variants. Untouched text is returned as is. */
+    fun normalise(text: String): String {
+        if (text.none(::needsNormalising)) return text
+        val out = StringBuilder(text.length)
+        for (c in text) {
+            out.append(
+                when {
+                    c.isDigit() && c !in '0'..'9' -> '0' + Character.digit(c, 10)
+                    Character.getType(c) == Character.SPACE_SEPARATOR.toInt() -> ' '
+                    Character.getType(c) == Character.DASH_PUNCTUATION.toInt() || c == '−' -> '-'
+                    else -> c
+                },
+            )
+        }
+        return out.toString()
+    }
+
+    private fun needsNormalising(c: Char): Boolean =
+        (c.isDigit() && c !in '0'..'9') ||
+            (c != ' ' && Character.getType(c) == Character.SPACE_SEPARATOR.toInt()) ||
+            (c != '-' && Character.getType(c) == Character.DASH_PUNCTUATION.toInt()) || c == '−'
+
+    /**
+     * Tries each place in the candidate where an IBAN can start (two letters, two digits), so one glued to other
+     * letters (`IBANPT50…`, `XX12PT50…`) is still found. For a country with a known IBAN length, exactly that many
+     * characters (separators aside) must form a valid IBAN; the rest is kept. Other countries: the whole candidate.
+     */
+    private fun redactIban(match: MatchResult): String {
+        val candidate = match.value
+        for (start in candidate.indices) {
+            if (!IBAN_START.matchesAt(candidate, start)) continue
+            val end = ibanEnd(candidate, start) ?: continue
+            return candidate.substring(0, start) + "<iban>" + candidate.substring(end)
+        }
+        return candidate
+    }
+
+    /** The end (exclusive) of a valid IBAN that starts at [start], or null. */
+    private fun ibanEnd(candidate: String, start: Int): Int? {
+        val rest = candidate.substring(start)
+        val country = rest.substring(0, 2).uppercase()
+        val length = IBAN_LENGTHS[country] ?: if (start == 0) rest.count { it !in IBAN_SEPARATORS } else return null
+        if (length !in MIN_IBAN..MAX_IBAN) return null
+        var taken = 0
+        val last = rest.indexOfFirst { it !in IBAN_SEPARATORS && ++taken == length }
+        if (last < 0) return null
+        val iban = rest.substring(0, last + 1).filter { it !in IBAN_SEPARATORS }.uppercase()
+        return if (ibanChecks(iban)) start + last + 1 else null
+    }
+
+    private fun digitsOf(text: String): String = text.filter { it in '0'..'9' }
+
+    private const val MIN_IBAN = 15
+    private const val MAX_IBAN = 34
+    private const val IBAN_SEPARATORS = " -"
+
+    private val SECRETS = listOf(
+        Regex("-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+        Regex("\\beyJ[\\w-]+\\.[\\w-]+\\.[\\w-]+"),
+        Regex("(?i)\\bbearer\\s+[\\w.~+/=-]+"),
+        Regex("(?i)\\bbasic\\s+[A-Za-z0-9+/]{8,}={0,2}"),
+        Regex("\\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}"),
+        Regex("\\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}"),
+        Regex("\\bgh[pousr]_[A-Za-z0-9]{36,}"),
+        Regex("\\bgithub_pat_[A-Za-z0-9_]{22,}"),
+        Regex("\\bglpat-[A-Za-z0-9_-]{20,}"),
+        Regex("\\bAIza[0-9A-Za-z_-]{35}"),
+        Regex("\\bAKIA[0-9A-Z]{16}\\b"),
+        Regex("\\bxox[abprs]-[A-Za-z0-9-]{10,}"),
+        // user:password in a URL
+        Regex("(?<=://)[^\\s/:@]{1,256}:[^\\s/@]{1,256}(?=@)"),
+    )
+    private val SECRET_ASSIGNMENT = Regex(
+        "(?i)\\b(password|passwd|passphrase|palavra-passe|pwd|passe|pass|senha|secret|token|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+",
+    )
+
+    /** ISO 13616 registry lengths of the countries a Portuguese SME is most likely to deal with. */
+    private val IBAN_LENGTHS = mapOf(
+        "PT" to 25, "ES" to 24, "FR" to 27, "DE" to 22, "IT" to 27, "GB" to 22, "IE" to 22, "NL" to 18,
+        "BE" to 16, "LU" to 20, "CH" to 21, "AT" to 20, "PL" to 28, "SE" to 24, "DK" to 18, "FI" to 18,
+        "NO" to 15, "GR" to 27, "CZ" to 24, "RO" to 24, "HU" to 28, "BR" to 29,
+    )
+    // No word boundary before it: an IBAN glued to a word ("IBANPT50…") is still a candidate.
+    private val IBAN_CANDIDATE = Regex("(?i)[A-Z]{2}\\d{2}(?:[ -]?[A-Z0-9]){11,60}")
+    private val IBAN_START = Regex("(?i)[A-Z]{2}\\d{2}")
+
+    // Bounded (RFC 5321 limits): an unbounded run before "@" makes a long text without "@" take quadratic time.
+    // Letters of any script: "joão@x.pt" is one address, not "jo" plus a leaked "ão@x.pt".
+    private val EMAIL = Regex("[\\p{L}\\p{N}._%+-]{1,64}@[\\p{L}\\p{N}.-]{1,253}\\.\\p{L}{2,63}")
+
+    // 9 digits with optional single separators (space, dot, hyphen) between them; the check digit decides.
+    private val NIF = Regex("(?<![\\d+])[1-9](?:[ .-]?\\d){8}(?![\\d])")
+    // 9 digits starting with 2 or 9, any grouping (912 345 678, 91 234 56 78, 912.345.678), optional +351 / 00351.
+    private val PHONE = Regex("(?:(?:\\+|\\b00)351[ .-]?)?(?<!\\d)[29](?:[ .-]?\\d){8}(?!\\d)")
+}
+
+/** Portuguese NIF check digit (mod 11, weights 9..2). */
+internal fun isNif(digits: String): Boolean {
+    if (digits.length != 9 || !digits.all { it in '0'..'9' }) return false
+    val sum = (0 until 8).sumOf { (digits[it] - '0') * (9 - it) }
+    val remainder = sum % 11
+    val check = if (remainder < 2) 0 else 11 - remainder
+    return check == digits[8] - '0'
+}
+
+/** ISO 13616: move the first 4 characters to the end, letters to 10..35, and the number mod 97 must be 1. */
+internal fun ibanChecks(iban: String): Boolean {
+    val rearranged = iban.substring(4) + iban.substring(0, 4)
+    var mod = 0
+    for (c in rearranged) {
+        val value = when (c) {
+            in '0'..'9' -> c - '0'
+            in 'A'..'Z' -> c - 'A' + 10
+            else -> return false
+        }
+        mod = if (value >= 10) (mod * 100 + value) % 97 else (mod * 10 + value) % 97
+    }
+    return mod == 1
+}
