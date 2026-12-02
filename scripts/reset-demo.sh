@@ -9,13 +9,17 @@
 # their data: only the tenant ids below are touched. audit.audit_event is append-only (RNF04) and is never deleted,
 # so the audit history of the demo tenants stays.
 #
-# COMPOSE_FILE (default deploy/docker-compose.dev.yml) and POSTGRES_SERVICE (default postgres) select the database.
+# COMPOSE_FILE (default deploy/docker-compose.dev.yml; several files separated by ':') and POSTGRES_SERVICE (default postgres) select the database.
 # Any other compose file (the demo server) also needs ALINHA_DEMO_RESET=yes, so it is never pointed at a real
 # deployment by accident: the delete below skips foreign-key checks.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 compose_file="${COMPOSE_FILE:-deploy/docker-compose.dev.yml}"
+# COMPOSE_FILE may list several files separated by ':' (the demo stack: make demo-reset), as docker compose reads it.
+IFS=: read -ra compose_files <<< "$compose_file"
+compose=(docker compose)
+for f in "${compose_files[@]}"; do compose+=(-f "$f"); done
 service="${POSTGRES_SERVICE:-postgres}"
 keycloak=false
 for arg in "$@"; do
@@ -45,7 +49,7 @@ demo_tenants="'11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-2
 # skips foreign-key checks, so the tables can be emptied in any order. Every table with a tenant_id column is
 # included, so a plugin that adds one is reset too. A table that references one of them (or core.tenant) but has no
 # tenant_id of its own would keep orphan rows, so the script stops before deleting anything when there is one.
-docker compose -f "$compose_file" exec -T "$service" sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<SQL
+"${compose[@]}" exec -T "$service" sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<SQL
 begin;
 set local session_replication_role = replica;
 do \$\$
@@ -95,7 +99,7 @@ commit;
 SQL
 
 if $keycloak; then
-  docker compose -f "$compose_file" up -d --force-recreate keycloak
+  "${compose[@]}" up -d --force-recreate keycloak
   echo "Keycloak realm re-imported: every demo user sets up TOTP again on the next login."
 fi
 echo "Demo data deleted. Restart the app with SPRING_PROFILES_ACTIVE=demo to seed it again."
