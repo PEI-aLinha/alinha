@@ -1065,7 +1065,9 @@ paths:
         new value (NFR04).
 
         Answers can only change while the assessment is `draft`; otherwise `409`
-        (`code` = `ASSESSMENT_NOT_EDITABLE`). A value the question does not offer is a `422`
+        (`code` = `ASSESSMENT_NOT_EDITABLE`). With `version` (the answer's version the client last saw), a
+        save over a different answer that changed since is a `409` (`code` = `ANSWER_CHANGED`) whose body
+        has the answer the server has (`answer`, `answeredAt`, `version`). A value the question does not offer is a `422`
         (`code` = `VALIDATION_FAILED`, field `answer`). Permission `assessment:answer`
         (Designated Officer, analyst).
       requestBody:
@@ -1096,7 +1098,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`).
+          description: |
+            The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`), or the answer changed
+            since the `version` sent (`code` = `ANSWER_CHANGED`, with the current `answer`, `answeredAt` and
+            `version`).
           content:
             application/problem+json:
               schema:
@@ -3171,7 +3176,7 @@ components:
 
     QuestionnaireQuestion:
       type: object
-      required: [id, text, explanation, example, options, answer, answeredAt]
+      required: [id, text, explanation, example, options, answer, answeredAt, version]
       properties:
         id:
           type: string
@@ -3194,6 +3199,10 @@ components:
         answeredAt:
           type: [string, 'null']
           format: date-time
+        version:
+          type: integer
+          minimum: 0
+          description: Version of `answer`, to send back when saving it; 0 while unanswered.
 
     SaveAnswerRequest:
       type: object
@@ -3201,10 +3210,16 @@ components:
       properties:
         answer:
           $ref: '#/components/schemas/AnswerValue'
+        version:
+          type: integer
+          minimum: 0
+          description: |
+            The answer's version the client last saw (0 when unanswered). Without it the save is not checked
+            against changes made elsewhere.
 
     SavedAnswer:
       type: object
-      required: [questionId, answer, answeredAt, progress]
+      required: [questionId, answer, answeredAt, version, progress]
       properties:
         questionId:
           type: string
@@ -3214,6 +3229,10 @@ components:
           type: string
           format: date-time
           description: Unchanged when the same value is sent again.
+        version:
+          type: integer
+          minimum: 1
+          description: Version of the saved answer; unchanged when the same value is sent again.
         progress:
           $ref: '#/components/schemas/Progress'
 

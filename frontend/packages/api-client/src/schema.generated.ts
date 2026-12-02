@@ -649,7 +649,9 @@ export interface paths {
          *     new value (NFR04).
          *
          *     Answers can only change while the assessment is `draft`; otherwise `409`
-         *     (`code` = `ASSESSMENT_NOT_EDITABLE`). A value the question does not offer is a `422`
+         *     (`code` = `ASSESSMENT_NOT_EDITABLE`). With `version` (the answer's version the client last saw), a
+         *     save over a different answer that changed since is a `409` (`code` = `ANSWER_CHANGED`) whose body
+         *     has the answer the server has (`answer`, `answeredAt`, `version`). A value the question does not offer is a `422`
          *     (`code` = `VALIDATION_FAILED`, field `answer`). Permission `assessment:answer`
          *     (Designated Officer, analyst).
          */
@@ -1979,9 +1981,16 @@ export interface components {
             answer: components["schemas"]["AnswerValue"] | null;
             /** Format: date-time */
             answeredAt: string | null;
+            /** @description Version of `answer`, to send back when saving it; 0 while unanswered. */
+            version: number;
         };
         SaveAnswerRequest: {
             answer: components["schemas"]["AnswerValue"];
+            /**
+             * @description The answer's version the client last saw (0 when unanswered). Without it the save is not checked
+             *     against changes made elsewhere.
+             */
+            version?: number;
         };
         SavedAnswer: {
             questionId: string;
@@ -1991,6 +2000,8 @@ export interface components {
              * @description Unchanged when the same value is sent again.
              */
             answeredAt: string;
+            /** @description Version of the saved answer; unchanged when the same value is sent again. */
+            version: number;
             progress: components["schemas"]["Progress"];
         };
         AssessmentPage: components["schemas"]["PageMeta"] & {
@@ -3664,7 +3675,11 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`). */
+            /**
+             * @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`), or the answer changed
+             *     since the `version` sent (`code` = `ANSWER_CHANGED`, with the current `answer`, `answeredAt` and
+             *     `version`).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
