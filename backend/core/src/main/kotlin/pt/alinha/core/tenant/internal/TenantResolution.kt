@@ -7,6 +7,9 @@ import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import org.springframework.web.server.ResponseStatusException
+import pt.alinha.core.web.internal.CODE_PROPERTY
+import pt.alinha.core.web.internal.CodedAccessDeniedException
+import pt.alinha.core.web.internal.CoreProblemCodes
 import pt.alinha.pluginapi.TenantId
 import java.util.UUID
 
@@ -17,8 +20,23 @@ private const val CONSULTANT_AUTHORITY = "ROLE_consultant"
 
 private val log = LoggerFactory.getLogger("pt.alinha.core.tenant.internal.TenantResolution")
 
-/** Client error (400), as opposed to a denial (403). */
-internal class TenantNotSelectedException(reason: String) : ResponseStatusException(HttpStatus.BAD_REQUEST, reason)
+/**
+ * Client error (400), as opposed to a denial (403). [detail] is shown to the user; the body carries
+ * `INVALID_TENANT_HEADER`, so a plugin advice that returns `e.body` keeps the code.
+ */
+internal class TenantNotSelectedException(detail: String) : ResponseStatusException(HttpStatus.BAD_REQUEST, detail) {
+    init {
+        body.setProperty(CODE_PROPERTY, CoreProblemCodes.INVALID_TENANT_HEADER)
+    }
+}
+
+/** A token that may not act on the requested organization (RNF03): 403 `TENANT_FORBIDDEN`. */
+internal class TenantForbiddenException(message: String) :
+    CodedAccessDeniedException(message, CoreProblemCodes.TENANT_FORBIDDEN, TENANT_FORBIDDEN_DETAIL)
+
+private const val TENANT_FORBIDDEN_DETAIL = "Não tem acesso a esta organização."
+private const val INVALID_TENANT_DETAIL = "A organização escolhida não é válida. Escolha-a de novo na lista."
+private const val NO_TENANT_SELECTED_DETAIL = "Escolha primeiro a organização com que quer trabalhar."
 
 /**
  * A token with the `consultant` role always follows the consultant rules, even if it also carries a client role
@@ -29,7 +47,7 @@ internal fun resolveTenant(authentication: Authentication?, header: String?): Te
         ?: throw AccessDeniedException("A tenant needs an authenticated token")
     // A blank header counts as absent: the BFF may forward an empty X-Alinha-Tenant for client users.
     val selected = header?.takeIf { it.isNotBlank() }
-        ?.let { parseTenant(it) ?: throw TenantNotSelectedException("Invalid $TENANT_HEADER") }
+        ?.let { parseTenant(it) ?: throw TenantNotSelectedException(INVALID_TENANT_DETAIL) }
     val isConsultant = auth.authorities.any { it.authority == CONSULTANT_AUTHORITY }
     return if (isConsultant) consultantTenant(auth.token, selected) else clientTenant(auth.token, selected)
 }
@@ -49,9 +67,9 @@ internal fun validatedTenantIds(authentication: Authentication?): List<TenantId>
 
 private fun consultantTenant(token: Jwt, selected: TenantId?): TenantId {
     val tenant = selected
-        ?: throw TenantNotSelectedException("Consultants must choose an organization with $TENANT_HEADER")
+        ?: throw TenantNotSelectedException(NO_TENANT_SELECTED_DETAIL) // consultants must send $TENANT_HEADER
     val assigned = assignedTenants(token)
-    if (tenant !in assigned) throw AccessDeniedException("Organization not assigned to this consultant")
+    if (tenant !in assigned) throw TenantForbiddenException("Organization not assigned to this consultant")
     return tenant
 }
 
@@ -73,8 +91,8 @@ private fun assignedTenants(token: Jwt): List<TenantId> {
 
 private fun clientTenant(token: Jwt, selected: TenantId?): TenantId {
     val own = token.getClaimAsString(TENANT_CLAIM)?.let(::parseTenant)
-        ?: throw AccessDeniedException("Token has no $TENANT_CLAIM")
-    if (selected != null && selected != own) throw AccessDeniedException("Cannot act on another organization")
+        ?: throw TenantForbiddenException("Token has no $TENANT_CLAIM")
+    if (selected != null && selected != own) throw TenantForbiddenException("Cannot act on another organization")
     return own
 }
 
