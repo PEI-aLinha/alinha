@@ -24,6 +24,15 @@ describe('errorMessage', () => {
     expect(errorMessage(new ApiError(status, '/x'))).toBe(expected)
   })
 
+  it('a 429 with Retry-After says how long to wait', () => {
+    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, 30))).toBe(
+      'Fez muitos pedidos seguidos. Tente de novo dentro de 30 segundos.',
+    )
+    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, 1))).toBe(
+      'Fez muitos pedidos seguidos. Tente de novo dentro de 1 segundo.',
+    )
+  })
+
   it('uses the detail of an aLinha problem (one with a code)', () => {
     const error = withProblem(409, { code: 'NIF_ALREADY_REGISTERED', detail: 'Já existe uma organização com este NIF.' })
     expect(errorMessage(error)).toBe('Já existe uma organização com este NIF.')

@@ -12,6 +12,7 @@ import { ApiError, type Problem } from './index'
 export function errorMessage(error: unknown): string {
   const problem = problemOf(error)
   if (problem?.code && problem.detail?.trim()) return problem.detail
+  if (error instanceof ApiError && error.status === 429 && error.retryAfter) return tooManyRequests(error.retryAfter)
   if (error instanceof ApiError) return messageForStatus(error.status)
   if (error instanceof NetworkError) return ERROR_MESSAGES.network
   return ERROR_MESSAGES.unexpected
@@ -58,6 +59,11 @@ export const ERROR_MESSAGES = {
   network: 'Não foi possível ligar ao serviço. Verifique a sua ligação à internet.',
   unexpected: 'Ocorreu um erro inesperado. Tente de novo.',
 } as const
+
+function tooManyRequests(seconds: number): string {
+  const wait = seconds === 1 ? '1 segundo' : `${seconds} segundos`
+  return `Fez muitos pedidos seguidos. Tente de novo dentro de ${wait}.`
+}
 
 function messageForStatus(status: number): string {
   if (status === 400 || status === 422) return ERROR_MESSAGES.badRequest

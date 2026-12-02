@@ -90,19 +90,22 @@ export interface Problem {
 /**
  * A failed call to /api. `status` is the HTTP status (403: no permission, 404: not found, ...).
  * `problem` is the response's Problem Details body, when it had one; read `problem.detail` to show the server's
- * message. `message` is always `HTTP <status> on <path>`, for logs, never for the user.
+ * message. `message` is always `HTTP <status> on <path>`, for logs, never for the user. `retryAfter` is the
+ * response's `Retry-After` in seconds (429, 503), when it had one.
  */
 export class ApiError extends Error {
   readonly status: number
   readonly path: string
   readonly problem?: Problem
+  readonly retryAfter?: number
 
-  constructor(status: number, path: string, message?: string, problem?: Problem) {
+  constructor(status: number, path: string, message?: string, problem?: Problem, retryAfter?: number) {
     super(message ?? `HTTP ${status} on ${path}`)
     this.name = 'ApiError'
     this.status = status
     this.path = path
     this.problem = problem
+    this.retryAfter = retryAfter
   }
 }
 
