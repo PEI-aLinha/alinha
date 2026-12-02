@@ -121,11 +121,16 @@ class DefaultAiGateway(
             "call AiGateway.ask() outside a transaction: it holds the database connection while the LLM runs"
         }
 
-        return checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData)
+        val body = checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData)
+        return send(body, tenants.current())
     }
 
     /** Limits, redaction, the contract's check of the request, the call, and the output checks. */
-    private fun checked(task: AiTask, context: Map<String, Any?>, personalData: Set<String>): AiDraft {
+    private fun checked(
+        task: AiTask,
+        context: Map<String, Any?>,
+        personalData: Set<String>,
+    ): Map<String, Any?> {
         // Limits first, on the raw context: redacting text that will be refused anyway is wasted work.
         requireWithinLimits(mapOf("task" to task.wireName, "context" to context))
         val body = mapOf("task" to task.wireName, "context" to redactor.redact(context, personalData))
@@ -156,7 +161,7 @@ class DefaultAiGateway(
             }
             throw e
         }
-        return checks.check(answer, actionIds, task.ranked)
+        return checks.check(answer, actionIds, task.ranked, allowNotAnswered = task == AiTask.QUESTION)
     }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */

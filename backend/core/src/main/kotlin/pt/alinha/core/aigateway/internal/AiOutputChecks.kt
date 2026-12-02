@@ -19,6 +19,9 @@ import java.time.Instant
  * A link's text never counts as citing a source. Same rules as the AI Service's `cited_references` and
  * `invented_citations`.
  * Unknown response fields are ignored (contract v1). Each refusal is logged with its reason only.
+ *
+ * [allowNotAnswered] is true only for the question task (FR21), whose answer says "not answered" with no sources;
+ * a roadmap draft has no such outcome, so the flag is ignored there and a source-less draft stays a failure.
  */
 @Component
 class AiOutputChecks(
@@ -33,8 +36,15 @@ class AiOutputChecks(
      * A free-text draft must cite at least one source (NO_SOURCES). A structured one may cite none: its prompt allows
      * "the platform's legislation does not cover it", and a catalogue whose references are not in the knowledge index
      * (SOC-CMM) would otherwise always be refused. Whatever it does cite must still be a listed, known source.
+     *
+     * [allowNotAnswered]: true only for the question task (FR21), whose answer may say "not answered" with no sources.
      */
-    fun check(body: Map<String, Any?>, actionIds: Collection<String>? = null, ranked: Boolean = true): AiDraft {
+    fun check(
+        body: Map<String, Any?>,
+        actionIds: Collection<String>? = null,
+        ranked: Boolean = true,
+        allowNotAnswered: Boolean = false,
+    ): AiDraft {
         if (body["aiGenerated"] != true) reject(AiDraftRejection.NOT_LABELLED)
         try {
             validator.validate("AiDraft", body)
@@ -46,7 +56,7 @@ class AiOutputChecks(
         val sources = (body["sources"] as List<*>).map { it as String }
         // A "not sure" answer that still cites something is a guess dressed as an answer: the AI Service sends the
         // platform's own text and no sources, or it is refused.
-        if (body["notAnswered"] == true) {
+        if (allowNotAnswered && body["notAnswered"] == true) {
             if (sources.isNotEmpty() || text.isBlank()) reject(AiDraftRejection.INVALID_FORMAT)
             return AiDraft(
                 text = text,
