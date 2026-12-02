@@ -1868,6 +1868,11 @@ export interface components {
             nis2Classification: components["schemas"]["Nis2Classification"];
             /** @description The CNCS may still cover the organization or raise its classification. */
             cncsMayQualify: boolean;
+            /**
+             * @deprecated
+             * @description Always true; the official qualification is the CNCS's. Deprecated: kept, and still sent, so v1 clients keep working (never remove a required field from a response); new code should not read it.
+             */
+            indicative: boolean;
             /** @description NIS2 (`nis2-qnrcs`), GDPR (`gdpr`) and the AI Act (`ai-act`), in that order. */
             frameworks: components["schemas"]["FrameworkApplicability"][];
         };
