@@ -356,6 +356,18 @@ class TenantMembershipIntegrationTest {
     }
 
     @Test
+    fun `a member of the own organization is already a member, which is not an audited refusal`() {
+        directory.add("rui", tenant, "analyst", email = "rui@empresa.pt")
+
+        val error = assertThrows<ResponseStatusException> { asOfficer { membership.invite("rui@empresa.pt") } }
+
+        assertThat(error.statusCode).isEqualTo(HttpStatus.CONFLICT)
+        assertThat(code(error)).isEqualTo(ALREADY_MEMBER)
+        assertThat(audit(INVITATION_REFUSED)).isZero()
+        assertThat(audit(INVITATION_CREATED)).isZero()
+    }
+
+    @Test
     fun `a consultant's email cannot be invited`() {
         directory.byEmail["marta@alinha.pt"] = InviteeAccount("marta", tenantId = null, consultant = true)
 
