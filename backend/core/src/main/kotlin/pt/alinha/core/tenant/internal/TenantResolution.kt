@@ -65,6 +65,13 @@ internal fun validatedTenantIds(authentication: Authentication?): List<TenantId>
     }
 }
 
+/** The `tenants` claim of a consultant's token; empty for any other token, or none. */
+internal fun consultantTenantIds(authentication: Authentication?): Set<TenantId> {
+    val auth = authentication as? JwtAuthenticationToken ?: return emptySet()
+    if (auth.authorities.none { it.authority == CONSULTANT_AUTHORITY }) return emptySet()
+    return assignedTenants(auth.token).toSet()
+}
+
 private fun consultantTenant(token: Jwt, selected: TenantId?): TenantId {
     val tenant = selected
         ?: throw TenantNotSelectedException(NO_TENANT_SELECTED_DETAIL) // consultants must send $TENANT_HEADER

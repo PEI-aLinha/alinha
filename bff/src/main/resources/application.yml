@@ -54,6 +54,7 @@ alinha:
     after-login-uri: ${BFF_AFTER_LOGIN_URI:http://localhost:5173/}
     post-logout-uri: ${BFF_POST_LOGOUT_URI:http://localhost:5173/}
     end-session-uri: ${KEYCLOAK_END_SESSION_URI:http://localhost:8180/realms/alinha/protocol/openid-connect/logout}
+    issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/alinha}
     registration-id: keycloak
     cookie-secure: ${BFF_COOKIE_SECURE:true}
     rate-limit:

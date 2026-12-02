@@ -10,6 +10,8 @@ import org.springframework.security.config.annotation.web.reactive.EnableWebFlux
 import org.springframework.security.config.web.server.ServerHttpSecurity
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientProviderBuilder
+import org.springframework.security.oauth2.client.oidc.server.session.ReactiveOidcSessionRegistry
+import org.springframework.security.oauth2.client.registration.ClientRegistration
 import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository
 import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGrantRequest
 import org.springframework.security.oauth2.client.endpoint.ReactiveOAuth2AccessTokenResponseClient
@@ -17,10 +19,7 @@ import org.springframework.security.oauth2.client.endpoint.WebClientReactiveRefr
 import org.springframework.security.oauth2.client.web.DefaultReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository
 import org.springframework.security.oauth2.client.web.server.WebSessionServerOAuth2AuthorizedClientRepository
-import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException
-import org.springframework.security.oauth2.core.oidc.user.OidcUser
-import org.springframework.security.web.server.WebFilterExchange
 import org.springframework.security.web.server.SecurityWebFilterChain
 import org.springframework.security.web.server.authentication.RedirectServerAuthenticationSuccessHandler
 import org.springframework.security.web.server.authentication.logout.DelegatingServerLogoutHandler
@@ -31,11 +30,15 @@ import org.springframework.security.web.server.csrf.CookieServerCsrfTokenReposit
 import org.springframework.security.web.server.csrf.CsrfToken
 import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers
+import org.springframework.session.ReactiveSessionRepository
 import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
 import org.springframework.web.util.UriComponentsBuilder
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.auth.SessionRevokingLogoutHandler
+import pt.alinha.bff.auth.endSession
+import pt.alinha.bff.auth.isRejectedRefreshToken
 import pt.alinha.bff.problem.BffProblem
 import pt.alinha.bff.problem.writeProblem
 import reactor.core.publisher.Mono
@@ -46,7 +49,12 @@ import java.net.URI
 class SecurityConfig(private val props: BffProperties) {
 
     @Bean
-    fun securityWebFilterChain(http: ServerHttpSecurity): SecurityWebFilterChain =
+    fun securityWebFilterChain(
+        http: ServerHttpSecurity,
+        registrations: ReactiveClientRegistrationRepository,
+        oidcSessions: ReactiveOidcSessionRegistry,
+        sessions: ReactiveSessionRepository<*>,
+    ): SecurityWebFilterChain =
         http
             .csrf {
                 // The shell echoes the raw cookie value in X-XSRF-TOKEN, so skip the default Xor masking.
@@ -66,6 +74,17 @@ class SecurityConfig(private val props: BffProperties) {
             }
             .oauth2Login {
                 it.authenticationSuccessHandler(RedirectServerAuthenticationSuccessHandler(props.afterLoginUri))
+                // Links each login to its Keycloak session (`sid`), for the back-channel logout below.
+                it.oidcSessionRegistry(oidcSessions)
+            }
+            // Back-channel logout (#218): Keycloak posts a logout token to /logout/connect/back-channel/keycloak when
+            // its session ends (member removed, account disabled, admin logout); the BFF session ends at once.
+            .oidcLogout {
+                it.clientRegistrationRepository(withIssuer(registrations))
+                it.oidcSessionRegistry(oidcSessions)
+                it.backChannel { backChannel ->
+                    backChannel.logoutHandler(SessionRevokingLogoutHandler(oidcSessions, sessions))
+                }
             }
             .logout {
                 // POST, not GET: a link must not be able to end someone's session (CSRF).
@@ -74,9 +93,20 @@ class SecurityConfig(private val props: BffProperties) {
                 it.logoutHandler(
                     DelegatingServerLogoutHandler(SecurityContextServerLogoutHandler(), WebSessionServerLogoutHandler()),
                 )
-                it.logoutSuccessHandler(keycloakLogoutSuccessHandler())
+                it.logoutSuccessHandler(keycloakLogoutSuccessHandler(registrations))
             }
             .build()
+
+    /**
+     * Back-channel logout checks the token's `iss` against the registration's issuer, which application.yml leaves
+     * unset (see [BffProperties.issuerUri]).
+     */
+    private fun withIssuer(registrations: ReactiveClientRegistrationRepository) =
+        ReactiveClientRegistrationRepository { id ->
+            registrations.findByRegistrationId(id).map {
+                ClientRegistration.withClientRegistration(it).issuerUri(props.issuerUri).build()
+            }
+        }
 
     /** The tokens live in the WebSession (Redis), not in this instance's memory: Boot's default keeps them in memory. */
     @Bean
@@ -116,15 +146,17 @@ class SecurityConfig(private val props: BffProperties) {
 
     /**
      * TokenRelay lets a failed refresh (`invalid_grant` once the Keycloak SSO session idles out) escape as a 500.
-     * Answer 401 instead so the shell sends the user back to the login.
+     * Answer 401 instead so the shell sends the user back to the login. A refused refresh token also ends the
+     * session, so a removed or disabled account cannot keep retrying it.
      */
     @Bean
     fun tokenRelayFailureWebFilter(): WebFilter = WebFilter { exchange, chain ->
         if (!exchange.request.path.value().startsWith("/api/")) {
             chain.filter(exchange)
         } else {
-            chain.filter(exchange).onErrorResume(OAuth2AuthorizationException::class.java) {
-                unauthorizedOrLogin(exchange)
+            chain.filter(exchange).onErrorResume(OAuth2AuthorizationException::class.java) { error ->
+                val ended = if (isRejectedRefreshToken(error)) endSession(exchange) else Mono.empty()
+                ended.then(Mono.defer { unauthorizedOrLogin(exchange) })
             }
         }
     }
@@ -140,17 +172,24 @@ class SecurityConfig(private val props: BffProperties) {
         }
     }
 
-    /** RP-initiated logout: clear the BFF session, then end the Keycloak SSO session too. */
-    private fun keycloakLogoutSuccessHandler() = object : ServerLogoutSuccessHandler {
-        override fun onLogoutSuccess(exchange: WebFilterExchange, authentication: Authentication): Mono<Void> {
-            val idToken = (authentication.principal as? OidcUser)?.idToken?.tokenValue
-            val builder = UriComponentsBuilder.fromUriString(props.endSessionUri)
-                .queryParam("post_logout_redirect_uri", props.postLogoutUri)
-            if (idToken != null) builder.queryParam("id_token_hint", idToken)
-            val response = exchange.exchange.response
-            response.statusCode = HttpStatus.FOUND
-            response.headers.location = URI.create(builder.build().toUriString())
-            return response.setComplete()
+    /**
+     * RP-initiated logout: clear the BFF session, then end the Keycloak SSO session too. It names the client with
+     * `client_id`, never `id_token_hint`: this is a browser redirect, and the ID token would end up in the address
+     * bar, the history and proxy logs (#218). Without the hint Keycloak asks the person to confirm the logout.
+     */
+    private fun keycloakLogoutSuccessHandler(registrations: ReactiveClientRegistrationRepository) =
+        ServerLogoutSuccessHandler { exchange, _ ->
+            registrations.findByRegistrationId(props.registrationId).flatMap { registration ->
+                val location = UriComponentsBuilder.fromUriString(props.endSessionUri)
+                    .queryParam("client_id", registration.clientId)
+                    .queryParam("post_logout_redirect_uri", props.postLogoutUri)
+                    .encode()
+                    .build()
+                    .toUri()
+                val response = exchange.exchange.response
+                response.statusCode = HttpStatus.FOUND
+                response.headers.location = location
+                response.setComplete()
+            }
         }
-    }
 }

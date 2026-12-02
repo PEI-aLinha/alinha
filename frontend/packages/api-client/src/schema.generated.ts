@@ -1693,6 +1693,12 @@ export interface components {
              * @description When the latest assessment was evaluated; null if none.
              */
             lastAssessedAt: string | null;
+            /**
+             * @description Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
+             *     (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
+             *     models through no event yet (ADR 0010). Absent or empty when every figure is known.
+             */
+            unavailable?: ("coverage" | "openGaps" | "pendingValidations" | "overdueActions")[];
         };
         StartAssessmentRequest: {
             /** @description Framework id, as in `frameworks/<id>/`, e.g. `nis2-qnrcs`, `gdpr`, `ai-act`. */

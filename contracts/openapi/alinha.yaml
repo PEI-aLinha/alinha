@@ -2677,6 +2677,15 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the latest assessment was evaluated; null if none.
+        unavailable:
+          type: array
+          items:
+            type: string
+            enum: [coverage, openGaps, pendingValidations, overdueActions]
+          description: |
+            Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
+            (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
+            models through no event yet (ADR 0010). Absent or empty when every figure is known.
 
     StartAssessmentRequest:
       type: object
