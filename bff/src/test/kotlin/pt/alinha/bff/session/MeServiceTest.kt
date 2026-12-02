@@ -118,7 +118,7 @@ class MeServiceTest {
     }
 
     @Test
-    fun `falls back to the tenant id when the profile endpoint is not available`() {
+    fun `names an organization without a profile neutrally, never with its id`() {
         givenSession()
         val tenant = UUID.randomUUID().toString()
         Mockito.`when`(app.internalMe(token))
@@ -128,7 +128,7 @@ class MeServiceTest {
 
         StepVerifier.create(service.me(exchange, authentication, user()))
             .assertNext { me ->
-                assertThat(me.organizations).containsExactly(MeOrganization(tenant, tenant, tenant))
+                assertThat(me.organizations).containsExactly(MeOrganization(tenant, tenant, UNNAMED_ORGANIZATION))
             }
             .verifyComplete()
     }
@@ -144,7 +144,7 @@ class MeServiceTest {
 
         StepVerifier.create(service.me(exchange, authentication, user()))
             .assertNext { me ->
-                assertThat(me.organizations).containsExactly(MeOrganization(tenant, tenant, tenant))
+                assertThat(me.organizations).containsExactly(MeOrganization(tenant, tenant, UNNAMED_ORGANIZATION))
             }
             .verifyComplete()
     }
