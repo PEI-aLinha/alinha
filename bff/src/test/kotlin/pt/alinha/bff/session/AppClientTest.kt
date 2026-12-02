@@ -71,6 +71,17 @@ class AppClientTest {
     }
 
     @Test
+    fun `an organization that is not registered yet is not asked for its profile too`() {
+        val problem = """{"status": 404, "code": "ORGANIZATION_NOT_REGISTERED"}"""
+        val (client, asked) = app(SUMMARY to (HttpStatus.NOT_FOUND to problem))
+
+        StepVerifier.create(client.organization("token", "tenant"))
+            .expectError(WebClientResponseException.NotFound::class.java)
+            .verify(Duration.ofSeconds(5))
+        assertThat(asked).containsExactly(SUMMARY)
+    }
+
+    @Test
     fun `a refused summary is not retried on the profile`() {
         val (client, asked) = app(SUMMARY to (HttpStatus.FORBIDDEN to ""))
 
