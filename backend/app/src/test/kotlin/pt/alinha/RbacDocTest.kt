@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import pt.alinha.core.access.RequiresPermission
 import pt.alinha.core.access.internal.RolePermissionRegistry
+import pt.alinha.core.access.internal.Roles
 import pt.alinha.core.registry.PluginRegistry
 import pt.alinha.core.tenant.TenantAgnostic
 import pt.alinha.pluginapi.AlinhaPlugin
@@ -21,7 +22,14 @@ import java.nio.file.Paths
 
 private const val START = "<!-- rbac:generated:start -->"
 private const val END = "<!-- rbac:generated:end -->"
-private val ROLES = listOf("consultant", "responsible", "analyst", "registrant")
+
+/** Column titles; a role without one is listed under its realm name. */
+private val ROLE_TITLES = mapOf(
+    "consultant" to "Consultant",
+    "responsible" to "Designated Officer",
+    "analyst" to "Analyst",
+    "registrant" to "Registrant",
+)
 
 /**
  * `docs/rbac.md` lists every endpoint of the app with the permission it requires and the roles that have it, generated
@@ -50,18 +58,21 @@ class RbacDocTest {
 
     private fun generate(): String {
         val registry = RolePermissionRegistry(PluginRegistry(plugins()))
-        val byRole = ROLES.associateWith { registry.permissionsFor(setOf(it)) }
+        val roles = Roles.KNOWN.toList()
+        val byRole = roles.associateWith { registry.permissionsFor(setOf(it)) }
+        val titles = roles.joinToString(" | ") { ROLE_TITLES[it] ?: it }
+        val separator = "---|".repeat(roles.size)
         val endpoints = endpoints()
         val permissions = (byRole.values.flatten() + endpoints.mapNotNull { it.permission }).toSortedSet()
         return buildString {
             appendLine("### Permission catalogue")
             appendLine()
-            appendLine("| Permission | Consultant | Designated Officer | Analyst | Registrant | Endpoints |")
-            appendLine("|---|---|---|---|---|---|")
+            appendLine("| Permission | $titles | Endpoints |")
+            appendLine("|---|$separator---|")
             for (permission in permissions) {
                 val used = endpoints.count { it.permission == permission }
                 append("| `$permission` | ")
-                append(ROLES.joinToString(" | ") { yesNo(permission in byRole.getValue(it)) })
+                append(roles.joinToString(" | ") { yesNo(permission in byRole.getValue(it)) })
                 appendLine(" | ${if (used == 0) "none" else used} |")
             }
             appendLine()
@@ -69,13 +80,13 @@ class RbacDocTest {
             appendLine()
             appendLine("A registrant has no organization yet, so it reaches only `@TenantAgnostic` endpoints.")
             appendLine()
-            appendLine("| Endpoint | Permission | Consultant | Designated Officer | Analyst | Registrant |")
-            appendLine("|---|---|---|---|---|---|")
+            appendLine("| Endpoint | Permission | $titles |")
+            appendLine("|---|---|$separator")
             for (e in endpoints) {
                 val permission = e.permission ?: "none (refused: deny by default)"
                 append("| `${e.method} ${e.path}` | ${if (e.permission == null) permission else "`$permission`"} | ")
                 append(
-                    ROLES.joinToString(" | ") { role ->
+                    roles.joinToString(" | ") { role ->
                         val granted = e.permission != null && e.permission in byRole.getValue(role)
                         yesNo(granted && (role != "registrant" || e.tenantAgnostic))
                     },
