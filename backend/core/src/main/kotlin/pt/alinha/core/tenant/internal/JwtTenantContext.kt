@@ -1,6 +1,7 @@
 package pt.alinha.core.tenant.internal
 
 import org.springframework.orm.jpa.EntityManagerHolder
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.context.request.RequestAttributes
@@ -71,4 +72,6 @@ class JwtTenantContext : TenantContext {
 
     override fun <T> runAs(event: DomainEvent, block: () -> T): T =
         runAs(event.tenantId) { CorrelationScope.runWith(event.correlationId, block) }
+
+    override fun assignedTenants(): Set<TenantId> = consultantTenantIds(SecurityContextHolder.getContext().authentication)
 }
