@@ -26,6 +26,9 @@ const bands5: RiskBand[] = [
 ]
 
 const cells = () => screen.getAllByRole('button')
+/** The matrix is read-only (no `onSelect`) in these: its cells are plain table cells. */
+const readOnlyCells = () => screen.getAllByRole('cell').filter((c) => c.querySelector('[data-level]'))
+const readOnlyCell = (name: string | RegExp) => screen.getByText(name).closest('[data-level]') as HTMLElement
 
 describe('levelForScore', () => {
   it('finds the band that holds the score, bounds included', () => {
@@ -44,32 +47,32 @@ describe('levelForScore', () => {
 describe('RiskMatrix', () => {
   it('draws one cell per likelihood and impact pair, highest likelihood first', () => {
     render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 0} />)
-    expect(cells()).toHaveLength(9)
+    expect(readOnlyCells()).toHaveLength(9)
     const rows = screen.getAllByRole('rowheader').map((h) => h.textContent)
     expect(rows).toEqual(['Alta', 'Média', 'Baixa'])
     // First cell: highest likelihood, lowest impact.
-    expect(cells()[0]).toHaveAccessibleName('Probabilidade Alta, impacto Baixo: nível Médio, 0 riscos')
+    expect(readOnlyCells()[0]).toHaveTextContent('Probabilidade Alta, impacto Baixo: nível Médio, 0 riscos')
   })
 
   it('renders a 5×5 configuration without code changes', () => {
     render(<RiskMatrix likelihood={five('P')} impact={five('I')} bands={bands5} count={(l, i) => (l === 5 && i === 5 ? 2 : 0)} />)
-    expect(cells()).toHaveLength(25)
-    expect(screen.getByRole('button', { name: 'Probabilidade P5, impacto I5: nível Alto, 2 riscos' })).toHaveAttribute('data-level', 'high')
+    expect(readOnlyCells()).toHaveLength(25)
+    expect(readOnlyCell('Probabilidade P5, impacto I5: nível Alto, 2 riscos')).toHaveAttribute('data-level', 'high')
   })
 
   it('colours each cell with the level of its band, and a neutral cell when no band holds the score', () => {
     render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3.filter((b) => b.level !== 'medium')} count={() => 1} />)
-    const cell = (l: string, i: string) => screen.getByRole('button', { name: new RegExp(`^Probabilidade ${l}, impacto ${i}:`) })
+    const cell = (l: string, i: string) => readOnlyCell(new RegExp(`^Probabilidade ${l}, impacto ${i}:`))
     expect(cell('Alta', 'Alto')).toHaveClass('bg-risk-high')
     expect(cell('Baixa', 'Baixo')).toHaveClass('bg-risk-low')
     expect(cell('Média', 'Médio')).toHaveAttribute('data-level', 'none')
-    expect(cell('Média', 'Médio')).toHaveAccessibleName('Probabilidade Média, impacto Médio: nível sem nível, 1 risco')
+    expect(cell('Média', 'Médio')).toHaveTextContent('Probabilidade Média, impacto Médio: nível sem nível, 1 risco')
   })
 
   it('shows the count and the level word', () => {
     render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 3} />)
-    expect(within(cells()[0]).getByText('Médio')).toBeInTheDocument()
-    expect(within(cells()[0]).getByText('3')).toBeInTheDocument()
+    expect(within(readOnlyCells()[0]).getByText('Médio')).toBeInTheDocument()
+    expect(within(readOnlyCells()[0]).getByText('3')).toBeInTheDocument()
   })
 
   it('selects a cell and clears it when it is pressed again', () => {
@@ -84,9 +87,9 @@ describe('RiskMatrix', () => {
     expect(onSelect).toHaveBeenLastCalledWith(null)
   })
 
-  it('is not clickable without onSelect', () => {
+  it('has no buttons without onSelect, and still reads each cell', () => {
     render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 0} />)
-    expect(cells()[0]).toBeDisabled()
-    expect(cells()[0]).not.toHaveAttribute('aria-pressed')
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.getByText('Probabilidade Alta, impacto Alto: nível Alto, 0 riscos')).toBeInTheDocument()
   })
 })

@@ -1,0 +1,119 @@
+# Retrieval evaluation with real-shaped draft contexts (scripts/eval_retrieval.py, tests/test_eval_set.py).
+# Each context is what the core sends for a roadmap: the organization and its gaps, shaped like the assessment's
+# ControlResult (contracts/openapi/alinha.yaml) plus the questions answered. Ids, statuses and answers are there on
+# purpose: a search query built from them, or cut at the model's 128 tokens, finds the wrong legislation.
+# Every gap lists the sources that should be found for it; a gap passes when ANY of them is among the context's
+# top-k results (all queries of the context merged). expected_sources must exist in the index.
+# Do not change a context to make the score go up: change the chunking or the queries instead.
+- name: "Clínica pequena, cinco gaps básicos"
+  context:
+    organization:
+      id: "3f1c2a9e-8b7d-4e2f-9a1b-2c3d4e5f6a7b"
+      sector: "saúde"
+      size: "pequena"
+      targetLevel: "basic"
+    gaps:
+      - id: "0b6c1e2d-3f4a-4b5c-8d6e-7f8091a2b3c4"
+        controlId: "PR.GA-3-B"
+        title: "Dois fatores no acesso remoto e de administração"
+        level: "basic"
+        status: "gap"
+        questions:
+          - id: "PR.GA-3-B-Q1"
+            text: "Os acessos remotos e as contas de administração pedem um segundo fator, além da palavra-passe?"
+            answer: "no"
+      - id: "1c7d2e3f-4a5b-4c6d-9e7f-8091a2b3c4d5"
+        controlId: "PR.SD-5-B"
+        title: "Cópias de segurança"
+        level: "basic"
+        status: "partial"
+        questions:
+          - id: "PR.SD-5-B-Q1"
+            text: "A empresa faz cópias de segurança regulares dos dados críticos?"
+            answer: "partial"
+      - id: "2d8e3f4a-5b6c-4d7e-8f9a-91a2b3c4d5e6"
+        controlId: "PR.FC-1-B"
+        title: "Sensibilização de todos para a cibersegurança"
+        level: "basic"
+        status: "gap"
+        questions:
+          - id: "PR.FC-1-B-Q1"
+            text: "Todas as pessoas da empresa participam periodicamente em ações de sensibilização sobre cibersegurança?"
+            answer: "unknown"
+      - id: "3e9f4a5b-6c7d-4e8f-9a0b-a2b3c4d5e6f7"
+        controlId: "DE.MC-4-B"
+        title: "Antivírus e proteção dos computadores"
+        level: "basic"
+        status: "gap"
+        questions:
+          - id: "DE.MC-4-B-Q1"
+            text: "Os computadores e outros equipamentos dos utilizadores têm ferramentas instaladas e atualizadas para detetar atividade maliciosa?"
+            answer: "no"
+      - id: "4fa05b6c-7d8e-4f9a-8b1c-b3c4d5e6f708"
+        controlId: "ID.GA-1-B"
+        title: "Inventário de equipamentos"
+        level: "basic"
+        status: "gap"
+        questions:
+          - id: "ID.GA-1-B-Q1"
+            text: "A empresa tem uma lista atualizada dos seus equipamentos (computadores, servidores, routers, telemóveis)?"
+            answer: "no"
+  expected:
+    PR.GA-3-B:
+      - "Regulamento 756/2026, anexos I e III, PR.GA-3"
+      - "DL 125/2025, art. 27.º, n.º 1, al. i)"
+    PR.SD-5-B:
+      - "Regulamento 756/2026, anexos I e III, PR.SD-5"
+      - "DL 125/2025, art. 27.º, n.º 1, al. b)"
+    PR.FC-1-B:
+      - "Regulamento 756/2026, anexos I e III, PR.FC-1"
+      - "DL 125/2025, art. 27.º, n.º 1, al. f)"
+    DE.MC-4-B:
+      - "Regulamento 756/2026, anexos I e III, DE.MC-4"
+    ID.GA-1-B:
+      - "Regulamento 756/2026, anexos I e III, ID.GA-1"
+- name: "Fabricante médio, gaps na resposta a incidentes"
+  context:
+    organization:
+      id: "5ab16c7d-8e9f-4a0b-9c2d-c4d5e6f70819"
+      sector: "indústria transformadora"
+      size: "média"
+      targetLevel: "substantial"
+    gaps:
+      - id: "6bc27d8e-9f0a-4b1c-8d3e-d5e6f708192a"
+        controlId: "GR.PP-2-B"
+        title: "Plano de resposta a incidentes"
+        level: "basic"
+        status: "gap"
+        questions:
+          - id: "GR.PP-2-B-Q1"
+            text: "A empresa tem um Plano de Resposta a Incidentes aprovado, em prática e atualizado, que diz quem faz o quê?"
+            answer: "no"
+      - id: "7cd38e9f-0a1b-4c2d-9e4f-e6f708192a3b"
+        controlId: "RS.GI-1-B"
+        title: "Executar o plano de resposta a incidentes"
+        level: "basic"
+        status: "gap"
+        questions:
+          - id: "RS.GI-1-B-Q1"
+            text: "O Plano de Resposta a Incidentes indica as funções, responsabilidades e competências de cada pessoa, e é posto em prática durante ou logo após um incidente?"
+            answer: "no"
+      - id: "8de49f0a-1b2c-4d3e-8f5a-f708192a3b4c"
+        controlId: "RC.PR-1-B"
+        title: "Procedimentos de recuperação"
+        level: "basic"
+        status: "partial"
+        questions:
+          - id: "RC.PR-1-B-Q1"
+            text: "A empresa tem procedimentos para recuperar de incidentes, de acordo com o Plano de Resposta a Incidentes, e segue-os?"
+            answer: "partial"
+  expected:
+    GR.PP-2-B:
+      - "Regulamento 756/2026, anexos I e III, GR.PP-2"
+      - "DL 125/2025, art. 27.º, n.º 1, al. a)"
+    RS.GI-1-B:
+      - "Regulamento 756/2026, anexos I e III, RS.GI-1"
+      - "DL 125/2025, art. 27.º, n.º 1, al. a)"
+    RC.PR-1-B:
+      - "Regulamento 756/2026, anexos I e III, RC.PR-1"
+      - "DL 125/2025, art. 27.º, n.º 1, al. b)"
