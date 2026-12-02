@@ -18,6 +18,11 @@ import org.springframework.test.web.client.response.MockRestResponseCreators.wit
 import org.springframework.web.client.RestClient
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import java.io.IOException
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 class HttpAiServiceClientTest {
     private val builder = RestClient.builder()
@@ -48,6 +53,69 @@ class HttpAiServiceClientTest {
         assertThat(e.status).isNull()
         assertThat(e.code).isEqualTo("not_configured")
         server.verify() // no request expected, none made
+    }
+
+    @Test
+    fun `a token of none, in any case, is not configured either, without any HTTP call (alinha#237)`() {
+        listOf("none", "NONE", " None ").forEach { token ->
+            val unconfigured = HttpAiServiceClient(AiServiceProperties(baseUrl = "http://ai.test", token = token), builder)
+
+            val e = assertThrows<AiServiceUnavailableException> { unconfigured.createDraft(request) }
+
+            assertThat(e.code).isEqualTo("not_configured")
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `the default read timeout fits inside a user request`() {
+        assertThat(AiServiceProperties().readTimeout).isLessThanOrEqualTo(Duration.ofSeconds(30))
+    }
+
+    @Test
+    fun `after repeated failures the circuit opens and calls fail at once, then one call is tried again`() {
+        val clock = MutableClock()
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 2)
+        val breaking = HttpAiServiceClient(properties, builder, clock)
+        repeat(2) {
+            server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw IOException("connection refused") }
+        }
+        repeat(2) { assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) } }
+
+        val open = assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }
+        assertThat(open.code).isEqualTo("circuit_open")
+        server.verify() // no third request
+
+        clock.advance(properties.openFor.plusSeconds(1))
+        server.reset()
+        server.expect(requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withSuccess("""{"text":"Rascunho"}""", MediaType.APPLICATION_JSON))
+        assertThat(breaking.createDraft(request)).containsEntry("text", "Rascunho")
+        server.verify()
+    }
+
+    @Test
+    fun `a 5xx counts as a failure for the circuit, a 4xx does not`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT))
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE))
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status).isEqualTo(422)
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status).isEqualTo(503)
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code).isEqualTo("circuit_open")
+        server.verify()
+    }
+
+    /** A clock the test moves by hand. */
+    private class MutableClock(private var now: Instant = Instant.parse("2026-12-02T10:00:00Z")) : Clock() {
+        fun advance(by: Duration) {
+            now = now.plus(by)
+        }
+
+        override fun instant(): Instant = now
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId?): Clock = this
     }
 
     @Test

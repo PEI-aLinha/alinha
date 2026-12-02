@@ -11,6 +11,7 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import tools.jackson.databind.json.JsonMapper
+import java.time.Clock
 
 /** The AI Service's `POST /v1/drafts`, body in and body out. Checking both bodies is the gateway's job. */
 interface AiServiceClient {
@@ -26,6 +27,7 @@ interface AiServiceClient {
 class HttpAiServiceClient internal constructor(
     private val properties: AiServiceProperties,
     restClientBuilder: RestClient.Builder,
+    clock: Clock = Clock.systemUTC(),
 ) : AiServiceClient {
 
     /** With the application's observation registry, so the calls get `http.client.requests` metrics and traces. */
@@ -44,9 +46,20 @@ class HttpAiServiceClient internal constructor(
 
     private val http = restClientBuilder.baseUrl(properties.baseUrl.trimEnd('/')).build()
     private val json = JsonMapper.builder().build()
+    private val circuit = CircuitBreaker(properties.failureThreshold, properties.openFor, clock)
 
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
-        if (properties.token.isBlank()) throw AiServiceUnavailableException(null, "not_configured")
+        if (!properties.isConfigured) throw AiServiceUnavailableException(null, "not_configured")
+        if (!circuit.allows()) throw AiServiceUnavailableException(null, "circuit_open")
+        return try {
+            call(body).also { circuit.succeeded() }
+        } catch (e: AiServiceUnavailableException) {
+            if (e.status == null || e.status >= SERVER_ERROR) circuit.failed()
+            throw e
+        }
+    }
+
+    private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
             return http.post()
                 .uri(DRAFTS)
@@ -82,6 +95,7 @@ class HttpAiServiceClient internal constructor(
     private companion object {
         const val DRAFTS = "/v1/drafts"
         const val MAX_ERROR_BYTES = 4096
+        const val SERVER_ERROR = 500
         val SAFE_CODE = Regex("[a-z_]{1,40}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}
     }
