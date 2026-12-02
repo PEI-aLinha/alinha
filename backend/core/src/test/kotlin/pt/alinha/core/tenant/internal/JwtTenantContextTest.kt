@@ -61,9 +61,18 @@ class JwtTenantContextTest {
 
     @Test
     fun `a tenant outside the token's claim cannot be bound as assigned`() {
+        RequestContextHolder.setRequestAttributes(ServletRequestAttributes(MockHttpServletRequest()))
         signIn("consultant", mapOf(ASSIGNED_TENANTS_CLAIM to listOf(otherTenant.value.toString())))
 
         assertThrows<IllegalStateException> { context.runAsAssignedTenant(requestTenant) { } }
+    }
+
+    @Test
+    fun `an assigned tenant cannot be bound outside a request`() {
+        signIn("consultant", mapOf(ASSIGNED_TENANTS_CLAIM to listOf(otherTenant.value.toString())))
+
+        assertThrows<IllegalStateException> { context.runAsAssignedTenant(otherTenant) { } }
+        assertNull(context.currentOrNull())
     }
 
     @Test

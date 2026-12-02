@@ -15,7 +15,7 @@ interface AssignedTenantReads {
      * `consultant`).
      *
      * Call it from a `@TenantAgnostic` endpoint (a portfolio endpoint has no `X-Alinha-Tenant`), outside any
-     * transaction. One small query per client: a consultant has tens of clients, not thousands.
+     * transaction. On a thread without an HTTP request (async, scheduled) it is refused. One small query per client: a consultant has tens of clients, not thousands.
      */
     fun <T> readEach(block: () -> T): Map<TenantId, T>
 }

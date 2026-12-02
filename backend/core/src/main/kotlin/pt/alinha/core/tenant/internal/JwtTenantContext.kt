@@ -58,6 +58,8 @@ class JwtTenantContext : TenantContext {
      * Only [AssignedTenantReader] may use it, with a read-only transaction.
      */
     internal fun <T> runAsAssignedTenant(tenantId: TenantId, block: () -> T): T {
+        // A thread without a request (async, scheduled) may still carry a propagated authentication: not enough.
+        check(RequestContextHolder.getRequestAttributes() != null) { "Reads across tenants need an HTTP request" }
         check(requestTenant() == null) { "Cannot read across tenants from a tenant-scoped request" }
         check(tenantId in assignedTenants()) { "Organization not assigned to this consultant" }
         return bind(tenantId, block)

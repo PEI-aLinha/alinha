@@ -26,7 +26,7 @@ in the platform reads exactly one:
   - `TenantContext.assignedTenants()`: the token's `tenants` claim; empty for any role but `consultant`.
   - `AssignedTenantReads.readEach { ... }`: runs the block once per assigned tenant, **as that tenant** and in its
     own **read-only** transaction (PostgreSQL `READ ONLY`), and returns the results by tenant. It binds only tenants
-    of the token's claim, only from a tenant-agnostic request, never inside a transaction.
+    of the token's claim, only from a tenant-agnostic request (a thread without a request is refused), never inside a transaction.
 - The portfolio endpoint is `@TenantAgnostic` and `@RequiresPermission("portfolio", "read")` (granted to
   `consultant` only). Inside `readEach` it uses the plugin's ordinary repositories, so Hibernate's tenant filter
   still guards every query and no raw SQL is needed.

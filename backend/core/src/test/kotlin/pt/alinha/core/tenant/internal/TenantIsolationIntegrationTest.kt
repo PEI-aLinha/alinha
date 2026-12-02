@@ -4,6 +4,7 @@ import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -18,6 +19,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.scheduling.annotation.Async
 import org.springframework.scheduling.annotation.EnableAsync
 import org.springframework.security.core.authority.SimpleGrantedAuthority
@@ -28,7 +30,10 @@ import org.springframework.stereotype.Component
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.transaction.event.TransactionalEventListener
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.web.context.request.RequestContextHolder
+import org.springframework.web.context.request.ServletRequestAttributes
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
@@ -142,9 +147,14 @@ class TenantIsolationIntegrationTest {
     // --- Portfolio reads across the consultant's tenants (ADR 0010) --------------------------------------------
 
     @AfterEach
-    fun signOut() = SecurityContextHolder.clearContext()
+    fun signOut() {
+        SecurityContextHolder.clearContext()
+        RequestContextHolder.resetRequestAttributes()
+    }
 
+    /** Signed in, in a tenant-agnostic request (what a portfolio endpoint runs in). */
     private fun signIn(role: String, tenants: List<TenantId>) {
+        RequestContextHolder.setRequestAttributes(ServletRequestAttributes(MockHttpServletRequest()))
         val jwt = Jwt.withTokenValue("t").header("alg", "none").subject("c-1")
             .claim(ASSIGNED_TENANTS_CLAIM, tenants.map { it.value.toString() }).build()
         SecurityContextHolder.getContext().authentication = JwtAuthenticationToken(jwt, listOf(SimpleGrantedAuthority("ROLE_$role")))
@@ -192,6 +202,32 @@ class TenantIsolationIntegrationTest {
         signIn("consultant", listOf(tenantA))
 
         assertThrows<IllegalStateException> { tx.execute { reads.readEach { } } }
+    }
+
+    @Test
+    fun `a portfolio read is refused outside a request, even with the consultant's authentication on the thread`() {
+        signIn("consultant", listOf(tenantA))
+        RequestContextHolder.resetRequestAttributes()
+
+        assertThrows<IllegalStateException> { reads.readEach { error("must not run") } }
+    }
+
+    @Test
+    fun `a block that fails on the second tenant releases the tenant and the transaction`() {
+        // Arrange
+        signIn("consultant", listOf(tenantA, tenantB))
+        var calls = 0
+
+        // Act
+        assertThrows<UnsupportedOperationException> {
+            reads.readEach { if (++calls == 2) throw UnsupportedOperationException("second tenant") }
+        }
+
+        // Assert: nothing stays bound, and the next read starts clean.
+        assertThrows<IllegalStateException> { tenants.current() }
+        assertFalse(TransactionSynchronizationManager.isActualTransactionActive())
+        assertTrue(TransactionSynchronizationManager.getResourceMap().isEmpty())
+        assertEquals(setOf(tenantA, tenantB), reads.readEach { tenants.current() }.values.toSet())
     }
 
     /** The listener recipe from docs/tenancy.md (rule 4 for plugin authors). */
