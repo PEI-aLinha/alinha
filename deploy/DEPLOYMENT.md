@@ -134,7 +134,7 @@ App connections then fail with `provider_not_configured` until a new key is set.
   `command:` line. A Redis started with it over a volume that only has `dump.rdb` comes up **empty**, so `deploy.yml`
   first runs `deploy/redis/enable-aof.sh alinha-prod`, which enables AOF on the running server. Run the same script
   (with that stack's compose project name) before recreating any other stack that still runs without AOF.
-- **Memory:** limits add up to about 3 GB (`mem_limit` in the compose file); the VM has about 4.8 GB free.
+- **Memory:** limits add up to about 3.2 GB (`mem_limit` in the compose file); the VM has about 4.8 GB free.
 
 ## Realm changes made by hand
 

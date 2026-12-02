@@ -187,7 +187,7 @@ services:
     restart: always
     # AOF with fsync on every write, as in dev: published jobs live only in Redis (docs/jobs.md, RNF02).
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
-    mem_limit: 128m
+    mem_limit: 256m # room for the fork of an AOF rewrite (copy-on-write)
     networks: [alinha]
     volumes:
       - redis:/data
