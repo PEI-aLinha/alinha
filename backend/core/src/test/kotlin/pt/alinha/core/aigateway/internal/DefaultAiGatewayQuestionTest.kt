@@ -46,7 +46,7 @@ class DefaultAiGatewayQuestionTest {
         val sent = json.writeValueAsString(body)
         assertThat(sent).doesNotContain("Ana Silva").doesNotContain("ana@exemplo.pt").contains("medidas técnicas")
         val context = body["context"] as Map<*, *>
-        assertThat(context.keys).containsExactly("question", "page")
+        assertThat(context.keys).containsExactly("untrusted", "page")
         assertThat((context["page"] as Map<*, *>)["controlId"]).isEqualTo("GR.CO-3-B")
     }
 

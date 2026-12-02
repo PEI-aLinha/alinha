@@ -82,7 +82,9 @@ class AiAssistantController(
         }
 
         return AssistantAnswer(
-            text = draft.text,
+            // The "not covered" answer is the platform's own sentence, not whatever the AI Service wrote: the service
+            // is a separate process and its text is never trusted without sources.
+            text = if (draft.notAnswered) NOT_ANSWERED_TEXT else draft.text,
             sources = draft.sources,
             notAnswered = draft.notAnswered,
             generatedAt = draft.generatedAt,
@@ -114,6 +116,10 @@ class AiAssistantController(
     private companion object {
         const val MAX_QUESTION_CHARS = 1000
         const val ASSISTANT_ANSWERED = "ai.assistant-answered"
+
+        /** What the user reads when the legislation does not cover the question (FR21). Never the AI Service's text. */
+        const val NOT_ANSWERED_TEXT =
+            "Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor."
         val LETTER = Regex("\\p{L}")
     }
 }

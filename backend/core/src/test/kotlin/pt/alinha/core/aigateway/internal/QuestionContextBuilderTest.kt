@@ -28,7 +28,7 @@ class QuestionContextBuilderTest {
         val context = builder.build(AiQuestionRequest("Que obrigações legais tenho?", "nis2-qnrcs", "GR.CO-3-B"))
 
         val page = pageOf(context)
-        assertThat(context["question"]).isEqualTo("Que obrigações legais tenho?")
+        assertThat((context["untrusted"] as Map<String, Any?>)["question"]).isEqualTo(listOf("Que obrigações legais tenho?"))
         assertThat(page["framework"]).isEqualTo("nis2-qnrcs")
         assertThat(page["controlId"]).isEqualTo("GR.CO-3-B")
         assertThat(page["controlTitle"]).isEqualTo("Conhecer as obrigações legais de cibersegurança")

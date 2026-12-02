@@ -130,6 +130,20 @@ class AiAssistantControllerTest {
     }
 
     @Test
+    fun `the platform's own text is sent when the service says it does not know`() {
+        // The service is a separate process: its text is not trusted, only its flag and the absence of sources.
+        gateway.answer = { notAnswered().copy(text = "Uma resposta que o serviço inventou.") }
+
+        ask("Qual é o prazo de notificação de incidentes?").andExpect {
+            status { isOk() }
+            jsonPath("$.notAnswered") { value(true) }
+            jsonPath("$.text") {
+                value("Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor.")
+            }
+        }
+    }
+
+    @Test
     fun `a blank question is a 422`() {
         ask("   ").andExpect {
             status { isUnprocessableContent() }
