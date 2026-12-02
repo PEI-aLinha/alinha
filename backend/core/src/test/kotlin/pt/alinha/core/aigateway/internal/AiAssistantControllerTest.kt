@@ -1,0 +1,323 @@
+package pt.alinha.core.aigateway.internal
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.SpringBootConfiguration
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration
+import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import org.springframework.http.MediaType
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.post
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.AbstractPlatformTransactionManager
+import org.springframework.transaction.support.DefaultTransactionStatus
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionTemplate
+import pt.alinha.core.access.internal.AccessWebConfig
+import pt.alinha.core.access.internal.RequiresPermissionInterceptor
+import pt.alinha.core.access.internal.RolePermissionRegistry
+import pt.alinha.core.access.internal.SecurityConfig
+import pt.alinha.core.aigateway.AiDraft
+import pt.alinha.core.aigateway.AiDraftRejectedException
+import pt.alinha.core.aigateway.AiDraftRejection
+import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiQuestionRequest
+import pt.alinha.core.aigateway.AiRequest
+import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.AiTask
+import pt.alinha.core.aigateway.UnknownControlException
+import pt.alinha.core.audit.AiProvenance
+import pt.alinha.core.audit.AuditTrail
+import pt.alinha.core.registry.PluginRegistry
+import pt.alinha.core.tenant.internal.ASSIGNED_TENANTS_CLAIM
+import pt.alinha.core.tenant.internal.JwtTenantContext
+import pt.alinha.core.tenant.internal.TENANT_CLAIM
+import pt.alinha.core.tenant.internal.TenantResolutionInterceptor
+import pt.alinha.core.tenant.internal.TenantWebConfig
+import tools.jackson.databind.json.JsonMapper
+import java.time.Instant
+import java.util.UUID
+
+private const val PATH = "/api/ai/assistant/ask"
+private const val CONSULTANT = "consultor@exemplo.pt"
+private const val SOURCE = "Decreto-Lei n.º 125/2025, artigo 27.º"
+private const val ANSWER = "Adote as medidas técnicas e organizativas [$SOURCE]."
+private val ORG = UUID.fromString("00000000-0000-0000-0000-00000000000a")
+
+/**
+ * `POST /api/ai/assistant/ask` (FR21): permission `assistant:ask`, a bounded question, a labelled answer with its
+ * sources, "ask the consultant" when the legislation does not cover it, and one audit event with the provenance only.
+ */
+@SpringBootTest(
+    classes = [AssistantWebTestApplication::class],
+    properties = [
+        "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://keycloak.test/realms/alinha",
+        "spring.security.oauth2.resourceserver.jwt.audiences=alinha-api",
+        "alinha.assistant.consultant-email=$CONSULTANT",
+        "spring.autoconfigure.exclude=" +
+            "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration," +
+            "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
+    ],
+)
+@AutoConfigureMockMvc
+class AiAssistantControllerTest {
+    @Autowired private lateinit var mockMvc: MockMvc
+    @Autowired private lateinit var gateway: RecordingAiGateway
+    @Autowired private lateinit var audit: RecordingAudit
+
+    @BeforeEach
+    fun reset() {
+        gateway.questions.clear()
+        gateway.answer = { RecordingAiGateway.answered() }
+        audit.records.clear()
+    }
+
+    private fun questionJson(question: String, framework: String? = null, controlId: String? = null): String =
+        JsonMapper.builder().build().writeValueAsString(
+            buildMap {
+                put("question", question)
+                framework?.let { put("framework", it) }
+                controlId?.let { put("controlId", it) }
+            },
+        )
+
+    private fun ask(question: String, role: String = "analyst", framework: String? = null, controlId: String? = null) =
+        mockMvc.post(PATH) {
+            header("Authorization", "Bearer $role")
+            contentType = MediaType.APPLICATION_JSON
+            content = questionJson(question, framework, controlId)
+        }
+
+    @Test
+    fun `a question is answered with its sources and the AI label`() {
+        ask("Que medidas técnicas tenho de tomar?").andExpect {
+            status { isOk() }
+            jsonPath("$.text") { value(ANSWER) }
+            jsonPath("$.sources[0]") { value(SOURCE) }
+            jsonPath("$.notAnswered") { value(false) }
+            jsonPath("$.aiGenerated") { value(true) }
+            jsonPath("$.generatedAt") { exists() }
+        }
+        assertThat(gateway.questions.single().question).isEqualTo("Que medidas técnicas tenho de tomar?")
+    }
+
+    @Test
+    fun `a not answered question returns the consultant email`() {
+        gateway.answer = { notAnswered() }
+
+        ask("Qual é o prazo de notificação de incidentes?").andExpect {
+            status { isOk() }
+            jsonPath("$.notAnswered") { value(true) }
+            jsonPath("$.sources") { isEmpty() }
+            jsonPath("$.consultantEmail") { value(CONSULTANT) }
+        }
+    }
+
+    @Test
+    fun `a blank question is a 422`() {
+        ask("   ").andExpect {
+            status { isUnprocessableContent() }
+            jsonPath("$.code") { value("VALIDATION_FAILED") }
+        }
+        assertThat(gateway.questions).isEmpty()
+    }
+
+    @Test
+    fun `a question over 1000 characters is a 422`() {
+        ask("a".repeat(1001)).andExpect { status { isUnprocessableContent() } }
+        assertThat(gateway.questions).isEmpty()
+    }
+
+    @Test
+    fun `1000 characters are accepted and sent trimmed`() {
+        ask(" " + "a".repeat(1000) + " ").andExpect { status { isOk() } }
+
+        assertThat(gateway.questions.single().question).hasSize(1000)
+    }
+
+    @Test
+    fun `an unknown control is a 422 with code UNKNOWN_CONTROL`() {
+        gateway.answer = { throw UnknownControlException("nis2-qnrcs", "XX-9") }
+
+        ask("E este controlo?", framework = "nis2-qnrcs", controlId = "XX-9").andExpect {
+            status { isUnprocessableContent() }
+            jsonPath("$.code") { value("UNKNOWN_CONTROL") }
+        }
+        assertThat(audit.records).isEmpty()
+    }
+
+    @Test
+    fun `the AI Service being down is a 503 with a Portuguese message and no audit event`() {
+        gateway.answer = { throw AiServiceUnavailableException(null, "unreachable") }
+
+        ask("Que medidas técnicas tenho de tomar?").andExpect {
+            status { isServiceUnavailable() }
+            jsonPath("$.code") { value("ASSISTANT_UNAVAILABLE") }
+            jsonPath("$.detail") { value("O assistente não está disponível de momento. Tente mais tarde ou pergunte ao seu consultor.") }
+        }
+        assertThat(audit.records).isEmpty()
+    }
+
+    @Test
+    fun `a rejected answer is a 503 too`() {
+        gateway.answer = { throw AiDraftRejectedException(AiDraftRejection.NO_SOURCES) }
+
+        ask("Que medidas técnicas tenho de tomar?").andExpect {
+            status { isServiceUnavailable() }
+            jsonPath("$.code") { value("ASSISTANT_UNAVAILABLE") }
+        }
+    }
+
+    @Test
+    fun `an analyst may ask`() {
+        ask("Que medidas técnicas tenho de tomar?", role = "analyst").andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `a registrant is a 403`() {
+        ask("Que medidas técnicas tenho de tomar?", role = "registrant").andExpect { status { isForbidden() } }
+        assertThat(gateway.questions).isEmpty()
+    }
+
+    @Test
+    fun `no token is a 401`() {
+        mockMvc.post(PATH) {
+            contentType = MediaType.APPLICATION_JSON
+            content = questionJson("Que medidas técnicas tenho de tomar?")
+        }.andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `the audit event carries the model, prompt version and sources, never the question`() {
+        val question = "Sou a Ana Silva. Que medidas técnicas tenho de tomar?"
+
+        ask(question).andExpect { status { isOk() } }
+
+        val record = audit.records.single()
+        assertThat(record.action).isEqualTo("ai.assistant-answered")
+        assertThat(record.entityType).isEqualTo("assistant")
+        assertThat(UUID.fromString(record.entityId)).isNotNull()
+        assertThat(record.details.keys).containsExactlyInAnyOrder("model", "promptVersion", "sources", "notAnswered")
+        assertThat(record.details["model"]).isEqualTo("fake/eu-model-1")
+        assertThat(record.details["promptVersion"]).isEqualTo("question.v1")
+        assertThat(record.details["sources"]).isEqualTo(listOf(SOURCE))
+        assertThat(record.details["notAnswered"]).isEqualTo(false)
+        assertThat(record.details.values.map { it.toString() }).noneMatch { "Ana Silva" in it }
+        assertThat(record.provenance!!.model).isEqualTo("fake/eu-model-1")
+    }
+
+    private fun notAnswered() = AiDraft(
+        text = "Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor.",
+        model = "fake/eu-model-1",
+        promptVersion = "question.v1",
+        sources = emptyList(),
+        generatedAt = Instant.parse("2026-12-02T10:00:00Z"),
+        notAnswered = true,
+    )
+}
+
+/** The gateway, with a canned answer or the exception a test wants. Records the questions it was asked. */
+class RecordingAiGateway : AiGateway {
+    val questions = mutableListOf<AiQuestionRequest>()
+
+    var answer: (AiQuestionRequest) -> AiDraft = { answered() }
+
+    override fun ask(request: AiQuestionRequest): AiDraft {
+        questions += request
+        return answer(request)
+    }
+
+    override fun draft(request: AiRequest): AiDraft = error("the assistant never drafts")
+
+    override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) =
+        error("the assistant records its own audit event")
+
+    companion object {
+        fun answered() = AiDraft(
+            text = ANSWER,
+            model = "fake/eu-model-1",
+            promptVersion = "question.v1",
+            sources = listOf(SOURCE),
+            generatedAt = Instant.parse("2026-12-02T10:00:00Z"),
+        )
+    }
+}
+
+data class Recorded(
+    val action: String,
+    val entityType: String,
+    val entityId: String,
+    val details: Map<String, Any?>,
+    val provenance: AiProvenance?,
+)
+
+/** Fails the request if the controller records outside a transaction (AuditTrail: RNF04). */
+class RecordingAudit : AuditTrail {
+    val records = mutableListOf<Recorded>()
+
+    override fun record(action: String, entityType: String, entityId: String, details: Map<String, Any?>, provenance: AiProvenance?) {
+        check(TransactionSynchronizationManager.isActualTransactionActive()) { "the audit event needs a transaction" }
+        records += Recorded(action, entityType, entityId, details, provenance)
+    }
+}
+
+@SpringBootConfiguration
+@EnableAutoConfiguration
+@Import(
+    SecurityConfig::class,
+    AccessWebConfig::class,
+    RequiresPermissionInterceptor::class,
+    RolePermissionRegistry::class,
+    PluginRegistry::class,
+    TenantWebConfig::class,
+    TenantResolutionInterceptor::class,
+    JwtTenantContext::class,
+    AiAssistantController::class,
+)
+class AssistantWebTestApplication {
+    /** The token value names the role; every role belongs to ORG (or, for a consultant, is assigned to it). */
+    @Bean
+    @Primary
+    fun testJwtDecoder(): JwtDecoder = JwtDecoder { token ->
+        val builder = Jwt.withTokenValue(token)
+            .header("alg", "none")
+            .subject("user-1")
+            .claim("realm_access", mapOf("roles" to listOf(token)))
+        if (token == "consultant") {
+            builder.claim(ASSIGNED_TENANTS_CLAIM, listOf(ORG.toString()))
+        } else {
+            builder.claim(TENANT_CLAIM, ORG.toString())
+        }
+        builder.build()
+    }
+
+    @Bean
+    fun aiGateway(): RecordingAiGateway = RecordingAiGateway()
+
+    @Bean
+    fun auditTrail(): RecordingAudit = RecordingAudit()
+
+    /** Real begin/commit life cycle, without a database: the controller must record its audit event inside one. */
+    @Bean
+    fun transactionManager(): PlatformTransactionManager = NoDatabaseTransactionManager()
+
+    @Bean
+    fun transactions(transactionManager: PlatformTransactionManager) = TransactionTemplate(transactionManager)
+}
+
+class NoDatabaseTransactionManager : AbstractPlatformTransactionManager() {
+    override fun doGetTransaction(): Any = Any()
+    override fun doBegin(transaction: Any, definition: TransactionDefinition) = Unit
+    override fun doCommit(status: DefaultTransactionStatus) = Unit
+    override fun doRollback(status: DefaultTransactionStatus) = Unit
+}

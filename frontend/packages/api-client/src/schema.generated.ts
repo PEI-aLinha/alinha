@@ -1987,7 +1987,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+<<<<<<< HEAD
     "/api/users/names": {
+=======
+    "/api/ai/assistant/ask": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the legal assistant about a page
+         * @description Answers a legal question about the page the person is on, in European Portuguese, using only the
+         *     platform's reference legislation (FR21). The answer is labelled AI-generated and lists the excerpts it
+         *     cites. When the reference legislation does not cover the question, `notAnswered` is `true`, `sources`
+         *     is empty and `text` is the platform's own answer: ask the consultant with `consultantEmail`.
+         *
+         *     The question is at most 1000 characters; only its first 400 characters are used to search the
+         *     legislation, so a long question still reaches the model in full. A `framework`/`controlId` the catalogues
+         *     do not have is a `422` (`code` = `UNKNOWN_CONTROL`). The AI Service being unavailable is a `503`
+         *     (`code` = `ASSISTANT_UNAVAILABLE`).
+         *
+         *     Nothing is stored: each answer is ephemeral, and the Audit Trail records only its provenance (model,
+         *     prompt version, sources), never the question. Permission `assistant:ask` (consultant, Designated Officer,
+         *     analyst).
+         */
+        post: operations["askAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/{plugin}/ping": {
+>>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
         parameters: {
             query?: never;
             header?: {
@@ -3203,6 +3246,53 @@ export interface components {
         AuditEventPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AuditEvent"][];
         };
+<<<<<<< HEAD
+=======
+        Ping: {
+            plugin: string;
+            /** @enum {string} */
+            status: "ok";
+        };
+        AssistantQuestionRequest: {
+            /**
+             * @description The legal question, in the user's words. Trimmed and refused when empty; at most 1000 characters.
+             *     Only its first 400 characters are used to search the legislation.
+             */
+            question: string;
+            /** @description Framework id of the page's catalogue, e.g. `nis2-qnrcs`. Comes from the page, never from the question. */
+            framework?: string;
+            /**
+             * @description Control id of the page, e.g. `GR.CO-3-B`. Its title and requirements come from the catalogue; an
+             *     unknown framework or control id is a `422`.
+             */
+            controlId?: string;
+        };
+        /** @description An ephemeral answer (FR21): labelled AI-generated and never stored. Consumers must ignore unknown fields. */
+        AssistantAnswer: {
+            /** @description The answer in European Portuguese, citing each excerpt in brackets; the platform's own text when `notAnswered`. */
+            text: string;
+            /** @description Reference of every legislation excerpt the answer cites. Empty when `notAnswered`. */
+            sources: string[];
+            /**
+             * @description The reference legislation does not cover the question: `text` is the platform's own answer and
+             *     `sources` is empty.
+             */
+            notAnswered: boolean;
+            /**
+             * @description Mandatory AI Act label.
+             * @constant
+             */
+            aiGenerated: true;
+            /** Format: date-time */
+            generatedAt: string;
+            /**
+             * Format: email
+             * @description Who to ask when the person wants to go further (`alinha.assistant.consultant-email`). Null when the
+             *     platform has no address configured.
+             */
+            consultantEmail: string | null;
+        };
+>>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
         CodeRepositoryConnection: {
             /** @enum {string} */
             host: "github" | "gitlab";
@@ -6432,7 +6522,66 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+<<<<<<< HEAD
     resolveUserNames: {
+=======
+    askAssistant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer, with its sources and the AI-generated label. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantAnswer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description The question is empty, whitespace only or longer than 1000 characters (`code` =
+             *     `VALIDATION_FAILED`), or the page's framework/control id is not in the catalogues (`code` =
+             *     `UNKNOWN_CONTROL`).
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The AI Service is unavailable or its answer failed the checks (`code` = `ASSISTANT_UNAVAILABLE`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pingPlugin: {
+>>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
         parameters: {
             query?: never;
             header?: {
