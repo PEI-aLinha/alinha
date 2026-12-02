@@ -47,7 +47,8 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
   |---|---|
   | 400, 422 | Alguns dados não estão corretos. Reveja-os e tente de novo. |
   | 401 | A sua sessão terminou. Entre novamente para continuar. |
-  | 403 | Não tem permissão para fazer isto. |
+  | 403 (Problem Details or no body) | Não tem permissão para fazer isto. |
+  | 403 with any other body | Ocorreu um erro inesperado. Tente de novo. |
   | 404, 410 | Não encontrámos o que procura. Pode ter sido apagado. |
   | 409, 412 | Estes dados foram alterados entretanto. Atualize a página e tente de novo. |
   | 413 | O ficheiro é demasiado grande. |
@@ -57,6 +58,9 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
   | no connection (`NetworkError`) | Não foi possível ligar ao serviço. Verifique a sua ligação à internet. |
   | anything else | Ocorreu um erro inesperado. Tente de novo. |
 
+- A page or section that could not load shows `<ErrorState error={…} />`: the same message, under "Não conseguimos
+  carregar estes dados", or under "Não tem permissão para ver estes dados" (with no retry) for a permission refusal
+  (`isPermissionRefusal`: a 403 as above, other than `CSRF_INVALID`).
 - For forms, `fieldErrors(error)` returns `{ field: message }` from the Problem `errors` list. Show each message
   next to its input.
 - Backend developers: when an error is meant for the user, send a `code` and a `detail` that follows the rules

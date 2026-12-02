@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ERROR_MESSAGES, errorMessage, fieldErrors, NetworkError } from './errors'
+import { ERROR_MESSAGES, errorMessage, isPermissionRefusal, fieldErrors, NetworkError } from './errors'
 import { ApiError, type Problem } from './index'
 
 /** An ApiError carrying a Problem Details body, already checked by the shell (`readProblem`). */
@@ -25,10 +25,10 @@ describe('errorMessage', () => {
   })
 
   it('a 429 with Retry-After says how long to wait', () => {
-    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, 30))).toBe(
+    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, { retryAfter: 30 }))).toBe(
       'Fez muitos pedidos seguidos. Tente de novo dentro de 30 segundos.',
     )
-    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, 1))).toBe(
+    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, { retryAfter: 1 }))).toBe(
       'Fez muitos pedidos seguidos. Tente de novo dentro de 1 segundo.',
     )
   })
@@ -39,9 +39,28 @@ describe('errorMessage', () => {
     [120, '2 minutos'],
     [3601, '61 minutos'],
   ])('says a wait of %i seconds as "%s"', (seconds, wait) => {
-    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, seconds))).toBe(
+    expect(errorMessage(new ApiError(429, '/x', undefined, undefined, { retryAfter: seconds }))).toBe(
       `Fez muitos pedidos seguidos. Tente de novo dentro de ${wait}.`,
     )
+  })
+
+  it('a 403 with a body that is not Problem Details is not explained as a missing permission', () => {
+    const error = new ApiError(403, '/x', undefined, undefined, { hasForeignBody: true })
+    expect(isPermissionRefusal(error)).toBe(false)
+    expect(errorMessage(error)).toBe(ERROR_MESSAGES.unexpected)
+  })
+
+  it('a refused CSRF token is not a permission refusal, and says what the server said', () => {
+    const error = withProblem(403, { code: 'CSRF_INVALID', detail: 'Recarregue a página.' })
+    expect(isPermissionRefusal(error)).toBe(false)
+    expect(errorMessage(error)).toBe('Recarregue a página.')
+  })
+
+  it('a 403 with no body or a coded problem is a permission refusal', () => {
+    expect(isPermissionRefusal(new ApiError(403, '/x'))).toBe(true)
+    expect(isPermissionRefusal(withProblem(403, { code: 'TENANT_FORBIDDEN' }))).toBe(true)
+    expect(isPermissionRefusal(new ApiError(404, '/x'))).toBe(false)
+    expect(isPermissionRefusal(new Error('x'))).toBe(false)
   })
 
   it('uses the detail of an aLinha problem (one with a code)', () => {

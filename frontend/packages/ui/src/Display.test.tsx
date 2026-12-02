@@ -88,14 +88,29 @@ describe('states', () => {
     expect(screen.queryByText(/falha de ligação/)).not.toBeInTheDocument()
   })
 
-  it('a 403 is "no access", without a retry', () => {
+  it('a 403 refusal says there is no permission, without a retry', () => {
     render(<ErrorState error={new ApiError(403, '/risks')} onRetry={() => {}} />)
-    expect(screen.getByRole('heading', { name: 'Não tem acesso a esta página' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Não tem permissão para ver estes dados' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(ERROR_MESSAGES.forbidden)
     expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument()
   })
 
+  it('a 403 refusal with the server\'s own message shows it', () => {
+    const error = new ApiError(403, '/risks', undefined, { code: 'TENANT_FORBIDDEN', detail: 'Não tem acesso a esta organização.' })
+    render(<ErrorState error={error} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Não tem acesso a esta organização.')
+  })
+
+  it('a 403 that is not a refusal keeps the generic title and the retry', () => {
+    const error = new ApiError(403, '/risks', undefined, undefined, { hasForeignBody: true })
+    render(<ErrorState error={error} onRetry={() => {}} />)
+    expect(screen.getByRole('heading', { name: 'Não conseguimos carregar estes dados' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(ERROR_MESSAGES.unexpected)
+    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument()
+  })
+
   it('a 429 says how long to wait', () => {
-    render(<ErrorState error={new ApiError(429, '/risks', undefined, undefined, 30)} onRetry={() => {}} />)
+    render(<ErrorState error={new ApiError(429, '/risks', undefined, undefined, { retryAfter: 30 })} onRetry={() => {}} />)
     expect(screen.getByRole('alert')).toHaveTextContent('Tente de novo dentro de 30 segundos.')
   })
 

@@ -87,6 +87,14 @@ export interface Problem {
   errors?: FieldProblem[]
 }
 
+/** What else the error response said, beyond its status and Problem Details body. */
+export interface ApiErrorResponse {
+  /** `Retry-After` in seconds. */
+  retryAfter?: number
+  /** It had a body that is not Problem Details (a gateway or framework page): the status alone explains nothing. */
+  hasForeignBody?: boolean
+}
+
 /**
  * A failed call to /api. `status` is the HTTP status (403: no permission, 404: not found, ...).
  * `problem` is the response's Problem Details body, when it had one; read `problem.detail` to show the server's
@@ -98,14 +106,16 @@ export class ApiError extends Error {
   readonly path: string
   readonly problem?: Problem
   readonly retryAfter?: number
+  readonly hasForeignBody?: boolean
 
-  constructor(status: number, path: string, message?: string, problem?: Problem, retryAfter?: number) {
+  constructor(status: number, path: string, message?: string, problem?: Problem, response: ApiErrorResponse = {}) {
     super(message ?? `HTTP ${status} on ${path}`)
     this.name = 'ApiError'
     this.status = status
     this.path = path
     this.problem = problem
-    this.retryAfter = retryAfter
+    this.retryAfter = response.retryAfter
+    this.hasForeignBody = response.hasForeignBody
   }
 }
 
@@ -149,7 +159,7 @@ export function useHost(): PluginHost {
 }
 
 export { useApiQuery, useApiMutation, type ApiMethod, type UseApiMutationOptions } from './query'
-export { errorMessage, fieldErrors, ERROR_MESSAGES, NetworkError } from './errors'
+export { errorMessage, fieldErrors, isPermissionRefusal, ERROR_MESSAGES, NetworkError } from './errors'
 export { rememberReturnPath, takeReturnPath, peekReturnPath, forgetReturnPath, RESUME_PATH, RESUME_MAX_AGE_MS } from './resume'
 export {
   formatDate,

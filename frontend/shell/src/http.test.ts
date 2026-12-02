@@ -27,4 +27,14 @@ describe('readJson', () => {
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).retryAfter).toBe(12)
   })
+
+  it.each([
+    ['a plain-text 403 (CSRF)', 'Access Denied', 'text/plain', true],
+    ['a 403 with an empty body', null, undefined, false],
+    ['a Problem Details 403', '{"code":"FORBIDDEN"}', 'application/problem+json', false],
+  ])('marks a foreign body on %s', async (_, body, type, foreign) => {
+    const res = new Response(body, { status: 403, headers: type ? { 'Content-Type': type } : {} })
+    const error = await readJson(res, '/x').catch((e: unknown) => e)
+    expect((error as ApiError).hasForeignBody).toBe(foreign)
+  })
 })

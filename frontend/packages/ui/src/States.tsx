@@ -1,4 +1,4 @@
-import { ApiError, NetworkError, errorMessage } from '@alinha/plugin-sdk'
+import { ApiError, NetworkError, errorMessage, isPermissionRefusal } from '@alinha/plugin-sdk'
 import type { ReactNode } from 'react'
 import { CloudOff } from 'lucide-react'
 import { Button } from './Button'
@@ -37,21 +37,20 @@ export function EmptyState({ icon, title, children, action, className, headingLe
 }
 
 /**
- * A page or section that could not load. Says why in plain words with the same messages as everywhere else
- * (`errorMessage`, alinha#219): the server's own detail when it sent one, "no access" for a 403, how long to wait for
- * a 429. Only an unexpected error (a bug, not an HTTP answer) shows its technical detail, folded.
+ * A page or section that could not load. Says why with `errorMessage`, as everywhere else (alinha#219). A permission
+ * refusal gets its own title and no retry. Only an unexpected error (a bug, not an HTTP answer) shows its technical
+ * detail, folded.
  */
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const status = error instanceof ApiError ? error.status : undefined
-  const forbidden = status === 403
+  const forbidden = isPermissionRefusal(error)
   const canRetry = onRetry && !forbidden
   const detail = !(error instanceof ApiError) && !(error instanceof NetworkError) && error instanceof Error ? error.message : null
   return (
     <EmptyState icon={<CloudOff className="size-5" aria-hidden />}
-      title={forbidden ? 'Não tem acesso a esta página' : 'Não conseguimos carregar estes dados'}
+      title={forbidden ? 'Não tem permissão para ver estes dados' : 'Não conseguimos carregar estes dados'}
       action={canRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Tentar de novo</Button>}>
       <div role="alert" className="flex flex-col gap-2">
-        <p>{forbidden ? 'Se precisa de a ver, peça acesso a quem gere a sua organização.' : errorMessage(error)}</p>
+        <p>{errorMessage(error)}</p>
         {detail && (
           <details className="text-[0.75rem] text-muted">
             <summary className="cursor-pointer">Detalhe técnico</summary>

@@ -8,7 +8,8 @@ import { ApiError, type Problem } from './index'
  *
  * When the backend sends an aLinha Problem Details body (ADR 0003: it has a `code`, and `detail` is written for
  * the user in Portuguese), its `detail` is used. Otherwise the message depends on the HTTP status and, for a 429,
- * on how long `Retry-After` says to wait.
+ * on how long `Retry-After` says to wait. A 403 that is not a permission refusal (see [isPermissionRefusal]) gets
+ * the generic message.
  */
 export function errorMessage(error: unknown): string {
   const problem = problemOf(error)
@@ -16,9 +17,23 @@ export function errorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 429 && error.retryAfter !== undefined) {
     return tooManyRequests(error.retryAfter)
   }
+  if (error instanceof ApiError && error.status === 403 && !isPermissionRefusal(error)) return ERROR_MESSAGES.unexpected
   if (error instanceof ApiError) return messageForStatus(error.status)
   if (error instanceof NetworkError) return ERROR_MESSAGES.network
   return ERROR_MESSAGES.unexpected
+}
+
+/** The code of a 403 that refuses a request without a valid CSRF token: the page is stale, the person is allowed. */
+const CSRF_INVALID = 'CSRF_INVALID'
+
+/**
+ * Whether the person is not allowed to do this: a 403 with Problem Details or with no body at all. A 403 with some
+ * other body (a CSRF "Access Denied" in plain text, a proxy's page) or with `CSRF_INVALID` says nothing about
+ * permissions.
+ */
+export function isPermissionRefusal(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 403) return false
+  return !error.hasForeignBody && error.problem?.code !== CSRF_INVALID
 }
 
 /**
