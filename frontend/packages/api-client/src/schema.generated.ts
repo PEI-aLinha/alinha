@@ -842,6 +842,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard-reports/summary": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current organization's compliance dashboard
+         * @description What the Designated Officer's dashboard shows (dashboard-reports#4, FR27, US25), read from the plugin's read
+         *     models (dashboard-reports#2), which are built from domain events.
+         *     - `frameworks`: one entry per framework whose latest evaluation the consultant **validated**. An evaluation
+         *       that is not validated yet is never shown (assessment#8). Coverage and open gaps are the Compliance Engine's
+         *       (NFR05).
+         *     - `evidence`: one entry per evidence provider that collected anything, from `EvidenceCollected`.
+         *     - `consultant`: the organization's consultant and how to reach them; null before one is assigned.
+         *     - `unavailable`: the names of the figures the read models cannot know yet. The page shows "—" for each, never
+         *       a placeholder 0 (as `PortfolioClientSummary.unavailable`, ADR 0010).
+         *
+         *     The roadmap's deadlines and the top risks are not here: the page reads them from the assessment and Risk &
+         *     Assets APIs, with their own permissions. Permission `dashboard:read` (Designated Officer, consultant; an
+         *     analyst does not see the dashboard).
+         */
+        get: operations["getClientDashboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/risk-assets/risk-matrix": {
         parameters: {
             query?: never;
@@ -1652,6 +1691,51 @@ export interface components {
             strength: "SELF_REPORTED" | "DOCUMENT_VERIFIED" | "TECHNICALLY_VERIFIED" | "CONTINUOUSLY_VERIFIED";
             /** Format: date-time */
             collectedAt: string;
+        };
+        ClientDashboard: {
+            /** @description Validated evaluations only, one per framework, ordered by `framework`. */
+            frameworks: components["schemas"]["ClientDashboardFramework"][];
+            /** @description One entry per provider that collected evidence, ordered by `provider`. */
+            evidence: components["schemas"]["ClientDashboardEvidence"][];
+            /** @description The organization's consultant; null before one is assigned. */
+            consultant: components["schemas"]["ClientDashboardConsultant"] | null;
+            /**
+             * @description Figures the read models cannot know yet (e.g. `coverage`, `openGaps`, `consultant.email`). Shown as "—".
+             *     Absent or empty when everything is known.
+             */
+            unavailable?: string[];
+        };
+        ClientDashboardFramework: {
+            /** @description Catalogue id, e.g. `nis2-qnrcs`. */
+            framework: string;
+            catalogueVersion: number;
+            /** Format: uuid */
+            assessmentId: string;
+            /** @description Share of the evaluated controls that are compliant; null when not known (see `unavailable`). */
+            coverage: number | null;
+            /** @description Controls that are a gap or partial; null when not known (see `unavailable`). */
+            openGaps: number | null;
+            /** Format: date-time */
+            validatedAt: string;
+        };
+        ClientDashboardEvidence: {
+            /** @description The provider plugin's id, e.g. `code-repository`. */
+            provider: string;
+            /** @description Pieces of evidence whose latest collection passed. */
+            satisfied: number;
+            /** @description Pieces of evidence whose latest collection showed a gap. */
+            notSatisfied: number;
+            /** Format: date-time */
+            lastCollectedAt: string;
+        };
+        ClientDashboardConsultant: {
+            /** @description As the identity provider has it; null when the account has none. */
+            name: string | null;
+            /**
+             * Format: email
+             * @description For an urgent contact; null when the account has none.
+             */
+            email: string | null;
         };
         PortfolioSummary: {
             items: components["schemas"]["PortfolioClientSummary"][];
@@ -3866,6 +3950,36 @@ export interface operations {
                     "application/json": components["schemas"]["PortfolioSummary"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getClientDashboard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dashboard. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientDashboard"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

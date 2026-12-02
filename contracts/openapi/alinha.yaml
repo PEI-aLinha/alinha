@@ -1302,6 +1302,41 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/dashboard-reports/summary:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [dashboard-reports]
+      operationId: getClientDashboard
+      summary: The current organization's compliance dashboard
+      description: |
+        What the Designated Officer's dashboard shows (dashboard-reports#4, FR27, US25), read from the plugin's read
+        models (dashboard-reports#2), which are built from domain events.
+        - `frameworks`: one entry per framework whose latest evaluation the consultant **validated**. An evaluation
+          that is not validated yet is never shown (assessment#8). Coverage and open gaps are the Compliance Engine's
+          (NFR05).
+        - `evidence`: one entry per evidence provider that collected anything, from `EvidenceCollected`.
+        - `consultant`: the organization's consultant and how to reach them; null before one is assigned.
+        - `unavailable`: the names of the figures the read models cannot know yet. The page shows "—" for each, never
+          a placeholder 0 (as `PortfolioClientSummary.unavailable`, ADR 0010).
+
+        The roadmap's deadlines and the top risks are not here: the page reads them from the assessment and Risk &
+        Assets APIs, with their own permissions. Permission `dashboard:read` (Designated Officer, consultant; an
+        analyst does not see the dashboard).
+      responses:
+        '200':
+          description: The dashboard.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientDashboard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/risk-assets/risk-matrix:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2622,6 +2657,90 @@ components:
         collectedAt:
           type: string
           format: date-time
+
+    ClientDashboard:
+      type: object
+      required: [frameworks, evidence, consultant]
+      properties:
+        frameworks:
+          type: array
+          description: Validated evaluations only, one per framework, ordered by `framework`.
+          items:
+            $ref: '#/components/schemas/ClientDashboardFramework'
+        evidence:
+          type: array
+          description: One entry per provider that collected evidence, ordered by `provider`.
+          items:
+            $ref: '#/components/schemas/ClientDashboardEvidence'
+        consultant:
+          description: The organization's consultant; null before one is assigned.
+          oneOf:
+            - $ref: '#/components/schemas/ClientDashboardConsultant'
+            - type: 'null'
+        unavailable:
+          type: array
+          description: |
+            Figures the read models cannot know yet (e.g. `coverage`, `openGaps`, `consultant.email`). Shown as "—".
+            Absent or empty when everything is known.
+          items:
+            type: string
+
+    ClientDashboardFramework:
+      type: object
+      required: [framework, catalogueVersion, assessmentId, coverage, openGaps, validatedAt]
+      properties:
+        framework:
+          type: string
+          description: Catalogue id, e.g. `nis2-qnrcs`.
+        catalogueVersion:
+          type: integer
+          minimum: 1
+        assessmentId:
+          type: string
+          format: uuid
+        coverage:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: Share of the evaluated controls that are compliant; null when not known (see `unavailable`).
+        openGaps:
+          type: [integer, 'null']
+          minimum: 0
+          description: Controls that are a gap or partial; null when not known (see `unavailable`).
+        validatedAt:
+          type: string
+          format: date-time
+
+    ClientDashboardEvidence:
+      type: object
+      required: [provider, satisfied, notSatisfied, lastCollectedAt]
+      properties:
+        provider:
+          type: string
+          description: The provider plugin's id, e.g. `code-repository`.
+        satisfied:
+          type: integer
+          minimum: 0
+          description: Pieces of evidence whose latest collection passed.
+        notSatisfied:
+          type: integer
+          minimum: 0
+          description: Pieces of evidence whose latest collection showed a gap.
+        lastCollectedAt:
+          type: string
+          format: date-time
+
+    ClientDashboardConsultant:
+      type: object
+      required: [name, email]
+      properties:
+        name:
+          type: [string, 'null']
+          description: As the identity provider has it; null when the account has none.
+        email:
+          type: [string, 'null']
+          format: email
+          description: For an urgent contact; null when the account has none.
 
     PortfolioSummary:
       type: object
