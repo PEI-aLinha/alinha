@@ -6,6 +6,7 @@ import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.json.JsonCompareMode
 import org.springframework.test.web.client.ExpectedCount
@@ -17,12 +18,14 @@ import org.springframework.test.web.client.match.MockRestRequestMatchers.request
 import org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent
 import org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound
 import org.springframework.test.web.client.response.MockRestResponseCreators.withServerError
+import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
 import org.springframework.test.web.client.response.MockRestResponseCreators.withUnauthorizedRequest
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import pt.alinha.pluginapi.TenantId
+import java.net.URI
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -502,13 +505,46 @@ class KeycloakIdentityDirectoryTest {
         server.verify() // members read from g-cons, not g-sub
     }
 
+    private fun expectGroupCreated() {
+        server.expect(requestTo("http://kc/admin/realms/alinha/groups")).andExpect(method(HttpMethod.POST))
+            .andExpect(header("Authorization", "Bearer tok"))
+            .andExpect(content().json("""{"name":"consultants"}""", JsonCompareMode.STRICT))
+            .andRespond(withStatus(HttpStatus.CREATED).location(URI("http://kc/admin/realms/alinha/groups/g-new")))
+        expectGet("http://kc/admin/realms/alinha/roles/consultant", """{"id":"r-cons","name":"consultant"}""")
+        server.expect(requestTo("http://kc/admin/realms/alinha/groups/g-new/role-mappings/realm"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(content().json("""[{"id":"r-cons","name":"consultant"}]""", JsonCompareMode.STRICT))
+            .andRespond(withNoContent())
+    }
+
     @Test
-    fun `fails clearly when the consultants group is missing`() {
+    fun `creates the consultants group, granting the consultant role, when the realm lacks it`() {
+        // An existing production realm is never re-imported, so the group from alinha-realm.json may be missing (#212).
         expectToken()
         expectGet(groups, """[{"id":"g-x","name":"consultants-old","path":"/consultants-old"}]""")
+        expectGroupCreated()
+        expectGet("http://kc/admin/realms/alinha/groups/g-new/members?first=0&max=100&briefRepresentation=false", "[]")
 
-        val error = assertThrows<IllegalStateException> { directory.consultants() }
-        assertThat(error.message).contains("consultants")
+        assertThat(directory.consultants()).isEmpty()
+        server.verify()
+    }
+
+    @Test
+    fun `ensuring the consultants group does nothing when it exists`() {
+        expectToken()
+        expectGet(groups, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+
+        directory.ensureConsultantsGroup()
+        server.verify()
+    }
+
+    @Test
+    fun `ensuring the consultants group creates it when missing`() {
+        expectToken()
+        expectGet(groups, "[]")
+        expectGroupCreated()
+
+        directory.ensureConsultantsGroup()
         server.verify()
     }
 }
