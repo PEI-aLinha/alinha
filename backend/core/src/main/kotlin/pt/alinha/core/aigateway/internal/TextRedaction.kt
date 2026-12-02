@@ -5,8 +5,9 @@ internal const val SECRET_PLACEHOLDER = "<secret>"
 
 /**
  * Finds personal data and secrets inside free text (RNF13). The text is normalised first, so other ways of writing
- * the same number match too: Unicode digits (full-width, Arabic-Indic, ...) become ASCII, every Unicode space becomes
- * a space and every dash a hyphen. Only those characters change; the rest of the text is kept as it was.
+ * the same number match too: Unicode digits (full-width, Arabic-Indic, mathematical, ...) become ASCII, every Unicode
+ * space becomes a space, every dash a hyphen, and invisible format characters (zero-width space, soft hyphen, word
+ * joiner, ...) are dropped. Only those characters change; the rest of the text is kept as it was.
  *
  * Every pattern runs in linear time over the text: runs are bounded, and no pattern nests repetitions.
  */
@@ -23,27 +24,28 @@ internal object TextRedaction {
         return PHONE.replace(out, "<phone>")
     }
 
-    /** ASCII digits, plain spaces and hyphens in place of their Unicode variants. Untouched text is returned as is. */
+    /**
+     * ASCII digits, plain spaces and hyphens in place of their Unicode variants, and no format characters. By code
+     * point: some digits are outside the BMP. Untouched text is returned as is.
+     */
     fun normalise(text: String): String {
-        if (text.none(::needsNormalising)) return text
+        if (text.codePoints().allMatch { point -> normalised(point).let { it != null && it == point } }) return text
         val out = StringBuilder(text.length)
-        for (c in text) {
-            out.append(
-                when {
-                    c.isDigit() && c !in '0'..'9' -> '0' + Character.digit(c, 10)
-                    Character.getType(c) == Character.SPACE_SEPARATOR.toInt() -> ' '
-                    Character.getType(c) == Character.DASH_PUNCTUATION.toInt() || c == '−' -> '-'
-                    else -> c
-                },
-            )
-        }
+        text.codePoints().forEach { point -> normalised(point)?.let { out.appendCodePoint(it) } }
         return out.toString()
     }
 
-    private fun needsNormalising(c: Char): Boolean =
-        (c.isDigit() && c !in '0'..'9') ||
-            (c != ' ' && Character.getType(c) == Character.SPACE_SEPARATOR.toInt()) ||
-            (c != '-' && Character.getType(c) == Character.DASH_PUNCTUATION.toInt()) || c == '−'
+    /** What [point] is written as after normalising: itself, an ASCII equivalent, or null when it is dropped. */
+    private fun normalised(point: Int): Int? {
+        val type = Character.getType(point)
+        return when {
+            Character.isDigit(point) -> '0'.code + Character.digit(point, 10)
+            type == Character.FORMAT.toInt() -> null
+            type == Character.SPACE_SEPARATOR.toInt() -> ' '.code
+            type == Character.DASH_PUNCTUATION.toInt() || point == '−'.code -> '-'.code
+            else -> point
+        }
+    }
 
     /**
      * Tries every place where an IBAN can start (two letters, two digits), each with its own bounded candidate, so one

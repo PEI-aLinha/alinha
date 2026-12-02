@@ -45,6 +45,20 @@ class RedactorLeakTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
+            // Mathematical bold digits, outside the BMP (surrogate pairs).
+            "\uD835\uDFD7\uD835\uDFCF\uD835\uDFD0 \uD835\uDFD1\uD835\uDFD2\uD835\uDFD3 \uD835\uDFD4\uD835\uDFD5\uD835\uDFD6",
+            // Zero-width space, soft hyphen and word joiner inside the number.
+            "912\u200B345\u200B678", "912\u00AD345\u00AD678", "9\u206012 345 678",
+        ],
+    )
+    fun `a phone written with non-BMP digits or invisible characters is still replaced`(phone: String) {
+        assertThat(redactor.redact(mapOf("note" to "ligar $phone hoje"), emptySet()))
+            .isEqualTo(mapOf("note" to "ligar <phone> hoje"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
             "frameworkName", "controlName", "assetName", "fileName", "hostName", "domain_name", "nomeDoAtivo",
             "nome_ficheiro", "repositoryNames",
         ],
