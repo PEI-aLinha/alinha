@@ -66,15 +66,28 @@ export function firstOnboardingPath(plugins: readonly FrontendPlugin[]): string 
   return firstStaticPath(plugins.flatMap((p) => p.routes.onboarding ?? []))
 }
 
+/** A page path like `organization/scope`; anything else (a slash first, `..`, a scheme) is ignored. */
+const PAGE_PATH = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/
+
+/** `?to=<page>` on "/": the page to open inside the user's organization, for a plugin that cannot know its slug yet. */
+function pageParam(search: string): string | null {
+  const page = new URLSearchParams(search).get('to')
+  return page && PAGE_PATH.test(page) ? page : null
+}
+
 /**
- * "/": the consultant goes to the portfolio, a client user to their organization, and a new account that has
- * not registered its organization yet to the onboarding.
+ * "/": the consultant goes to the portfolio, a client user to their organization (to the page in `?to=`, if any), and a
+ * new account that has not registered its organization yet to the onboarding.
  */
 export function HomeRedirect({ plugins }: { plugins: readonly FrontendPlugin[] }) {
   const { me, isConsultant } = useSession()
+  const { search } = useLocation()
   if (isConsultant) return <Navigate to="/portfolio" replace />
   const [own] = me.organizations
-  if (isClientUser(me.roles) && own) return <Navigate to={`/org/${encodeURIComponent(own.slug)}`} replace />
+  if (isClientUser(me.roles) && own) {
+    const page = pageParam(search)
+    return <Navigate to={`/org/${encodeURIComponent(own.slug)}${page ? `/${page}` : ''}`} replace />
+  }
   const onboarding = firstOnboardingPath(plugins)
   if (needsOnboarding(me.roles, me.organizations) && onboarding) return <Navigate to={`${AREA_BASE.onboarding}/${onboarding}`} replace />
   return (
