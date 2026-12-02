@@ -78,67 +78,113 @@ PluginManifest(
 
 Analysts follow least privilege: never grant them global results or roadmap permissions.
 
-## Permission catalogue
+## Permissions and endpoints
 
-The permissions the endpoints below use, and the roles granted each one. The source of truth is the code
-(`CorePermissions` for the core, each plugin's `PluginManifest`, checked against its `plugin.yaml`): update this table
-when a grant changes there.
+Generated from the code by `backend/app/src/test/kotlin/pt/alinha/RbacDocTest.kt`: `@RequiresPermission` and
+`@TenantAgnostic` on each controller, and the role grants of `CorePermissions` and every plugin's `PluginManifest`
+(checked against its `plugin.yaml`). The test fails when this part drifts from the code; to rewrite it, run
 
-| Permission | Owner | Consultant | Designated Officer | Analyst | Registrant |
-|---|---|---|---|---|---|
-| `plugins:read` | core | yes | yes | yes | yes |
-| `session:read` | core | yes | yes | yes | yes |
-| `audit:read` | core | yes | yes | no | no |
-| `organization:register` | organization | no | no | no | yes |
-| `organization:read` | organization | yes | yes | yes | no |
-| `organization:edit` | organization | yes | yes | no | no |
-| `task:read` | organization | no | yes | yes | no |
-| `member:read` | organization | no | yes | no | no |
-| `member:manage` | organization | no | yes | no | no |
-| `invitation:accept` | organization | no | no | no | yes |
+```bash
+RBAC_WRITE=true ./gradlew :app:test --tests '*RbacDocTest*'
+```
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
 
-## Endpoint x role matrix
+Served by the BFF or public, so not in the generated table:
 
-Add a row with each new endpoint.
+| Endpoint | Access |
+|---|---|
+| `GET /actuator/health` | public |
+| `GET /api/me` | signed in (BFF) |
+| `POST /auth/refresh` | signed in (BFF) |
+| `POST /auth/logout` | signed in (BFF) |
+
+<!-- rbac:generated:start -->
+### Permission catalogue
+
+| Permission | Consultant | Designated Officer | Analyst | Registrant | Endpoints |
+|---|---|---|---|---|---|
+| `assessment:answer` | no | yes | yes | no | 1 |
+| `assessment:read` | yes | yes | yes | no | 2 |
+| `assessment:review` | yes | no | no | no | 1 |
+| `assessment:start` | no | yes | no | no | 1 |
+| `assessment:submit` | no | yes | no | no | 1 |
+| `audit:read` | yes | yes | no | no | 1 |
+| `code-repository:assign` | yes | yes | no | no | 2 |
+| `code-repository:connect` | yes | yes | yes | no | 5 |
+| `code-repository:read` | yes | yes | yes | no | 3 |
+| `external-surface:activate` | no | yes | no | no | 1 |
+| `external-surface:manage` | yes | yes | no | no | 3 |
+| `external-surface:read` | yes | yes | yes | no | 2 |
+| `invitation:accept` | no | no | no | yes | 1 |
+| `member:manage` | no | yes | no | no | 3 |
+| `member:read` | no | yes | no | no | 2 |
+| `organization:edit` | yes | yes | no | no | 3 |
+| `organization:read` | yes | yes | yes | no | 2 |
+| `organization:register` | no | no | no | yes | 1 |
+| `plugins:read` | yes | yes | yes | yes | 6 |
+| `portfolio:read` | yes | no | no | no | none |
+| `risk:edit` | yes | no | no | no | 2 |
+| `risk:read` | yes | yes | no | no | 3 |
+| `session:read` | yes | yes | yes | yes | 1 |
+| `task:read` | no | yes | yes | no | 1 |
+| `traceability:read` | yes | no | no | no | 2 |
+
+### Endpoint × role
+
+A registrant has no organization yet, so it reaches only `@TenantAgnostic` endpoints.
 
 | Endpoint | Permission | Consultant | Designated Officer | Analyst | Registrant |
 |---|---|---|---|---|---|
-| `GET /actuator/health` | public | yes | yes | yes | yes |
-| `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
-| `GET /api/<plugin-id>/ping` | `plugins:read` | yes | yes | yes | yes |
+| `GET /api/assessment/assessments` | `assessment:read` | yes | yes | yes | no |
+| `POST /api/assessment/assessments` | `assessment:start` | no | yes | no | no |
+| `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | yes | no |
+| `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | yes | no |
+| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
+| `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
+| `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
-| `GET /api/me` | authenticated (BFF) | yes | yes | yes | yes |
-| `GET /internal/me` | `session:read` (BFF only) | yes | yes | yes | yes |
-| `POST /auth/refresh` | authenticated (BFF) | yes | yes | yes | yes |
-| `POST /auth/logout` | authenticated (BFF) | yes | yes | yes | yes |
-| `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
-| `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
-| `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
-| `GET /api/organization/tasks/mine` | `task:read` (own tasks only) | no | yes | yes | no |
-| `GET /api/risk-assets/services` | `critical-service:read` | yes | yes | yes | no |
-| `POST /api/risk-assets/services` | `critical-service:create` | no | yes | no | no |
-| `GET /api/risk-assets/services/{serviceId}` | `critical-service:read` | yes | yes | yes | no |
-| `PUT /api/risk-assets/services/{serviceId}` | `critical-service:edit` | no | yes | no | no |
-| `DELETE /api/risk-assets/services/{serviceId}` | `critical-service:delete` | no | yes | no | no |
-| `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
-| `POST /api/risk-assets/assets` | `asset:create` | no | yes | yes | no |
-| `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
-| `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
-| `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
-| `GET /api/organization/members` | `member:read` | no | yes | no | no |
-| `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
-| `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
-| `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
-| `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
-| `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
+| `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
+| `DELETE /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
+| `POST /api/code-repository/collections` | `code-repository:connect` | yes | yes | yes | no |
+| `GET /api/code-repository/connection` | `code-repository:read` | yes | yes | yes | no |
+| `PUT /api/code-repository/connection` | `code-repository:connect` | yes | yes | yes | no |
+| `DELETE /api/code-repository/connection` | `code-repository:connect` | yes | yes | yes | no |
+| `GET /api/code-repository/evidence` | `code-repository:read` | yes | yes | yes | no |
+| `PUT /api/code-repository/github-app/installation` | `code-repository:connect` | yes | yes | yes | no |
+| `POST /api/code-repository/github-app/installations` | `code-repository:connect` | yes | yes | yes | no |
+| `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
+| `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
+| `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
+| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
+| `PUT /api/external-surface/hosts` | `external-surface:manage` | yes | yes | no | no |
 | `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | yes | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
-| `PUT /api/external-surface/hosts` | `external-surface:manage` | yes | yes | no | no |
-| `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
-| `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
-| `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
+| `GET /api/notifications/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
+| `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
+| `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
+| `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
+| `GET /api/organization/members` | `member:read` | no | yes | no | no |
+| `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
+| `GET /api/organization/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
+| `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
+| `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
+| `GET /api/organization/scope` | `organization:read` | yes | yes | yes | no |
+| `PUT /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
+| `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
+| `GET /api/organization/tasks/mine` | `task:read` | no | yes | yes | no |
+| `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
+| `GET /api/risk-assets/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
+| `GET /api/risk-assets/risks` | `risk:read` | yes | yes | no | no |
+| `POST /api/risk-assets/risks` | `risk:edit` | yes | no | no | no |
+| `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
+| `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
+| `GET /internal/me` | `session:read` | yes | yes | yes | yes |
+<!-- rbac:generated:end -->
