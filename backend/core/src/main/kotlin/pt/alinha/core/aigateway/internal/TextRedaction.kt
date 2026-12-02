@@ -1,5 +1,7 @@
 package pt.alinha.core.aigateway.internal
 
+import java.text.Normalizer
+
 internal const val NAME_PLACEHOLDER = "<name>"
 internal const val SECRET_PLACEHOLDER = "<secret>"
 
@@ -7,7 +9,8 @@ internal const val SECRET_PLACEHOLDER = "<secret>"
  * Finds personal data and secrets inside free text (RNF13). The text is normalised first, so other ways of writing
  * the same number match too: Unicode digits (full-width, Arabic-Indic, mathematical, ...) become ASCII, every Unicode
  * space becomes a space, every dash a hyphen, and invisible format characters (zero-width space, soft hyphen, word
- * joiner, ...) are dropped. Only those characters change; the rest of the text is kept as it was.
+ * joiner, ...) are dropped, and decomposed accents are composed (NFC). Only those characters change; the rest of the
+ * text is kept as it was.
  *
  * Every pattern runs in linear time over the text: runs are bounded, and no pattern nests repetitions.
  */
@@ -28,7 +31,8 @@ internal object TextRedaction {
      * ASCII digits, plain spaces and hyphens in place of their Unicode variants, and no format characters. By code
      * point: some digits are outside the BMP. Untouched text is returned as is.
      */
-    fun normalise(text: String): String {
+    fun normalise(raw: String): String {
+        val text = Normalizer.normalize(raw, Normalizer.Form.NFC)
         if (text.codePoints().allMatch { point -> normalised(point).let { it != null && it == point } }) return text
         val out = StringBuilder(text.length)
         text.codePoints().forEach { point -> normalised(point)?.let { out.appendCodePoint(it) } }

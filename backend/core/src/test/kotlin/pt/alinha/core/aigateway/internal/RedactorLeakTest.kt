@@ -59,6 +59,18 @@ class RedactorLeakTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
+            // No-break space, en dash, zero-width space, decomposed accent.
+            "Ana\u00A0Maria Silva", "Ana\u2013Maria Silva", "Ana\u200B Maria Silva", "Joa\u0303o Silva",
+        ],
+    )
+    fun `a known name written with characters that are normalised is still replaced`(name: String) {
+        assertThat(redactor.redact(mapOf("note" to "falar com $name hoje"), setOf(name)))
+            .isEqualTo(mapOf("note" to "falar com <name> hoje"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
             "frameworkName", "controlName", "assetName", "fileName", "hostName", "domain_name", "nomeDoAtivo",
             "nome_ficheiro", "repositoryNames",
         ],

@@ -24,7 +24,9 @@ class Redactor {
     private val mapper = JsonMapper.builder().addModule(kotlinModule()).build()
 
     fun redact(context: Map<String, Any?>, personalData: Set<String>): Map<String, Any?> {
-        val names = personalData.filter { it.length >= MIN_PERSONAL_DATA }.sortedByDescending { it.length }
+        // Normalised like the text they are looked for in, or a name with a no-break space or a long dash never matches.
+        val names = personalData.map(TextRedaction::normalise)
+            .filter { it.length >= MIN_PERSONAL_DATA }.sortedByDescending { it.length }
             .map { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
         return redactMap(context, names)
     }
