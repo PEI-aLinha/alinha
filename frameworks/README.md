@@ -20,4 +20,8 @@ the Compliance Engine reads them at runtime (folder mounted into the container, 
 and this folder is the versioned source that gets published. A new version of a regulation = a new `vN/` folder;
 a published version is never edited (older assessments keep pointing at the version they were made with — RNF05).
 
+**Released versions.** `RELEASES` lists the published versions (`framework/vN`, one per line). The app serves only
+those (`alinha.frameworks.released-only`, on by default, off in the demo profile): a draft version can sit here
+without anyone starting an assessment on it, and CI refuses edits to a version once it is listed.
+
 They live in the main repo (not in submodules) because they have no frontend or backend of their own.
