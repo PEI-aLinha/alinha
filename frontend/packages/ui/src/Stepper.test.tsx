@@ -22,4 +22,11 @@ describe('Stepper', () => {
     expect(onStepClick).toHaveBeenCalledWith(0)
     expect(screen.getAllByRole('button')).toHaveLength(1)
   })
+
+  it('fills the current step and keeps every step on one line', () => {
+    render(<Stepper steps={steps} current={1} label="Passos" />)
+    const [, current] = screen.getAllByRole('listitem')
+    expect(current.querySelector('[aria-hidden].rounded-full')).toHaveClass('bg-brand', 'text-white')
+    expect(screen.getByRole('list')).not.toHaveClass('flex-wrap')
+  })
 })
