@@ -140,7 +140,8 @@ Served by the BFF or public, so not in the generated table:
 
 ### Endpoint × role
 
-A registrant has no organization yet, so it reaches only `@TenantAgnostic` endpoints.
+A registrant has no organization yet, so it reaches only `@TenantAgnostic` endpoints. On every other
+endpoint a consultant also names one of their assigned organizations in the `X-Alinha-Tenant` header.
 
 | Endpoint | Permission | Consultant | Designated Officer | Analyst | Registrant |
 |---|---|---|---|---|---|
