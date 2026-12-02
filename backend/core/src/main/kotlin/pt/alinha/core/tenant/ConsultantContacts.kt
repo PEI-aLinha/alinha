@@ -14,7 +14,8 @@ interface ConsultantContacts {
      * when the organization has no consultant yet.
      *
      * Calls the identity provider (bounded at about 10 s); a failure there throws, so a listener's publication stays
-     * incomplete instead of reading as "nobody to tell".
+     * incomplete instead of reading as "nobody to tell". The answer may come from a listing up to a minute old, except
+     * that an organization with no consultant in it is always looked up again.
      */
     fun consultantEmails(): Map<String, String>
 }
