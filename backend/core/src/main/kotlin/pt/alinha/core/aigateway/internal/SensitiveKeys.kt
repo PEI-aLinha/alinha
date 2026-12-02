@@ -39,11 +39,18 @@ internal object SensitiveKeys {
     fun kind(key: String): KeyKind {
         val words = words(key)
         return when {
-            words.any { it in SECRET_WORDS } || words.zipWithNext().any { it in SECRET_PAIRS } -> KeyKind.SECRET
+            namesASecret(words) -> KeyKind.SECRET
             words.any { it in PERSON_WORDS } -> KeyKind.NAME
             words.any { it in NAME_WORDS } && namesAPerson(words) -> KeyKind.NAME
             else -> KeyKind.PLAIN
         }
+    }
+
+    /** A word or pair of words for a secret, in the singular or the plural (`tokens`, `senhas`, `apiKeys`). */
+    private fun namesASecret(words: List<String>): Boolean {
+        return words.any { it in SECRET_WORDS || it.removeSuffix("s") in SECRET_WORDS } ||
+            // Only the second word of a pair can be plural: "access" must keep its own "s".
+            words.zipWithNext().any { it in SECRET_PAIRS || (it.first to it.second.removeSuffix("s")) in SECRET_PAIRS }
     }
 
     private fun namesAPerson(words: List<String>): Boolean =

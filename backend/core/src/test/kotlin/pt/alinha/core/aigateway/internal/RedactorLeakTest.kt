@@ -216,7 +216,8 @@ class RedactorLeakTest {
         @JvmStatic
         fun secretKeys() = listOf(
             "githubToken", "dbPassword", "palavra-passe", "palavraPasse", "pwd", "senha", "client_secret",
-            "privateKey", "accessKey", "credentials",
+            "privateKey", "accessKey", "credentials", "tokens", "passwords", "senhas", "segredos", "passphrases",
+            "apiKeys", "access_keys", "privateKeys", "GITHUB_TOKENS",
         )
     }
 }
