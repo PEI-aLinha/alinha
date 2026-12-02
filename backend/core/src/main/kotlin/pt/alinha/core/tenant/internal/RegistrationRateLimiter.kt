@@ -131,7 +131,11 @@ class RegistrationRateLimiter internal constructor(
 
     private fun isRefusal(e: Exception) = e is RejectedInput || (e is RegistrationProblem && e.statusCode in CORE_REFUSALS)
 
-    /** Records the attempt in every quota, or in none: then returns how long until all of them have room. */
+    /**
+     * Records the attempt in every quota, or in none: then returns how long until all of them have room. One at a time,
+     * so no attempt sees another's on a shared quota between recording it and giving it back.
+     */
+    @Synchronized
     private fun take(quotas: List<Quota>, now: Instant): Duration? {
         val results = quotas.map { it to record(it, now) }
         val wait = results.mapNotNull { (_, wait) -> wait }.maxOrNull() ?: return null
