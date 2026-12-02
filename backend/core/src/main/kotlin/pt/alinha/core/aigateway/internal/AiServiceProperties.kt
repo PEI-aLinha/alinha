@@ -18,7 +18,10 @@ data class AiServiceProperties(
      * and the page carries on without AI (#35). Never in a transaction, so nothing is held meanwhile.
      */
     val readTimeout: Duration = Duration.ofSeconds(30),
-    /** Consecutive failures (unreachable or 5xx) that open the circuit: then calls fail at once for [openFor] (#35). */
+    /**
+     * Failures (unreachable or 5xx) since the last success that open the circuit: then calls fail at once for
+     * [openFor] (#35). A 4xx in between neither counts nor clears them.
+     */
     val failureThreshold: Int = 3,
     val openFor: Duration = Duration.ofSeconds(60),
 ) {

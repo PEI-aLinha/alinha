@@ -5,10 +5,10 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Stops calling a service that keeps failing (#35): after [threshold] consecutive failures the circuit opens and
- * [allows] says no for [openFor]; then one call, the probe, is let through, and nothing else until it reports back
- * ([succeeded], [failed] or [refused]), which closes or reopens the circuit. Every allowed call must report.
- * The user's page then carries on without AI at once, instead of waiting for a timeout on every request.
+ * Stops calling a service that keeps failing (#35): after [threshold] failures since the last success the circuit
+ * opens and [allows] says no for [openFor]; then one call, the probe, is let through, and nothing else until it
+ * reports back ([succeeded], [failed] or [refused]), which closes or reopens the circuit. Every allowed call must
+ * report. The user's page then carries on without AI at once, instead of waiting for a timeout on every request.
  */
 internal class CircuitBreaker(
     private val threshold: Int,
