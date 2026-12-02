@@ -96,6 +96,7 @@ when a grant changes there.
 | `member:read` | organization | no | yes | no | no |
 | `member:manage` | organization | no | yes | no | no |
 | `invitation:accept` | organization | no | no | no | yes |
+| `dashboard:read` | dashboard-reports | yes | yes | no | no |
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
@@ -142,3 +143,4 @@ Add a row with each new endpoint.
 | `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
+| `GET /api/dashboard-reports/summary` | `dashboard:read` | yes | yes | no | no |
