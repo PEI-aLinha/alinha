@@ -36,6 +36,12 @@ export interface NavItem {
   action?: string
   /** Menu order (lower first). */
   order?: number
+  /**
+   * `menu` (default): an entry of the side menu. `header`: an icon button at the top of every page of the area, for
+   * something each person checks from anywhere (the notifications bell). A header entry needs an `icon`; `label`
+   * names the button for screen readers and its tooltip.
+   */
+  placement?: 'menu' | 'header'
 }
 
 /**
