@@ -95,6 +95,11 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         } catch (e: JacksonException) {
             throw InvalidCatalogueException(file, listOf(e.message ?: "cannot be parsed"), e)
         }
+        // A `levels:` with no value (or an empty list) is neither "declared" nor "absent": say so before the typed
+        // parse turns it into an opaque Jackson error.
+        if (declared.containsKey("levels") && (declared["levels"] !is List<*> || (declared["levels"] as List<*>).isEmpty())) {
+            throw InvalidCatalogueException(file, listOf("levels must not be empty (a non-empty list of {id, label})"))
+        }
         val catalogue: Catalogue = try {
             file.inputStream().use { mapper.readValue(it) }
         } catch (e: JacksonException) {

@@ -303,6 +303,7 @@ class CatalogueLoaderTest {
 
         assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
             .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("levels must not be empty")
     }
 
     @Test
