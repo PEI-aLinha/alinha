@@ -49,6 +49,8 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
 - CSRF is Spring's double-submit cookie: the BFF sets `XSRF-TOKEN` (readable), the shell echoes it in
   `X-XSRF-TOKEN` on writes. The shell does this in `withCsrf` (`frontend/shell/src/http.ts`).
 - `POST /auth/logout` (CSRF-protected) clears the session and ends the Keycloak SSO session (RP-initiated logout).
+  The redirect names the client with `client_id` and never carries the ID token (`id_token_hint`), so no token ends
+  up in the address bar, the history or proxy logs; Keycloak asks the person to confirm the logout instead.
   The answer is a redirect to Keycloak, so the shell must submit a **full-page form POST** (with the
   `X-XSRF-TOKEN` value as a hidden `_csrf` field), not `fetch`: fetch would follow the redirect to Keycloak and fail
   CORS instead of navigating the browser.

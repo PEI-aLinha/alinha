@@ -18,10 +18,7 @@ import org.springframework.security.oauth2.client.endpoint.WebClientReactiveRefr
 import org.springframework.security.oauth2.client.web.DefaultReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository
 import org.springframework.security.oauth2.client.web.server.WebSessionServerOAuth2AuthorizedClientRepository
-import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException
-import org.springframework.security.oauth2.core.oidc.user.OidcUser
-import org.springframework.security.web.server.WebFilterExchange
 import org.springframework.security.web.server.SecurityWebFilterChain
 import org.springframework.security.web.server.authentication.RedirectServerAuthenticationSuccessHandler
 import org.springframework.security.web.server.authentication.logout.DelegatingServerLogoutHandler
@@ -48,7 +45,10 @@ import java.nio.charset.StandardCharsets
 class SecurityConfig(private val props: BffProperties) {
 
     @Bean
-    fun securityWebFilterChain(http: ServerHttpSecurity): SecurityWebFilterChain =
+    fun securityWebFilterChain(
+        http: ServerHttpSecurity,
+        registrations: ReactiveClientRegistrationRepository,
+    ): SecurityWebFilterChain =
         http
             .csrf {
                 // The shell echoes the raw cookie value in X-XSRF-TOKEN, so skip the default Xor masking.
@@ -71,7 +71,7 @@ class SecurityConfig(private val props: BffProperties) {
                 it.logoutHandler(
                     DelegatingServerLogoutHandler(SecurityContextServerLogoutHandler(), WebSessionServerLogoutHandler()),
                 )
-                it.logoutSuccessHandler(keycloakLogoutSuccessHandler())
+                it.logoutSuccessHandler(keycloakLogoutSuccessHandler(registrations))
             }
             .build()
 
@@ -144,17 +144,24 @@ class SecurityConfig(private val props: BffProperties) {
         }
     }
 
-    /** RP-initiated logout: clear the BFF session, then end the Keycloak SSO session too. */
-    private fun keycloakLogoutSuccessHandler() = object : ServerLogoutSuccessHandler {
-        override fun onLogoutSuccess(exchange: WebFilterExchange, authentication: Authentication): Mono<Void> {
-            val idToken = (authentication.principal as? OidcUser)?.idToken?.tokenValue
-            val builder = UriComponentsBuilder.fromUriString(props.endSessionUri)
-                .queryParam("post_logout_redirect_uri", props.postLogoutUri)
-            if (idToken != null) builder.queryParam("id_token_hint", idToken)
-            val response = exchange.exchange.response
-            response.statusCode = HttpStatus.FOUND
-            response.headers.location = URI.create(builder.build().toUriString())
-            return response.setComplete()
+    /**
+     * RP-initiated logout: clear the BFF session, then end the Keycloak SSO session too. It names the client with
+     * `client_id`, never `id_token_hint`: this is a browser redirect, and the ID token would end up in the address
+     * bar, the history and proxy logs (#218). Without the hint Keycloak asks the person to confirm the logout.
+     */
+    private fun keycloakLogoutSuccessHandler(registrations: ReactiveClientRegistrationRepository) =
+        ServerLogoutSuccessHandler { exchange, _ ->
+            registrations.findByRegistrationId(props.registrationId).flatMap { registration ->
+                val location = UriComponentsBuilder.fromUriString(props.endSessionUri)
+                    .queryParam("client_id", registration.clientId)
+                    .queryParam("post_logout_redirect_uri", props.postLogoutUri)
+                    .encode()
+                    .build()
+                    .toUri()
+                val response = exchange.exchange.response
+                response.statusCode = HttpStatus.FOUND
+                response.headers.location = location
+                response.setComplete()
+            }
         }
-    }
 }

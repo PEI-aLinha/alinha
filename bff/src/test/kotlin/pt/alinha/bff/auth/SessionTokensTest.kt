@@ -91,7 +91,9 @@ class SessionTokensTest {
                 assertThat(location)
                     .startsWith("http://localhost:8180/realms/alinha/protocol/openid-connect/logout?")
                     .contains("post_logout_redirect_uri=http://localhost:5173/")
-                    .contains("id_token_hint=")
+                    .contains("client_id=bff")
+                    // The ID token must not end up in the address bar, the history or proxy logs (#218).
+                    .doesNotContain("id_token_hint")
             }
 
         // Not just the old id: logout renames the session (changeSessionId), so check that no session is left at all.
