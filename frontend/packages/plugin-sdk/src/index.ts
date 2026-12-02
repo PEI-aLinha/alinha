@@ -26,7 +26,11 @@ export interface NavItem {
   path: string
   area: NavArea
   icon?: ComponentType<{ className?: string }>
-  /** RBAC resource required to see the entry (e.g. 'asset'); checked as `<resource>:<action>`. */
+  /**
+   * RBAC resource required to see the entry (e.g. 'asset'); checked as `<resource>:<action>`. Without it every role
+   * of the area sees the entry, so set it: the shell's tests require it on every plugin entry and route, except the
+   * pages they allow-list as open to every role (alinha#209).
+   */
   resource?: string
   /** Defaults to 'read'. Use the same action as the route's `handle.action`, so menu and page agree. */
   action?: string
