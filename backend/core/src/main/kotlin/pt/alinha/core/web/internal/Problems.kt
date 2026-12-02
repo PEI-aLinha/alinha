@@ -27,21 +27,32 @@ internal object CoreProblemCodes {
 
 internal const val CODE_PROPERTY = "code"
 
-/** What the user reads for a problem that has no message of its own: one plain sentence per status. */
+/*
+ * What the user reads for a problem that has no message of its own. The sentences are those of the status table in
+ * docs/ui-text.md (§Errors), the same ones the frontend's `errorMessage()` falls back to; a test keeps them there.
+ */
+private const val INVALID_DATA = "Alguns dados não estão corretos. Reveja-os e tente de novo."
+private const val NOT_FOUND = "Não encontrámos o que procura. Pode ter sido apagado."
+private const val CHANGED_MEANWHILE = "Estes dados foram alterados entretanto. Atualize a página e tente de novo."
+private const val UNAVAILABLE = "O serviço está com dificuldades. Tente de novo dentro de alguns minutos."
+private const val UNEXPECTED = "Ocorreu um erro inesperado. Tente de novo."
+
 private val GENERIC_DETAILS = mapOf(
-    HttpStatus.BAD_REQUEST to "O pedido não é válido. Recarregue a página e tente de novo.",
-    HttpStatus.UNAUTHORIZED to "A sua sessão terminou. Entre de novo para continuar.",
+    HttpStatus.BAD_REQUEST to INVALID_DATA,
+    HttpStatus.UNAUTHORIZED to "A sua sessão terminou. Entre novamente para continuar.",
     HttpStatus.FORBIDDEN to "Não tem permissão para fazer isto.",
-    HttpStatus.NOT_FOUND to "Não encontrámos o que procura.",
-    HttpStatus.CONFLICT to "Os dados foram alterados entretanto. Recarregue a página e tente de novo.",
-    HttpStatus.UNPROCESSABLE_CONTENT to "Há dados por corrigir.",
-    HttpStatus.TOO_MANY_REQUESTS to "Fez demasiados pedidos em pouco tempo. Aguarde um pouco e tente de novo.",
-    HttpStatus.SERVICE_UNAVAILABLE to "O serviço está indisponível de momento. Tente novamente dentro de alguns minutos.",
+    HttpStatus.NOT_FOUND to NOT_FOUND,
+    HttpStatus.GONE to NOT_FOUND,
+    HttpStatus.CONFLICT to CHANGED_MEANWHILE,
+    HttpStatus.PRECONDITION_FAILED to CHANGED_MEANWHILE,
+    HttpStatus.CONTENT_TOO_LARGE to "O ficheiro é demasiado grande.",
+    HttpStatus.UNPROCESSABLE_CONTENT to INVALID_DATA,
+    HttpStatus.TOO_MANY_REQUESTS to "Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo.",
 )
-private const val FALLBACK_DETAIL = "Não foi possível concluir o pedido. Tente de novo."
 
 internal fun genericDetail(status: HttpStatusCode): String =
-    HttpStatus.resolve(status.value())?.let(GENERIC_DETAILS::get) ?: FALLBACK_DETAIL
+    HttpStatus.resolve(status.value())?.let(GENERIC_DETAILS::get)
+        ?: if (status.is5xxServerError) UNAVAILABLE else UNEXPECTED
 
 /** A problem with the contract's `type`, a stable [code] and a Portuguese [detail]. */
 internal fun problem(status: HttpStatusCode, code: String, detail: String): ProblemDetail =

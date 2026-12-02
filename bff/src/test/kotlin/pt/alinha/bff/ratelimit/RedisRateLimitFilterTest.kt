@@ -82,7 +82,7 @@ class RedisRateLimitFilterTest {
             .containsEntry("title", "Too Many Requests")
             .containsEntry("status", 429)
             .containsEntry("code", "TOO_MANY_REQUESTS")
-            .containsEntry("detail", "Fez demasiados pedidos em pouco tempo. Aguarde um pouco e tente de novo.")
+            .containsEntry("detail", "Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo.")
     }
 
     /** Rounding down would send 0 and the client would retry in a tight loop. */

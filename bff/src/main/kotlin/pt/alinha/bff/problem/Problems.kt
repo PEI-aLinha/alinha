@@ -11,14 +11,15 @@ import tools.jackson.databind.json.JsonMapper
  * The BFF's own error answers, as the contract's `Problem` (RFC 9457, contracts/openapi/alinha.yaml): always
  * `type: about:blank`, a stable `code` and a `detail` the shell can show, in Portuguese. Errors from the application
  * pass through unchanged.
+ * A detail that stands for a plain status uses the sentence of docs/ui-text.md (§Errors).
  */
 enum class BffProblem(val status: HttpStatus, val detail: String) {
-    UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "A sua sessão terminou. Entre de novo para continuar."),
+    UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "A sua sessão terminou. Entre novamente para continuar."),
     CSRF_INVALID(HttpStatus.FORBIDDEN, "A página está desatualizada. Recarregue a página e tente de novo."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "Não tem permissão para fazer isto."),
     TOO_MANY_REQUESTS(
         HttpStatus.TOO_MANY_REQUESTS,
-        "Fez demasiados pedidos em pouco tempo. Aguarde um pouco e tente de novo.",
+        "Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo.",
     ),
 }
 

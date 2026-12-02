@@ -136,7 +136,7 @@ class ProblemDetailsIntegrationTest {
     fun `an error without a code or message gets both from its status, in Portuguese`() {
         call("responsible", path = "/fixture/conflict").isProblem(
             HttpStatus.CONFLICT, "CONFLICT",
-            "Os dados foram alterados entretanto. Recarregue a página e tente de novo.",
+            "Estes dados foram alterados entretanto. Atualize a página e tente de novo.",
         )
     }
 
@@ -150,7 +150,7 @@ class ProblemDetailsIntegrationTest {
     fun `a 5xx message is not shown`() {
         call("responsible", path = "/fixture/broken").isProblem(
             HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
-            "O serviço está indisponível de momento. Tente novamente dentro de alguns minutos.",
+            "O serviço está com dificuldades. Tente de novo dentro de alguns minutos.",
         )
     }
 
@@ -173,7 +173,7 @@ class ProblemDetailsIntegrationTest {
         mockMvc.delete("/fixture/echo") { header("Authorization", "Bearer responsible") }
             .isProblem(
                 HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED",
-                "Não foi possível concluir o pedido. Tente de novo.",
+                "Ocorreu um erro inesperado. Tente de novo.",
             )
             .andExpect { header { string("Allow", "POST") } }
     }
@@ -181,7 +181,7 @@ class ProblemDetailsIntegrationTest {
     @Test
     fun `an unknown path is 404 NOT_FOUND`() {
         call("responsible", path = "/nowhere")
-            .isProblem(HttpStatus.NOT_FOUND, "NOT_FOUND", "Não encontrámos o que procura.")
+            .isProblem(HttpStatus.NOT_FOUND, "NOT_FOUND", "Não encontrámos o que procura. Pode ter sido apagado.")
     }
 
     @Test
@@ -198,8 +198,8 @@ class ProblemDetailsIntegrationTest {
     }
 
     private companion object {
-        const val SESSION_ENDED = "A sua sessão terminou. Entre de novo para continuar."
-        const val INVALID_REQUEST = "O pedido não é válido. Recarregue a página e tente de novo."
+        const val SESSION_ENDED = "A sua sessão terminou. Entre novamente para continuar."
+        const val INVALID_REQUEST = "Alguns dados não estão corretos. Reveja-os e tente de novo."
     }
 }
 

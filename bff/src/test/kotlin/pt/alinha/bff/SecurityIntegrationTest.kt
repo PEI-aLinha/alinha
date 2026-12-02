@@ -36,7 +36,7 @@ class SecurityIntegrationTest {
             .jsonPath("$.title").isEqualTo("Unauthorized")
             .jsonPath("$.status").isEqualTo(401)
             .jsonPath("$.code").isEqualTo("UNAUTHENTICATED")
-            .jsonPath("$.detail").isEqualTo("A sua sessão terminou. Entre de novo para continuar.")
+            .jsonPath("$.detail").isEqualTo("A sua sessão terminou. Entre novamente para continuar.")
     }
 
     @Test
