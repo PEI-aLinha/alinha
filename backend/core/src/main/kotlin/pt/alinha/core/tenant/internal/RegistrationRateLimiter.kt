@@ -22,6 +22,9 @@ private const val SWEEP_EVERY = 1_000
 /** The core's own refusals of the data: they leave the allowance, as a [RejectedInput] does. */
 private val CORE_REFUSALS = setOf(HttpStatus.CONFLICT, HttpStatus.UNPROCESSABLE_CONTENT)
 
+private const val DEFAULT_CEILING = 20
+private const val CEILING_PER_ALLOWANCE = 4
+
 internal const val TOO_MANY_REGISTRATIONS = "TOO_MANY_REGISTRATIONS"
 
 /** Limits per client of self-registration and invitation acceptance (ADR 0004). */
@@ -29,9 +32,14 @@ internal const val TOO_MANY_REGISTRATIONS = "TOO_MANY_REGISTRATIONS"
 data class ProvisioningProperties(
     /** The allowance per hour: per account and IP to register, per account to accept an invitation. */
     val maxPerClientPerHour: Int = 5,
-    /** The ceiling per hour, refused data included: per IP to register, per account to accept an invitation. */
-    val ceilingPerHour: Int = 20,
-)
+    /**
+     * The ceiling per hour, refused data included: per IP to register, per account to accept an invitation. Unset, 20,
+     * or four times a raised allowance, so raising the allowance alone is enough.
+     */
+    val ceilingPerHour: Int? = null,
+) {
+    val ceiling: Int get() = ceilingPerHour ?: maxOf(DEFAULT_CEILING, maxPerClientPerHour * CEILING_PER_ALLOWANCE)
+}
 
 /** One counter of attempts: whose they are ([key]) and how many fit in the hour. */
 private data class Quota(val key: String, val max: Int)
@@ -46,7 +54,7 @@ enum class LimitedAction {
 
 /**
  * Two hourly limits (ADR 0004). The allowance, [ProvisioningProperties.maxPerClientPerHour] for each client
- * ([LimitedAction] says which). And the higher ceiling, [ProvisioningProperties.ceilingPerHour], so neither many accounts
+ * ([LimitedAction] says which). And the higher ceiling, [ProvisioningProperties.ceiling], so neither many accounts
  * from one IP nor refused data can keep taking the provisioning slots. One registration at a time per account is
  * [TenantProvisioner]'s job. The IP is the request's remote address; with
  * `server.forward-headers-strategy: native` Tomcat replaces it with `X-Forwarded-For` only when the request comes from
@@ -99,7 +107,7 @@ class RegistrationRateLimiter internal constructor(
             LimitedAction.REGISTRATION -> "registration|$account|$ip" to "registration-ceiling|$ip"
             LimitedAction.INVITATION -> "invitation|$account" to "invitation-ceiling|$account"
         }
-        return Quota(client, properties.maxPerClientPerHour) to Quota(source, properties.ceilingPerHour)
+        return Quota(client, properties.maxPerClientPerHour) to Quota(source, properties.ceiling)
     }
 
     /** [RegistrationProblem] is internal to the core, so caller code cannot give itself a free attempt with a status. */

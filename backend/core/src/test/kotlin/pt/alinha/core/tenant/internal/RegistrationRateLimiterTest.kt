@@ -210,6 +210,14 @@ class RegistrationRateLimiterTest {
     }
 
     @Test
+    fun `an unset ceiling is 20, or four times a raised allowance`() {
+        assertThat(ProvisioningProperties().ceiling).isEqualTo(20)
+        assertThat(ProvisioningProperties(maxPerClientPerHour = 1).ceiling).isEqualTo(20)
+        assertThat(ProvisioningProperties(maxPerClientPerHour = 1_000).ceiling).isEqualTo(4_000)
+        assertThat(ProvisioningProperties(maxPerClientPerHour = 1_000, ceilingPerHour = 30).ceiling).isEqualTo(30)
+    }
+
+    @Test
     fun `an unknown invitation token (404) still counts`() {
         from("10.0.0.1")
         val unknown = RegistrationProblem(HttpStatus.NOT_FOUND, "no invitation", "INVITATION_NOT_FOUND")

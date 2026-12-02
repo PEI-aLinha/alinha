@@ -41,8 +41,9 @@ handler cannot pick a tenant either. Nothing in the platform creates a tenant.
   strips). Over time there are two limits per hour (changed by PEI-aLinha/alinha#220):
   - an **allowance** of 5 attempts (`alinha.provisioning.max-per-client-per-hour`): per account and IP to register, per
     account to accept an invitation (ADR 0007), so colleagues behind one office IP do not block each other;
-  - a **ceiling** of 20 attempts (`alinha.provisioning.ceiling-per-hour`): per IP to register, so many accounts from one
-    place cannot keep taking the provisioning slots, and per account to accept an invitation.
+  - a **ceiling** of 20 attempts (`alinha.provisioning.ceiling-per-hour`; unset, 20 or four times a raised allowance): per
+    IP to register, so many accounts from one place cannot keep taking the provisioning slots, and per account to accept
+    an invitation.
 
   A refusal of what the person sent (the core's own 409 and 422, or an exception the plugin marks with
   `core.tenant.RejectedInput`, such as a NIF already registered) is given back to the allowance, not to the ceiling: those
