@@ -61,6 +61,15 @@ export async function readProblem(res: Response): Promise<Problem | undefined> {
   return isProblemType || hasKnownField ? problem : undefined
 }
 
+/** `Retry-After` in whole seconds (delay or HTTP date), or undefined when absent or unreadable. */
+export function retryAfterSeconds(res: Response, now = Date.now()): number | undefined {
+  const value = res.headers.get('Retry-After')?.trim()
+  if (!value) return undefined
+  if (/^\d+$/.test(value)) return Number(value)
+  const at = Date.parse(value)
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - now) / 1000))
+}
+
 /**
  * Reads a /api response: ApiError for anything that is not 2xx (401 for a redirect, with the Problem Details body
  * when there is one), undefined for an empty body (204, Content-Length 0 or chunked), parsed JSON otherwise, and a
@@ -68,7 +77,7 @@ export async function readProblem(res: Response): Promise<Problem | undefined> {
  */
 export async function readJson<T>(res: Response, path: string): Promise<T> {
   if (isUnauthenticatedResponse(res)) throw new ApiError(401, path)
-  if (!res.ok) throw new ApiError(res.status, path, undefined, await readProblem(res))
+  if (!res.ok) throw new ApiError(res.status, path, undefined, await readProblem(res), retryAfterSeconds(res))
   const text = await res.text()
   if (!text) return undefined as T
   try {
