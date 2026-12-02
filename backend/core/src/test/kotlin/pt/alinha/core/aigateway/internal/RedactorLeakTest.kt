@@ -1,0 +1,151 @@
+package pt.alinha.core.aigateway.internal
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import tools.jackson.databind.json.JsonMapper
+
+/** Every leak found by the probe in alinha#236 (RNF13): none of these may reach the AI Service. */
+class RedactorLeakTest {
+    private val redactor = Redactor()
+    private val json = JsonMapper.builder().build()
+
+    private fun sent(context: Map<String, Any?>): String = json.writeValueAsString(redactor.redact(context, emptySet()))
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("textLeaks")
+    fun `personal data and secrets written in other ways are redacted`(original: String, placeholder: String) {
+        val out = sent(mapOf("notes" to "Dados: $original, fim."))
+
+        assertThat(out).doesNotContain(original).contains(placeholder)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("numberLeaks")
+    fun `a NIF or phone stored as a JSON number is redacted`(value: Number, placeholder: String) {
+        assertThat(redactor.redact(mapOf("value" to value), emptySet())).isEqualTo(mapOf("value" to placeholder))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("nameKeys")
+    fun `a value under a name key in other spellings is replaced whole`(key: String) {
+        assertThat(redactor.redact(mapOf(key to "Rui Silva"), emptySet())).isEqualTo(mapOf(key to "<name>"))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("secretKeys")
+    fun `a value under a secret key in other spellings is replaced whole`(key: String) {
+        assertThat(redactor.redact(mapOf(key to "s3cr3t-value"), emptySet())).isEqualTo(mapOf(key to "<secret>"))
+    }
+
+    @Test
+    fun `lists and maps under a name or secret key are replaced throughout`() {
+        val context = mapOf(
+            "owner" to listOf("Rui Silva", mapOf("first" to "Ana", "phone" to 912345678)),
+            "password" to mapOf("old" to "hunter2", "new" to listOf("correct horse")),
+        )
+
+        val out = sent(context)
+
+        assertThat(out).doesNotContain("Rui", "Ana", "912345678", "hunter2", "correct horse")
+    }
+
+    @Test
+    fun `data classes and pairs inside the context are redacted`() {
+        val context = mapOf(
+            "contact" to Contact("Rui Silva", "rui@empresa.pt", "123456789"),
+            "pair" to ("nif" to "123456789"),
+            "triple" to Triple("a", "ana@x.pt", 1),
+        )
+
+        val out = sent(context)
+
+        assertThat(out).doesNotContain("Rui Silva", "rui@empresa.pt", "123456789", "ana@x.pt")
+    }
+
+    @Test
+    fun `two keys redacted to the same placeholder are both kept`() {
+        val out = redactor.redact(mapOf("ana@x.pt" to "a", "rui@y.pt" to "b"), emptySet())
+
+        assertThat(out).hasSize(2).doesNotContainKeys("ana@x.pt", "rui@y.pt")
+        assertThat(out.values).containsExactlyInAnyOrder("a", "b")
+    }
+
+    @Test
+    fun `an email with accented letters is replaced whole`() {
+        val out = sent(mapOf("f" to "joão@x.pt e mónica.s@empresa.pt"))
+
+        assertThat(out).doesNotContain("jo", "nica").contains("<email> e <email>")
+    }
+
+    @Test
+    fun `ordinary text, dates and amounts stay`() {
+        val context = mapOf(
+            "date" to "2026-12-02",
+            "amount" to "1 234,56 €",
+            "reference" to "Regulamento 756/2026, art. 27.º",
+            "count" to 42,
+            "ratio" to 0.75,
+        )
+
+        assertThat(redactor.redact(context, emptySet())).isEqualTo(context)
+    }
+
+    data class Contact(val fullName: String, val email: String, val taxId: String)
+
+    companion object {
+        private const val IBAN = "PT50000201231234567890154"
+        private const val SPACED_IBAN = "PT50 0002 0123 1234 5678 9015 4"
+
+        @JvmStatic
+        fun textLeaks() = listOf(
+            // IBAN: case, separators, glued to a word
+            SPACED_IBAN.lowercase() to "<iban>",
+            SPACED_IBAN.replace(' ', ' ') to "<iban>",
+            SPACED_IBAN.replace(' ', '-') to "<iban>",
+            "IBAN$IBAN" to "<iban>",
+            // NIF: separators, other first digits
+            "123.456.789" to "<nif>",
+            "123-456-789" to "<nif>",
+            "451234561" to "<nif>",
+            "712345671" to "<nif>",
+            // Phone: separators, full-width digits, 2-3-2-2 grouping
+            "912.345.678" to "<phone>",
+            "912-345-678" to "<phone>",
+            "９１２３４５６７８" to "<phone>",
+            "91 234 56 78" to "<phone>",
+            "+351 91 234 56 78" to "<phone>",
+            // Secrets in text
+            "pwd=hunter2" to "<secret>",
+            "palavra-passe: hunter2" to "<secret>",
+            "Authorization: Basic dXNlcjpwYXNzd29yZA==" to "<secret>",
+            "sk_live_" + "a1".repeat(12) to "<secret>",
+            "AIza" + "B".repeat(35) to "<secret>",
+            "glpat-" + "c".repeat(20) to "<secret>",
+            "github_pat_" + "D".repeat(30) to "<secret>",
+            "https://admin:hunter2@db.example.pt" to "<secret>",
+        ).map { (original, placeholder) -> Arguments.of(original, placeholder) }
+
+        @JvmStatic
+        fun numberLeaks() = listOf(
+            123456789 to "<nif>",
+            123456789L to "<nif>",
+            912345678 to "<phone>",
+            java.math.BigDecimal("912345678") to "<phone>",
+        ).map { (value, placeholder) -> Arguments.of(value, placeholder) }
+
+        @JvmStatic
+        fun nameKeys() = listOf(
+            "responsibleName", "nome", "responsavel", "responsável", "nome_completo", "ownerName", "contactPerson",
+            "apelido", "titular",
+        )
+
+        @JvmStatic
+        fun secretKeys() = listOf(
+            "githubToken", "dbPassword", "palavra-passe", "palavraPasse", "pwd", "senha", "client_secret",
+            "privateKey", "accessKey", "credentials",
+        )
+    }
+}
