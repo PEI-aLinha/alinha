@@ -54,3 +54,10 @@ def test_redis_socket_timeout_outlasts_the_blocking_read(monkeypatch):
     kwargs = runs[0].connection_pool.connection_kwargs
     assert kwargs["socket_timeout"] >= 5 + main_module.SOCKET_TIMEOUT_MARGIN_S
     assert kwargs["socket_timeout"] > 5
+
+
+def test_config_refuses_to_block_forever(monkeypatch):
+    monkeypatch.setenv("WORKER_BLOCK_MS", "0")
+
+    with pytest.raises(ValueError, match="WORKER_BLOCK_MS"):
+        main_module.Config.from_env()
