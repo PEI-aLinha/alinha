@@ -9,7 +9,7 @@ data class DirectoryMember(val subject: String, val email: String?, val name: St
  * An account found by its email. [tenantId] is the organization it belongs to (`tenant_id`), if any; [consultant] is
  * true for a member of the consultants group. Either one means it can never accept an invitation (organization#45).
  */
-data class DirectoryAccount(val subject: String, val tenantId: TenantId?, val consultant: Boolean)
+data class InviteeAccount(val subject: String, val tenantId: TenantId?, val consultant: Boolean)
 
 /**
  * Members of an organization in the identity provider (ADR 0007): joining an existing tenant by invitation, leaving
@@ -34,5 +34,5 @@ interface IdentityMembership {
      * The account whose email is [email] (lower case), or null when there is none. The default finds none, so that
      * plugins' test fakes keep compiling; the Keycloak adapter implements it.
      */
-    fun accountByEmail(email: String): DirectoryAccount? = null
+    fun accountByEmail(email: String): InviteeAccount? = null
 }

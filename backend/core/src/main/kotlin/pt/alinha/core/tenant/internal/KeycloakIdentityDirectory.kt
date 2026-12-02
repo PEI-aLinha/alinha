@@ -150,7 +150,7 @@ class KeycloakIdentityDirectory internal constructor(
      * The account with this exact email (Keycloak's `email` search also matches by prefix), with its organization.
      * Its groups are only read when it has no organization: a consultant has none of its own.
      */
-    override fun accountByEmail(email: String): DirectoryAccount? = forgettingRejectedToken {
+    override fun accountByEmail(email: String): InviteeAccount? = forgettingRejectedToken {
         val token = token()
         val user = http.get()
             .uri { it.path(users).queryParam("email", email).queryParam("exact", true)
@@ -162,7 +162,7 @@ class KeycloakIdentityDirectory internal constructor(
         val id = user["id"] as String
         val tenant = attributesOf(user)[TENANT_CLAIM].orEmpty()
             .firstNotNullOfOrNull { runCatching { TenantId(UUID.fromString(it)) }.getOrNull() }
-        DirectoryAccount(id, tenant, consultant = tenant == null && inConsultantsGroup(token, id))
+        InviteeAccount(id, tenant, consultant = tenant == null && inConsultantsGroup(token, id))
     }
 
     /** Signs the account out everywhere, so a removed member's refresh token stops working at once. */

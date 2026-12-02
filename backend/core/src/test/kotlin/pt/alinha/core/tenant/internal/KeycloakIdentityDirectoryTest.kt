@@ -315,7 +315,7 @@ class KeycloakIdentityDirectoryTest {
         expectToken()
         expectGet(byEmail, """[{"id":"$subject","email":"ana@empresa.pt","attributes":{"tenant_id":["${tenant.value}"]}}]""")
 
-        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(DirectoryAccount(subject, tenant, consultant = false))
+        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(InviteeAccount(subject, tenant, consultant = false))
         server.verify()
     }
 
@@ -325,7 +325,7 @@ class KeycloakIdentityDirectoryTest {
         expectGet(byEmail, """[{"id":"$joao","email":"Ana@Empresa.pt"}]""")
         expectGroupsOf(joao, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
 
-        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(DirectoryAccount(joao, null, consultant = true))
+        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(InviteeAccount(joao, null, consultant = true))
         server.verify()
     }
 
@@ -335,7 +335,7 @@ class KeycloakIdentityDirectoryTest {
         expectGet(byEmail, """[{"id":"$joao","email":"ana@empresa.pt"}]""")
         expectGroupsOf(joao, "[]")
 
-        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(DirectoryAccount(joao, null, consultant = false))
+        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(InviteeAccount(joao, null, consultant = false))
         server.verify()
     }
 

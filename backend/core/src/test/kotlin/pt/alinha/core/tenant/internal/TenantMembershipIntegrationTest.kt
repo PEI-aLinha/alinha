@@ -43,7 +43,7 @@ class FakeIdentityMembership : IdentityMembership {
     val left: MutableList<Pair<String, TenantId>> = Collections.synchronizedList(mutableListOf())
     val sessionsEnded: MutableList<String> = Collections.synchronizedList(mutableListOf())
     /** Accounts outside any tenant's member list, by email: consultants, or new accounts. */
-    val byEmail: MutableMap<String, DirectoryAccount> = Collections.synchronizedMap(mutableMapOf())
+    val byEmail: MutableMap<String, InviteeAccount> = Collections.synchronizedMap(mutableMapOf())
     var failOnJoin = false
     var failOnLookup = false
     var onLeave: () -> Unit = {}
@@ -74,10 +74,10 @@ class FakeIdentityMembership : IdentityMembership {
         sessionsEnded += subject
     }
 
-    override fun accountByEmail(email: String): DirectoryAccount? {
+    override fun accountByEmail(email: String): InviteeAccount? {
         if (failOnLookup) error("identity provider down")
         return byEmail[email] ?: accounts.values.firstOrNull { it.email == email }
-            ?.let { DirectoryAccount(it.subject, tenantOf[it.subject], consultant = false) }
+            ?.let { InviteeAccount(it.subject, tenantOf[it.subject], consultant = false) }
     }
 }
 
@@ -357,7 +357,7 @@ class TenantMembershipIntegrationTest {
 
     @Test
     fun `a consultant's email cannot be invited`() {
-        directory.byEmail["marta@alinha.pt"] = DirectoryAccount("marta", tenantId = null, consultant = true)
+        directory.byEmail["marta@alinha.pt"] = InviteeAccount("marta", tenantId = null, consultant = true)
 
         val error = assertThrows<ResponseStatusException> { asOfficer { membership.invite("marta@alinha.pt") } }
 
@@ -366,7 +366,7 @@ class TenantMembershipIntegrationTest {
 
     @Test
     fun `an account with no organization yet can be invited`() {
-        directory.byEmail["nova@empresa.pt"] = DirectoryAccount("nova", tenantId = null, consultant = false)
+        directory.byEmail["nova@empresa.pt"] = InviteeAccount("nova", tenantId = null, consultant = false)
 
         assertThat(asOfficer { membership.invite("nova@empresa.pt") }.email).isEqualTo("nova@empresa.pt")
     }
