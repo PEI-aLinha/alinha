@@ -9,6 +9,8 @@ export const TENANT_FORBIDDEN = 'TENANT_FORBIDDEN'
  * CSRF token) is not one: a fresh token would not change it.
  */
 export function isTenantForbidden(error: unknown): boolean {
+  // TODO(#264): once the app answers every tenant refusal with Problem Details, drop the `code === undefined` case,
+  // which also matches an empty 403 from a missing permission or from a proxy.
   if (!(error instanceof ApiError) || error.status !== 403) return false
   const code = error.problem?.code
   return code === undefined || code === TENANT_FORBIDDEN
