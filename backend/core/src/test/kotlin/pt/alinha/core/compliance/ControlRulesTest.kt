@@ -219,11 +219,31 @@ class ControlRulesTest {
     }
 
     @Test
-    fun `gap reasons are written in lower case`() {
+    fun `gap reasons are written and read back in lower case`() {
         val json = tools.jackson.databind.json.JsonMapper.builder().build()
-        assertEquals("\"answered-no\"", json.writeValueAsString(GapReason.ANSWERED_NO))
-        assertEquals("\"answered-unknown\"", json.writeValueAsString(GapReason.ANSWERED_UNKNOWN))
-        assertEquals("\"answered-partial\"", json.writeValueAsString(GapReason.ANSWERED_PARTIAL))
+        val names = mapOf(
+            GapReason.ANSWERED_NO to "\"answered-no\"",
+            GapReason.ANSWERED_UNKNOWN to "\"answered-unknown\"",
+            GapReason.ANSWERED_PARTIAL to "\"answered-partial\"",
+        )
+        assertEquals(GapReason.entries.toSet(), names.keys)
+        names.forEach { (reason, written) ->
+            assertEquals(written, json.writeValueAsString(reason))
+            assertEquals(reason, json.readValue(written, GapReason::class.java))
+        }
+    }
+
+    @Test
+    fun `a domain with controls only above the first level reports its own level, or none`() {
+        val catalogue = domains(control("PR.1-B", BASIC), control("GR.1-E", HIGH))
+
+        val met = rules.evaluate(catalogue, HIGH, yes(catalogue) + ("PR.1-B-Q1" to NO))
+        val unmet = rules.evaluate(catalogue, HIGH, yes(catalogue) + ("GR.1-E-Q1" to NO))
+
+        assertEquals(listOf(null, HIGH), met.domains.map { it.currentLevel })
+        assertNull(met.currentLevel)
+        assertEquals(listOf(BASIC, null), unmet.domains.map { it.currentLevel })
+        assertEquals(BASIC, unmet.currentLevel)
     }
 
     @Test
