@@ -1100,12 +1100,14 @@ paths:
         '409':
           description: |
             The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`), or the answer changed
-            since the `version` sent (`code` = `ANSWER_CHANGED`, with the current `answer`, `answeredAt` and
-            `version`).
+            since the `version` sent (`code` = `ANSWER_CHANGED`, an `AnswerChangedProblem` with the saved
+            answer).
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Problem'
+                anyOf:
+                  - $ref: '#/components/schemas/AnswerChangedProblem'
+                  - $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
@@ -3246,6 +3248,27 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/AssessmentSummary'
+
+    AnswerChangedProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [code, questionId, answer, answeredAt, version]
+          properties:
+            code:
+              type: string
+              enum: [ANSWER_CHANGED]
+            questionId:
+              type: string
+            answer:
+              $ref: '#/components/schemas/AnswerValue'
+            answeredAt:
+              type: string
+              format: date-time
+            version:
+              type: integer
+              minimum: 1
+              description: Version of the saved answer, to send back when replacing it.
 
     AssessmentAlreadyOpenProblem:
       allOf:

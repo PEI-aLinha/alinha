@@ -2007,6 +2007,16 @@ export interface components {
         AssessmentPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AssessmentSummary"][];
         };
+        AnswerChangedProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ANSWER_CHANGED";
+            questionId: string;
+            answer: components["schemas"]["AnswerValue"];
+            /** Format: date-time */
+            answeredAt: string;
+            /** @description Version of the saved answer, to send back when replacing it. */
+            version: number;
+        };
         AssessmentAlreadyOpenProblem: components["schemas"]["Problem"] & {
             /**
              * Format: uuid
@@ -3677,15 +3687,15 @@ export interface operations {
             };
             /**
              * @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`), or the answer changed
-             *     since the `version` sent (`code` = `ANSWER_CHANGED`, with the current `answer`, `answeredAt` and
-             *     `version`).
+             *     since the `version` sent (`code` = `ANSWER_CHANGED`, an `AnswerChangedProblem` with the saved
+             *     answer).
              */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["AnswerChangedProblem"] | components["schemas"]["Problem"];
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
