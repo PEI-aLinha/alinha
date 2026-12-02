@@ -195,6 +195,19 @@ class MeServiceTest {
     }
 
     @Test
+    fun `a rejected refresh token ends the BFF session`() {
+        val session = exchange.session.block()!!.apply { start() }
+        Mockito.`when`(clients.authorize(Mockito.any<OAuth2AuthorizeRequest>()))
+            .thenReturn(Mono.error(ClientAuthorizationException(OAuth2Error("invalid_grant"), "keycloak")))
+
+        StepVerifier.create(service.me(exchange, authentication, user()))
+            .expectErrorMatches { it is ResponseStatusException && it.statusCode == HttpStatus.UNAUTHORIZED }
+            .verify()
+
+        assertThat(session.isExpired).isTrue()
+    }
+
+    @Test
     fun `a token the app refuses is 401`() {
         givenSession()
         Mockito.`when`(app.internalMe(token)).thenReturn(Mono.error(status(401)))

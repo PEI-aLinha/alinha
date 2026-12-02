@@ -35,7 +35,9 @@ class TokenRefreshService(
                 tokenClient.getTokenResponse(
                     OAuth2RefreshTokenGrantRequest(client.clientRegistration, client.accessToken, refreshToken),
                 )
-                    // invalid_grant: the refresh token or Keycloak SSO session expired, so the user must log in again.
+                    // invalid_grant: the refresh token, the Keycloak SSO session or the account is gone. The session
+                    // ends with it, so the user must log in again.
+                    .onErrorResume { endSessionIfRejected(exchange, it) }
                     .onErrorMap(OAuth2AuthorizationException::class.java) {
                         ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token rejected", it)
                     }

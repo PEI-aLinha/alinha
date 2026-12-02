@@ -37,6 +37,8 @@ import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
 import org.springframework.web.util.UriComponentsBuilder
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.auth.endSession
+import pt.alinha.bff.auth.isRejectedRefreshToken
 import reactor.core.publisher.Mono
 import java.net.URI
 import java.nio.charset.StandardCharsets
@@ -111,15 +113,17 @@ class SecurityConfig(private val props: BffProperties) {
 
     /**
      * TokenRelay lets a failed refresh (`invalid_grant` once the Keycloak SSO session idles out) escape as a 500.
-     * Answer 401 instead so the shell sends the user back to the login.
+     * Answer 401 instead so the shell sends the user back to the login. A refused refresh token also ends the
+     * session, so a removed or disabled account cannot keep retrying it.
      */
     @Bean
     fun tokenRelayFailureWebFilter(): WebFilter = WebFilter { exchange, chain ->
         if (!exchange.request.path.value().startsWith("/api/")) {
             chain.filter(exchange)
         } else {
-            chain.filter(exchange).onErrorResume(OAuth2AuthorizationException::class.java) {
-                unauthorizedOrLogin(exchange)
+            chain.filter(exchange).onErrorResume(OAuth2AuthorizationException::class.java) { error ->
+                val ended = if (isRejectedRefreshToken(error)) endSession(exchange) else Mono.empty()
+                ended.then(Mono.defer { unauthorizedOrLogin(exchange) })
             }
         }
     }

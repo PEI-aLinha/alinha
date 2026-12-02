@@ -13,6 +13,7 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.server.ServerWebExchange
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.auth.endSessionIfRejected
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 
@@ -58,6 +59,7 @@ class MeService(
                         }
                     }
             }
+            .onErrorResume { endSessionIfRejected(exchange, it) }
             .onErrorMap { error ->
                 when {
                     error is ResponseStatusException || error is MeFailure -> error
