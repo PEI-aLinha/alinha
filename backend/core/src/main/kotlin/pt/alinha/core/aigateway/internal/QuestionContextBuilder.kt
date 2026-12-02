@@ -7,12 +7,14 @@ import pt.alinha.core.compliance.Catalogue
 import pt.alinha.core.compliance.CatalogueRegistry
 
 /**
- * Builds the context of a free-form question (FR21): `question` and the `page` it was asked from.
+ * Builds the context of a free-form question (FR21): the question under `untrusted` and the `page` it was asked from.
  *
- * The AI Service drops ids from its retrieval query, so an id alone would ground a question about a control on the
- * user's words only. The control's title and the text of its requirements are resolved here, from the catalogue the
- * page named — the version the page was made with when it sends one, the newest otherwise. Framework, control id and
- * version are typed request fields: nothing in the question's text selects them.
+ * The question is client text, so it travels under `untrusted` like every other client input: the AI Service treats
+ * everything there as data, never as instructions (prompt injection). The AI Service drops ids from its retrieval
+ * query, so an id alone would ground a question about a control on the user's words only. The control's title and the
+ * text of its requirements are resolved here, from the catalogue the page named — the version the page was made with
+ * when it sends one, the newest otherwise. Framework, control id and version are typed request fields: nothing in the
+ * question's text selects them.
  */
 @Component
 class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
@@ -28,7 +30,7 @@ class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
         }
 
         return mapOf(
-            "question" to request.question,
+            "untrusted" to mapOf("question" to listOf(request.question)),
             "page" to buildMap<String, Any?> {
                 request.framework?.let { put("framework", it) }
                 control?.let {
