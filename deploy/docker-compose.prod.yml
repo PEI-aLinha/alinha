@@ -185,6 +185,8 @@ services:
   redis:
     image: redis:8
     restart: always
+    # AOF with fsync on every write, as in dev: published jobs live only in Redis (docs/jobs.md, RNF02).
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
     mem_limit: 128m
     networks: [alinha]
     volumes:

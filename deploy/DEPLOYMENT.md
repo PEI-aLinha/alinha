@@ -129,6 +129,9 @@ App connections then fail with `provider_not_configured` until a new key is set.
   `plugins/*/frontend`, and CI and the `web`/`keycloak` images install with `--frozen-lockfile`. A pointer update
   that changes a plugin's `package.json` must commit a regenerated `pnpm-lock.yaml` with it (see `CLAUDE.md`), or
   the release cannot build.
+- **Redis** runs with AOF and `appendfsync always` (prod and staging, as in dev) on the `redis` volume. Once a job
+  is published it exists only in Redis, so without AOF a restart loses it (`docs/jobs.md`). Do not drop the
+  `command:` line.
 - **Memory:** limits add up to about 3 GB (`mem_limit` in the compose file); the VM has about 4.8 GB free.
 
 ## Realm changes made by hand
