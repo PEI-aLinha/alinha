@@ -44,6 +44,19 @@ describe('errorMessage', () => {
     )
   })
 
+  it('the wait wins over the detail of a plain rate limit, as the BFF sends it', () => {
+    const problem = { code: 'TOO_MANY_REQUESTS', detail: ERROR_MESSAGES.tooManyRequests }
+    const error = new ApiError(429, '/x', undefined, problem, { retryAfter: 30 })
+    expect(errorMessage(error)).toBe('Fez muitos pedidos seguidos. Tente de novo dentro de 30 segundos.')
+    expect(errorMessage(withProblem(429, problem))).toBe(ERROR_MESSAGES.tooManyRequests)
+  })
+
+  it('a rate limit with its own code keeps its detail', () => {
+    const problem = { code: 'TOO_MANY_REGISTRATIONS', detail: 'Foram feitos demasiados registos.' }
+    const error = new ApiError(429, '/x', undefined, problem, { retryAfter: 30 })
+    expect(errorMessage(error)).toBe('Foram feitos demasiados registos.')
+  })
+
   it('a 403 with a body that is not Problem Details is not explained as a missing permission', () => {
     const error = new ApiError(403, '/x', undefined, undefined, { hasForeignBody: true })
     expect(isPermissionRefusal(error)).toBe(false)

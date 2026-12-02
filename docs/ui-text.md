@@ -40,7 +40,8 @@ export function AssetsPage() {
 Show `errorMessage(error)`, never `error.message`. `error.message` is technical and in English.
 
 - If the backend sent an aLinha Problem Details body (it has a `code`), its `detail` is shown. The backend writes
-  that text for the user, in Portuguese.
+  that text for the user, in Portuguese. One exception: a 429 with `Retry-After` whose code is the plain
+  `TOO_MANY_REQUESTS` shows the wait instead (row below).
 - Otherwise the message comes from the HTTP status:
 
   | Status | Message |
@@ -52,7 +53,7 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
   | 404, 410 | Não encontrámos o que procura. Pode ter sido apagado. |
   | 409, 412 | Estes dados foram alterados entretanto. Atualize a página e tente de novo. |
   | 413 | O ficheiro é demasiado grande. |
-  | 429 with `Retry-After` | Fez muitos pedidos seguidos. Tente de novo dentro de N segundos. (from 2 minutes on, "N minutos"; 0, "instantes") |
+  | 429 with `Retry-After`, no code or `TOO_MANY_REQUESTS` | Fez muitos pedidos seguidos. Tente de novo dentro de N segundos. (from 2 minutes on, "N minutos"; 0, "instantes") |
   | 429 without it | Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo. |
   | 5xx | O serviço está com dificuldades. Tente de novo dentro de alguns minutos. |
   | no connection (`NetworkError`) | Não foi possível ligar ao serviço. Verifique a sua ligação à internet. |

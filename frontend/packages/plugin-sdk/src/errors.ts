@@ -6,17 +6,17 @@ import { ApiError, type Problem } from './index'
  * Turns any error from `host.api` (or a query or mutation) into a short message in plain European Portuguese,
  * ready to show to the user. Pages show this, never `error.message`, which is technical and in English.
  *
- * When the backend sends an aLinha Problem Details body (ADR 0003: it has a `code`, and `detail` is written for
- * the user in Portuguese), its `detail` is used. Otherwise the message depends on the HTTP status and, for a 429,
- * on how long `Retry-After` says to wait. A 403 that is not a permission refusal (see [isPermissionRefusal]) gets
- * the generic message.
+ * A 429 with `Retry-After` says how long to wait, unless the backend sent a more specific problem of its own.
+ * Otherwise, when the backend sends an aLinha Problem Details body (ADR 0003: it has a `code`, and `detail` is
+ * written for the user in Portuguese), its `detail` is used. Without one the message depends on the HTTP status.
+ * A 403 that is not a permission refusal (see [isPermissionRefusal]) gets the generic message.
  */
 export function errorMessage(error: unknown): string {
-  const problem = problemOf(error)
-  if (problem?.code && problem.detail?.trim()) return problem.detail
-  if (error instanceof ApiError && error.status === 429 && error.retryAfter !== undefined) {
+  if (error instanceof ApiError && error.status === 429 && error.retryAfter !== undefined && isPlainRateLimit(error)) {
     return tooManyRequests(error.retryAfter)
   }
+  const problem = problemOf(error)
+  if (problem?.code && problem.detail?.trim()) return problem.detail
   if (error instanceof ApiError && error.status === 403 && !isPermissionRefusal(error)) return ERROR_MESSAGES.unexpected
   if (error instanceof ApiError) return messageForStatus(error.status)
   if (error instanceof NetworkError) return ERROR_MESSAGES.network
@@ -62,6 +62,17 @@ export class NetworkError extends Error {
     this.name = 'NetworkError'
     this.path = path
   }
+}
+
+/**
+ * The code of a rate limit with nothing of its own to say (the BFF's, or a 429 without a message). Its `detail`
+ * cannot know the wait, so `Retry-After` wins over it.
+ */
+const PLAIN_RATE_LIMIT_CODE = 'TOO_MANY_REQUESTS'
+
+function isPlainRateLimit(error: ApiError): boolean {
+  const code = error.problem?.code
+  return !code || code === PLAIN_RATE_LIMIT_CODE
 }
 
 const TOO_MANY_REQUESTS = 'Fez muitos pedidos seguidos.'
