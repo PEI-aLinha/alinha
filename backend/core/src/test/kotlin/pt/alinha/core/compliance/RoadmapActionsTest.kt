@@ -6,10 +6,10 @@ import org.junit.jupiter.api.Test
 import java.util.UUID
 
 /**
- * The contract's value type and the shape callers rely on: unknown ids are absent, and a proposed action has no
- * control. Tenant isolation of the real implementation is tested in the assessment plugin
- * (`RoadmapRiskRankingTest`, "the core contract finds only the current organization's actions"); this test keeps
- * the core module's own coverage, which is measured apart from the plugins.
+ * The contract's value type and the shape callers rely on: unknown ids are absent, a proposed action has no control,
+ * and the core's own default, `addProposed` of a read-only implementation, adds nothing (null). Tenant isolation of
+ * the real implementation is tested in the assessment plugin (`RoadmapRiskRankingTest`, "the core contract finds
+ * only the current organization's actions").
  */
 class RoadmapActionsTest {
     private val roadmapId = UUID.randomUUID()
@@ -32,5 +32,10 @@ class RoadmapActionsTest {
         assertEquals(roadmapId, found.roadmapId)
         assertNull(found.controlId)
         assertEquals(proposed, found.copy())
+    }
+
+    @Test
+    fun `an implementation that only reads proposes nothing`() {
+        assertNull(actions.addProposed("Isolar as cópias de segurança da rede"))
     }
 }
