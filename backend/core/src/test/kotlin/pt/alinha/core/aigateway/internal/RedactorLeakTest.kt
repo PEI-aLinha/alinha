@@ -75,6 +75,13 @@ class RedactorLeakTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = ["\"correct horse, battery\"", "'correct horse; battery'"])
+    fun `a quoted secret is replaced whole`(quoted: String) {
+        assertThat(redactor.redact(mapOf("note" to "password=$quoted then"), emptySet()))
+            .isEqualTo(mapOf("note" to "password=<secret> then"))
+    }
+
+    @ParameterizedTest
     @ValueSource(
         strings = [
             "frameworkName", "controlName", "assetName", "fileName", "hostName", "domain_name", "nomeDoAtivo",

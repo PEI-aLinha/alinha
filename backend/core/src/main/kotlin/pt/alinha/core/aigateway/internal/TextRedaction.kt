@@ -111,8 +111,10 @@ internal object TextRedaction {
         // user:password in a URL
         Regex("(?<=://)[^\\s/:@]{1,256}:[^\\s/@]{1,256}(?=@)"),
     )
+    // A quoted value is taken whole, spaces and commas included; an unquoted one ends at the first of them.
     private val SECRET_ASSIGNMENT = Regex(
-        "(?i)\\b(password|passwd|passphrase|palavra-passe|pwd|passe|pass|senha|secret|token|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+",
+        "(?i)\\b(password|passwd|passphrase|palavra-passe|pwd|passe|pass|senha|secret|token|api[_-]?key)(\\s*[:=]\\s*)" +
+            "(?:\"[^\"\\n]{1,256}\"|'[^'\\n]{1,256}'|[^\\s,;]+)",
     )
 
     /** ISO 13616 registry lengths of the countries a Portuguese SME is most likely to deal with. */
