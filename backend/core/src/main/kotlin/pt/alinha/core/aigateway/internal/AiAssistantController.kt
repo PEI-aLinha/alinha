@@ -59,7 +59,8 @@ class AiAssistantController(
     @PostMapping("/api/ai/assistant/ask")
     fun ask(@RequestBody request: AssistantQuestionRequest): AssistantAnswer {
         val question = request.question.trim()
-        if (question.length !in 1..MAX_QUESTION_CHARS) throw InvalidQuestionException()
+        // Nothing to ask in "?!" or "😀", and a question with no letters has no legal concept to look up.
+        if (question.length !in 1..MAX_QUESTION_CHARS || !LETTER.containsMatchIn(question)) throw InvalidQuestionException()
 
         val draft = gateway.ask(
             AiQuestionRequest(question, request.framework, request.controlId, request.catalogueVersion),
@@ -113,6 +114,7 @@ class AiAssistantController(
     private companion object {
         const val MAX_QUESTION_CHARS = 1000
         const val ASSISTANT_ANSWERED = "ai.assistant-answered"
+        val LETTER = Regex("\\p{L}")
     }
 }
 
