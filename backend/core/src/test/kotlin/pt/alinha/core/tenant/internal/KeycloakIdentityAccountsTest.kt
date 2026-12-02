@@ -1,6 +1,7 @@
 package pt.alinha.core.tenant.internal
 
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.startsWith
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.http.HttpMethod
@@ -77,5 +78,50 @@ class KeycloakIdentityAccountsTest {
         server.expect(requestTo(user)).andRespond(withServerError())
 
         assertThrows<RestClientException> { directory.account(subject) }
+    }
+
+    private val usersOfTenant = "http://kc/admin/realms/alinha/users?q=tenant_id:${tenant.value}"
+    private val groups = "http://kc/admin/realms/alinha/groups?search=consultants&exact=true"
+    private val groupMembers = "http://kc/admin/realms/alinha/groups/g-cons/members?first=0&max=100&briefRepresentation=false"
+
+    private fun expectUsersOfTenant() {
+        server.expect(requestTo(startsWith(usersOfTenant))).andRespond(
+            withSuccess(
+                """[{"id":"ana","firstName":"Ana","attributes":{"tenant_id":["${tenant.value}"]}},
+                    {"id":"eva","firstName":"Eva","attributes":{"tenant_id":["${other.value}"]}}]""",
+                MediaType.APPLICATION_JSON,
+            ),
+        )
+    }
+
+    @Test
+    fun `lists the organization's users and its assigned consultants, nobody else`() {
+        expectToken()
+        expectUsersOfTenant()
+        server.expect(requestTo(groups))
+            .andRespond(withSuccess("""[{"id":"g-cons","name":"consultants","path":"/consultants"}]""", MediaType.APPLICATION_JSON))
+        server.expect(requestTo(groupMembers)).andRespond(
+            withSuccess(
+                """[{"id":"marta","firstName":"Marta","enabled":true,"attributes":{"tenants":["${tenant.value}"]}},
+                    {"id":"joao","firstName":"João","enabled":true,"attributes":{"tenants":["${other.value}"]}}]""",
+                MediaType.APPLICATION_JSON,
+            ),
+        )
+
+        assertThat(directory.accountsIn(tenant)).containsExactly(
+            DirectoryAccount("ana", "Ana", tenant, emptySet()),
+            DirectoryAccount("marta", "Marta", null, setOf(tenant)),
+        )
+        server.verify()
+    }
+
+    @Test
+    fun `a realm without the consultants group still lists the organization's users`() {
+        expectToken()
+        expectUsersOfTenant()
+        server.expect(requestTo(groups)).andRespond(withSuccess("[]", MediaType.APPLICATION_JSON))
+
+        assertThat(directory.accountsIn(tenant).map { it.subject }).containsExactly("ana")
+        server.verify()
     }
 }

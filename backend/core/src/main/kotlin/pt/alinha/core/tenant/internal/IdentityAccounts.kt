@@ -14,10 +14,16 @@ data class DirectoryAccount(
 )
 
 /**
- * Reads single accounts, to show people's names (#204). Internal, like [IdentityDirectory], and implemented by the
+ * Reads accounts, to show people's names (#204). Internal, like [IdentityDirectory], and implemented by the
  * same Keycloak client; a separate interface so plugins' test fakes of the others keep compiling.
  */
 interface IdentityAccounts {
     /** The account of [subject], or null when there is none (deleted). Other failures throw. */
     fun account(subject: String): DirectoryAccount?
+
+    /**
+     * The accounts that are in [tenantId] now: its client users and the consultants assigned to it. Its cost depends
+     * on the organization and the consultants only, never on which subjects a caller asks about.
+     */
+    fun accountsIn(tenantId: TenantId): List<DirectoryAccount>
 }

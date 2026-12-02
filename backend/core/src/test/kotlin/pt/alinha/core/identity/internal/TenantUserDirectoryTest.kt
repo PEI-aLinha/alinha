@@ -35,6 +35,13 @@ private class FakeAccounts : IdentityAccounts {
     val accounts = mutableMapOf<String, DirectoryAccount>()
     val lookups = mutableListOf<String>()
     var failure: RuntimeException? = null
+    val listings = mutableListOf<TenantId>()
+
+    override fun accountsIn(tenantId: TenantId): List<DirectoryAccount> {
+        listings += tenantId
+        failure?.let { throw it }
+        return accounts.values.filter { it.tenantId == tenantId || tenantId in it.assignedTenants }
+    }
 
     override fun account(subject: String): DirectoryAccount? {
         lookups += subject
@@ -123,10 +130,13 @@ class TenantUserDirectoryTest {
     fun `answers every subject asked for once`() {
         accounts.accounts["ana"] = DirectoryAccount("ana", "Ana Silva", TENANT, emptySet())
 
-        val names = directory.names(listOf("ana", "ana", "system", "x"))
+        relations.related = mapOf(TENANT to setOf("gone"))
 
-        assertThat(names.keys).containsExactlyInAnyOrder("ana", "system", "x")
-        assertThat(accounts.lookups).containsExactlyInAnyOrder("ana", "x")
+        val names = directory.names(listOf("ana", "ana", "system", "x", "gone"))
+
+        assertThat(names.keys).containsExactlyInAnyOrder("ana", "system", "x", "gone")
+        assertThat(accounts.lookups).containsExactly("gone")
+        assertThat(accounts.listings).containsExactly(TENANT)
     }
 
     @Test
@@ -136,21 +146,34 @@ class TenantUserDirectoryTest {
     }
 
     @Test
+    fun `a full batch of unrelated subjects costs one listing and no lookup per subject`() {
+        repeat(3) { round -> directory.names((1..UserDirectory.MAX_SUBJECTS).map { "random-$round-$it" }) }
+
+        assertThat(accounts.lookups).isEmpty()
+        assertThat(accounts.listings).containsExactly(TENANT)
+    }
+
+    @Test
     fun `accounts are cached for a short time`() {
         accounts.accounts["ana"] = DirectoryAccount("ana", "Ana Silva", TENANT, emptySet())
+        accounts.accounts["rui"] = DirectoryAccount("rui", "Rui Sá", null, emptySet())
+        relations.related = mapOf(TENANT to setOf("rui"))
 
-        directory.names(listOf("ana"))
-        directory.names(listOf("ana"))
+        directory.names(listOf("ana", "rui"))
+        directory.names(listOf("ana", "rui"))
         assertThat(accounts.lookups).hasSize(1)
+        assertThat(accounts.listings).hasSize(1)
 
         clock.now = clock.now.plus(Duration.ofMinutes(2))
-        directory.names(listOf("ana"))
+        directory.names(listOf("ana", "rui"))
         assertThat(accounts.lookups).hasSize(2)
+        assertThat(accounts.listings).hasSize(2)
     }
 
     @Test
     fun `the cache never resolves a subject for another organization`() {
         accounts.accounts["eva"] = DirectoryAccount("eva", "Eva Lopes", OTHER, emptySet())
+        relations.related = mapOf(OTHER to setOf("eva"))
         tenants.tenant = OTHER
         assertThat(directory.names(listOf("eva"))).containsEntry("eva", person("Eva Lopes"))
 
