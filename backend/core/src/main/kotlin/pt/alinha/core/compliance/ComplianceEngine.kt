@@ -43,7 +43,10 @@ data class Evaluation(
     val controls: List<ControlEvaluation>,
     val framework: String,
     val catalogueVersion: Int,
-    /** Current level per domain, in catalogue order of first appearance. [currentLevel] is the lowest of them. */
+    /**
+     * Current level per domain, in catalogue order of first appearance, over the levels that domain has controls at
+     * only: a domain without controls at the target level stops at its own highest level.
+     */
     val domains: List<DomainEvaluation>,
     /** Every control that is not compliant, in catalogue order. */
     val gaps: List<Gap>,
@@ -79,8 +82,12 @@ data class Gap(
     val reason: GapReason,
 )
 
-/** Why a control is a gap. */
-enum class GapReason { ANSWERED_NO, ANSWERED_UNKNOWN, ANSWERED_PARTIAL }
+/** Why a control is a gap. Lower case in JSON, like [ControlStatus] (alinha#235). */
+enum class GapReason {
+    @JsonProperty("answered-no") ANSWERED_NO,
+    @JsonProperty("answered-unknown") ANSWERED_UNKNOWN,
+    @JsonProperty("answered-partial") ANSWERED_PARTIAL,
+}
 
 /** `partial` and `gap` both count as gaps for the roadmap. */
 enum class ControlStatus {

@@ -20,7 +20,7 @@
     "level" : "3",
     "status" : "partial",
     "domain" : "BUS",
-    "reason" : "ANSWERED_PARTIAL"
+    "reason" : "answered-partial"
   }, {
     "controlId" : "PEO.1",
     "level" : "1",
@@ -32,7 +32,7 @@
     "level" : "2",
     "status" : "gap",
     "domain" : "PEO",
-    "reason" : "ANSWERED_NO"
+    "reason" : "answered-no"
   }, {
     "controlId" : "PEO.3",
     "level" : "3",
@@ -74,13 +74,13 @@
     "level" : "3",
     "status" : "gap",
     "domain" : "TEC",
-    "reason" : "ANSWERED_UNKNOWN"
+    "reason" : "answered-unknown"
   }, {
     "controlId" : "SVC.1",
     "level" : "1",
     "status" : "gap",
     "domain" : "SVC",
-    "reason" : "ANSWERED_NO"
+    "reason" : "answered-no"
   }, {
     "controlId" : "SVC.2",
     "level" : "2",
@@ -122,24 +122,24 @@
     "requirementIds" : [ "SOCCMM-BUS" ],
     "level" : "3",
     "status" : "partial",
-    "reason" : "ANSWERED_PARTIAL"
+    "reason" : "answered-partial"
   }, {
     "controlId" : "PEO.2",
     "requirementIds" : [ "SOCCMM-PEO" ],
     "level" : "2",
     "status" : "gap",
-    "reason" : "ANSWERED_NO"
+    "reason" : "answered-no"
   }, {
     "controlId" : "TEC.3",
     "requirementIds" : [ "SOCCMM-TEC" ],
     "level" : "3",
     "status" : "gap",
-    "reason" : "ANSWERED_UNKNOWN"
+    "reason" : "answered-unknown"
   }, {
     "controlId" : "SVC.1",
     "requirementIds" : [ "SOCCMM-SVC" ],
     "level" : "1",
     "status" : "gap",
-    "reason" : "ANSWERED_NO"
+    "reason" : "answered-no"
   } ]
 }
