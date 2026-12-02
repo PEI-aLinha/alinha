@@ -363,9 +363,8 @@ class ApplicabilityRulesTest {
     }
 
     @Test
-    fun `the result is indicative, versioned and lists the three frameworks in order`() {
+    fun `the result is versioned and lists the three frameworks in order`() {
         val result = assess()
-        assertTrue(result.indicative)
         assertEquals(ApplicabilityRules.VERSION, result.rulesVersion)
         assertEquals(listOf("nis2-qnrcs", "gdpr", "ai-act"), result.frameworks.map { it.framework })
     }

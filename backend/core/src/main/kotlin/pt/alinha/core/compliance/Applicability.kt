@@ -131,8 +131,4 @@ data class ApplicabilityResult(
     /** The official classification when there is one, else the indicative one. */
     @get:JsonIgnore
     val effectiveNis2Classification: Nis2Classification get() = officialNis2Classification ?: nis2Classification
-
-    /** Always true: these are suggestions, not the official qualification. Not serialised: API views send it. */
-    @get:JsonIgnore
-    val indicative: Boolean = true
 }
