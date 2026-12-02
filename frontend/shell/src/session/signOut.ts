@@ -26,8 +26,20 @@ function xsrfToken(): string {
  * attempt (so the redirect back from Keycloak is not taken for a login loop) and every `alinha*` key, then the
  * browser posts to the BFF's logout, which ends the Keycloak session and comes back to the home page.
  * A form post, not fetch: the answer is a redirect to Keycloak that the browser must follow as a page.
+ *
+ * Without the CSRF cookie the BFF would refuse the post and the person would stay signed in, so nothing is forgotten:
+ * the page reloads instead, which brings a new cookie (or the login, if the session is gone) to try again.
  */
-export function signOut(plugins: readonly FrontendPlugin[], submit: (form: HTMLFormElement) => void = (f) => f.submit()): void {
+export function signOut(
+  plugins: readonly FrontendPlugin[],
+  submit: (form: HTMLFormElement) => void = (f) => f.submit(),
+  reload: () => void = () => window.location.reload(),
+): void {
+  const token = xsrfToken()
+  if (!token) {
+    reload()
+    return
+  }
   for (const plugin of plugins) {
     try {
       plugin.onSignOut?.()
@@ -46,7 +58,7 @@ export function signOut(plugins: readonly FrontendPlugin[], submit: (form: HTMLF
   const csrf = document.createElement('input')
   csrf.type = 'hidden'
   csrf.name = '_csrf'
-  csrf.value = xsrfToken()
+  csrf.value = token
   form.append(csrf)
   document.body.append(form)
   submit(form)
