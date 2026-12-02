@@ -20,9 +20,9 @@ engine writes nothing: the caller stores, audits and checks permissions. Words a
 
 | Answers to the control's questions | Status | Reason |
 |---|---|---|
-| any `no` | gap | `ANSWERED_NO` |
-| otherwise any `unknown` | gap | `ANSWERED_UNKNOWN` |
-| otherwise any `partial` | partial | `ANSWERED_PARTIAL` |
+| any `no` | gap | `answered-no` |
+| otherwise any `unknown` | gap | `answered-unknown` |
+| otherwise any `partial` | partial | `answered-partial` |
 | all `yes` | compliant | — |
 
 Not confirmed is not in place: `unknown` counts as a gap. A **gap** in the result is any control that is not
@@ -32,8 +32,9 @@ compliant, with the catalogue requirements that point to it.
 
 Overall: the highest level L, up to the target, such that every evaluated control at level L or below is compliant.
 A level with no controls at all is skipped: never reached on its own, never blocking the levels above. Per domain the
-same over the same levels, where a level with no controls in that domain counts as compliant; so the overall level is
-the lowest domain level. When the lowest level is not compliant the current level is `null` (QNRCS: not even
+same, over the levels that domain has controls at: a domain never reports a level it was not evaluated on (#235). A
+domain with no controls at the target level stops at its own highest level, so the overall level can be above a
+domain's. When the lowest level is not compliant the current level is `null` (QNRCS: not even
 basic).
 
 A compliance level (QNRCS) and a maturity level (SOC-CMM) are different scales and are never compared (ADR 0007).

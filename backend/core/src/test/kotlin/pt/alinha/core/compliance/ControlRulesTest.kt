@@ -163,7 +163,7 @@ class ControlRulesTest {
     }
 
     @Test
-    fun `each domain has its own level and the overall level is the lowest, domains in catalogue order`() {
+    fun `each domain has its own level, domains in catalogue order`() {
         val catalogue = domains(
             control("PR.1-B", BASIC), control("PR.1-S", SUBSTANTIAL),
             control("GR.1-B", BASIC), control("GR.1-S", SUBSTANTIAL),
@@ -185,22 +185,45 @@ class ControlRulesTest {
 
         val result = rules.evaluate(catalogue, SUBSTANTIAL, yes(catalogue) + ("GR.1-B-Q1" to UNKNOWN))
 
-        assertEquals(listOf(null, SUBSTANTIAL), result.domains.map { it.currentLevel })
+        // PR has only a basic control: basic is as far as it was evaluated.
+        assertEquals(listOf(null, BASIC), result.domains.map { it.currentLevel })
         assertNull(result.currentLevel)
     }
 
     @Test
-    fun `a level with no controls in a domain counts as met there, but a level with none at all is skipped`() {
+    fun `a domain only reaches levels it has controls for, and a level with none at all is skipped`() {
         val catalogue = domains(
             control("GR.1-B", BASIC), control("GR.1-E", HIGH), control("PR.1-B", BASIC), control("PR.1-S", SUBSTANTIAL),
         )
 
         val result = rules.evaluate(catalogue, HIGH, yes(catalogue))
 
-        assertEquals(listOf(HIGH, HIGH), result.domains.map { it.currentLevel })
+        // PR has no high control: it reaches substantial, the highest level it was evaluated on.
+        assertEquals(listOf(HIGH, SUBSTANTIAL), result.domains.map { it.currentLevel })
         assertEquals(HIGH, result.currentLevel)
         val noSubstantial = catalogue.copy(controls = catalogue.controls.filterNot { it.level == SUBSTANTIAL })
         assertEquals(listOf(BASIC, BASIC), rules.evaluate(noSubstantial, SUBSTANTIAL, yes(noSubstantial)).domains.map { it.currentLevel })
+    }
+
+    @Test
+    fun `a domain never reports a level it has no controls at (alinha#235)`() {
+        val catalogue = domains(
+            control("GR.1-B", BASIC), control("GR.1-E", HIGH), control("PR.1-B", BASIC), control("PR.1-S", SUBSTANTIAL),
+        )
+
+        val result = rules.evaluate(catalogue, HIGH, yes(catalogue) + ("GR.1-E-Q1" to NO))
+
+        // GR has nothing at substantial: its gap at high leaves it at basic, not at the unevaluated substantial.
+        assertEquals(listOf(BASIC, SUBSTANTIAL), result.domains.map { it.currentLevel })
+        assertEquals(SUBSTANTIAL, result.currentLevel)
+    }
+
+    @Test
+    fun `gap reasons are written in lower case`() {
+        val json = tools.jackson.databind.json.JsonMapper.builder().build()
+        assertEquals("\"answered-no\"", json.writeValueAsString(GapReason.ANSWERED_NO))
+        assertEquals("\"answered-unknown\"", json.writeValueAsString(GapReason.ANSWERED_UNKNOWN))
+        assertEquals("\"answered-partial\"", json.writeValueAsString(GapReason.ANSWERED_PARTIAL))
     }
 
     @Test
