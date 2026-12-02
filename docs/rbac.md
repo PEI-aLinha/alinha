@@ -33,7 +33,8 @@ The application refuses to start if a controller endpoint has no `@RequiresPermi
 
 An endpoint open to every signed-in role (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`.
 
-The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`).
+The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`), and every
+role of an organization (consultant, Designated Officer, analyst) `user:read` (people's names, `POST /api/users/names`).
 
 ## Tenant scope
 
@@ -49,7 +50,7 @@ Declare permissions, their roles and the plugin's menu entries in its `PluginMan
 - a permission is not in `resource:action` form;
 - a role is unknown, or a mapped permission is not in `permissions`;
 - two plugins declare the same permission (each permission has exactly one owner, so a plugin cannot grant another plugin's permission);
-- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`: every permission the core grants is reserved);
+- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`, `user:read`: every permission the core grants is reserved);
 - a declared permission is granted to no role (add it to `rolePermissions`): its endpoints would answer 403 to everyone;
 - a menu path is not relative kebab-case (`risks/assets`, never `/assets` or `..`);
 - a menu entry (`nav`) needs a permission no plugin declares and the core does not own. An entry may use another plugin's permission (e.g. a dashboard entry behind `assessment:read`), but prefer the plugin's own;
@@ -89,6 +90,7 @@ when a grant changes there.
 | `plugins:read` | core | yes | yes | yes | yes |
 | `session:read` | core | yes | yes | yes | yes |
 | `audit:read` | core | yes | yes | no | no |
+| `user:read` | core | yes | yes | yes | no |
 | `organization:register` | organization | no | no | no | yes |
 | `organization:read` | organization | yes | yes | yes | no |
 | `organization:edit` | organization | yes | yes | no | no |
@@ -96,6 +98,9 @@ when a grant changes there.
 | `member:read` | organization | no | yes | no | no |
 | `member:manage` | organization | no | yes | no | no |
 | `invitation:accept` | organization | no | no | no | yes |
+
+`user:read` names only people related to the current organization (its members, its consultants and whoever is
+recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
@@ -110,6 +115,7 @@ Add a row with each new endpoint.
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/<plugin-id>/ping` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
+| `POST /api/users/names` | `user:read` | yes | yes | yes | no |
 | `GET /api/me` | authenticated (BFF) | yes | yes | yes | yes |
 | `GET /internal/me` | `session:read` (BFF only) | yes | yes | yes | yes |
 | `POST /auth/refresh` | authenticated (BFF) | yes | yes | yes | yes |
