@@ -31,9 +31,11 @@ fun create(...) = ...
 
 The application refuses to start if a controller endpoint has no `@RequiresPermission`, or if an annotation names a permission no role is granted (no plugin declares it, or it is declared but missing from every `rolePermissions`), so a forgotten annotation, a typo such as `"assesment"` or a forgotten role mapping fails at startup instead of answering 403 to everyone. Spring's own `BasicErrorController` is the only exemption, and the interceptor lets only Spring's internal error dispatches through: a direct request to `/error` is checked like any endpoint and denied. At request time the interceptor still denies any endpoint without a permission, as a backstop. The startup check only sees annotated controllers (`@RequestMapping` and friends); functional routes are not checked at startup and are always denied at request time, so plugins must use annotated controllers.
 
-An endpoint open to every signed-in role (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`.
+An endpoint open to every role (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`.
 
 The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`).
+
+A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it gets `403` on the plugin pings and reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`.
 
 ## Tenant scope
 
@@ -81,12 +83,17 @@ Analysts follow least privilege: never grant them global results or roadmap perm
 ## Permissions and endpoints
 
 Generated from the code by `backend/app/src/test/kotlin/pt/alinha/RbacDocTest.kt`: `@RequiresPermission` and
-`@TenantAgnostic` on each controller, and the role grants of `CorePermissions` and every plugin's `PluginManifest`
-(checked against its `plugin.yaml`). The test fails when this part drifts from the code; to rewrite it, run
+`@TenantAgnostic` on each controller, and the role grants of `CorePermissions` and every plugin's `PluginManifest`.
+(`PluginYamlConsistencyTest` separately checks each manifest's `permissions` against its `plugin.yaml`; role grants
+live only in Kotlin.) The test fails when this part drifts from the code; to rewrite it, run
 
 ```bash
 RBAC_WRITE=true ./gradlew :app:test --tests '*RbacDocTest*'
 ```
+
+The rewriting run fails on purpose: review the diff and run the test again without the variable. In the catalogue,
+"Endpoints" counts the endpoints that require the permission, including those a role holding it cannot reach without
+an organization.
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
