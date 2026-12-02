@@ -37,7 +37,7 @@ class DefaultAiGateway(
         val context = contextBuilder.build(request)
         require((context["gaps"] as List<*>).isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
 
-        return checked(request.task, context, request.personalData)
+        return checked(request.task, context, request.personalData, allowNotAnswered = false)
     }
 
     override fun ask(request: AiQuestionRequest): AiDraft {
@@ -45,18 +45,23 @@ class DefaultAiGateway(
             "call AiGateway.ask() outside a transaction: it holds the database connection while the LLM runs"
         }
 
-        return checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData)
+        return checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData, allowNotAnswered = true)
     }
 
     /** Limits, redaction, the contract's check of the request, the call, and the output checks. */
-    private fun checked(task: AiTask, context: Map<String, Any?>, personalData: Set<String>): AiDraft {
+    private fun checked(
+        task: AiTask,
+        context: Map<String, Any?>,
+        personalData: Set<String>,
+        allowNotAnswered: Boolean,
+    ): AiDraft {
         // Limits first, on the raw context: redacting text that will be refused anyway is wasted work.
         requireWithinLimits(mapOf("task" to task.wireName, "context" to context))
         val body = mapOf("task" to task.wireName, "context" to redactor.redact(context, personalData))
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
 
-        return checks.check(client.createDraft(body))
+        return checks.check(client.createDraft(body), allowNotAnswered)
     }
 
     private fun requireWithinLimits(body: Map<String, Any?>) {

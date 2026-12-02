@@ -144,6 +144,16 @@ class DefaultAiGatewayTest {
     }
 
     @Test
+    fun `a roadmap answer cannot flag itself not answered`() {
+        // Only a question has a "not answered" outcome: the roadmap path ignores the flag.
+        stub.response = { StubAiService.validDraft(sources = emptyList()) + ("notAnswered" to true) }
+
+        val e = assertThrows<AiDraftRejectedException> { gateway.draft(request()) }
+
+        assertThat(e.reason).isEqualTo(AiDraftRejection.NO_SOURCES)
+    }
+
+    @Test
     fun `an evaluation without gaps is refused before any call`() {
         val e = assertThrows<IllegalArgumentException> { gateway.draft(request(status = COMPLIANT)) }
         assertThat(e.message).contains("nothing to draft")

@@ -10,13 +10,16 @@ import java.time.Instant
  * Checks the AI Service's answer before it is trusted (#33): it is a separate process, and its text comes from an LLM.
  * In order: the AI-generated label, the contract, then the sources — there is at least one, each is a known legislation
  * reference, and each is cited in the text in brackets. Unknown response fields are ignored (contract v1).
+ *
+ * [allowNotAnswered] is true only for the question task (FR21), whose answer says "not answered" with no sources; a
+ * roadmap draft has no such outcome, so the flag is ignored there and a source-less draft stays a failure.
  */
 @Component
 class AiOutputChecks(
     private val validator: AiContractValidator,
     private val known: KnownSources,
 ) {
-    fun check(body: Map<String, Any?>): AiDraft {
+    fun check(body: Map<String, Any?>, allowNotAnswered: Boolean): AiDraft {
         if (body["aiGenerated"] != true) reject(AiDraftRejection.NOT_LABELLED)
         try {
             validator.validate("AiDraft", body)
@@ -28,7 +31,7 @@ class AiOutputChecks(
         val sources = (body["sources"] as List<*>).map { it as String }
         // A "not sure" answer that still cites something is a guess dressed as an answer: the AI Service sends the
         // platform's own text and no sources, or it is refused.
-        if (body["notAnswered"] == true) {
+        if (allowNotAnswered && body["notAnswered"] == true) {
             if (sources.isNotEmpty() || text.isBlank()) reject(AiDraftRejection.INVALID_FORMAT)
             return AiDraft(
                 text = text,
