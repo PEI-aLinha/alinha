@@ -1625,7 +1625,7 @@ export interface components {
             level: string;
             /** @description The Compliance Engine's status; null when not evaluated. */
             status: components["schemas"]["ControlStatus"] | null;
-            /** @description Why it is a gap (`ANSWERED_NO`, `ANSWERED_UNKNOWN`, `ANSWERED_PARTIAL`); null otherwise. */
+            /** @description Why it is a gap (`answered-no`, `answered-unknown`, `answered-partial`); null otherwise. */
             reason: string | null;
             /** @description Roadmap actions for this control. Empty until the roadmap exists (assessment#6). */
             actions: components["schemas"]["TraceAction"][];
