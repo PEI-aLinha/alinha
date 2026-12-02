@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # A manual run, for re-checking a branch whose synchronize events the scheduler dropped.
-  workflow_dispatch:
 
 jobs:
   deploy:
