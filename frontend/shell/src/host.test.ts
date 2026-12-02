@@ -6,8 +6,10 @@ import { login, reauthentication } from './session/login'
 import { NotJsonError } from './http'
 
 const ok = (body: unknown = {}, init: ResponseInit = {}) => new Response(JSON.stringify(body), { status: 200, ...init })
-const api = (tenantId: string | null, fetchFn: typeof fetch, onUnauthenticated = () => {}) =>
-  createApi({ tenantId, fetchFn, onUnauthenticated })
+const api = (tenantId: string | null, fetchFn: typeof fetch, onUnauthenticated = () => {}, onTenantForbidden = () => {}) =>
+  createApi({ tenantId, fetchFn, onUnauthenticated, onTenantForbidden })
+const problem = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } })
 
 describe('createApi', () => {
   it('calls /api with the session cookie, JSON and the organization', async () => {
@@ -82,6 +84,42 @@ describe('createApi', () => {
     const onUnauthenticated = vi.fn()
     await api(null, async () => new Response('', { status: 403 }), onUnauthenticated)('/x').catch(() => {})
     expect(onUnauthenticated).not.toHaveBeenCalled()
+  })
+
+  // #218: the token no longer holds the organization (a consultant unassigned, a member removed).
+  it('reports a 403 TENANT_FORBIDDEN on an organization call and still fails the call', async () => {
+    const onTenantForbidden = vi.fn()
+    const call = api('t-1', async () => problem(403, { code: 'TENANT_FORBIDDEN' }), () => {}, onTenantForbidden)('/x')
+    await expect(call).rejects.toMatchObject({ status: 403, problem: { code: 'TENANT_FORBIDDEN' } })
+    expect(onTenantForbidden).toHaveBeenCalledTimes(1)
+  })
+
+  /** The page keeps loading while the session refreshes, so it never flashes a failure for a client just removed. */
+  it('fails the call only once the session refresh is done', async () => {
+    let finishRefresh: () => void = () => {}
+    const onTenantForbidden = vi.fn(() => new Promise<void>((resolve) => { finishRefresh = resolve }))
+    let settled = false
+    const call = api('t-1', async () => problem(403, { code: 'TENANT_FORBIDDEN' }), () => {}, onTenantForbidden)('/x')
+      .catch(() => {})
+      .finally(() => { settled = true })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(settled).toBe(false)
+    finishRefresh()
+    await call
+    expect(settled).toBe(true)
+  })
+
+  it('reports an empty 403 on an organization call (the app before Problem Details)', async () => {
+    const onTenantForbidden = vi.fn()
+    await api('t-1', async () => new Response('', { status: 403 }), () => {}, onTenantForbidden)('/x').catch(() => {})
+    expect(onTenantForbidden).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not report a 403 for a missing permission, or outside an organization', async () => {
+    const onTenantForbidden = vi.fn()
+    await api('t-1', async () => problem(403, { code: 'FORBIDDEN' }), () => {}, onTenantForbidden)('/x').catch(() => {})
+    await api(null, async () => new Response('', { status: 403 }), () => {}, onTenantForbidden)('/x').catch(() => {})
+    expect(onTenantForbidden).not.toHaveBeenCalled()
   })
 
   it('retries server and network errors, never a 4xx', () => {
