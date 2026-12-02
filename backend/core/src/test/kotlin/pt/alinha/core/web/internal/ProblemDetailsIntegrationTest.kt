@@ -18,13 +18,18 @@ import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
+import org.springframework.test.web.servlet.post
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.server.ResponseStatusException
+import org.springframework.web.server.ServerWebInputException
 import pt.alinha.core.access.RequiresPermission
 import pt.alinha.core.access.internal.AccessWebConfig
 import pt.alinha.core.access.internal.RequiresPermissionInterceptor
@@ -128,11 +133,49 @@ class ProblemDetailsIntegrationTest {
     }
 
     @Test
-    fun `a Spring error without a code gets one from its status and a Portuguese detail`() {
+    fun `an error without a code or message gets both from its status, in Portuguese`() {
         call("responsible", path = "/fixture/conflict").isProblem(
             HttpStatus.CONFLICT, "CONFLICT",
             "Os dados foram alterados entretanto. Recarregue a página e tente de novo.",
         )
+    }
+
+    @Test
+    fun `an application's own 4xx message is kept`() {
+        call("responsible", path = "/fixture/missing")
+            .isProblem(HttpStatus.NOT_FOUND, "NOT_FOUND", "Avaliação não encontrada.")
+    }
+
+    @Test
+    fun `a 5xx message is not shown`() {
+        call("responsible", path = "/fixture/broken").isProblem(
+            HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
+            "O serviço está indisponível de momento. Tente novamente dentro de alguns minutos.",
+        )
+    }
+
+    @Test
+    fun `a Spring exception's English message is replaced`() {
+        call("responsible", path = "/fixture/input").isProblem(HttpStatus.BAD_REQUEST, "BAD_REQUEST", INVALID_REQUEST)
+    }
+
+    @Test
+    fun `an unreadable body is 400 BAD_REQUEST`() {
+        mockMvc.post("/fixture/echo") {
+            header("Authorization", "Bearer responsible")
+            contentType = MediaType.APPLICATION_JSON
+            content = "{not json"
+        }.isProblem(HttpStatus.BAD_REQUEST, "BAD_REQUEST", INVALID_REQUEST)
+    }
+
+    @Test
+    fun `a wrong method is 405 and keeps Allow`() {
+        mockMvc.delete("/fixture/echo") { header("Authorization", "Bearer responsible") }
+            .isProblem(
+                HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED",
+                "Não foi possível concluir o pedido. Tente de novo.",
+            )
+            .andExpect { header { string("Allow", "POST") } }
     }
 
     @Test
@@ -156,6 +199,7 @@ class ProblemDetailsIntegrationTest {
 
     private companion object {
         const val SESSION_ENDED = "A sua sessão terminou. Entre de novo para continuar."
+        const val INVALID_REQUEST = "O pedido não é válido. Recarregue a página e tente de novo."
     }
 }
 
@@ -214,7 +258,19 @@ class ProblemFixtureController(private val tenants: TenantContext) {
     fun tenant() = tenants.current().value.toString()
 
     @GetMapping("/conflict")
-    fun conflict(): String = throw ResponseStatusException(HttpStatus.CONFLICT, "Version mismatch")
+    fun conflict(): String = throw ResponseStatusException(HttpStatus.CONFLICT)
+
+    @GetMapping("/missing")
+    fun missing(): String = throw ResponseStatusException(HttpStatus.NOT_FOUND, "Avaliação não encontrada.")
+
+    @GetMapping("/broken")
+    fun broken(): String = throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "pool exhausted")
+
+    @GetMapping("/input")
+    fun input(): String = throw ServerWebInputException("Failed to read HTTP message")
+
+    @PostMapping("/echo")
+    fun echo(@RequestBody body: Map<String, String>) = body
 
     @GetMapping("/busy")
     fun busy(): String = throw RegistrationProblem(
