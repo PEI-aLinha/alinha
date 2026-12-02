@@ -148,7 +148,8 @@ recreated) and on production **before** deploying that release. Recreating the r
 
 ## One-time setup of the VM
 
-1. Runner: repo → Settings → Actions → Runners → New self-hosted runner (Linux x64). On the VM:
+1. Runner: repo → Settings → Actions → Runners → New self-hosted runner (Linux, **ARM64**: the VM is aarch64, see
+   `publish.yml`). On the VM:
    ```sh
    mkdir ~/actions-runner-alinha && cd ~/actions-runner-alinha
    # download and extract the runner as GitHub shows, then:
