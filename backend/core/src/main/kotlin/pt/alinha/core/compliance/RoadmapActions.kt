@@ -18,6 +18,14 @@ interface RoadmapActions {
      * roadmap or of nothing is simply absent from the result, so callers can refuse it (RNF03).
      */
     fun find(ids: Collection<UUID>): List<RoadmapActionRef>
+
+    /**
+     * Adds a proposed action titled [title] (already validated by the caller) at the end of the current tenant's
+     * latest roadmap, in the caller's transaction, audited by the implementation. So a record that links it and the
+     * new action are saved, or rolled back, together. Null when the tenant has no roadmap, or when the implementation
+     * only reads (the default).
+     */
+    fun addProposed(title: String): RoadmapActionRef? = null
 }
 
 /** A roadmap action as other plugins may know it: ids only, no text. [controlId] is null for a proposed action. */
