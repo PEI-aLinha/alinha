@@ -8,6 +8,7 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readLines
+import org.slf4j.LoggerFactory
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.dataformat.yaml.YAMLMapper
@@ -21,6 +22,8 @@ import tools.jackson.module.kotlin.readValue
  * Internal to the core: plugins read catalogues through [CatalogueRegistry].
  */
 internal class CatalogueLoader(private val frameworksDir: Path) {
+
+    private val log = LoggerFactory.getLogger(CatalogueLoader::class.java)
 
     private val mapper = YAMLMapper.builder()
         .addModule(kotlinModule())
@@ -49,6 +52,16 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
     fun loadAll(): List<Catalogue> {
         require(frameworksDir.isDirectory()) {
             "Frameworks folder not found: ${frameworksDir.toAbsolutePath().normalize()} (set FRAMEWORKS_DIR)"
+        }
+
+        if (released == null) {
+            // Not fatal (a fixture folder, or a volume that carries only the catalogues), but never silent: without
+            // this file a catalogue that forgets `levels` is read with the QNRCS scale.
+            log.warn(
+                "{} has no {}: catalogues without 'levels' fall back to the QNRCS scale (ADR 0007)",
+                frameworksDir.toAbsolutePath().normalize(),
+                RELEASES_FILE,
+            )
         }
 
         return frameworksDir.listDirectoryEntries()
