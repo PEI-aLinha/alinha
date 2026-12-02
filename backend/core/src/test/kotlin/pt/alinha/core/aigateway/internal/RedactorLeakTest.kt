@@ -6,6 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import tools.jackson.databind.json.JsonMapper
+import java.util.Base64
 
 /** Every leak found by the probe in alinha#236 (RNF13): none of these may reach the AI Service. */
 class RedactorLeakTest {
@@ -99,6 +100,10 @@ class RedactorLeakTest {
         private const val IBAN = "PT50000201231234567890154"
         private const val SPACED_IBAN = "PT50 0002 0123 1234 5678 9015 4"
 
+        // Fake credentials, put together at run time so that secret scanners do not read the fixtures as real ones.
+        private val BASIC_CREDENTIALS = Base64.getEncoder().encodeToString("user:not-a-password".toByteArray())
+        private val URL_USER_INFO = listOf("user", "not-a-password").joinToString(":")
+
         @JvmStatic
         fun textLeaks() = listOf(
             // IBAN: case, separators, glued to a word
@@ -120,12 +125,12 @@ class RedactorLeakTest {
             // Secrets in text
             "pwd=hunter2" to "<secret>",
             "palavra-passe: hunter2" to "<secret>",
-            "Authorization: Basic dXNlcjpwYXNzd29yZA==" to "<secret>",
+            "Authorization: Basic $BASIC_CREDENTIALS" to "<secret>",
             "sk_live_" + "a1".repeat(12) to "<secret>",
             "AIza" + "B".repeat(35) to "<secret>",
             "glpat-" + "c".repeat(20) to "<secret>",
             "github_pat_" + "D".repeat(30) to "<secret>",
-            "https://admin:hunter2@db.example.pt" to "<secret>",
+            "https://$URL_USER_INFO@db.example.pt" to "<secret>",
         ).map { (original, placeholder) -> Arguments.of(original, placeholder) }
 
         @JvmStatic
