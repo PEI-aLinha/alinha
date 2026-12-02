@@ -1,0 +1,116 @@
+package pt.alinha.core.aigateway.internal
+
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.http.HttpStatus
+import org.springframework.http.ProblemDetail
+import org.springframework.transaction.support.TransactionOperations
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RestController
+import pt.alinha.core.access.RequiresPermission
+import pt.alinha.core.aigateway.AiDraftRejectedException
+import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiQuestionRequest
+import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.UnknownControlException
+import pt.alinha.core.audit.AuditTrail
+import java.time.Instant
+import java.util.UUID
+
+/** A question from a page. `framework` and `controlId` say which control the question is about; the tenant comes from the token. */
+data class AssistantQuestionRequest(
+    val question: String,
+    val framework: String? = null,
+    val controlId: String? = null,
+)
+
+/** An ephemeral answer (FR21): labelled AI-generated, with its sources, never stored. */
+data class AssistantAnswer(
+    val text: String,
+    val sources: List<String>,
+    val notAnswered: Boolean,
+    val aiGenerated: Boolean = true,
+    val generatedAt: Instant,
+    /** Who to ask when the legislation does not cover the question; the panel offers it as a mailto. */
+    val consultantEmail: String?,
+)
+
+/**
+ * `POST /api/ai/assistant/ask` (FR21): a legal question answered from the platform's reference legislation, in plain
+ * Portuguese, labelled AI-generated and with the excerpts it used. An answer the legislation does not cover carries
+ * the platform's own text, no sources, and how to ask the consultant.
+ *
+ * Nothing is stored: one audit event records the provenance (RNF14) — model, prompt version, sources — never the
+ * question, which may hold personal data the user typed.
+ */
+@RestController
+class AiAssistantController(
+    private val gateway: AiGateway,
+    private val audit: AuditTrail,
+    private val transactions: TransactionOperations,
+    @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
+) {
+    private val consultantEmail = consultantEmail.ifBlank { null }
+
+    @RequiresPermission("assistant", "ask")
+    @PostMapping("/api/ai/assistant/ask")
+    fun ask(@RequestBody request: AssistantQuestionRequest): AssistantAnswer {
+        val question = request.question.trim()
+        if (question.length !in 1..MAX_QUESTION_CHARS) throw InvalidQuestionException()
+
+        val draft = gateway.ask(AiQuestionRequest(question, request.framework, request.controlId))
+        // AuditTrail.record throws outside a transaction (RNF04), and an answer has no write of its own to join.
+        transactions.executeWithoutResult {
+            audit.record(
+                ASSISTANT_ANSWERED,
+                "assistant",
+                UUID.randomUUID().toString(),
+                mapOf(
+                    "model" to draft.model,
+                    "promptVersion" to draft.promptVersion,
+                    "sources" to draft.sources,
+                    "notAnswered" to draft.notAnswered,
+                ),
+                draft.provenance(),
+            )
+        }
+
+        return AssistantAnswer(
+            text = draft.text,
+            sources = draft.sources,
+            notAnswered = draft.notAnswered,
+            generatedAt = draft.generatedAt,
+            consultantEmail = consultantEmail,
+        )
+    }
+
+    @ExceptionHandler(InvalidQuestionException::class)
+    fun invalidQuestion(): ProblemDetail =
+        problem(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_FAILED", "Escreva a sua pergunta, até $MAX_QUESTION_CHARS caracteres.")
+
+    @ExceptionHandler(UnknownControlException::class)
+    fun unknownControl(): ProblemDetail = problem(
+        HttpStatus.UNPROCESSABLE_CONTENT,
+        "UNKNOWN_CONTROL",
+        "Esta pergunta é sobre uma página que já não existe. Recarregue a página e tente de novo.",
+    )
+
+    @ExceptionHandler(AiServiceUnavailableException::class, AiDraftRejectedException::class)
+    fun unavailable(): ProblemDetail = problem(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "ASSISTANT_UNAVAILABLE",
+        "O assistente não está disponível de momento. Tente mais tarde ou pergunte ao seu consultor.",
+    )
+
+    private fun problem(status: HttpStatus, code: String, detail: String) =
+        ProblemDetail.forStatusAndDetail(status, detail).apply { setProperty("code", code) }
+
+    private companion object {
+        const val MAX_QUESTION_CHARS = 1000
+        const val ASSISTANT_ANSWERED = "ai.assistant-answered"
+    }
+}
+
+/** The question is empty, whitespace only, or longer than the endpoint accepts (FR21): a 422, never a 500. */
+private class InvalidQuestionException : RuntimeException()

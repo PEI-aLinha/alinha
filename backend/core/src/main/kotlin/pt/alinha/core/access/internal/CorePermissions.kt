@@ -5,10 +5,12 @@ object CorePermissions {
     /** Granted to every known role. */
     val EVERY_ROLE: Set<String> = setOf("plugins:read", "session:read")
 
-    // Analysts excluded: least privilege, same rule as results/roadmap (docs/rbac.md).
+    // Analysts follow least privilege (docs/rbac.md) and so are left out of the audit history. The legal assistant is
+    // the exception: the analyst answers the questionnaire, so asking what a control means is the point (FR21).
     val BY_ROLE: Map<String, Set<String>> = mapOf(
-        "consultant" to setOf("audit:read"),
-        "responsible" to setOf("audit:read"),
+        "consultant" to setOf("audit:read", "assistant:ask"),
+        "responsible" to setOf("audit:read", "assistant:ask"),
+        "analyst" to setOf("assistant:ask"),
     )
 
     val ALL: Set<String> = EVERY_ROLE + BY_ROLE.values.flatten()

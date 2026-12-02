@@ -40,6 +40,8 @@ tags:
     description: Daily outside checks of the organization's public domain (TLS, web headers, email DNS) and their evidence (external-surface provider).
   - name: audit
     description: Who did what and when in the current organization (core audit trail).
+  - name: ai
+    description: The legal assistant, answering from the reference legislation (core AI Gateway).
   - name: internal
     description: Walking-skeleton endpoints. Temporary; remove when the real endpoint exists.
 
@@ -1990,6 +1992,61 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/ai/assistant/ask:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      tags: [ai]
+      operationId: askAssistant
+      summary: Ask the legal assistant about a page
+      description: |
+        Answers a legal question about the page the person is on, in European Portuguese, using only the
+        platform's reference legislation (FR21). The answer is labelled AI-generated and lists the excerpts it
+        cites. When the reference legislation does not cover the question, `notAnswered` is `true`, `sources`
+        is empty and `text` is the platform's own answer: ask the consultant with `consultantEmail`.
+
+        The question is at most 1000 characters; only its first 400 characters are used to search the
+        legislation, so a long question still reaches the model in full. A `framework`/`controlId` the catalogues
+        do not have is a `422` (`code` = `UNKNOWN_CONTROL`). The AI Service being unavailable is a `503`
+        (`code` = `ASSISTANT_UNAVAILABLE`).
+
+        Nothing is stored: each answer is ephemeral, and the Audit Trail records only its provenance (model,
+        prompt version, sources), never the question. Permission `assistant:ask` (consultant, Designated Officer,
+        analyst).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantQuestionRequest'
+      responses:
+        '200':
+          description: The answer, with its sources and the AI-generated label.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantAnswer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: |
+            The question is empty, whitespace only or longer than 1000 characters (`code` =
+            `VALIDATION_FAILED`), or the page's framework/control id is not in the catalogues (`code` =
+            `UNKNOWN_CONTROL`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: |
+            The AI Service is unavailable or its answer failed the checks (`code` = `ASSISTANT_UNAVAILABLE`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/{plugin}/ping:
     parameters:
       - name: plugin
@@ -3704,6 +3761,61 @@ components:
         status:
           type: string
           enum: [ok]
+
+    AssistantQuestionRequest:
+      type: object
+      required: [question]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: |
+            The legal question, in the user's words. Trimmed and refused when empty; at most 1000 characters.
+            Only its first 400 characters are used to search the legislation.
+        framework:
+          type: string
+          maxLength: 50
+          description: Framework id of the page's catalogue, e.g. `nis2-qnrcs`. Comes from the page, never from the question.
+        controlId:
+          type: string
+          maxLength: 100
+          description: |
+            Control id of the page, e.g. `GR.CO-3-B`. Its title and requirements come from the catalogue; an
+            unknown framework or control id is a `422`.
+
+    AssistantAnswer:
+      type: object
+      description: |
+        An ephemeral answer (FR21): labelled AI-generated and never stored. Consumers must ignore unknown fields.
+      required: [text, sources, notAnswered, aiGenerated, generatedAt, consultantEmail]
+      properties:
+        text:
+          type: string
+          description: The answer in European Portuguese, citing each excerpt in brackets; the platform's own text when `notAnswered`.
+        sources:
+          type: array
+          items:
+            type: string
+          description: Reference of every legislation excerpt the answer cites. Empty when `notAnswered`.
+        notAnswered:
+          type: boolean
+          description: |
+            The reference legislation does not cover the question: `text` is the platform's own answer and
+            `sources` is empty.
+        aiGenerated:
+          type: boolean
+          const: true
+          description: Mandatory AI Act label.
+        generatedAt:
+          type: string
+          format: date-time
+        consultantEmail:
+          type: [string, 'null']
+          format: email
+          description: |
+            Who to ask when the person wants to go further (`alinha.assistant.consultant-email`). Null when the
+            platform has no address configured.
 
     CodeRepositoryConnection:
       type: object
