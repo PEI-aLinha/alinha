@@ -82,12 +82,18 @@ class AiAssistantControllerTest {
         audit.records.clear()
     }
 
-    private fun questionJson(question: String, framework: String? = null, controlId: String? = null): String =
+    private fun questionJson(
+        question: String,
+        framework: String? = null,
+        controlId: String? = null,
+        catalogueVersion: Int? = null,
+    ): String =
         JsonMapper.builder().build().writeValueAsString(
             buildMap {
                 put("question", question)
                 framework?.let { put("framework", it) }
                 controlId?.let { put("controlId", it) }
+                catalogueVersion?.let { put("catalogueVersion", it) }
             },
         )
 
@@ -143,6 +149,20 @@ class AiAssistantControllerTest {
         ask(" " + "a".repeat(1000) + " ").andExpect { status { isOk() } }
 
         assertThat(gateway.questions.single().question).hasSize(1000)
+    }
+
+    @Test
+    fun `the page's catalogue version reaches the gateway`() {
+        mockMvc.post(PATH) {
+            header("Authorization", "Bearer analyst")
+            contentType = MediaType.APPLICATION_JSON
+            content = questionJson("E neste controlo?", "nis2-qnrcs", "GR.CO-3-B", catalogueVersion = 3)
+        }.andExpect { status { isOk() } }
+
+        val question = gateway.questions.single()
+        assertThat(question.framework).isEqualTo("nis2-qnrcs")
+        assertThat(question.controlId).isEqualTo("GR.CO-3-B")
+        assertThat(question.catalogueVersion).isEqualTo(3)
     }
 
     @Test

@@ -80,14 +80,20 @@ enum class ClientDataKind(val key: String) {
 }
 
 /**
- * A free-form question about one page (FR21). [framework] and [controlId] are typed fields the page sends, never
- * parsed from the question: they select the catalogue entries the AI Service gets as context.
+ * A free-form question about one page (FR21). [framework], [controlId] and [catalogueVersion] are typed fields the page
+ * sends, never parsed from the question: they select the catalogue entries the AI Service gets as context.
+ * [catalogueVersion] is the version the page was made with (an assessment keeps its own, RNF18); without it the newest
+ * version of the framework is used.
  */
 data class AiQuestionRequest(
     val question: String,
     val framework: String? = null,
     val controlId: String? = null,
-    /** Names and other identifiers the plugin knows belong to people (e.g. in the question): redacted. */
+    val catalogueVersion: Int? = null,
+    /**
+     * Names and other identifiers the caller knows belong to people: redacted. The hook exists for plugins that know
+     * them; no caller supplies any today, so only the [Redactor]'s patterns apply to what the user typed.
+     */
     val personalData: Set<String> = emptySet(),
 )
 

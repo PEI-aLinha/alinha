@@ -11,14 +11,17 @@ import pt.alinha.core.compliance.CatalogueRegistry
  *
  * The AI Service drops ids from its retrieval query, so an id alone would ground a question about a control on the
  * user's words only. The control's title and the text of its requirements are resolved here, from the catalogue the
- * page named. Framework and control id are typed request fields: nothing in the question's text selects them.
+ * page named — the version the page was made with when it sends one, the newest otherwise. Framework, control id and
+ * version are typed request fields: nothing in the question's text selects them.
  */
 @Component
 class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
 
     fun build(request: AiQuestionRequest): Map<String, Any?> {
         val catalogue = request.framework?.let { framework ->
-            catalogues.latest(framework) ?: throw UnknownControlException(framework, request.controlId)
+            val version = request.catalogueVersion
+            (if (version != null) catalogues.get(framework, version) else catalogues.latest(framework))
+                ?: throw UnknownControlException(framework, request.controlId)
         }
         val control = request.controlId?.let { id ->
             catalogue?.control(id) ?: throw UnknownControlException(request.framework, id)
