@@ -7,6 +7,7 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.time.temporal.TemporalAccessor
 import java.util.UUID
+import java.util.regex.Pattern
 
 /**
  * Removes personal data and secrets from an AI context before it leaves the core (RNF13). Applies to every string,
@@ -27,7 +28,8 @@ class Redactor {
         // Normalised like the text they are looked for in, or a name with a no-break space or a long dash never matches.
         val names = personalData.map(TextRedaction::normalise)
             .filter { it.length >= MIN_PERSONAL_DATA }.sortedByDescending { it.length }
-            .map { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
+            // UNICODE_CASE: without it only ASCII letters ignore case, and "JOÃO" is not "João".
+            .map { Pattern.compile(Pattern.quote(it), Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE).toRegex() }
         return redactMap(context, names)
     }
 

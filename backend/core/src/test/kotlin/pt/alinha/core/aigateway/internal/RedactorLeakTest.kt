@@ -82,6 +82,13 @@ class RedactorLeakTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = ["JOÃO ÁVILA", "joão ávila"])
+    fun `a known name with accented letters is replaced in any case`(written: String) {
+        assertThat(redactor.redact(mapOf("note" to "falar com $written hoje"), setOf("João Ávila")))
+            .isEqualTo(mapOf("note" to "falar com <name> hoje"))
+    }
+
+    @ParameterizedTest
     @ValueSource(
         strings = [
             "frameworkName", "controlName", "assetName", "fileName", "hostName", "domain_name", "nomeDoAtivo",
