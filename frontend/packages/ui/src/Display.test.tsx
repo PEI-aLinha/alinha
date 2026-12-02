@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AIBadge, Badge, CriticalityBadge, RiskBadge, levelClass } from './Badge'
 import { Card, Note, StatCard } from './Card'
 import { PageHeader } from './PageHeader'
+import { ApiError, ERROR_MESSAGES, NetworkError } from '@alinha/plugin-sdk'
 import { EmptyState, ErrorState, SkeletonRows } from './States'
 
 describe('badges', () => {
@@ -71,13 +72,37 @@ describe('states', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Ainda não há ativos' })).toBeInTheDocument()
   })
 
-  it('the error state explains in plain words and offers a retry', () => {
+  it('the error state blames the connection only for a network failure, and offers a retry', () => {
     const onRetry = vi.fn()
-    render(<ErrorState error={new Error('HTTP 503')} onRetry={onRetry} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Pode ser uma falha de ligação')
-    expect(screen.getByText('HTTP 503')).toBeInTheDocument()
+    render(<ErrorState error={new NetworkError('/assets')} onRetry={onRetry} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(ERROR_MESSAGES.network)
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
     expect(onRetry).toHaveBeenCalledOnce()
+  })
+
+  it('says the server\'s own message, never the technical one (alinha#219)', () => {
+    const error = new ApiError(503, '/assets', undefined, { code: 'IDENTITY_UNAVAILABLE', detail: 'Tente dentro de minutos.' })
+    render(<ErrorState error={error} onRetry={() => {}} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Tente dentro de minutos.')
+    expect(screen.queryByText(/HTTP 503/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/falha de ligação/)).not.toBeInTheDocument()
+  })
+
+  it('a 403 is "no access", without a retry', () => {
+    render(<ErrorState error={new ApiError(403, '/risks')} onRetry={() => {}} />)
+    expect(screen.getByRole('heading', { name: 'Não tem acesso a esta página' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument()
+  })
+
+  it('a 429 says how long to wait', () => {
+    render(<ErrorState error={new ApiError(429, '/risks', undefined, undefined, 30)} onRetry={() => {}} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Tente de novo dentro de 30 segundos.')
+  })
+
+  it('an unexpected error keeps its technical detail, folded', () => {
+    render(<ErrorState error={new TypeError('x is undefined')} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(ERROR_MESSAGES.unexpected)
+    expect(screen.getByText('x is undefined')).toBeInTheDocument()
   })
 
   it('loading rows are announced once, as a status', () => {
