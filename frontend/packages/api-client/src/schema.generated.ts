@@ -1330,6 +1330,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/names": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * People's names for the subjects a screen shows
+         * @description Names for Keycloak `sub`s stored by the platform (audit actors, risk owners, task assignees, consultants),
+         *     so no screen shows an id (#204). A POST so a page of subjects fits in the body; it only reads.
+         *     Permission `user:read` (consultant, Designated Officer, analyst).
+         *
+         *     Every distinct subject asked for gets one entry. `system` is "Sistema" (`kind` = `system`). Only people
+         *     related to the current organization are named: its members, its consultants and whoever is recorded in its
+         *     data (audit trail, owner, invitations). A deleted account, and any other subject, is "Utilizador removido"
+         *     (`kind` = `removed`), so nothing is learned about other organizations. Names are cached for a short time.
+         */
+        post: operations["resolveUserNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/{plugin}/ping": {
         parameters: {
             query?: never;
@@ -2221,6 +2255,26 @@ export interface components {
             provenance: components["schemas"]["AiProvenance"] | null;
             /** Format: date-time */
             occurredAt: string;
+        };
+        UserNamesRequest: {
+            /** @description Keycloak `sub`s or `system`; repeated ones are answered once. */
+            subjects: string[];
+        };
+        UserName: {
+            /** @description In Portuguese, ready to show. Never an id. */
+            name: string;
+            /**
+             * @description `person`: the person's name ("Utilizador sem nome" when the account has none); `system`: "Sistema";
+             *     `removed`: "Utilizador removido" (deleted, or not related to the organization).
+             * @enum {string}
+             */
+            kind: "person" | "system" | "removed";
+        };
+        UserNames: {
+            /** @description Subject → name, one entry per distinct subject asked for. */
+            names: {
+                [key: string]: components["schemas"]["UserName"];
+            };
         };
         /** @description Where AI-generated content came from (NFR14). */
         AiProvenance: {
@@ -4658,6 +4712,64 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    resolveUserNames: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserNamesRequest"];
+            };
+        };
+        responses: {
+            /** @description One name per distinct subject asked for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserNames"];
+                };
+            };
+            /**
+             * @description No `subjects`, more than 100, or a blank subject or one longer than 255 characters
+             *     (`code` = `VALIDATION_FAILED`).
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. Show a
+             *     generic label instead of the names; never the ids.
+             */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     pingPlugin: {
