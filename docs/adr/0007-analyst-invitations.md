@@ -34,7 +34,10 @@ unauthenticated writes: that would be the public registration endpoint ADR 0004 
   invitation as used.
 - **One organization per account, checked in the database**, not only in the token, which stays stale (still
   `registrant`) until it is refreshed: provisioning refuses an account that accepted an invitation, and accepting
-  refuses an account that owns a tenant or already accepted one.
+  refuses an account that owns a tenant or already accepted one. Inviting refuses up front (409
+  `INVITEE_HAS_ORGANIZATION`) an email whose Keycloak account already has a `tenant_id` or is in the consultants
+  group, since it could never accept (organization#45). That answer tells the Designated Officer that the email has
+  an account elsewhere on the platform; the accept-time check stays the guarantee.
 - **Members come from the identity provider**: the accounts whose `tenant_id` is the tenant, with their realm role.
   Removing an analyst undoes the join (the account gets `registrant` back, as a new account of its own), marks the
   invitation it joined with as left (`left_at`), so the one-organization check no longer counts it, and ends the

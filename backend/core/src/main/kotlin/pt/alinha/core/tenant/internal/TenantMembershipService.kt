@@ -39,6 +39,7 @@ internal const val INVITATION_ALREADY_USED = "INVITATION_ALREADY_USED"
 internal const val INVITATION_FOR_ANOTHER_EMAIL = "INVITATION_FOR_ANOTHER_EMAIL"
 internal const val MEMBER_NOT_FOUND = "MEMBER_NOT_FOUND"
 internal const val INVALID_EMAIL = "INVALID_EMAIL"
+internal const val INVITEE_HAS_ORGANIZATION = "INVITEE_HAS_ORGANIZATION"
 private const val INVITATION_ENTITY = "invitation"
 private const val MEMBER_ENTITY = "member"
 private const val EMAIL_CLAIM = "email"
@@ -74,6 +75,7 @@ class TenantMembershipService(
             throw RegistrationProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Invalid email", INVALID_EMAIL)
         }
         val tenant = tenants.current()
+        refuseInviteeWithOrganization(normalized)
         val invitedBy = currentSubject()
         val token = newToken()
         val now = Instant.now()
@@ -94,6 +96,17 @@ class TenantMembershipService(
             audit.record(INVITATION_CREATED, INVITATION_ENTITY, id.toString(), mapOf("role" to ANALYST_ROLE))
         }
         return IssuedInvitation(id, normalized, token, now, expiresAt)
+    }
+
+    /**
+     * An account that already belongs to an organization, or a consultant, can never accept (organization#45): say so
+     * now rather than send a link that cannot work. A friendly check, not the guarantee: accepting checks again.
+     */
+    private fun refuseInviteeWithOrganization(email: String) {
+        val account = identity("looking up an invited email") { directory.accountByEmail(email) } ?: return
+        if (account.consultant || account.tenantId != null) {
+            throw RegistrationProblem(HttpStatus.CONFLICT, "This email already has an organization", INVITEE_HAS_ORGANIZATION)
+        }
     }
 
     override fun pendingInvitations(): List<PendingInvitation> {

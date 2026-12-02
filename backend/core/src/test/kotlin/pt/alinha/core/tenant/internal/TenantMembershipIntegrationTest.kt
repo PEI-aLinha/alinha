@@ -42,7 +42,10 @@ class FakeIdentityMembership : IdentityMembership {
     val joined: MutableList<Pair<String, TenantId>> = Collections.synchronizedList(mutableListOf())
     val left: MutableList<Pair<String, TenantId>> = Collections.synchronizedList(mutableListOf())
     val sessionsEnded: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    /** Accounts outside any tenant's member list, by email: consultants, or new accounts. */
+    val byEmail: MutableMap<String, DirectoryAccount> = Collections.synchronizedMap(mutableMapOf())
     var failOnJoin = false
+    var failOnLookup = false
     var onLeave: () -> Unit = {}
 
     fun add(subject: String, tenant: TenantId, role: String, email: String = "$subject@empresa.pt") {
@@ -69,6 +72,12 @@ class FakeIdentityMembership : IdentityMembership {
 
     override fun endSessions(subject: String) {
         sessionsEnded += subject
+    }
+
+    override fun accountByEmail(email: String): DirectoryAccount? {
+        if (failOnLookup) error("identity provider down")
+        return byEmail[email] ?: accounts.values.firstOrNull { it.email == email }
+            ?.let { DirectoryAccount(it.subject, tenantOf[it.subject], consultant = false) }
     }
 }
 
@@ -105,6 +114,8 @@ class TenantMembershipIntegrationTest {
         directory.add(officer, tenant, "responsible")
         directory.failOnJoin = false
         directory.onLeave = {}
+        directory.byEmail.clear()
+        directory.failOnLookup = false
     }
 
     @AfterEach
@@ -326,6 +337,44 @@ class TenantMembershipIntegrationTest {
         directory.failOnJoin = false
         asNewAccount("ana@empresa.pt", sub = sub)
         assertThat(membership.acceptForCurrentUser(invitation.token)).isEqualTo(tenant)
+    }
+
+    @Test
+    fun `an email of another organization's member cannot be invited, as it could never accept`() {
+        directory.add("rita", TenantId(UUID.randomUUID()), "analyst", email = "rita@outra.pt")
+
+        val error = assertThrows<ResponseStatusException> { asOfficer { membership.invite(" Rita@Outra.pt ") } }
+
+        assertThat(error.statusCode).isEqualTo(HttpStatus.CONFLICT)
+        assertThat(code(error)).isEqualTo(INVITEE_HAS_ORGANIZATION)
+        assertThat(asOfficer { membership.pendingInvitations() }).isEmpty()
+        assertThat(audit(INVITATION_CREATED)).isZero()
+    }
+
+    @Test
+    fun `a consultant's email cannot be invited`() {
+        directory.byEmail["marta@alinha.pt"] = DirectoryAccount("marta", tenantId = null, consultant = true)
+
+        val error = assertThrows<ResponseStatusException> { asOfficer { membership.invite("marta@alinha.pt") } }
+
+        assertThat(code(error)).isEqualTo(INVITEE_HAS_ORGANIZATION)
+    }
+
+    @Test
+    fun `an account with no organization yet can be invited`() {
+        directory.byEmail["nova@empresa.pt"] = DirectoryAccount("nova", tenantId = null, consultant = false)
+
+        assertThat(asOfficer { membership.invite("nova@empresa.pt") }.email).isEqualTo("nova@empresa.pt")
+    }
+
+    @Test
+    fun `inviting is a 503 when the identity provider cannot say who has the email`() {
+        directory.failOnLookup = true
+
+        val error = assertThrows<ResponseStatusException> { asOfficer { membership.invite("x@empresa.pt") } }
+
+        assertThat(code(error)).isEqualTo(IDENTITY_UNAVAILABLE)
+        assertThat(audit(INVITATION_CREATED)).isZero()
     }
 
     @Test
