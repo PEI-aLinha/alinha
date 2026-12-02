@@ -68,6 +68,13 @@ class DefaultAiGatewayTest {
         ClientData(tenant, kind, content)
 
     @Test
+    fun `provenance is refused for a draft the gateway did not return (alinha#237)`() {
+        val made = gateway.draft(request()).copy(text = "Texto alterado [${StubAiService.SOURCE}].")
+
+        assertThrows<IllegalArgumentException> { gateway.recordProvenance(made, AiTask.ROADMAP, "roadmap", "r-1") }
+    }
+
+    @Test
     fun `returns the checked draft from the stub`() {
         val draft = gateway.draft(request())
 

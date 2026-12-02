@@ -10,6 +10,8 @@ import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.audit.AuditTrail
 import tools.jackson.databind.json.JsonMapper
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
@@ -28,6 +30,12 @@ class DefaultAiGateway(
 ) : AiGateway {
     private val json = JsonMapper.builder().build()
 
+    /**
+     * Drafts returned by [draft], until the caller drops them: [recordProvenance] accepts only these, so provenance is
+     * never written for a draft that was changed or made up after the checks (alinha#237).
+     */
+    private val issued: MutableSet<AiDraft> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
+
     override fun draft(request: AiRequest): AiDraft {
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
             "call AiGateway.draft() outside a transaction: it holds the database connection while the LLM runs"
@@ -41,7 +49,7 @@ class DefaultAiGateway(
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
 
-        return checks.check(client.createDraft(body))
+        return checks.check(client.createDraft(body)).also(issued::add)
     }
 
     private fun requireWithinLimits(body: Map<String, Any?>) {
@@ -53,6 +61,7 @@ class DefaultAiGateway(
     /** MANDATORY: the entry commits or rolls back with the write that stores the draft (RNF04). Never the text. */
     @Transactional(propagation = Propagation.MANDATORY)
     override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
+        require(draft in issued) { "provenance is recorded only for a draft returned by AiGateway.draft()" }
         audit.record(DRAFT_CREATED, entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
     }
 
