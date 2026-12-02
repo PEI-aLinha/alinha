@@ -77,6 +77,19 @@ class TokenRefreshServiceTest {
     }
 
     @Test
+    fun `renew answers the stored client, for callers that need the new token at once`() {
+        val current = client(OAuth2RefreshToken("refresh", Instant.now()))
+        givenTokenResponse(OAuth2AccessTokenResponse.withToken("new").tokenType(OAuth2AccessToken.TokenType.BEARER)
+            .expiresIn(300).build())
+        Mockito.`when`(clients.saveAuthorizedClient(Mockito.any(), Mockito.eq(authentication), Mockito.eq(exchange)))
+            .thenReturn(Mono.empty())
+
+        StepVerifier.create(service.renew(current, authentication, exchange))
+            .assertNext { assertThat(it.accessToken.tokenValue).isEqualTo("new") }
+            .verifyComplete()
+    }
+
+    @Test
     fun `keeps the current refresh token when Keycloak does not rotate it`() {
         givenSession(OAuth2RefreshToken("refresh", Instant.now()))
         givenTokenResponse(OAuth2AccessTokenResponse.withToken("new").tokenType(OAuth2AccessToken.TokenType.BEARER)

@@ -24,32 +24,48 @@ class TokenRefreshService(
     private val tokenClient: ReactiveOAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>,
     private val props: BffProperties,
 ) {
+    /** `POST /auth/refresh`: 401 when there is nothing to refresh or Keycloak refuses; a refusal also ends the session. */
     fun refresh(exchange: ServerWebExchange, authentication: Authentication): Mono<Void> =
         clients.loadAuthorizedClient<OAuth2AuthorizedClient>(props.registrationId, authentication, exchange)
             .switchIfEmpty(Mono.error(ResponseStatusException(HttpStatus.UNAUTHORIZED)))
             .flatMap { client ->
-                val refreshToken = client.refreshToken
-                    ?: return@flatMap Mono.error(
+                if (client.refreshToken == null) {
+                    return@flatMap Mono.error(
                         ResponseStatusException(HttpStatus.UNAUTHORIZED, "No refresh token in the session"),
                     )
-                tokenClient.getTokenResponse(
-                    OAuth2RefreshTokenGrantRequest(client.clientRegistration, client.accessToken, refreshToken),
-                )
+                }
+                renew(client, authentication, exchange)
                     // invalid_grant: the refresh token, the Keycloak SSO session or the account is gone. The session
                     // ends with it, so the user must log in again.
                     .onErrorResume { endSessionIfRejected(exchange, it) }
                     .onErrorMap(OAuth2AuthorizationException::class.java) {
                         ResponseStatusException(HttpStatus.UNAUTHORIZED, "Refresh token rejected", it)
                     }
-                    .flatMap { response ->
-                        val refreshed = OAuth2AuthorizedClient(
-                            client.clientRegistration,
-                            client.principalName,
-                            response.accessToken,
-                            // Keycloak may not rotate the refresh token: keep the current one then.
-                            response.refreshToken ?: refreshToken,
-                        )
-                        clients.saveAuthorizedClient(refreshed, authentication, exchange)
-                    }
             }
+            .then()
+
+    /**
+     * Swaps [client]'s tokens for new ones, stores them in the session and answers the new client. Keycloak's
+     * errors pass through unchanged ([OAuth2AuthorizationException]); the caller decides what they mean. A client
+     * without a refresh token is answered as it is.
+     */
+    fun renew(
+        client: OAuth2AuthorizedClient,
+        authentication: Authentication,
+        exchange: ServerWebExchange,
+    ): Mono<OAuth2AuthorizedClient> {
+        val refreshToken = client.refreshToken ?: return Mono.just(client)
+        return tokenClient.getTokenResponse(
+            OAuth2RefreshTokenGrantRequest(client.clientRegistration, client.accessToken, refreshToken),
+        ).flatMap { response ->
+            val refreshed = OAuth2AuthorizedClient(
+                client.clientRegistration,
+                client.principalName,
+                response.accessToken,
+                // Keycloak may not rotate the refresh token: keep the current one then.
+                response.refreshToken ?: refreshToken,
+            )
+            clients.saveAuthorizedClient(refreshed, authentication, exchange).thenReturn(refreshed)
+        }
+    }
 }

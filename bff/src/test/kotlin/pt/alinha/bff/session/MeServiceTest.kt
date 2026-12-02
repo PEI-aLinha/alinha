@@ -17,13 +17,16 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.core.AuthorizationGrantType
 import org.springframework.security.oauth2.core.OAuth2AccessToken
 import org.springframework.security.oauth2.core.OAuth2Error
+import org.springframework.security.oauth2.core.OAuth2RefreshToken
 import org.springframework.security.oauth2.core.oidc.OidcIdToken
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser
 import org.springframework.web.reactive.function.client.WebClientResponseException
 import org.springframework.web.server.ResponseStatusException
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.auth.TokenRefreshService
 import reactor.core.publisher.Mono
 import reactor.test.StepVerifier
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -35,20 +38,27 @@ class MeServiceTest {
     private val clients = mock(ReactiveOAuth2AuthorizedClientManager::class.java)
     private val app = mock(AppClient::class.java)
 
-    private val authorizedClient = OAuth2AuthorizedClient(
-        ClientRegistration.withRegistrationId("keycloak")
-            .clientId("bff")
-            .clientSecret("secret")
-            .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-            .redirectUri("http://localhost:8081/login/oauth2/code/keycloak")
-            .authorizationUri("http://keycloak/auth")
-            .tokenUri("http://keycloak/token")
-            .build(),
+    private val refresher = mock(TokenRefreshService::class.java)
+
+    private val registration = ClientRegistration.withRegistrationId("keycloak")
+        .clientId("bff")
+        .clientSecret("secret")
+        .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+        .redirectUri("http://localhost:8081/login/oauth2/code/keycloak")
+        .authorizationUri("http://keycloak/auth")
+        .tokenUri("http://keycloak/token")
+        .build()
+
+    private fun authorizedClient(value: String, issuedAt: Instant) = OAuth2AuthorizedClient(
+        registration,
         "rui",
-        OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token, Instant.now(), Instant.now().plusSeconds(60)),
+        OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, value, issuedAt, issuedAt.plusSeconds(300)),
+        OAuth2RefreshToken("refresh", issuedAt),
     )
 
-    private val service = MeService(app, clients, BffProperties())
+    private val authorizedClient = authorizedClient(token, Instant.now())
+
+    private val service = MeService(app, clients, refresher, BffProperties(meTokenMaxAge = Duration.ofSeconds(10)))
 
     private fun user(vararg claims: Pair<String, Any>): DefaultOidcUser {
         val idToken = OidcIdToken.withTokenValue("id")
@@ -115,6 +125,66 @@ class MeServiceTest {
                 assertThat(me.organizations.map { it.name }).containsExactly("Nova Águeda")
             }
             .verifyComplete()
+    }
+
+    /** A reload must show what changed in Keycloak since the token was issued (#218): a new client, a removed one. */
+    @Test
+    fun `an older access token is refreshed before asking the app`() {
+        val stale = authorizedClient("stale", Instant.now().minusSeconds(60))
+        Mockito.`when`(clients.authorize(Mockito.any<OAuth2AuthorizeRequest>())).thenReturn(Mono.just(stale))
+        Mockito.`when`(refresher.renew(stale, authentication, exchange))
+            .thenReturn(Mono.just(authorizedClient("fresh", Instant.now())))
+        val tenant = UUID.randomUUID().toString()
+        Mockito.`when`(app.internalMe("fresh"))
+            .thenReturn(Mono.just(InternalMe(listOf("consultant"), listOf("session:read"), listOf(tenant))))
+        Mockito.`when`(app.organization("fresh", tenant)).thenReturn(Mono.just(AppOrganization("Nova Águeda")))
+
+        StepVerifier.create(service.me(exchange, authentication, user()))
+            .assertNext { me -> assertThat(me.organizations.map { it.id }).containsExactly(tenant) }
+            .verifyComplete()
+    }
+
+    /** `reauthenticate()` refreshes and then asks /api/me: the token it just got is not refreshed again. */
+    @Test
+    fun `a token issued moments ago is used as is`() {
+        givenSession()
+        Mockito.`when`(app.internalMe(token))
+            .thenReturn(Mono.just(InternalMe(listOf("registrant"), listOf("session:read"), emptyList())))
+
+        StepVerifier.create(service.me(exchange, authentication, user())).expectNextCount(1).verifyComplete()
+
+        Mockito.verifyNoInteractions(refresher)
+    }
+
+    /** A Keycloak blip must not cost the session: the current token is still valid. */
+    @Test
+    fun `a refresh that fails for another reason falls back to the current token`() {
+        val stale = authorizedClient(token, Instant.now().minusSeconds(60))
+        Mockito.`when`(clients.authorize(Mockito.any<OAuth2AuthorizeRequest>())).thenReturn(Mono.just(stale))
+        Mockito.`when`(refresher.renew(stale, authentication, exchange))
+            .thenReturn(Mono.error(ClientAuthorizationException(OAuth2Error("invalid_token_response"), "keycloak")))
+        Mockito.`when`(app.internalMe(token))
+            .thenReturn(Mono.just(InternalMe(listOf("registrant"), listOf("session:read"), emptyList())))
+
+        StepVerifier.create(service.me(exchange, authentication, user()))
+            .assertNext { me -> assertThat(me.roles).containsExactly("registrant") }
+            .verifyComplete()
+    }
+
+    /** A removed analyst reloads: Keycloak refuses the refresh token, the session ends and the shell goes to login. */
+    @Test
+    fun `a refused refresh of an older token ends the session`() {
+        val session = exchange.session.block()!!.apply { start() }
+        val stale = authorizedClient(token, Instant.now().minusSeconds(60))
+        Mockito.`when`(clients.authorize(Mockito.any<OAuth2AuthorizeRequest>())).thenReturn(Mono.just(stale))
+        Mockito.`when`(refresher.renew(stale, authentication, exchange))
+            .thenReturn(Mono.error(ClientAuthorizationException(OAuth2Error("invalid_grant"), "keycloak")))
+
+        StepVerifier.create(service.me(exchange, authentication, user()))
+            .expectErrorMatches { it is ResponseStatusException && it.statusCode == HttpStatus.UNAUTHORIZED }
+            .verify()
+
+        assertThat(session.isExpired).isTrue()
     }
 
     @Test

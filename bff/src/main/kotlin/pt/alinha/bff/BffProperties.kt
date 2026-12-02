@@ -17,6 +17,12 @@ data class BffProperties(
     val endSessionUri: String = "http://localhost:8180/realms/alinha/protocol/openid-connect/logout",
     /** Spring Security registration id; must match the one in application.yml. */
     val registrationId: String = "keycloak",
+    /**
+     * `/api/me` renews an access token older than this first, so a reload shows role and organization changes made
+     * since it was issued. Short enough for a reload; long enough that `reauthenticate()` (a refresh, then `/api/me`)
+     * does not refresh twice.
+     */
+    val meTokenMaxAge: Duration = Duration.ofSeconds(10),
     /** False only for local http development (the `dev` profile). */
     val cookieSecure: Boolean = true,
     val rateLimit: RateLimit = RateLimit(),
