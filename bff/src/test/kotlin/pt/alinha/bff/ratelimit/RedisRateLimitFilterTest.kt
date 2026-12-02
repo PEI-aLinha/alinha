@@ -196,6 +196,7 @@ class RedisRateLimitFilterTest {
         Mockito.`when`(chain.filter(Mockito.any())).thenReturn(Mono.empty())
         val oidc = mock(OidcUser::class.java)
         Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        Mockito.`when`(oidc.getClaimAsStringList("tenants")).thenReturn(listOf("org-1"))
         val exchange = exchange(
             path = "/api/ai/assistant/ask",
             principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
@@ -218,6 +219,27 @@ class RedisRateLimitFilterTest {
         val exchange = exchange(
             path = "/api/ai/assistant/ask",
             principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-2")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    @Test
+    fun `a tenant header the token does not list is ignored`() {
+        redisAnswers(0)
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        Mockito.`when`(oidc.getClaimAsStringList("tenants")).thenReturn(listOf("org-2"))
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+            tenant = "someone-else",
         )
 
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
