@@ -73,6 +73,53 @@ describe('listenedEvents', () => {
   })
 })
 
+describe('listenedEvents, against false positives', () => {
+  it('ignores a listener that is only commented out, documented or quoted', () => {
+    const source = `
+      /** Not a @TransactionalEventListener: called by the one below. */
+      fun helper(event: RiskRegistered) { }
+
+      // @EventListener
+      // fun on(event: ConsultantAssigned) { }
+      fun other(event: ConsultantAssigned) { }
+
+      /*
+      @ApplicationModuleListener
+      fun on(event: AssessmentSubmitted) { }
+      */
+      val note = "@EventListener fun on(event: EvidenceCollected)"
+    `
+    assert.deepEqual([...listenedEvents(source)], [])
+  })
+
+  it('only takes the function the annotation is on', () => {
+    const source = `
+      @EventListener
+      class NotAFunction
+
+      fun plain(event: RiskRegistered) { }
+    `
+    assert.deepEqual([...listenedEvents(source)], [])
+  })
+
+  it('accepts arguments, further annotations, comments and modifiers between the annotation and the function', () => {
+    const source = `
+      @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, condition = "#e.isNew()")
+      // runs after the commit
+      @Async("events")
+      @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = [Exception::class])
+      internal fun on(e: RiskRegistered) { }
+
+      @EventListener(classes = arrayOf(ConsultantAssigned::class))
+      override fun handle(event: ConsultantAssigned) { }
+
+      private val url = "https://example.test" // a "//" in a string is not a comment
+      @ApplicationModuleListener fun inline(event: AssessmentSubmitted) { }
+    `
+    assert.deepEqual([...listenedEvents(source)].sort(), ['AssessmentSubmitted', 'ConsultantAssigned', 'RiskRegistered'])
+  })
+})
+
 describe('checkEventConsumers', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'alinha-events-'))
   after(() => rmSync(tmp, { recursive: true, force: true }))

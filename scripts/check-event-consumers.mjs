@@ -7,7 +7,18 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 
-const LISTENER = /@(?:TransactionalEventListener|EventListener|ApplicationModuleListener)\b[^]*?\bfun\s+\w+\s*\(\s*\w+\s*:\s*(?:[\w.]+\.)?(\w+)/g
+/** Strings and comments, matched together so that "//" inside a string does not start a comment. */
+const STRING_OR_COMMENT = /"""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[^]*?\*\/|\/\/.*/g
+/** Annotation arguments, with one level of nested parentheses, e.g. `(classes = arrayOf(X::class))`. */
+const ARGUMENTS = String.raw`(?:\s*\((?:[^()]|\([^()]*\))*\))?`
+const MODIFIERS = String.raw`(?:(?:public|internal|private|protected|open|override|final|suspend)\s+)*`
+/** A listener annotation, then only further annotations and modifiers up to the function it is on. */
+const LISTENER = new RegExp(
+  String.raw`@(?:TransactionalEventListener|EventListener|ApplicationModuleListener)\b` + ARGUMENTS +
+    String.raw`(?:\s*@[\w.:]+` + ARGUMENTS + String.raw`)*\s*` + MODIFIERS +
+    String.raw`fun\s+\w+\s*\(\s*\w+\s*:\s*(?:[\w.]+\.)?(\w+)`,
+  'g',
+)
 const PLUGIN_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const CONSUMED_BY = 'Consumed by'
 
@@ -71,7 +82,8 @@ export function manifestConsumes(yaml) {
 
 /** The simple names of the event types that annotated listener functions in [source] take. */
 export function listenedEvents(source) {
-  return new Set([...source.matchAll(LISTENER)].map((m) => m[1]))
+  const code = source.replace(STRING_OR_COMMENT, (found) => (found.startsWith('/') ? ' ' : '""'))
+  return new Set([...code.matchAll(LISTENER)].map((m) => m[1]))
 }
 
 function kotlinFiles(dir) {
