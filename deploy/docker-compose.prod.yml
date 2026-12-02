@@ -54,6 +54,8 @@ services:
       KEYCLOAK_TOKEN_URI: http://keycloak:8080/kc/realms/alinha/protocol/openid-connect/token
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/kc/realms/alinha/protocol/openid-connect/certs
       KEYCLOAK_USER_INFO_URI: http://keycloak:8080/kc/realms/alinha/protocol/openid-connect/userinfo
+      # What back-channel logout tokens carry as `iss` (KC_HOSTNAME): the public URL, as for the app.
+      KEYCLOAK_ISSUER_URI: ${ALINHA_PUBLIC_URL:?}/kc/realms/alinha
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health/readiness HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '^HTTP/1.1 200' <&3"]
       interval: 10s

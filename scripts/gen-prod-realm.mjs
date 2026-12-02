@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url'
 
 export const PUBLIC_URL = '${ALINHA_PUBLIC_URL}'
 
+/** Where Keycloak posts logout tokens: the `bff` service of docker-compose.prod.yml, never the public URL. */
+export const BFF_BACKCHANNEL_LOGOUT_URL = 'http://bff:8081/logout/connect/back-channel/keycloak'
+
 /**
  * Returns a production copy of the dev realm. The input is not modified.
  * Production (the default): the dev personas are dropped, so only real accounts exist (service-account users stay,
@@ -66,7 +69,12 @@ function prodClient(client) {
         secret: '${BFF_CLIENT_SECRET}',
         redirectUris: [`${PUBLIC_URL}/login/oauth2/code/keycloak`],
         webOrigins: [PUBLIC_URL],
-        attributes: { ...client.attributes, 'post.logout.redirect.uris': `${PUBLIC_URL}/*` },
+        attributes: {
+          ...client.attributes,
+          'post.logout.redirect.uris': `${PUBLIC_URL}/*`,
+          // Server to server, inside the compose network: Nginx does not route /logout/** (#218).
+          'backchannel.logout.url': BFF_BACKCHANNEL_LOGOUT_URL,
+        },
       }
     case 'alinha-provisioner':
       return { ...client, secret: '${KEYCLOAK_PROVISIONER_SECRET}' }

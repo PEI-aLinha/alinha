@@ -112,7 +112,10 @@ App connections then fail with `provider_not_configured` until a new key is set.
 
 - **Realm:** `deploy/Dockerfile.keycloak` builds the production realm from `deploy/keycloak/alinha-realm.json` with
   `scripts/gen-prod-realm.mjs`. `--import-realm` only imports a realm that does not exist yet: after the first
-  deploy, realm changes must be made in the admin console (or the `keycloak` database reset).
+  deploy, realm changes must be made in the admin console (or the `keycloak` database reset). A realm imported
+  before back-channel logout (#218) needs it set by hand on the `bff` client: *Backchannel logout URL*
+  `http://bff:8081/logout/connect/back-channel/keycloak`, *Backchannel logout session required* on, *Front channel
+  logout* off. Without it a removed member's session lasts until the BFF next refreshes their token.
 - **OpenBao** is a real server with its data on the `openbao-data` volume (`deploy/openbao/server.hcl`). It is
   healthy only when unsealed. The secrets engine, policies and tokens are set up by hand with the root token
   (`deploy/openbao/bootstrap.sh`). On every deploy the `openbao-seed` job only writes the platform secrets
