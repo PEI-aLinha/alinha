@@ -29,9 +29,11 @@ interface TenantMembership {
      * Invites [email] to the current tenant as an analyst. Valid for `alinha.invitations.ttl` (7 days) and once. A
      * pending invitation to the same email is revoked: inviting again is how an invitation is sent again.
      *
-     * @throws org.springframework.web.ErrorResponseException 422 `INVALID_EMAIL`; 409 `INVITEE_HAS_ORGANIZATION` when
-     *   the email's account already belongs to an organization or is a consultant, so it could never accept; 503
-     *   `IDENTITY_UNAVAILABLE` with `Retry-After` when the identity provider cannot tell.
+     * @throws org.springframework.web.ErrorResponseException 422 `INVALID_EMAIL`; 409 `ALREADY_MEMBER` when the
+     *   email's account is already in this organization; 409 `INVITEE_HAS_ORGANIZATION` when it belongs to another one
+     *   or is a consultant, so it could never accept; 429 `TOO_MANY_INVITATIONS` with `Retry-After` over
+     *   `alinha.invitations.max-per-hour` (20) for the organization; 503 `IDENTITY_UNAVAILABLE` with `Retry-After`
+     *   when the identity provider cannot tell.
      */
     fun invite(email: String): IssuedInvitation
 

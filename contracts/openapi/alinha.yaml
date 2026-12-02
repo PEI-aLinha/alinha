@@ -333,7 +333,8 @@ paths:
         An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); one whose
         account belongs to another organization, or to a consultant, can never accept and is a `409` too (`code` =
         `INVITEE_HAS_ORGANIZATION`); an invalid one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited,
-        the `INVITEE_HAS_ORGANIZATION` refusal included (without the email).
+        the `INVITEE_HAS_ORGANIZATION` refusal included (without the email). Each organization may try at most 20
+        invitations an hour, refused ones included (`429`).
         Permission `member:manage` (Designated Officer).
       requestBody:
         required: true
@@ -364,6 +365,17 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          description: |
+            Too many invitations from this organization in the last hour (`code` = `TOO_MANY_INVITATIONS`); no
+            invitation was created.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           description: |
             The identity provider did not answer while checking the team (`code` = `IDENTITY_UNAVAILABLE`); no

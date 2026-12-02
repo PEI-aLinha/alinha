@@ -70,6 +70,7 @@ class TenantMembershipService(
     /** Accepting holds a connection while it calls the identity provider, like registering (ADR 0004). */
     private val slots = Semaphore(MAX_CONCURRENT_PROVISIONING)
     private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val invitations = InvitationRateLimiter(properties.maxPerHour)
 
     override fun invite(email: String): IssuedInvitation {
         val normalized = email.trim().lowercase()
@@ -77,6 +78,7 @@ class TenantMembershipService(
             throw RegistrationProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Invalid email", INVALID_EMAIL)
         }
         val tenant = tenants.current()
+        invitations.take(tenant) // before the lookup, whose answer must not be scriptable
         refuseInviteeWithOrganization(normalized, tenant)
         val invitedBy = currentSubject()
         val token = newToken()

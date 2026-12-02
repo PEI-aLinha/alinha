@@ -195,7 +195,8 @@ export interface paths {
          *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); one whose
          *     account belongs to another organization, or to a consultant, can never accept and is a `409` too (`code` =
          *     `INVITEE_HAS_ORGANIZATION`); an invalid one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited,
-         *     the `INVITEE_HAS_ORGANIZATION` refusal included (without the email).
+         *     the `INVITEE_HAS_ORGANIZATION` refusal included (without the email). Each organization may try at most 20
+         *     invitations an hour, refused ones included (`429`).
          *     Permission `member:manage` (Designated Officer).
          */
         post: operations["inviteAnalyst"];
@@ -2846,6 +2847,19 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+            /**
+             * @description Too many invitations from this organization in the last hour (`code` = `TOO_MANY_INVITATIONS`); no
+             *     invitation was created.
+             */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /**
              * @description The identity provider did not answer while checking the team (`code` = `IDENTITY_UNAVAILABLE`); no
              *     invitation was created.

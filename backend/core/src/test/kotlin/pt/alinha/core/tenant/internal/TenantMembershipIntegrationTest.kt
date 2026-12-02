@@ -377,6 +377,20 @@ class TenantMembershipIntegrationTest {
     }
 
     @Test
+    fun `an organization cannot keep probing emails with invitations`() {
+        directory.byEmail["marta@alinha.pt"] = InviteeAccount("marta", tenantId = null, consultant = true)
+        repeat(InvitationProperties().maxPerHour) {
+            assertThrows<ResponseStatusException> { asOfficer { membership.invite("marta@alinha.pt") } }
+        }
+
+        val error = assertThrows<ResponseStatusException> { asOfficer { membership.invite("marta@alinha.pt") } }
+
+        assertThat(error.statusCode).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+        assertThat(code(error)).isEqualTo(TOO_MANY_INVITATIONS)
+        assertThat(audit(INVITATION_REFUSED)).isEqualTo(InvitationProperties().maxPerHour.toLong())
+    }
+
+    @Test
     fun `an account with no organization yet can be invited`() {
         directory.byEmail["nova@empresa.pt"] = InviteeAccount("nova", tenantId = null, consultant = false)
 
