@@ -87,7 +87,7 @@ class KeycloakIdentityDirectory internal constructor(
     private val properties: IdentityProperties,
     restClientBuilder: RestClient.Builder,
     private val clock: Clock = Clock.systemUTC(),
-) : IdentityDirectory, ConsultantIdentity, IdentityMembership {
+) : IdentityDirectory, ConsultantIdentity, IdentityMembership, IdentityAccounts {
 
     @Volatile private var cached: CachedToken? = null
 
@@ -137,13 +137,29 @@ class KeycloakIdentityDirectory internal constructor(
                     DirectoryMember(
                         subject = id,
                         email = user["email"] as String?,
-                        name = listOfNotNull(user["firstName"] as String?, user["lastName"] as String?)
-                            .joinToString(" ").ifBlank { null },
+                        name = nameOf(user),
                         roles = mappedRealmRoles(token, id).map { it.name }.toSet(),
                     )
                 }
         }
         return result
+    }
+
+    /** One call, no deadline of its own: the caller bounds a batch ([pt.alinha.core.identity.UserDirectory]). */
+    override fun account(subject: String): DirectoryAccount? = forgettingRejectedToken {
+        val token = token()
+        val user = try {
+            readUser(token, subject)
+        } catch (_: HttpClientErrorException.NotFound) {
+            return@forgettingRejectedToken null
+        }
+        val attributes = attributesOf(user)
+        DirectoryAccount(
+            subject = subject,
+            name = nameOf(user),
+            tenantId = attributes[TENANT_CLAIM].orEmpty().firstNotNullOfOrNull(::tenantIdOrNull),
+            assignedTenants = tenantsOf(attributes),
+        )
     }
 
     /** Signs the account out everywhere, so a removed member's refresh token stops working at once. */
@@ -251,9 +267,13 @@ class KeycloakIdentityDirectory internal constructor(
 
     /** The `tenants` attribute as tenant ids. A value that is not a UUID is skipped, as token resolution does. */
     private fun tenantsOf(attributes: Map<String, List<String>>): Set<TenantId> =
-        attributes[ASSIGNED_TENANTS_CLAIM].orEmpty()
-            .mapNotNull { runCatching { TenantId(UUID.fromString(it)) }.getOrNull() }
-            .toSet()
+        attributes[ASSIGNED_TENANTS_CLAIM].orEmpty().mapNotNull(::tenantIdOrNull).toSet()
+
+    private fun tenantIdOrNull(value: String): TenantId? = runCatching { TenantId(UUID.fromString(value)) }.getOrNull()
+
+    /** First and last name, as the account shows them; null when both are empty. */
+    private fun nameOf(user: Map<String, Any?>): String? =
+        listOfNotNull(user["firstName"] as String?, user["lastName"] as String?).joinToString(" ").trim().ifBlank { null }
 
     /** The roles the account gets through the default composite, except `registrant`, that are not mapped directly. */
     private fun rolesKeptFromDefault(token: String, subject: String, mapped: List<RoleRepresentation>) =
