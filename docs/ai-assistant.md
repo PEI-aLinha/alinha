@@ -7,19 +7,40 @@ legislation does not cover the question, it says so and offers to ask the consul
 ## Flow
 
 1. A page mounts the `LegalAssistant` panel from `@alinha/ui` (`assessment`'s question page and `organization`'s
-   regulatory scope do). It is presentational: the host page passes `onAsk`, which calls
-   `POST /api/ai/assistant/ask` with `useHost().api`.
-2. `AiAssistantController` trims the question, refuses one that is empty or over 1000 characters (`422`,
-   `VALIDATION_FAILED`), and calls `AiGateway.ask`.
-3. `QuestionContextBuilder` resolves the page's `framework` and `controlId` from the catalogues and adds the control's
-   title and the text of its requirements. An unknown framework or control is a `422` (`UNKNOWN_CONTROL`): the ids are
-   typed request fields, never taken from the question.
-4. The gateway redacts the context (RNF13) and calls the AI Service's `POST /v1/drafts` with task `question`.
+   regulatory scope do), only when the user has `assistant:ask` (`useHost().can`). It is presentational: the host page
+   passes `onAsk`, which calls `POST /api/ai/assistant/ask` with `useHost().api` and maps any failure to the API's
+   Portuguese problem detail (`errorMessage`).
+2. `AiAssistantController` trims the question, refuses one that is empty, has no letters or is over 1000 characters
+   (`422`, `VALIDATION_FAILED`), and calls `AiGateway.ask`.
+3. `QuestionContextBuilder` resolves the page's `framework`, `controlId` and `catalogueVersion` from the catalogues and
+   adds the control's title and the text of its requirements. The version is the one the page was made with (an
+   assessment keeps its own, RNF18); without it, the newest. An unknown framework, control or version is a `422`
+   (`UNKNOWN_CONTROL`): they are typed request fields, never taken from the question.
+4. The gateway redacts the context (see "What leaves the core") and calls the AI Service's `POST /v1/drafts` with task
+   `question`.
 5. The AI Service searches its legislation index, sends the excerpts with the question, and answers with `question.v1`.
    `sources` holds the references of the excerpts the answer cites — and nothing else. When it cites none, the service
    replaces the text with its own "não tenho essa informação; pergunte ao seu consultor" and sets `notAnswered`.
-6. `AiOutputChecks` refuses an answer whose `notAnswered` is `true` with sources or with a blank text; everything else
-   keeps the checks of a draft.
+6. `AiOutputChecks` refuses an answer whose `notAnswered` is `true` with sources or with a blank text, and only
+   accepts the not-answered outcome on the question path: a roadmap draft with no sources is still a failure.
+
+## What leaves the core
+
+The question is written by the person, and it is the question — with the control's text — that goes to the AI Service.
+Before it leaves, `Redactor` (RNF13) removes what a pattern can find in every string: e-mails, Portuguese NIFs (check
+digit verified), phone numbers, IBANs (mod-97 verified) and secrets. **It cannot remove names, addresses or other
+identifiers nobody declared**, because there is no pattern for a name. `AiQuestionRequest.personalData` is the hook for
+a caller that knows such values; no caller supplies any today. The panel therefore tells the person not to type
+personal data, and nothing personal is stored: the audit event keeps the provenance only.
+
+## Citations match exactly
+
+A source counts only when a bracketed citation equals an excerpt's reference (case and spacing aside): a citation that
+adds or drops a word or a number — `artigo 27.º` against `artigo 27.º, n.º 1` — is not a source, and an answer with no
+source is not answered at all. The matching is shared with the roadmap (#197) and is deliberately not loosened. The
+`question.v1` prompt asks the model to copy each reference exactly as printed; that reduces near misses but does not
+guarantee them, so a near miss surfaces as "não tenho essa informação" with the consultant action rather than as a
+citation nobody can check.
 
 ## Why a not-answered answer carries no sources
 
@@ -39,16 +60,20 @@ history and no follow-up memory.
 
 `assistant:ask`, owned by the core (`CorePermissions`), granted to `consultant`, `responsible` and `analyst` — see
 `docs/rbac.md`. The analyst is the person answering the questionnaire, and asking what a control means is the point of
-the feature; the panel only exposes what the legislation says and what they can already read.
+the feature; the panel only exposes what the legislation says and what they can already read. The pages render the
+panel only for someone who has the permission, and the endpoint answers `403` to anyone who does not.
 
 ## When the AI is down
 
 The AI Service unreachable, or an answer that fails the checks, is a `503` (`ASSISTANT_UNAVAILABLE`) with the
 Portuguese message "O assistente não está disponível de momento. Tente mais tarde ou pergunte ao seu consultor." The
-page keeps working: the panel shows the error, the question stays in the box and the consultant action is still there.
+page keeps working: the panel shows that message (the host page maps the problem detail with `errorMessage`), the
+question stays in the box and can be sent again. There is no answer, so there is no "ask the consultant" action on
+this response — that action belongs to a not-answered answer, or to the person's own message to their consultant.
 
 ## Configuration
 
 `alinha.assistant.consultant-email` (from `secret/alinha/app`, optional) is the address behind "Perguntar ao
-consultor": the panel opens a `mailto:` with the question in the body. Without it, the action copies the question and
-tells the person to send it to their consultant. It is runtime configuration, not a build-time `VITE_*` value.
+consultor": the panel opens a `mailto:` with the question that was answered in the body. Without it, the action copies
+that question and tells the person to send it to their consultant. It is runtime configuration, not a build-time
+`VITE_*` value.
