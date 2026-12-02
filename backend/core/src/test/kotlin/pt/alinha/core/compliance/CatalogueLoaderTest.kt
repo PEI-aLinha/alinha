@@ -306,6 +306,15 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    fun `a folder without RELEASES does not enforce the released-versions gate`() {
+        // Test fixtures and volumes that carry only the catalogues: a missing file must not become an outage.
+        write("gdpr", "v1", validCatalogue().replace("framework: nis2-qnrcs", "framework: gdpr"))
+        frameworksDir.resolve(CatalogueLoader.RELEASES_FILE).toFile().delete()
+
+        assertThat(CatalogueLoader(frameworksDir).loadAll().single().levels).isEqualTo(QNRCS_LEVELS)
+    }
+
+    @Test
     fun `a released v1 catalogue may rely on the QNRCS scale`() {
         write("nis2-qnrcs", "v1", validCatalogue())
 

@@ -31,11 +31,15 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
      * `framework/vN` versions published before ADR 0007, listed in `<frameworksDir>/RELEASES`. Only they may omit the
      * level scale: [Catalogue.levels] defaults to the QNRCS scale for the released v1 catalogues, which cannot be
      * edited, and any other catalogue must declare its own (ADR 0007).
+     *
+     * Null when the folder has no RELEASES file: a test fixture folder or a volume that only carries the catalogues.
+     * Being strict there would turn a missing file into an outage, and the deployed folder is the repo's, which has
+     * it; the CI check (`scripts/validate-frameworks.sh`) enforces the same rule on the catalogues we publish.
      */
-    private val released: Set<String> by lazy {
+    private val released: Set<String>? by lazy {
         val file = frameworksDir.resolve(RELEASES_FILE)
         if (!file.exists()) {
-            emptySet()
+            null
         } else {
             file.readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
         }
@@ -129,7 +133,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
      * which scale it uses, or a SOC-CMM-shaped typo would be evaluated against basic/substantial/high.
      */
     private fun checkDeclaredLevels(catalogue: Catalogue, declared: Map<String, Any?>): List<String> =
-        if (!declared.containsKey("levels") && "${catalogue.framework}/v${catalogue.version}" !in released) {
+        if (!declared.containsKey("levels") && released != null && "${catalogue.framework}/v${catalogue.version}" !in released!!) {
             listOf(
                 "has no 'levels': only a released v1 catalogue may omit the level scale (ADR 0007); " +
                     "declare levels: [{id, label}, ...]",
