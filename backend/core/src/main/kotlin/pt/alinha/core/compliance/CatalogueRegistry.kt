@@ -3,6 +3,7 @@ package pt.alinha.core.compliance
 import jakarta.annotation.PostConstruct
 import java.nio.file.Path
 import java.time.Instant
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationEventPublisher
@@ -25,19 +26,24 @@ data class CatalogueVersionPublished(
  * Keeps the loaded catalogues in memory. A loaded version never changes (RNF18):
  * assessments store (framework, version) and read their questions with [get].
  * Catalogues are read once, at start-up: a new version is picked up by restarting the application.
+ *
+ * With released-only (#233), new work is offered only the versions in `frameworks/RELEASES` ([latest], [all],
+ * [frameworksWithControl], [CatalogueVersionPublished]). [get] still resolves every version in the folder, so an
+ * assessment pinned to a version keeps working even if that version is no longer listed. When the property is unset,
+ * released-only is on whenever the folder has a RELEASES file.
  */
 @Component
 class CatalogueRegistry(
     @Value("\${alinha.frameworks.dir}") frameworksDir: String,
     private val events: ApplicationEventPublisher,
     private val transactions: TransactionOperations,
-    // Only versions listed in frameworks/RELEASES (#233). Off unless set, so plugin test fixtures need no RELEASES.
-    @Value("\${alinha.frameworks.released-only:false}") releasedOnly: Boolean = false,
+    // Unset (null) follows the folder: plugin test fixtures have no RELEASES file and are offered everything.
+    @Value("\${alinha.frameworks.released-only:#{null}}") private val releasedOnly: Boolean? = null,
 ) {
-    private val loader = CatalogueLoader(Path.of(frameworksDir), releasedOnly)
+    private val loader = CatalogueLoader(Path.of(frameworksDir))
 
     @Volatile
-    private var catalogues: Map<CatalogueKey, Catalogue> = emptyMap()
+    private var catalogues = Catalogues()
 
     /**
      * Loads and validates catalogues during bean initialisation so a bad catalogue aborts
@@ -46,7 +52,12 @@ class CatalogueRegistry(
      */
     @PostConstruct
     fun onStartup() {
-        catalogues = loader.loadAll().associateBy { CatalogueKey(it.framework, it.version) }
+        val loaded = loader.loadAll()
+        val offered = if (releasedOnly ?: loader.hasReleasesFile()) loader.released(loaded) else loaded
+        (loaded - offered.toSet()).forEach {
+            log.info("Catalogue {}/v{} is not in RELEASES: not offered to new assessments", it.framework, it.version)
+        }
+        catalogues = Catalogues(loaded.associateBy { CatalogueKey(it.framework, it.version) }, offered)
     }
 
     /**
@@ -62,21 +73,22 @@ class CatalogueRegistry(
         }
     }
 
-    /** A specific version — what an existing assessment uses. */
-    fun get(framework: String, version: Int): Catalogue? = catalogues[CatalogueKey(framework, version)]
+    /** A specific version — what an existing assessment uses, whether or not it is still offered. */
+    fun get(framework: String, version: Int): Catalogue? = catalogues.byKey[CatalogueKey(framework, version)]
 
-    /** The newest version of a framework — what a new assessment starts with. */
+    /** The newest offered version of a framework — what a new assessment starts with. */
     fun latest(framework: String): Catalogue? =
-        catalogues.values.filter { it.framework == framework }.maxByOrNull { it.version }
+        catalogues.offered.filter { it.framework == framework }.maxByOrNull { it.version }
 
-    fun all(): List<Catalogue> = catalogues.values.sortedWith(compareBy({ it.framework }, { it.version }))
+    /** Every offered version. */
+    fun all(): List<Catalogue> = catalogues.offered.sortedWith(compareBy({ it.framework }, { it.version }))
 
     /**
      * Canonical controls: the same control id in several frameworks is the same measure, so one answer
      * counts for all of them. Returns the frameworks (latest versions) that use the control.
      */
     fun frameworksWithControl(controlId: String): List<String> =
-        catalogues.values
+        catalogues.offered
             .groupBy { it.framework }
             .mapValues { (_, versions) -> versions.maxBy { it.version } }
             .filterValues { catalogue -> catalogue.controls.any { it.id == controlId } }
@@ -84,4 +96,14 @@ class CatalogueRegistry(
             .sorted()
 
     private data class CatalogueKey(val framework: String, val version: Int)
+
+    /** Replaced as a whole, so a reader never sees half of a load. */
+    private data class Catalogues(
+        val byKey: Map<CatalogueKey, Catalogue> = emptyMap(),
+        val offered: List<Catalogue> = emptyList(),
+    )
+
+    private companion object {
+        val log = LoggerFactory.getLogger(CatalogueRegistry::class.java)
+    }
 }

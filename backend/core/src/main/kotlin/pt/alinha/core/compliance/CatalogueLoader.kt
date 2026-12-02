@@ -18,13 +18,12 @@ import tools.jackson.module.kotlin.readValue
  * Reads framework catalogues from a folder on disk, not from the jar, so a new version needs no
  * recompile or new build (RNF18). Expected layout: <frameworksDir>/<framework>/v<n>/catalogue.yaml
  *
- * With [releasedOnly], only the versions listed in `<frameworksDir>/RELEASES` are returned (#233): a draft version
- * can be mounted in production without anyone starting an assessment on it. Drafts are still loaded and checked,
- * so a broken one fails here, before its release.
+ * Every version is loaded and checked, drafts included, so a broken one fails here, before its release. Which versions
+ * are offered to new assessments is decided with [released] (#233).
  *
  * Internal to the core: plugins read catalogues through [CatalogueRegistry].
  */
-internal class CatalogueLoader(private val frameworksDir: Path, private val releasedOnly: Boolean = false) {
+internal class CatalogueLoader(private val frameworksDir: Path) {
 
     private val mapper = YAMLMapper.builder()
         .addModule(kotlinModule())
@@ -37,8 +36,6 @@ internal class CatalogueLoader(private val frameworksDir: Path, private val rele
             "Frameworks folder not found: ${frameworksDir.toAbsolutePath().normalize()} (set FRAMEWORKS_DIR)"
         }
 
-        val released = if (releasedOnly) releases() else null
-
         return frameworksDir.listDirectoryEntries()
             .filter { it.isDirectory() }
             .sortedBy { it.name }
@@ -49,7 +46,25 @@ internal class CatalogueLoader(private val frameworksDir: Path, private val rele
                     .sortedBy { it.name.removePrefix("v").toInt() }
                     .map { versionDir -> load(versionDir.resolve(CATALOGUE_FILE)) }
             }
-            .filter { released == null || "${it.framework}/v${it.version}" in released }
+    }
+
+    fun hasReleasesFile(): Boolean = frameworksDir.resolve(RELEASES_FILE).exists()
+
+    /**
+     * The versions of [loaded] that `<frameworksDir>/RELEASES` lists. A line that names none of them (a typo, a removed
+     * folder) stops the load: otherwise that release would silently stop being offered.
+     */
+    fun released(loaded: List<Catalogue>): List<Catalogue> {
+        val listed = releases()
+        val byName = loaded.associateBy { "${it.framework}/v${it.version}" }
+        val unknown = listed - byName.keys
+        if (unknown.isNotEmpty()) {
+            throw InvalidCatalogueException(
+                frameworksDir.resolve(RELEASES_FILE),
+                unknown.map { "'$it' is not a catalogue version in this folder (expected framework/v<n>)" },
+            )
+        }
+        return byName.filterKeys { it in listed }.values.toList()
     }
 
     /** `framework/vN` lines of the RELEASES file; `#` comments and blank lines are ignored. */
