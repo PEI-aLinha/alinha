@@ -6,7 +6,6 @@ import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
-import org.springframework.http.MediaType
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity
 import org.springframework.security.config.web.server.ServerHttpSecurity
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
@@ -37,9 +36,10 @@ import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
 import org.springframework.web.util.UriComponentsBuilder
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.problem.BffProblem
+import pt.alinha.bff.problem.writeProblem
 import reactor.core.publisher.Mono
 import java.net.URI
-import java.nio.charset.StandardCharsets
 
 @Configuration
 @EnableWebFluxSecurity
@@ -52,13 +52,18 @@ class SecurityConfig(private val props: BffProperties) {
                 // The shell echoes the raw cookie value in X-XSRF-TOKEN, so skip the default Xor masking.
                 it.csrfTokenRepository(CookieServerCsrfTokenRepository.withHttpOnlyFalse())
                 it.csrfTokenRequestHandler(ServerCsrfTokenRequestAttributeHandler())
+                // Spring answers a text/plain "Access Denied"; the shell needs the code to ask for a reload.
+                it.accessDeniedHandler { exchange, _ -> exchange.writeProblem(BffProblem.CSRF_INVALID) }
             }
             .authorizeExchange {
                 it.pathMatchers("/oauth2/**", "/login/**", "/error", "/actuator/health/**").permitAll()
                 it.pathMatchers("/api/**", "/auth/**").authenticated()
                 it.anyExchange().authenticated()
             }
-            .exceptionHandling { it.authenticationEntryPoint { exchange, _ -> unauthorizedOrLogin(exchange) } }
+            .exceptionHandling {
+                it.authenticationEntryPoint { exchange, _ -> unauthorizedOrLogin(exchange) }
+                it.accessDeniedHandler { exchange, _ -> exchange.writeProblem(BffProblem.FORBIDDEN) }
+            }
             .oauth2Login {
                 it.authenticationSuccessHandler(RedirectServerAuthenticationSuccessHandler(props.afterLoginUri))
             }
@@ -127,12 +132,7 @@ class SecurityConfig(private val props: BffProperties) {
     private fun unauthorizedOrLogin(exchange: ServerWebExchange): Mono<Void> {
         val path = exchange.request.path.value()
         return if (path.startsWith("/api/") || path.startsWith("/auth/")) {
-            val body = """{"type":"about:blank","title":"Unauthorized","status":401}"""
-            exchange.response.statusCode = HttpStatus.UNAUTHORIZED
-            exchange.response.headers.contentType = MediaType.APPLICATION_PROBLEM_JSON
-            exchange.response.writeWith(
-                Mono.just(exchange.response.bufferFactory().wrap(body.toByteArray(StandardCharsets.UTF_8))),
-            )
+            exchange.writeProblem(BffProblem.UNAUTHENTICATED)
         } else {
             exchange.response.statusCode = HttpStatus.FOUND
             exchange.response.headers.location = URI.create("/oauth2/authorization/${props.registrationId}")

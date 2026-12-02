@@ -3,13 +3,13 @@ package pt.alinha.bff.ratelimit
 import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.springframework.data.redis.core.script.DefaultRedisScript
-import org.springframework.http.HttpStatus
-import org.springframework.http.MediaType
+import org.springframework.http.HttpHeaders
 import org.springframework.stereotype.Component
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.problem.BffProblem
+import pt.alinha.bff.problem.writeProblem
 import org.springframework.web.server.ServerWebExchange
 import reactor.core.publisher.Mono
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Fixed-window counter in Redis, shared by every BFF instance. */
@@ -46,15 +46,11 @@ class RateLimitGuard(
                 Mono.just(0L)
             }
 
-    fun tooManyRequests(exchange: ServerWebExchange, retryAfterSeconds: Long): Mono<Void> {
-        val body = """{"type":"about:blank","title":"Too Many Requests","status":429}"""
-        exchange.response.statusCode = HttpStatus.TOO_MANY_REQUESTS
-        exchange.response.headers.contentType = MediaType.APPLICATION_PROBLEM_JSON
-        exchange.response.headers.set("Retry-After", retryAfterSeconds.toString())
-        return exchange.response.writeWith(
-            Mono.just(exchange.response.bufferFactory().wrap(body.toByteArray(StandardCharsets.UTF_8))),
+    fun tooManyRequests(exchange: ServerWebExchange, retryAfterSeconds: Long): Mono<Void> =
+        exchange.writeProblem(
+            BffProblem.TOO_MANY_REQUESTS,
+            HttpHeaders().apply { set(HttpHeaders.RETRY_AFTER, retryAfterSeconds.toString()) },
         )
-    }
 
     private companion object {
         /** Counts the request; answers 0 under the limit, otherwise the milliseconds left in the window. */
