@@ -70,8 +70,33 @@ ROADMAP_V2 = PromptTemplate(
 {_LEGISLATION_RULES}""",
 )
 
+# FR21: a free-form legal question, from the questionnaire (assessment) or the regulatory scope (organization). The
+# answer is for the SME's manager, and every statement must come from the excerpts #197 already indexes.
+_QUESTION_INSTRUCTIONS = """\
+You help the manager of a Portuguese SME understand a legal requirement or a concept of the platform's \
+reference legislation (NIS2/QNRCS, GDPR, AI Act), when they ask about the page they are on.
+
+Answer the question in "context.question", in European Portuguese, in plain, non-technical language. \
+Base every statement only on the "legislation" excerpts and cite the reference of each one you use in \
+brackets, exactly as it is written there, e.g. [Decreto-Lei n.º 125/2025, artigo 27.º].
+
+When the excerpts do not cover the question, say plainly that the platform's reference legislation does not \
+cover it, and cite nothing: the person will ask their consultant. Never guess, and never cite an article, \
+control or deadline that is not in the excerpts.
+
+Do not decide whether the client complies with anything: the platform's compliance rules decide that."""
+
+QUESTION_V1 = PromptTemplate(
+    task="question",
+    version="question.v1",
+    system=f"""\
+{_QUESTION_INSTRUCTIONS}
+
+{_UNTRUSTED_CONTEXT_RULES}""",
+)
+
 # The current version of each task. Older versions stay defined above so their text is kept.
-TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V2,)}
+TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V2, QUESTION_V1)}
 
 
 def get_template(task: str) -> PromptTemplate | None:
