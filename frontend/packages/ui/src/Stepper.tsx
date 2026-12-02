@@ -19,7 +19,8 @@ interface StepperProps {
 /**
  * Progress through a multi-step flow (e.g. onboarding, an assessment). An ordered list on one line: the current step
  * is filled and has aria-current="step", done steps are ticked, and each step says in words whether it is done, so
- * colour is never the only cue. Labels truncate and the connectors stretch, so the steps never wrap.
+ * colour is never the only cue. Labels truncate and the connectors stretch, so the steps never wrap. Narrow screens
+ * show only the current step's label, with the room to read it; the others stay available to screen readers.
  */
 export function Stepper({ steps, current, label, onStepClick, className }: StepperProps) {
   return (
@@ -41,14 +42,27 @@ export function Stepper({ steps, current, label, onStepClick, className }: Stepp
               >
                 {state === 'done' ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
               </span>
-              <span className={cn('truncate text-[0.8125rem]', state === 'current' ? 'font-bold text-ink' : 'font-semibold text-ink-soft')}>
+              <span
+                className={cn(
+                  'truncate text-[0.8125rem]',
+                  state === 'current' ? 'font-bold text-ink' : 'font-semibold text-ink-soft max-sm:sr-only',
+                )}
+              >
                 {step.label}
                 <span className="sr-only">{` (${status})`}</span>
               </span>
             </>
           )
           return (
-            <li key={i} aria-current={state === 'current' ? 'step' : undefined} className="flex min-w-0 flex-1 items-center gap-2 last:flex-none">
+            <li
+              key={i}
+              title={step.label}
+              aria-current={state === 'current' ? 'step' : undefined}
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-2 last:flex-none',
+                state === 'current' ? 'max-sm:flex-auto' : 'max-sm:min-w-fit',
+              )}
+            >
               {state === 'done' && onStepClick ? (
                 <button type="button" onClick={() => onStepClick(i)} className="flex min-w-0 items-center gap-2 rounded-full pr-1 hover:underline">
                   {body}
