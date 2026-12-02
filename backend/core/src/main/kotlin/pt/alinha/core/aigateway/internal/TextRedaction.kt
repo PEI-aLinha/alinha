@@ -17,7 +17,7 @@ internal object TextRedaction {
         var out = names.fold(normalise(text)) { acc, name -> name.replace(acc, NAME_PLACEHOLDER) }
         out = SECRETS.fold(out) { acc, secret -> secret.replace(acc, SECRET_PLACEHOLDER) }
         out = SECRET_ASSIGNMENT.replace(out) { "${it.groupValues[1]}${it.groupValues[2]}$SECRET_PLACEHOLDER" }
-        out = IBAN_CANDIDATE.replace(out, ::redactIban)
+        out = redactIbans(out)
         out = EMAIL.replace(out, "<email>")
         out = NIF.replace(out) { if (isNif(digitsOf(it.value))) "<nif>" else it.value }
         return PHONE.replace(out, "<phone>")
@@ -46,31 +46,40 @@ internal object TextRedaction {
             (c != '-' && Character.getType(c) == Character.DASH_PUNCTUATION.toInt()) || c == '−'
 
     /**
-     * Tries each place in the candidate where an IBAN can start (two letters, two digits), so one glued to other
-     * letters (`IBANPT50…`, `XX12PT50…`) is still found. For a country with a known IBAN length, exactly that many
-     * characters (separators aside) must form a valid IBAN; the rest is kept. Other countries: the whole candidate.
+     * Tries every place where an IBAN can start (two letters, two digits), each with its own bounded candidate, so one
+     * glued to other letters (`IBANPT50…`, `XX12PT50…`), far into a long run or right after another IBAN is still
+     * found. For a country with a known IBAN length, exactly that many characters (separators aside) must form a valid
+     * IBAN; the rest is kept. Other countries: the whole candidate, only where a run of candidates begins.
      */
-    private fun redactIban(match: MatchResult): String {
-        val candidate = match.value
-        for (start in candidate.indices) {
-            if (!IBAN_START.matchesAt(candidate, start)) continue
-            val end = ibanEnd(candidate, start) ?: continue
-            return candidate.substring(0, start) + "<iban>" + candidate.substring(end)
+    private fun redactIbans(text: String): String {
+        val out = StringBuilder(text.length)
+        var copied = 0
+        var runEnd = 0
+        for (found in IBAN_START.findAll(text)) {
+            val start = found.range.first
+            if (start < copied) continue
+            val candidate = IBAN_CANDIDATE.matchAt(text, start) ?: continue
+            val startsRun = start >= runEnd
+            if (startsRun) runEnd = candidate.range.last + 1
+            val end = ibanEnd(candidate.value, startsRun) ?: continue
+            out.append(text, copied, start).append("<iban>")
+            copied = start + end
+            runEnd = copied
         }
-        return candidate
+        return out.append(text, copied, text.length).toString()
     }
 
-    /** The end (exclusive) of a valid IBAN that starts at [start], or null. */
-    private fun ibanEnd(candidate: String, start: Int): Int? {
-        val rest = candidate.substring(start)
-        val country = rest.substring(0, 2).uppercase()
-        val length = IBAN_LENGTHS[country] ?: if (start == 0) rest.count { it !in IBAN_SEPARATORS } else return null
+    /** The end (exclusive) of a valid IBAN at the start of [candidate], or null. */
+    private fun ibanEnd(candidate: String, startsRun: Boolean): Int? {
+        val country = candidate.substring(0, 2).uppercase()
+        val length = IBAN_LENGTHS[country]
+            ?: if (startsRun) candidate.count { it !in IBAN_SEPARATORS } else return null
         if (length !in MIN_IBAN..MAX_IBAN) return null
         var taken = 0
-        val last = rest.indexOfFirst { it !in IBAN_SEPARATORS && ++taken == length }
+        val last = candidate.indexOfFirst { it !in IBAN_SEPARATORS && ++taken == length }
         if (last < 0) return null
-        val iban = rest.substring(0, last + 1).filter { it !in IBAN_SEPARATORS }.uppercase()
-        return if (ibanChecks(iban)) start + last + 1 else null
+        val iban = candidate.substring(0, last + 1).filter { it !in IBAN_SEPARATORS }.uppercase()
+        return if (ibanChecks(iban)) last + 1 else null
     }
 
     private fun digitsOf(text: String): String = text.filter { it in '0'..'9' }

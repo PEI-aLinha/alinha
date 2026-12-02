@@ -104,6 +104,24 @@ class RedactorLeakTest {
             .isEqualTo(mapOf("f" to "<phone> <phone>."))
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = [2, 3, 6])
+    fun `every IBAN of a list is redacted, compact or in groups`(count: Int) {
+        listOf(IBAN, SPACED_IBAN).forEach { iban ->
+            val list = List(count) { iban }.joinToString(" ")
+
+            assertThat(redactor.redact(mapOf("f" to "Contas: $list fim"), emptySet()))
+                .isEqualTo(mapOf("f" to "Contas: " + List(count) { "<iban>" }.joinToString(" ") + " fim"))
+        }
+    }
+
+    @Test
+    fun `an IBAN that starts late in a long run of letters and digits is found`() {
+        val text = "AB12" + "x".repeat(55) + IBAN
+
+        assertThat(redactor.redact(mapOf("f" to text), emptySet())).isEqualTo(mapOf("f" to "AB12" + "x".repeat(55) + "<iban>"))
+    }
+
     @Test
     fun `ordinary text, dates and amounts stay`() {
         val context = mapOf(
