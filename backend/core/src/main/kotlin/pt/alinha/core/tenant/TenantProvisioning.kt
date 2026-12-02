@@ -22,7 +22,16 @@ import pt.alinha.pluginapi.TenantId
  *   has, or already created, an organization; 429 `TOO_MANY_REGISTRATIONS` over the per-client limit; 503
  *   `REGISTRATION_BUSY` or `IDENTITY_UNAVAILABLE`. All but the 409 carry `Retry-After`.
  * @throws org.springframework.security.access.AccessDeniedException when the caller is not a `registrant`.
+ *
+ * The per-client limit counts attempts, not refusals of the data: when [block] throws a [RejectedInput] (an invalid
+ * form, a NIF already registered) the attempt is given back (alinha#220).
  */
 interface TenantProvisioning {
     fun <T> provisionForCurrentUser(block: (TenantId) -> T): T
 }
+
+/**
+ * Marks an exception that refuses what the person sent (a 4xx such as an invalid field or a duplicate), as opposed to
+ * a failure of the platform or a bug. Rate limits that protect registration and invitations do not count it.
+ */
+interface RejectedInput
