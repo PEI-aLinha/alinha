@@ -2111,13 +2111,27 @@ components:
   schemas:
     Problem:
       type: object
-      description: RFC 9457 Problem Details with two aLinha extensions.
+      description: |
+        RFC 9457 Problem Details with two aLinha extensions.
+
+        Every problem is `type: about:blank` with `title` set to the HTTP reason phrase: the meaning is in `code`,
+        and `detail` is the sentence to show the user, in Portuguese. Besides each operation's own codes, any
+        request can get these from the platform:
+
+        - `UNAUTHENTICATED` (401): no session, or it has ended.
+        - `FORBIDDEN` (403): the user lacks the permission for this operation.
+        - `TENANT_FORBIDDEN` (403): the token may not act on the requested organization.
+        - `INVALID_TENANT_HEADER` (400): `X-Alinha-Tenant` is malformed, or a consultant did not send it.
+        - `CSRF_INVALID` (403): the BFF's CSRF check failed; reloading the page fixes it.
+        - `TOO_MANY_REQUESTS` (429): the BFF rate limit; `Retry-After` gives the seconds to wait.
+
+        An error without a code of its own gets the name of its HTTP status (`NOT_FOUND`, `CONFLICT`, ...).
       required: [type, title, status]
       properties:
         type:
           type: string
           format: uri
-          description: Problem type URI, or `about:blank`.
+          description: Problem type URI, or `about:blank`. Currently always `about:blank`.
         title:
           type: string
           description: Short, stable summary of the problem.
