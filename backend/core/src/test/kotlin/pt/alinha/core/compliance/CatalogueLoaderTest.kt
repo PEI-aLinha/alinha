@@ -282,6 +282,25 @@ class CatalogueLoaderTest {
     private fun write(framework: String, version: String, content: String) {
         val dir = frameworksDir.resolve(framework).resolve(version).createDirectories()
         dir.resolve(CatalogueLoader.CATALOGUE_FILE).writeText(content)
+        // The repo's released versions: a catalogue without `levels` is only accepted for one of them.
+        val releases = frameworksDir.resolve(CatalogueLoader.RELEASES_FILE)
+        if (!releases.toFile().exists()) releases.writeText("nis2-qnrcs/v1\n")
+    }
+
+    @Test
+    fun `rejects a catalogue that omits its level scale when it is not released`() {
+        write("soc-cmm", "v1", validCatalogue().replace("framework: nis2-qnrcs", "framework: soc-cmm"))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("has no 'levels'")
+    }
+
+    @Test
+    fun `a released v1 catalogue may rely on the QNRCS scale`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+
+        assertThat(CatalogueLoader(frameworksDir).loadAll().single().levels).isEqualTo(QNRCS_LEVELS)
     }
 
     private fun validCatalogue() = """

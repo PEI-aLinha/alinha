@@ -7,6 +7,7 @@ import kotlin.io.path.inputStream
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
+import kotlin.io.path.readLines
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.dataformat.yaml.YAMLMapper
@@ -25,6 +26,20 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         .addModule(kotlinModule())
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
         .build()
+
+    /**
+     * `framework/vN` versions published before ADR 0007, listed in `<frameworksDir>/RELEASES`. Only they may omit the
+     * level scale: [Catalogue.levels] defaults to the QNRCS scale for the released v1 catalogues, which cannot be
+     * edited, and any other catalogue must declare its own (ADR 0007).
+     */
+    private val released: Set<String> by lazy {
+        val file = frameworksDir.resolve(RELEASES_FILE)
+        if (!file.exists()) {
+            emptySet()
+        } else {
+            file.readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+        }
+    }
 
     /** Loads every catalogue found under the frameworks folder. */
     fun loadAll(): List<Catalogue> {
@@ -56,6 +71,13 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
 
     /** Loads and checks one catalogue file. */
     private fun load(file: Path): Catalogue {
+        // Read the raw document too: the data class defaults `levels`, so only the file itself says whether the
+        // catalogue declared its own scale or is falling back to the QNRCS one.
+        val declared: Map<String, Any?> = try {
+            file.inputStream().use { mapper.readValue(it) }
+        } catch (e: JacksonException) {
+            throw InvalidCatalogueException(file, listOf(e.message ?: "cannot be parsed"), e)
+        }
         val catalogue: Catalogue = try {
             file.inputStream().use { mapper.readValue(it) }
         } catch (e: JacksonException) {
@@ -63,14 +85,15 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         } catch (e: IOException) {
             throw InvalidCatalogueException(file, listOf(e.message ?: "cannot be read"), e)
         }
-        val problems = checkConsistency(catalogue, file)
+        val problems = checkConsistency(catalogue, file, declared)
         if (problems.isNotEmpty()) throw InvalidCatalogueException(file, problems)
         return catalogue
     }
 
     /** The schema rules, enforced again at runtime, plus the rules the JSON Schema cannot express. */
-    private fun checkConsistency(catalogue: Catalogue, file: Path): List<String> =
+    private fun checkConsistency(catalogue: Catalogue, file: Path, declared: Map<String, Any?>): List<String> =
         checkHeader(catalogue, file) +
+            checkDeclaredLevels(catalogue, declared) +
             checkLevels(catalogue) +
             catalogue.requirements.flatMap(::checkRequirement) +
             catalogue.controls.flatMap { checkControl(it, catalogue) } +
@@ -99,6 +122,21 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         if (catalogue.controls.isEmpty()) problems += "controls must not be empty"
         return problems
     }
+
+    /**
+     * A catalogue that does not declare `levels` silently gets the QNRCS scale. That is only right for the v1
+     * catalogues published before ADR 0007 (they are immutable and listed in RELEASES); every other one must say
+     * which scale it uses, or a SOC-CMM-shaped typo would be evaluated against basic/substantial/high.
+     */
+    private fun checkDeclaredLevels(catalogue: Catalogue, declared: Map<String, Any?>): List<String> =
+        if (!declared.containsKey("levels") && "${catalogue.framework}/v${catalogue.version}" !in released) {
+            listOf(
+                "has no 'levels': only a released v1 catalogue may omit the level scale (ADR 0007); " +
+                    "declare levels: [{id, label}, ...]",
+            )
+        } else {
+            emptyList()
+        }
 
     private fun checkLevels(catalogue: Catalogue): List<String> {
         val problems = mutableListOf<String>()
@@ -173,6 +211,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
 
     companion object {
         const val CATALOGUE_FILE = "catalogue.yaml"
+        const val RELEASES_FILE = "RELEASES"
 
         // At most 9 digits, so the number always fits in an Int.
         private val VERSION_DIR_PATTERN = Regex("v[1-9]\\d{0,8}")
