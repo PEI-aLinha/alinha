@@ -57,6 +57,7 @@ class PluginYamlConsistencyTest {
                 val manifest = read(file)
                 val bean = requireNotNull(beans[id]) { "$file declares id '$id' but no AlinhaPlugin bean has that id" }
                 assertThat(manifest.comparable()).isEqualTo(bean.comparable())
+                assertThat(beans.keys).describedAs("$file uses a plugin that does not exist").containsAll(manifest.uses)
             }
         }
         val perBean = beans.keys.map { id ->
@@ -136,6 +137,8 @@ class PluginYamlConsistencyTest {
         val kind: String,
         val version: String,
         val path: String? = null,
+        /** Plugins whose `api` this one calls (Gradle `implementation(project(":<id>"))`); documentation only. */
+        val uses: Set<String> = emptySet(),
         val publishes: Set<String> = emptySet(),
         val consumes: Set<String> = emptySet(),
         val permissions: Set<String> = emptySet(),
