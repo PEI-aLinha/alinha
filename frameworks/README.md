@@ -24,7 +24,7 @@ a published version is never edited (older assessments keep pointing at the vers
 offered only those (`alinha.frameworks.released-only`, on by default, off in the demo profile), so a draft version can
 sit here without anyone starting an assessment on it. A line that names no catalogue folder stops the start-up.
 An assessment already made with a version keeps reading it from its folder, even if the version leaves `RELEASES`:
-unlisting stops new starts only, and the folder must stay. Edits to a listed version are refused in CI by
-`scripts/check-immutable-frameworks.sh`.
+unlisting stops new starts only, and the folder must stay. `scripts/check-immutable-frameworks.sh` refuses, in CI,
+any change to a version that `RELEASES` on `main` lists or ever listed.
 
 They live in the main repo (not in submodules) because they have no frontend or backend of their own.
