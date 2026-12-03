@@ -2,7 +2,9 @@ package pt.alinha
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.fail
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider
 import org.springframework.core.annotation.AnnotatedElementUtils
 import org.springframework.core.type.filter.AnnotationTypeFilter
@@ -19,10 +21,12 @@ import pt.alinha.core.registry.PluginRegistry
 import pt.alinha.core.tenant.TenantAgnostic
 import pt.alinha.pluginapi.AlinhaPlugin
 import java.lang.reflect.Method
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 
 private const val START = "<!-- rbac:generated:start -->"
 private const val END = "<!-- rbac:generated:end -->"
@@ -61,15 +65,36 @@ class RbacDocTest {
             .isEqualTo(generated)
     }
 
-    /** Through a temporary file, so an interrupted run cannot leave the tracked document truncated. */
+    /**
+     * Through a temporary file, so an interrupted run cannot leave the tracked document truncated. The temporary file
+     * starts as a copy, which keeps the document's mode (a new temporary file is readable by its owner only).
+     */
     private fun replaceAtomically(file: Path, text: String) {
         val temp = Files.createTempFile(file.parent, file.fileName.toString(), ".tmp")
         try {
+            Files.copy(file, temp, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
             Files.writeString(temp, text)
-            Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE)
+            try {
+                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally {
             Files.deleteIfExists(temp)
         }
+    }
+
+    @Test
+    fun `rewriting the document keeps its mode`(@TempDir dir: Path) {
+        assumeTrue("posix" in dir.fileSystem.supportedFileAttributeViews())
+        val file = Files.writeString(dir.resolve("rbac.md"), "old")
+        val mode = PosixFilePermissions.fromString("rw-r--r--")
+        Files.setPosixFilePermissions(file, mode)
+
+        replaceAtomically(file, "new")
+
+        assertThat(Files.readString(file)).isEqualTo("new")
+        assertThat(Files.getPosixFilePermissions(file)).isEqualTo(mode)
     }
 
     private open class BaseController {
