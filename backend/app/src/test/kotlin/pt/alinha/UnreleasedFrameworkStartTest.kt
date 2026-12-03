@@ -1,0 +1,103 @@
+package pt.alinha
+
+import java.nio.file.Files
+import java.util.UUID
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.mockito.ArgumentMatchers.anyString
+import org.mockito.BDDMockito.given
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.jwt.JwtDecoder
+import org.springframework.test.annotation.DirtiesContext
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.post
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import org.testcontainers.postgresql.PostgreSQLContainer
+
+/**
+ * The whole application, without the demo profile, over a frameworks folder where `soc-cmm/v1` is not released yet:
+ * starting it is refused with its own answer (#233).
+ */
+@Testcontainers
+@AutoConfigureMockMvc
+@DirtiesContext
+@SpringBootTest(classes = [AlinhaApplication::class])
+class UnreleasedFrameworkStartTest {
+    companion object {
+        @Container
+        @JvmStatic
+        val postgres = PostgreSQLContainer("postgres:17")
+
+        private val frameworksDir = Files.createTempDirectory("frameworks").also(::writeFrameworksWithADraft)
+
+        @DynamicPropertySource
+        @JvmStatic
+        fun properties(registry: DynamicPropertyRegistry) {
+            registry.add("spring.datasource.url", postgres::getJdbcUrl)
+            registry.add("spring.datasource.username", postgres::getUsername)
+            registry.add("spring.datasource.password", postgres::getPassword)
+            registry.add("spring.flyway.user", postgres::getUsername)
+            registry.add("spring.flyway.password", postgres::getPassword)
+            registry.add("alinha.jobs.relay.enabled") { "false" }
+            registry.add("alinha.jobs.results.enabled") { "false" }
+            registry.add("alinha.frameworks.dir") { frameworksDir.toString() }
+            registry.add("alinha.frameworks.released-only") { "true" }
+        }
+    }
+
+    @Autowired private lateinit var mvc: MockMvc
+    @Autowired private lateinit var jdbc: JdbcTemplate
+
+    @MockitoBean private lateinit var jwtDecoder: JwtDecoder
+
+    private val tenant = UUID.randomUUID()
+
+    @Test
+    fun `starting an unreleased framework is refused and nothing is created`() {
+        start("soc-cmm").andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("FRAMEWORK_NOT_RELEASED") }
+            jsonPath("$.detail") { value("Este regulamento ainda não está disponível.") }
+        }
+
+        val created = jdbc.queryForObject(
+            "select count(*) from assessment.assessment where tenant_id = ?", Long::class.java, tenant,
+        )
+        assertThat(created).isZero()
+    }
+
+    @Test
+    fun `a framework with no catalogue keeps its own answer`() {
+        start("iso-27001").andExpect {
+            status { isUnprocessableContent() }
+            jsonPath("$.code") { value("CATALOGUE_NOT_FOUND") }
+        }
+    }
+
+    private fun start(framework: String): ResultActionsDsl {
+        val jwt = Jwt.withTokenValue("token").header("alg", "none").subject(UUID.randomUUID().toString())
+            .claim("email_verified", true)
+            .claim("realm_access", mapOf("roles" to listOf("responsible")))
+            .claim("tenant_id", tenant.toString())
+            .build()
+        given(jwtDecoder.decode(anyString())).willReturn(jwt)
+        return mvc.post("/api/assessment/assessments") {
+            header("Authorization", "Bearer token")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"framework": "$framework", "scope": {
+                "size": {"employees": 120, "annualTurnoverEur": 18500000},
+                "nis2": {"entityTypes": ["MACHINERY_MANUFACTURING"]},
+                "gdpr": {"processesPersonalData": true}, "aiAct": {}}}"""
+        }
+    }
+}

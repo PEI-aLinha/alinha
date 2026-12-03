@@ -31,6 +31,8 @@ dependencies {
 
     testImplementation(libs.spring.boot.starter.test)
     testImplementation(libs.spring.modulith.starter.test)
+    testImplementation(libs.spring.boot.starter.webmvc.test) // UnreleasedFrameworkStartTest
+    testImplementation(libs.spring.boot.starter.security.oauth2.resource.server) // its fake JwtDecoder
     testImplementation(libs.archunit.junit5) // TenantFilterBypassTest
     testImplementation(libs.spring.boot.starter.data.jpa) // TenantFilterBypassTest fixtures
     testImplementation(libs.testcontainers.junit.jupiter) // ApplicationContextTest
