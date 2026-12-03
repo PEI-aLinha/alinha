@@ -585,7 +585,8 @@ export interface paths {
          *     checked later. The classification is indicative and self-declared: the consultant confirms it.
          *
          *     At most one open (not `validated`) assessment per framework: a second one is a `409`
-         *     (`code` = `ASSESSMENT_ALREADY_OPEN`, with `assessmentId` of the open one). Permission
+         *     (`code` = `ASSESSMENT_ALREADY_OPEN`, with `assessmentId` of the open one). A framework whose
+         *     catalogue is not released yet is a `404` (`code` = `FRAMEWORK_NOT_RELEASED`). Permission
          *     `assessment:start` (Designated Officer).
          */
         post: operations["startAssessment"];
@@ -768,7 +769,8 @@ export interface paths {
          *     (`code` = `CATALOGUE_VERSION_MISSING`) rather than statuses shown against another version's controls.
          *
          *     A framework with no catalogue, malformed ids included (the server does not check `framework` against its
-         *     pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`). Permission `traceability:read`
+         *     pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`); one with only unreleased versions and no
+         *     evaluation yet is a `404` with `code` = `FRAMEWORK_NOT_RELEASED`. Permission `traceability:read`
          *     (consultant): the view shows results before the consultant validates them, so the client's people never
          *     get it.
          */
@@ -3595,6 +3597,15 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description `code` = `FRAMEWORK_NOT_RELEASED`: the framework has a catalogue, but no released version yet. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /**
              * @description An assessment of this framework is already open (`code` = `ASSESSMENT_ALREADY_OPEN`).
              *     `assessmentId` is the open one: continue it.

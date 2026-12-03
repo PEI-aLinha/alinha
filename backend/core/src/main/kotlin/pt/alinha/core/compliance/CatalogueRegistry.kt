@@ -8,8 +8,11 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.event.EventListener
+import org.springframework.http.HttpStatus
+import org.springframework.http.ProblemDetail
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionOperations
+import org.springframework.web.ErrorResponseException
 
 /**
  * Announces that a catalogue version is available. Not tenant-specific: a catalogue applies to every
@@ -20,6 +23,17 @@ data class CatalogueVersionPublished(
     val version: Int,
     val title: String,
     val occurredAt: Instant,
+)
+
+/**
+ * New work asked for a framework whose catalogue is in the folder but has no released version yet (#233). Answered as
+ * a `404` of its own, so the user can tell "not out yet" from a framework that does not exist.
+ */
+class FrameworkNotReleasedException(val framework: String) : ErrorResponseException(
+    HttpStatus.NOT_FOUND,
+    ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Este regulamento ainda não está disponível.")
+        .apply { setProperty("code", "FRAMEWORK_NOT_RELEASED") },
+    null,
 )
 
 /**
@@ -79,9 +93,18 @@ class CatalogueRegistry(
      */
     fun get(framework: String, version: Int): Catalogue? = catalogues.byKey[CatalogueKey(framework, version)]
 
-    /** The newest offered version of a framework — what a new assessment starts with. */
-    fun latest(framework: String): Catalogue? =
-        catalogues.offered.filter { it.framework == framework }.maxByOrNull { it.version }
+    /**
+     * The newest offered version of a framework: what a new assessment starts with. Null for a framework with no
+     * catalogue; [FrameworkNotReleasedException] for one that only has unreleased versions.
+     */
+    fun latest(framework: String): Catalogue? {
+        val loaded = catalogues
+        val offered = loaded.offered.filter { it.framework == framework }.maxByOrNull { it.version }
+        if (offered == null && loaded.byKey.keys.any { it.framework == framework }) {
+            throw FrameworkNotReleasedException(framework)
+        }
+        return offered
+    }
 
     /** Every offered version. */
     fun all(): List<Catalogue> = catalogues.offered.sortedWith(compareBy({ it.framework }, { it.version }))

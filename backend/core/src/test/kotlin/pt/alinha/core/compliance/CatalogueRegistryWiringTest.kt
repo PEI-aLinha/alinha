@@ -57,8 +57,8 @@ class CatalogueRegistryWiringTest {
                 .properties("alinha.frameworks.dir=$dir", "alinha.frameworks.released-only=$releasedOnly")
                 .run()
                 .use { context ->
-                    val offered = context.getBean(CatalogueRegistry::class.java).latest("nis2-qnrcs")
-                    assertThat(offered == null).isEqualTo(releasedOnly)
+                    val offered = context.getBean(CatalogueRegistry::class.java).all()
+                    assertThat(offered.isEmpty()).isEqualTo(releasedOnly)
                 }
         }
     }

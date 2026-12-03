@@ -91,7 +91,8 @@ class CatalogueRegistryTest {
         val registry = registry(releasedOnly = true).also { it.onStartup(); it.onReady() }
 
         assertThat(registry.latest("nis2-qnrcs")?.version).isEqualTo(1)
-        assertThat(registry.latest("soc-cmm")).isNull()
+        assertUnreleased(registry, "soc-cmm")
+        assertThat(registry.latest("iso-27001")).isNull()
         assertThat(registry.all().map { it.framework to it.version }).containsExactly("nis2-qnrcs" to 1)
         assertThat(registry.frameworksWithControl("CTRL-MFA")).containsExactly("nis2-qnrcs")
         assertThat(published).hasSize(1)
@@ -116,7 +117,7 @@ class CatalogueRegistryTest {
 
         val registry = registry().also { it.onStartup() }
 
-        assertThat(registry.latest("soc-cmm")).isNull()
+        assertUnreleased(registry, "soc-cmm")
     }
 
     @Test
@@ -137,6 +138,14 @@ class CatalogueRegistryTest {
         assertThatThrownBy { registry(releasedOnly = true).onStartup() }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("RELEASES")
+    }
+
+    private fun assertUnreleased(registry: CatalogueRegistry, framework: String) {
+        assertThatThrownBy { registry.latest(framework) }
+            .isInstanceOfSatisfying(FrameworkNotReleasedException::class.java) {
+                assertThat(it.statusCode.value()).isEqualTo(404)
+                assertThat(it.body.properties).containsEntry("code", "FRAMEWORK_NOT_RELEASED")
+            }
     }
 
     private fun registry(releasedOnly: Boolean? = null) =
