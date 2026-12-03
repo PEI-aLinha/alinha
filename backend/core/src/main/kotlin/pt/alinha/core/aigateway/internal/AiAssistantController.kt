@@ -98,7 +98,8 @@ class AiAssistantController(
             // The "not covered" answer is the platform's own sentence, not whatever the AI Service wrote: the service
             // is a separate process and its text is never trusted without sources.
             text = if (draft.notAnswered) NOT_ANSWERED_TEXT else draft.text,
-            sources = draft.sources,
+            // "Not covered" carries no sources, whatever the service sent: the flag and the text are the platform's.
+            sources = if (draft.notAnswered) emptyList() else draft.sources,
             notAnswered = draft.notAnswered,
             generatedAt = draft.generatedAt,
             consultantEmail = consultantEmail(),

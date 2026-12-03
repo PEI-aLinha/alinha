@@ -134,6 +134,18 @@ class AiAssistantControllerTest {
     }
 
     @Test
+    fun `a not answered answer never carries the service's sources`() {
+        // Defense in depth: even if the gateway hands back sources with notAnswered, the client sees none.
+        gateway.answer = { notAnswered().copy(sources = listOf(SOURCE)) }
+
+        ask("Qual é o prazo de notificação de incidentes?").andExpect {
+            status { isOk() }
+            jsonPath("$.notAnswered") { value(true) }
+            jsonPath("$.sources") { isEmpty() }
+        }
+    }
+
+    @Test
     fun `the organization's own consultant is offered, not the platform address`() {
         // Multi-tenant: "your consultant" is a different person per organization; #275 reads them per tenant.
         contacts.emails = mapOf("sub-1" to "ana@consultoria.pt", "sub-2" to "rui@consultoria.pt")
