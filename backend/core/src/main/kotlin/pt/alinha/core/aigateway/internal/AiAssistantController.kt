@@ -15,6 +15,7 @@ import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import pt.alinha.core.aigateway.UnknownControlException
 import pt.alinha.core.audit.AuditTrail
+import pt.alinha.core.tenant.ConsultantContacts
 import java.time.Instant
 import java.util.UUID
 
@@ -34,7 +35,7 @@ data class AssistantAnswer(
     val notAnswered: Boolean,
     val aiGenerated: Boolean = true,
     val generatedAt: Instant,
-    /** Who to ask when the legislation does not cover the question; the panel offers it as a mailto. */
+    /** The organization's own consultant, and the platform address when it has none. */
     val consultantEmail: String?,
 )
 
@@ -44,16 +45,18 @@ data class AssistantAnswer(
  * the platform's own text, no sources, and how to ask the consultant.
  *
  * Nothing is stored: one audit event records the provenance (RNF14) — model, prompt version, sources — never the
- * question, which may hold personal data the user typed.
+ * question, which may hold personal data the user typed. An answer the checks reject is treated as "not covered" by
+ * the legislation: the platform's own text and the organization's consultant, not an outage.
  */
 @RestController
 class AiAssistantController(
     private val gateway: AiGateway,
     private val audit: AuditTrail,
     private val transactions: TransactionOperations,
+    private val contacts: ConsultantContacts,
     @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
 ) {
-    private val consultantEmail = consultantEmail.ifBlank { null }
+    private val platformConsultant = consultantEmail.ifBlank { null }
 
     @RequiresPermission("assistant", "ask")
     @PostMapping("/api/ai/assistant/ask")
@@ -62,9 +65,15 @@ class AiAssistantController(
         // Nothing to ask in "?!" or "😀", and a question with no letters has no legal concept to look up.
         if (question.length !in 1..MAX_QUESTION_CHARS || !LETTER.containsMatchIn(question)) throw InvalidQuestionException()
 
-        val draft = gateway.ask(
-            AiQuestionRequest(question, request.framework, request.controlId, request.catalogueVersion),
-        )
+        val draft = try {
+            gateway.ask(
+                AiQuestionRequest(question, request.framework, request.controlId, request.catalogueVersion),
+            )
+        } catch (_: AiDraftRejectedException) {
+            // An answer refused for being uncited or unsourced is FR21's "not in the reference legislation", not an
+            // outage: it gets the platform's own answer and the consultant, never a "try again" that cannot work.
+            return notAnswered()
+        }
         // AuditTrail.record throws outside a transaction (RNF04), and an answer has no write of its own to join.
         transactions.executeWithoutResult {
             audit.record(
@@ -88,8 +97,27 @@ class AiAssistantController(
             sources = draft.sources,
             notAnswered = draft.notAnswered,
             generatedAt = draft.generatedAt,
-            consultantEmail = consultantEmail,
+            consultantEmail = consultantEmail(),
         )
+    }
+
+    private fun notAnswered() = AssistantAnswer(
+        text = NOT_ANSWERED_TEXT,
+        sources = emptyList(),
+        notAnswered = true,
+        generatedAt = Instant.now(),
+        consultantEmail = consultantEmail(),
+    )
+
+    /**
+     * The current tenant's consultant: the first address when the organization has several. Falls back to the
+     * platform-wide address for an organization that has none yet, and when the identity provider cannot be read:
+     * the address is a hint, and an answer must not fail because of it.
+     */
+    private fun consultantEmail(): String? = try {
+        contacts.consultantEmails().values.sorted().firstOrNull() ?: platformConsultant
+    } catch (_: RuntimeException) {
+        platformConsultant
     }
 
     @ExceptionHandler(InvalidQuestionException::class)
@@ -103,7 +131,7 @@ class AiAssistantController(
         "Esta pergunta é sobre uma página que já não existe. Recarregue a página e tente de novo.",
     )
 
-    @ExceptionHandler(AiServiceUnavailableException::class, AiDraftRejectedException::class)
+    @ExceptionHandler(AiServiceUnavailableException::class)
     fun unavailable(): ProblemDetail = problem(
         HttpStatus.SERVICE_UNAVAILABLE,
         "ASSISTANT_UNAVAILABLE",

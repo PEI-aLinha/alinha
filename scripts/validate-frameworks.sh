@@ -12,7 +12,7 @@ if [[ ${#catalogues[@]} -eq 0 ]]; then
   exit 0
 fi
 
-# A catalogue with a top-level `levels:` is in the v2 format (ADR 0007); the others are v1.
+# A catalogue with a top-level `levels:` is in the v2 format (ADR 0008); the others are v1.
 v1=() v2=()
 for c in "${catalogues[@]}"; do
   if grep -q '^levels:' "$c"; then v2+=("$c"); else v1+=("$c"); fi

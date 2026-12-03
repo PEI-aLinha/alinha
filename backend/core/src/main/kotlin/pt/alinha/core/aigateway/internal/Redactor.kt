@@ -26,8 +26,8 @@ class Redactor {
             val name = key.toString()
             redactText(name, names) to when {
                 child == null -> null
-                NAME_KEY.matches(name) && child is String -> NAME
-                SECRET_KEY.matches(name) && child is String -> SECRET
+                NAME_KEY.containsMatchIn(name) && child is String -> NAME
+                SECRET_KEY.containsMatchIn(name) && child is String -> SECRET
                 else -> redactValue(child, names)
             }
         }
@@ -95,8 +95,9 @@ class Redactor {
         val IBAN_CANDIDATE =Regex("\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]){11,30}")
         // Bounded (RFC 5321 limits): an unbounded run before "@" makes a long text without "@" take quadratic time.
         val EMAIL = Regex("[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\\.[A-Za-z]{2,63}")
-        // 9 digits, optionally in groups of 3; the first digit is one a NIF can start with.
-        val NIF = Regex("(?<![\\d+])([1235689]\\d{2}) ?(\\d{3}) ?(\\d{3})(?!\\d)")
+        // 9 digits, optionally in groups of 3; the first digit is one a NIF can start with (4: non-residents,
+        // 7: inheritances and other entities). The check digit decides whether it is a NIF at all.
+        val NIF = Regex("(?<![\\d+])([1-9]\\d{2}) ?(\\d{3}) ?(\\d{3})(?!\\d)")
         val PHONE = Regex("(?:(?:\\+|\\b00)351 ?)?(?<!\\d)[29]\\d{2} ?\\d{3} ?\\d{3}(?!\\d)")
     }
 }

@@ -14,7 +14,7 @@ export type AssistantAnswer = {
   notAnswered: boolean
   aiGenerated: true
   generatedAt: string
-  /** Who to ask when the person wants more; null when the platform has no address configured. */
+  /** Who to ask when the person wants more; null when neither the organization nor the platform has an address. */
   consultantEmail?: string | null
 }
 

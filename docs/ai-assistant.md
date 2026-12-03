@@ -65,15 +65,20 @@ panel only for someone who has the permission, and the endpoint answers `403` to
 
 ## When the AI is down
 
-The AI Service unreachable, or an answer that fails the checks, is a `503` (`ASSISTANT_UNAVAILABLE`) with the
-Portuguese message "O assistente não está disponível de momento. Tente mais tarde ou pergunte ao seu consultor." The
-page keeps working: the panel shows that message (the host page maps the problem detail with `errorMessage`), the
-question stays in the box and can be sent again. There is no answer, so there is no "ask the consultant" action on
-this response — that action belongs to a not-answered answer, or to the person's own message to their consultant.
+The AI Service unreachable is a `503` (`ASSISTANT_UNAVAILABLE`) with the Portuguese message "O assistente não está
+disponível de momento. Tente mais tarde ou pergunte ao seu consultor." The page keeps working: the panel shows that
+message (the host page maps the problem detail with `errorMessage`), the question stays in the box and can be sent
+again. There is no answer, so there is no "ask the consultant" action on this response — that action belongs to a
+not-answered answer, or to the person's own message to their consultant.
+
+An answer the checks reject (uncited, or citing an unknown source) is not an outage: it is treated as "not covered by
+the reference legislation" and answered with the platform's own text, `notAnswered: true` and the consultant action.
 
 ## Configuration
 
-`alinha.assistant.consultant-email` (from `secret/alinha/app`, optional) is the address behind "Perguntar ao
-consultor": the panel opens a `mailto:` with the question that was answered in the body. Without it, the action copies
-that question and tells the person to send it to their consultant. It is runtime configuration, not a build-time
-`VITE_*` value.
+`alinha.assistant.consultant-email` (from `secret/alinha/app`, optional) is the fallback address behind "Perguntar ao
+consultor". The tenant's own consultant comes first, read through `ConsultantContacts` (#275): "o seu consultor" is a
+different person for each organization. The property covers an organization that has none assigned yet, and an
+identity provider that cannot be read. The panel opens a `mailto:` with the question that was answered in the body;
+without an address the action copies that question and tells the person to send it to their consultant. It is runtime
+configuration, not a build-time `VITE_*` value.

@@ -2002,13 +2002,13 @@ export interface components {
         AssessmentStatus: "draft" | "submitted" | "evaluated" | "validated";
         /**
          * @deprecated
-         * @description **Deprecated** (ADR 0007): the id of a level of the catalogue's own scale, e.g. `basic`, `substantial`,
+         * @description **Deprecated** (ADR 0008): the id of a level of the catalogue's own scale, e.g. `basic`, `substantial`,
          *     `high` for `nis2-qnrcs` (unchanged) or `1` to `5` for `soc-cmm`. Use the `Level` fields
          *     (`maxScaleLevel`, `scaleLevel`), which carry the label too. Kept until every client has moved.
          */
         ComplianceLevel: string;
         /**
-         * @description One level of a catalogue's level scale (ADR 0007), e.g. `{id: substantial, label: Substancial}` (QNRCS
+         * @description One level of a catalogue's level scale (ADR 0008), e.g. `{id: substantial, label: Substancial}` (QNRCS
          *     compliance level) or `{id: "3", label: Definido}` (SOC-CMM maturity level). Levels of different
          *     frameworks are never compared.
          */
@@ -2373,8 +2373,9 @@ export interface components {
             generatedAt: string;
             /**
              * Format: email
-             * @description Who to ask when the person wants to go further (`alinha.assistant.consultant-email`). Null when the
-             *     platform has no address configured.
+             * @description Who to ask when the person wants to go further: the organization's own consultant, read per tenant
+             *     (`ConsultantContacts`, #275). `alinha.assistant.consultant-email` is the fallback for an organization
+             *     without one, and null when neither exists.
              */
             consultantEmail: string | null;
         };
