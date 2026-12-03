@@ -2308,11 +2308,15 @@ export interface components {
             /**
              * @description Roadmap actions (`RoadmapAction.id`) that mitigate the risk (US36). The set replaces the stored one;
              *     missing is the same as empty. Required, with at least one action, when `treatment` is `mitigate`
-             *     (`422` field `actionIds`); with any other treatment it must be empty. An id already linked to this risk
-             *     is kept as it is, even when it belongs to an older roadmap, so sending back the `actionIds` read from
-             *     `Risk` always works. Only a newly linked id must be an action of the organization's current roadmap;
-             *     otherwise `422` field `actionIds`, and nothing is saved. Leaving an id out removes its link. A linked
-             *     action moves up the roadmap when the risk is high.
+             *     (`422` field `actionIds`); with any other treatment it must be empty. Exception: a risk stored as
+             *     `mitigate` with no actions (saved before links existed) still saves without them, so its other fields
+             *     can change, until an action is linked or the treatment changes. An organization with no roadmap yet (no
+             *     submitted assessment) cannot choose `mitigate`, since there is nothing to link and `proposedActions`
+             *     needs a roadmap: intended, as a mitigation must name the action that reduces the risk. An id already
+             *     linked to this risk is kept as it is, even when it belongs to an older roadmap, so sending back the
+             *     `actionIds` read from `Risk` always works. Only a newly linked id must be an action of the organization's
+             *     current roadmap; otherwise `422` field `actionIds`, and nothing is saved. Leaving an id out removes its
+             *     link. A linked action moves up the roadmap when the risk is high.
              */
             actionIds?: string[];
             /**
