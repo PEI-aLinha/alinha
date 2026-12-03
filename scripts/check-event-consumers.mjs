@@ -4,8 +4,9 @@
 // @TransactionalEventListener, @EventListener or @ApplicationModuleListener whose parameter is the event), and every
 // event a plugin consumes names that plugin in the catalogue. Consumers still to be built go in "Planned consumers",
 // which is not checked. Run from the repo root, with the submodules initialised: node scripts/check-event-consumers.mjs
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 /** Strings and comments, matched together so that "//" inside a string does not start a comment. */
 const STRING_OR_COMMENT = /"""[^]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[^]*?\*\/|\/\/.*/g
@@ -157,7 +158,8 @@ export function checkEventConsumers(root) {
   return errors
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compared as real file URLs: a path with a space, a relative path or a symlink must not skip the check silently.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const errors = checkEventConsumers(resolve(import.meta.dirname, '..'))
   if (errors.length) {
     console.error('docs/events.md does not match the plugins (alinha#217):')
