@@ -166,7 +166,7 @@ export function useHost(): PluginHost {
 }
 
 export { useApiQuery, useApiMutation, type ApiMethod, type UseApiMutationOptions } from './query'
-export { errorMessage, fieldErrors, isPermissionRefusal, ERROR_MESSAGES, NetworkError } from './errors'
+export { errorMessage, fieldErrors, isPermissionRefusal, isStalePage, ERROR_MESSAGES, NetworkError } from './errors'
 export { rememberReturnPath, takeReturnPath, peekReturnPath, forgetReturnPath, RESUME_PATH, RESUME_MAX_AGE_MS } from './resume'
 export {
   formatDate,

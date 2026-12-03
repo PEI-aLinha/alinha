@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ERROR_MESSAGES, errorMessage, isPermissionRefusal, fieldErrors, NetworkError } from './errors'
+import { ERROR_MESSAGES, errorMessage, isPermissionRefusal, isStalePage, fieldErrors, NetworkError } from './errors'
 import { ApiError, type Problem } from './index'
 
 /** An ApiError carrying a Problem Details body, already checked by the shell (`readProblem`). */
@@ -67,6 +67,14 @@ describe('errorMessage', () => {
     const problem = { code: 'IDENTITY_UNAVAILABLE', detail: 'O serviço de contas não respondeu.' }
     const error = new ApiError(503, '/x', undefined, problem, { retryAfter: 60 })
     expect(errorMessage(error)).toBe('O serviço de contas não respondeu.')
+  })
+
+  it('a refused CSRF token without a detail asks to reload the page', () => {
+    const error = withProblem(403, { code: 'CSRF_INVALID' })
+    expect(isStalePage(error)).toBe(true)
+    expect(errorMessage(error)).toBe(ERROR_MESSAGES.stalePage)
+    expect(isStalePage(new ApiError(403, '/x'))).toBe(false)
+    expect(isStalePage(withProblem(409, { code: 'CSRF_INVALID' }))).toBe(false)
   })
 
   it('a 403 with a body that is not Problem Details is not explained as a missing permission', () => {

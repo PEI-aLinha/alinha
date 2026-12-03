@@ -9,13 +9,15 @@ import { ApiError, type Problem } from './index'
  * A 429 or 503 with `Retry-After` says how long to wait, unless the backend sent a more specific problem of its own.
  * Otherwise, when the backend sends an aLinha Problem Details body (ADR 0003: it has a `code`, and `detail` is
  * written for the user in Portuguese), its `detail` is used. Without one the message depends on the HTTP status.
- * A 403 that is not a permission refusal (see [isPermissionRefusal]) gets the generic message.
+ * A 403 that is not a permission refusal (see [isPermissionRefusal]) asks to reload a stale page ([isStalePage]) or
+ * gets the generic message.
  */
 export function errorMessage(error: unknown): string {
   const wait = plainWaitMessage(error)
   if (wait) return wait
   const problem = problemOf(error)
   if (problem?.code && problem.detail?.trim()) return problem.detail
+  if (isStalePage(error)) return ERROR_MESSAGES.stalePage
   if (error instanceof ApiError && error.status === 403 && !isPermissionRefusal(error)) return ERROR_MESSAGES.unexpected
   if (error instanceof ApiError) return messageForStatus(error.status)
   if (error instanceof NetworkError) return ERROR_MESSAGES.network
@@ -32,7 +34,12 @@ const CSRF_INVALID = 'CSRF_INVALID'
  */
 export function isPermissionRefusal(error: unknown): boolean {
   if (!(error instanceof ApiError) || error.status !== 403) return false
-  return !error.hasForeignBody && error.problem?.code !== CSRF_INVALID
+  return !error.hasForeignBody && !isStalePage(error)
+}
+
+/** Whether the page is out of date (a refused CSRF token): asking again fails the same way, reloading the page fixes it. */
+export function isStalePage(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && error.problem?.code === CSRF_INVALID
 }
 
 /**
@@ -85,6 +92,7 @@ export const ERROR_MESSAGES = {
   tooLarge: 'O ficheiro é demasiado grande.',
   tooManyRequests: `${PLAIN_WAITS[429].what} Aguarde um pouco e tente de novo.`,
   unavailable: `${PLAIN_WAITS[503].what} Tente de novo dentro de alguns minutos.`,
+  stalePage: 'A página está desatualizada. Recarregue a página e tente de novo.',
   network: 'Não foi possível ligar ao serviço. Verifique a sua ligação à internet.',
   unexpected: 'Ocorreu um erro inesperado. Tente de novo.',
 } as const
