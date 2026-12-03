@@ -75,6 +75,9 @@ class Config:
         if config.collector_timeout_s * 1000 >= config.claim_idle_ms:
             # A run longer than the claim idle time gets claimed and run again by another worker.
             raise ValueError("WORKER_COLLECTOR_TIMEOUT_S must be below WORKER_CLAIM_IDLE_MS")
+        if config.block_ms <= 0:
+            # 0 makes XREADGROUP block forever, longer than any socket timeout.
+            raise ValueError("WORKER_BLOCK_MS must be positive")
         return config
 
     @property

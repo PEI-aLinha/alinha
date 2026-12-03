@@ -33,7 +33,8 @@ The application refuses to start if a controller endpoint has no `@RequiresPermi
 
 An endpoint open to every signed-in role (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`.
 
-The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`).
+The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`), and every
+role of an organization (consultant, Designated Officer, analyst) `user:read` (people's names, `POST /api/users/names`).
 
 ## Tenant scope
 
@@ -49,7 +50,7 @@ Declare permissions, their roles and the plugin's menu entries in its `PluginMan
 - a permission is not in `resource:action` form;
 - a role is unknown, or a mapped permission is not in `permissions`;
 - two plugins declare the same permission (each permission has exactly one owner, so a plugin cannot grant another plugin's permission);
-- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`: every permission the core grants is reserved);
+- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`, `user:read`: every permission the core grants is reserved);
 - a declared permission is granted to no role (add it to `rolePermissions`): its endpoints would answer 403 to everyone;
 - a menu path is not relative kebab-case (`risks/assets`, never `/assets` or `..`);
 - a menu entry (`nav`) needs a permission no plugin declares and the core does not own. An entry may use another plugin's permission (e.g. a dashboard entry behind `assessment:read`), but prefer the plugin's own;
@@ -76,7 +77,10 @@ PluginManifest(
 
 `GET /api/plugins` returns every manifest with `nav` limited to the entries the caller may see: in an area its roles open (`consultant` → consultant, `responsible`/`analyst` → client, `registrant` → onboarding, as the shell routes them; the onboarding has no menu) and behind a permission it holds. Role mappings stay on the server.
 
-Analysts follow least privilege: never grant them global results or roadmap permissions.
+Analysts follow least privilege: never grant them global results or roadmap permissions. An analyst sees only the
+tasks assigned to them (PRODUCT.md, #223): no organization profile or scope (only its name, `organization-summary:read`,
+for the session), no external surface, and in an assessment only the questions delegated to them as tasks
+(`assessment:answer-assigned`, checked against an open `assessment-question` task assigned to the caller's `sub`).
 
 ## Permission catalogue
 
@@ -90,13 +94,27 @@ when a grant changes there.
 | `session:read` | core | yes | yes | yes | yes |
 | `audit:read` | core | yes | yes | no | no |
 | `assistant:ask` | core | yes | yes | yes | no |
+| `user:read` | core | yes | yes | yes | no |
 | `organization:register` | organization | no | no | no | yes |
-| `organization:read` | organization | yes | yes | yes | no |
+| `organization:read` | organization | yes | yes | no | no |
+| `organization-summary:read` | organization | yes | yes | yes | no |
 | `organization:edit` | organization | yes | yes | no | no |
 | `task:read` | organization | no | yes | yes | no |
 | `member:read` | organization | no | yes | no | no |
 | `member:manage` | organization | no | yes | no | no |
 | `invitation:accept` | organization | no | no | no | yes |
+| `assessment:read` | assessment | yes | yes | no | no |
+| `assessment:start` | assessment | no | yes | no | no |
+| `assessment:answer` | assessment | no | yes | no | no |
+| `assessment:answer-assigned` | assessment | no | no | yes | no |
+| `assessment:submit` | assessment | no | yes | no | no |
+| `assessment:review` | assessment | yes | no | no | no |
+| `external-surface:read` | external-surface | yes | yes | no | no |
+| `external-surface:manage` | external-surface | yes | yes | no | no |
+| `external-surface:activate` | external-surface | no | yes | no | no |
+
+`user:read` names only people related to the current organization (its members, its consultants and whoever is
+recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
@@ -112,12 +130,14 @@ Add a row with each new endpoint.
 | `GET /api/<plugin-id>/ping` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `POST /api/ai/assistant/ask` | `assistant:ask` | yes | yes | yes | no |
+| `POST /api/users/names` | `user:read` | yes | yes | yes | no |
 | `GET /api/me` | authenticated (BFF) | yes | yes | yes | yes |
 | `GET /internal/me` | `session:read` (BFF only) | yes | yes | yes | yes |
 | `POST /auth/refresh` | authenticated (BFF) | yes | yes | yes | yes |
 | `POST /auth/logout` | authenticated (BFF) | yes | yes | yes | yes |
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
-| `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/profile` | `organization:read` | yes | yes | no | no |
+| `GET /api/organization/summary` | `organization-summary:read` | yes | yes | yes | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `GET /api/organization/tasks/mine` | `task:read` (own tasks only) | no | yes | yes | no |
 | `GET /api/risk-assets/services` | `critical-service:read` | yes | yes | yes | no |
@@ -136,11 +156,19 @@ Add a row with each new endpoint.
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
-| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | yes | no |
+| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
 | `PUT /api/external-surface/hosts` | `external-surface:manage` | yes | yes | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
+| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | no | no |
+| `POST /api/assessment/assessments` | `assessment:start` | no | yes | no | no |
+| `GET /api/assessment/assessments` | `assessment:read` | yes | yes | no | no |
+| `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | no | no |
+| `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | no | no |
+| `GET /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}` | `assessment:answer-assigned` (delegated questions only) | no | no | yes | no |
+| `PUT /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer` | `assessment:answer-assigned` (delegated questions only) | no | no | yes | no |
+| `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
+| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |

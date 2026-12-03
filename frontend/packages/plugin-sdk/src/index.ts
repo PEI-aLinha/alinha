@@ -153,6 +153,17 @@ export function useHost(): PluginHost {
 }
 
 export { useApiQuery, useApiMutation, type ApiMethod, type UseApiMutationOptions } from './query'
+export {
+  useUserNames,
+  SYSTEM_SUBJECT,
+  SYSTEM_NAME,
+  REMOVED_USER_NAME,
+  UNKNOWN_USER_NAME,
+  MAX_SUBJECTS_PER_CALL,
+  type UseUserNames,
+  type UserName,
+  type UserNameKind,
+} from './userNames'
 export { errorMessage, fieldErrors, ERROR_MESSAGES, NetworkError } from './errors'
 export { rememberReturnPath, takeReturnPath, peekReturnPath, forgetReturnPath, RESUME_PATH, RESUME_MAX_AGE_MS } from './resume'
 export {

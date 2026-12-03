@@ -20,8 +20,15 @@ import pt.alinha.bff.auth.isRejectedRefreshToken
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 private const val ORGANIZATION_CONCURRENCY = 4
+
+/**
+ * Shown while an organization has no profile (or it cannot be read). Never the tenant id: the shell puts the name
+ * in the header, the switcher and the portfolio list (#205).
+ */
+const val UNNAMED_ORGANIZATION = "Organização sem nome"
 private val NO_ROLES = InternalMe(emptyList(), emptyList(), emptyList())
 
 @Service
@@ -33,6 +40,9 @@ class MeService(
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    /** Tenants whose profile lookup is failing: warn once per failure, not on every /api/me. */
+    private val failingProfiles = ConcurrentHashMap.newKeySet<String>()
 
     fun me(exchange: ServerWebExchange, authentication: Authentication, user: OidcUser): Mono<MeResponse> =
         clients.authorize(
@@ -111,18 +121,22 @@ class MeService(
             .flatMapSequential({ tenantId ->
                 app.organization(token, tenantId)
                     .map { MeOrganization(tenantId, tenantId, it.name) }
+                    .doOnNext { failingProfiles.remove(tenantId) }
                     // The profile endpoint is still being built (#93/#94): a login must not depend on it.
                     .onErrorResume { error ->
-                        if (error !is WebClientResponseException ||
-                            error.statusCode.value() !in setOf(404, 501)
-                        ) {
-                            // No stack trace: this repeats on every /api/me while the failure lasts.
+                        val noProfileYet = error is WebClientResponseException &&
+                            error.statusCode.value() in setOf(404, 501)
+                        if (noProfileYet) {
+                            // The lookup answers again, so the next failure is news.
+                            failingProfiles.remove(tenantId)
+                        } else if (failingProfiles.add(tenantId)) {
+                            // No stack trace, and only the first time until the lookup answers again.
                             log.warn(
                                 "Organization {} profile lookup failed: {}",
                                 tenantId, (error as? WebClientResponseException)?.statusCode ?: error.message,
                             )
                         }
-                        Mono.just(MeOrganization(tenantId, tenantId, tenantId))
+                        Mono.just(MeOrganization(tenantId, tenantId, UNNAMED_ORGANIZATION))
                     }
             }, ORGANIZATION_CONCURRENCY)
             .collectList()
