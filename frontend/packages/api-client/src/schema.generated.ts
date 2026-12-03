@@ -2277,7 +2277,7 @@ export interface components {
              * @description The account's token `sub`, as `RiskInput.ownerId`.
              */
             id: string;
-            /** @description Name to show; the email when the account has no name. */
+            /** @description Name to show; `Sem nome` when the account has no name (never the e-mail). */
             name: string;
         };
         AuditEvent: {
