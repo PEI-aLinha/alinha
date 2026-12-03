@@ -860,13 +860,20 @@ export interface paths {
          * The current organization's compliance dashboard
          * @description What the Designated Officer's dashboard shows (dashboard-reports#4, FR27, US25), read from the plugin's read
          *     models (dashboard-reports#2), which are built from domain events.
-         *     - `frameworks`: one entry per framework whose latest evaluation the consultant **validated**. An evaluation
-         *       that is not validated yet is never shown (assessment#8). Coverage and open gaps are the Compliance Engine's
-         *       (NFR05).
+         *     - `frameworks`: one entry per framework whose latest evaluation the consultant **validated** (from
+         *       `RoadmapValidated`, assessment#8). An evaluation that is not validated yet is never shown: until the first
+         *       validation the list is empty. Coverage, open gaps and the engine version are the Compliance Engine's
+         *       (NFR05), copied when `AssessmentEvaluated` is projected.
          *     - `evidence`: one entry per evidence provider that collected anything, from `EvidenceCollected`.
-         *     - `consultant`: the organization's consultant and how to reach them; null before one is assigned.
-         *     - `unavailable`: the names of the figures the read models cannot know yet. The page shows "—" for each, never
-         *       a placeholder 0 (as `PortfolioClientSummary.unavailable`, ADR 0010).
+         *     - `consultant`: the organization's consultant (from `ConsultantAssigned`); null before one is assigned. The
+         *       name and e-mail are read through the core's user directory when the dashboard is asked for, never stored in
+         *       the read models.
+         *
+         *     **Unknown figures are `null`, never `0`**, and the page shows "—" for them: a field this version of the read
+         *     models cannot fill yet is null, not a placeholder that reads as a real value.
+         *
+         *     The page only calls this once the client's assessment is `validated` (its own status tells "no assessment
+         *     yet" from "waiting for validation"), so the empty `frameworks` list has one meaning here: nothing validated.
          *
          *     The roadmap's deadlines and the top risks are not here: the page reads them from the assessment and Risk &
          *     Assets APIs, with their own permissions. Permission `dashboard:read` (Designated Officer, consultant; an
@@ -1699,21 +1706,25 @@ export interface components {
             evidence: components["schemas"]["ClientDashboardEvidence"][];
             /** @description The organization's consultant; null before one is assigned. */
             consultant: components["schemas"]["ClientDashboardConsultant"] | null;
-            /**
-             * @description Figures the read models cannot know yet (e.g. `coverage`, `openGaps`, `consultant.email`). Shown as "—".
-             *     Absent or empty when everything is known.
-             */
-            unavailable?: string[];
         };
+        /**
+         * @description `engineVersion`, `coverage` and `openGaps` are always present and null when unknown (the only encoding of an
+         *     unknown figure in this payload).
+         */
         ClientDashboardFramework: {
-            /** @description Catalogue id, e.g. `nis2-qnrcs`. */
+            /** @description Framework id, as in `frameworks/<id>/`, e.g. `nis2-qnrcs`. */
             framework: string;
             catalogueVersion: number;
             /** Format: uuid */
             assessmentId: string;
-            /** @description Share of the evaluated controls that are compliant; null when not known (see `unavailable`). */
+            /**
+             * @description The Compliance Engine rules that produced `coverage` and `openGaps` (docs/compliance-engine.md: every
+             *     result carries it, NFR05); null when not known.
+             */
+            engineVersion: string | null;
+            /** @description Share of the evaluated controls that are compliant; null when not known. */
             coverage: number | null;
-            /** @description Controls that are a gap or partial; null when not known (see `unavailable`). */
+            /** @description Controls that are a gap or partial; null when not known. */
             openGaps: number | null;
             /** Format: date-time */
             validatedAt: string;
