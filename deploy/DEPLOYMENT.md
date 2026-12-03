@@ -154,13 +154,16 @@ App connections then fail with `provider_not_configured` until a new key is set.
 recreated) and on production **before** deploying that release. Recreating the realm there would delete its users.
 
 - **`consultants` group (organization#5, automatic consultant assignment).** The app takes the pool of consultants
-  from this group. Without it, every assignment fails with `Group 'consultants' is missing in the identity provider`, and every new
-  organization is left without a consultant once the four attempts are used up. In the console:
-  1. Groups → Create group `consultants` (top level, so its path is `/consultants`).
-  2. That group → Role mapping → Assign role → realm role `consultant`.
-  3. For each existing consultant: Users → the user → Groups → Join group `consultants`, then Role mapping →
-     unassign the direct `consultant` role (it now comes from the group). An account with the role but not in the
-     group gets no new assignments.
+  from this group. In the background, after start-up and then every 5 minutes, it creates the group (top level) when
+  the realm lacks it and grants it the realm role `consultant` when it lacks that. A failed check is logged as an
+  error, `Could not check the 'consultants' group`; assigning a consultant never changes the realm. While the group is
+  missing and cannot be created, the app's `/actuator/health` answers `DOWN` (503); an unreachable identity provider
+  does not. The container healthcheck reads `/actuator/health/runtime`, which leaves this check out, so the app is not
+  restarted for it: whoever monitors the realm reads `/actuator/health`.
+  What stays manual, and until it is done new organizations get no consultant (the log warns that the group has no
+  enabled members): each consultant must be **in** the group. For an existing consultant: Users → the user → Groups →
+  Join group `consultants`, then Role mapping → unassign the direct `consultant` role (it now comes from the group).
+  An account with the role but not in the group gets no new assignments.
 
 ## One-time setup of the VM
 

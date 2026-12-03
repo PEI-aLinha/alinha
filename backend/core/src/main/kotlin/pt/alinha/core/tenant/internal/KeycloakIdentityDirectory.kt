@@ -23,6 +23,7 @@ import java.util.UUID
 private const val DEFAULT_ROLES = "default-roles-"
 private const val RESPONSIBLE_ROLE = "responsible"
 private const val REGISTRANT_ROLE = "registrant"
+private const val CONSULTANT_ROLE = "consultant"
 private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(2)
 private val READ_TIMEOUT: Duration = Duration.ofSeconds(3)
 /**
@@ -64,6 +65,10 @@ private data class AccessToken(
 )
 
 private data class CachedToken(val value: String, val renewAt: Instant)
+
+/** The identity provider answered that it has no consultants group, and there is still none after trying to create it. */
+internal class ConsultantsGroupMissingException(group: String, reason: String, cause: Throwable? = null) :
+    IllegalStateException("Group '$group' is missing in the identity provider: it $reason", cause)
 
 /** A group as the Admin REST API returns it. `path` tells a top-level group from a subgroup of the same name. */
 private data class GroupRepresentation(val id: String, val name: String, val path: String? = null)
@@ -157,7 +162,7 @@ class KeycloakIdentityDirectory internal constructor(
         val token = deadline.step { token() }
         val users = deadline.step { usersOfTenant(token, tenantId) }
         // A realm without the group (a misconfiguration that stops assignments) still names the organization's users.
-        val consultants = consultantsGroup(token, deadline)?.let { groupMembers(token, it, deadline) }.orEmpty()
+        val consultants = findConsultantsGroup(token, deadline)?.let { groupMembers(token, it, deadline) }.orEmpty()
             .filter { tenantId in tenantsOf(attributesOf(it)) }
         (users + consultants).map { accountOf(it["id"] as String, it) }.distinctBy { it.subject }
     }
@@ -283,37 +288,101 @@ class KeycloakIdentityDirectory internal constructor(
 
     private data class Member(val id: String, val attributes: Map<String, List<String>>, val email: String?)
 
-    /** Enabled members of the consultants group, every page. The group must exist (deploy/keycloak/alinha-realm.json). */
+    /**
+     * Creates the consultants group when the realm lacks it, and grants it the `consultant` role when it lacks that.
+     * `--import-realm` never updates an existing realm, so a production realm created before the group was added to
+     * deploy/keycloak/alinha-realm.json has none (#212). Only [ConsultantsGroupInitializer] calls this: listing the
+     * consultants never writes. Safe to repeat, and to run from two instances at once.
+     */
+    fun ensureConsultantsGroup(): Unit = forgettingRejectedToken {
+        val deadline = Deadline(CONSULTANT_DEADLINE, "consultants group check")
+        val token = deadline.step { token() }
+        val groupId = findConsultantsGroup(token, deadline) ?: createConsultantsGroup(token, deadline)
+        grantConsultantRole(token, groupId, deadline)
+        if (groupMembers(token, groupId, deadline).isEmpty()) {
+            log.warn(
+                "The '{}' group has no enabled members, so new organizations get no consultant (deploy/DEPLOYMENT.md)",
+                properties.consultantsGroup,
+            )
+        }
+    }
+
+    /** Enabled members of the consultants group. The group must exist: [ensureConsultantsGroup]. */
     private fun consultantMembers(token: String, deadline: Deadline): List<Member> {
-        val group = consultantsGroup(token, deadline)
+        val groupId = findConsultantsGroup(token, deadline)
             ?: error("Group '${properties.consultantsGroup}' is missing in the identity provider")
-        return groupMembers(token, group, deadline)
+        return groupMembers(token, groupId, deadline)
             .map { Member(it["id"] as String, attributesOf(it), (it["email"] as String?)?.takeIf { e -> e.isNotBlank() }) }
     }
 
-    private fun consultantsGroup(token: String, deadline: Deadline): GroupRepresentation? {
-        val name = properties.consultantsGroup
-        return deadline.step {
-            http.get().uri("/admin/realms/{realm}/groups?search={name}&exact=true", properties.realm, name)
-                .headers { it.setBearerAuth(token) }.retrieve().body<List<GroupRepresentation>>().orEmpty()
-        }.firstOrNull { it.path == "/$name" }
-    }
-
-    /** Enabled members of [group], every page. */
-    private fun groupMembers(token: String, group: GroupRepresentation, deadline: Deadline): List<Map<String, Any?>> {
+    /** Enabled members of the group, every page. */
+    private fun groupMembers(token: String, groupId: String, deadline: Deadline): List<Map<String, Any?>> {
         val members = mutableListOf<Map<String, Any?>>()
         do {
             val page = deadline.step {
                 http.get()
                     .uri(
                         "/admin/realms/{realm}/groups/{id}/members?first={first}&max={max}&briefRepresentation=false",
-                        properties.realm, group.id, members.size, MEMBERS_PAGE,
+                        properties.realm, groupId, members.size, MEMBERS_PAGE,
                     )
                     .headers { it.setBearerAuth(token) }.retrieve().body<List<Map<String, Any?>>>().orEmpty()
             }
             members += page
         } while (page.size == MEMBERS_PAGE)
         return members.filter { it["enabled"] == true }
+    }
+
+    /** The top-level consultants group's id, or null when the realm has none. */
+    private fun findConsultantsGroup(token: String, deadline: Deadline): String? {
+        val name = properties.consultantsGroup
+        return deadline.step {
+            http.get().uri("/admin/realms/{realm}/groups?search={name}&exact=true", properties.realm, name)
+                .headers { it.setBearerAuth(token) }.retrieve().body<List<GroupRepresentation>>().orEmpty()
+        }.firstOrNull { it.path == "/$name" }?.id
+    }
+
+    private fun createConsultantsGroup(token: String, deadline: Deadline): String {
+        val name = properties.consultantsGroup
+        try {
+            deadline.step {
+                http.post().uri("/admin/realms/{realm}/groups", properties.realm)
+                    .headers { it.setBearerAuth(token) }
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(mapOf("name" to name))
+                    .retrieve().toBodilessEntity()
+            }
+            log.warn("Created the missing '{}' group in the identity provider", name)
+        } catch (_: HttpClientErrorException.Conflict) {
+            // Another instance, or an admin, created it since the search.
+            log.info("The '{}' group already exists in the identity provider", name)
+        } catch (e: HttpClientErrorException) {
+            if (e is HttpClientErrorException.Unauthorized) throw e // the token, not the group
+            // The provider said there is no group, and refuses to create it.
+            throw ConsultantsGroupMissingException(name, "could not be created", e)
+        }
+        return findConsultantsGroup(token, deadline)
+            ?: throw ConsultantsGroupMissingException(name, "was created but could not be read back")
+    }
+
+    /** Also repairs a group left without the role, by an earlier failure here or by hand. */
+    private fun grantConsultantRole(token: String, groupId: String, deadline: Deadline) {
+        val mappings = "/admin/realms/{realm}/groups/{id}/role-mappings/realm"
+        fun rolesAt(uri: String) = deadline.step {
+            http.get().uri(uri, properties.realm, groupId).headers { it.setBearerAuth(token) }.retrieve()
+                .body<List<RoleRepresentation>>().orEmpty()
+        }
+        if (rolesAt(mappings).any { it.name == CONSULTANT_ROLE }) return
+        // The roles the group can get, as for users: the provisioner has manage-users, not view-realm.
+        val role = rolesAt("$mappings/available").firstOrNull { it.name == CONSULTANT_ROLE }
+            ?: error("Realm role '$CONSULTANT_ROLE' not found")
+        deadline.step {
+            http.post().uri(mappings, properties.realm, groupId)
+                .headers { it.setBearerAuth(token) }
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(listOf(role))
+                .retrieve().toBodilessEntity()
+        }
+        log.warn("Granted the missing '{}' role to the '{}' group", CONSULTANT_ROLE, properties.consultantsGroup)
     }
 
     /** The `tenants` attribute as tenant ids. A value that is not a UUID is skipped, as token resolution does. */
