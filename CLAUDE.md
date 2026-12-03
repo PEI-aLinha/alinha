@@ -98,7 +98,7 @@ Avoid this unless the task needs it. Before starting, say so explicitly and list
 - **Backend boundaries:** a plugin may use only:
   - `pt.alinha.pluginapi`
   - the core's named interfaces (`core.tenant`, `core.access`, `core.audit`, `core.jobs`, `core.compliance`,
-    `core.aigateway`)
+    `core.aigateway`, `core.identity`)
   - other plugins' base package, `.api` and `.events`
 
   **Never `.internal`.** No cycles. `backend/app/src/test/.../ModularityTest.kt` (`modules.verify()`) checks this.

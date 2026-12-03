@@ -22,6 +22,7 @@ dependencies {
     testImplementation(libs.spring.boot.starter.webflux.test)
     testImplementation(libs.spring.boot.starter.security.test)
     testImplementation(libs.reactor.test)
+    testImplementation(libs.testcontainers.junit.jupiter) // Redis for the back-channel logout tests
 }
 
 // The Spring context tests run with the local dev values (Keycloak client secret, http cookie).
