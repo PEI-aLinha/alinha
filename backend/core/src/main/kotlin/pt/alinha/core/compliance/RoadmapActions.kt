@@ -13,9 +13,10 @@ import java.util.UUID
  */
 interface RoadmapActions {
     /**
-     * The actions of the current tenant's latest roadmap whose id is in [ids], for the current tenant
-     * ([pt.alinha.core.tenant.TenantContext]; use `runAs` outside a request). An id of another tenant, of an older
-     * roadmap or of nothing is simply absent from the result, so callers can refuse it (RNF03).
+     * The current tenant's actions whose id is in [ids] ([pt.alinha.core.tenant.TenantContext]; use `runAs` outside
+     * a request): those of its latest roadmap, and the proposed actions of any of its roadmaps, since a proposed
+     * action outlives the next submit. An id of another tenant, of an action an older roadmap generated from a
+     * control, or of nothing is simply absent from the result, so callers can refuse it (RNF03).
      */
     fun find(ids: Collection<UUID>): List<RoadmapActionRef>
 
