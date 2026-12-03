@@ -681,12 +681,23 @@ export interface paths {
         /**
          * Save the answer to one question
          * @description Saves one answer (autosave). Idempotent: sending the value already saved changes nothing, keeps
-         *     `answeredAt` and writes no audit entry. Every real change is audited with the previous and the
-         *     new value (NFR04).
+         *     `answeredAt` and the version, and writes no audit entry, also when the `version` sent is older.
+         *     Every real change is audited with the previous and the new value (NFR04).
          *
          *     Answers can only change while the assessment is `draft`; otherwise `409`
-         *     (`code` = `ASSESSMENT_NOT_EDITABLE`). A value the question does not offer is a `422`
-         *     (`code` = `VALIDATION_FAILED`, field `answer`). Permission `assessment:answer`
+         *     (`code` = `ASSESSMENT_NOT_EDITABLE`).
+         *
+         *     Stale saves: clients send `version`, the version of the answer they are replacing (`0` when the
+         *     question had no answer). If the saved answer has another version (older or newer than the one sent)
+         *     and another value, the save is refused with `409` (`code` = `ANSWER_CHANGED`) and the body carries
+         *     the saved answer. A request without `version` is not checked, so the last save wins: it stays
+         *     optional so that clients built before it keep working.
+         *
+         *     A `200` carries the current `version` of the answer, also when nothing changed: clients adopt it and
+         *     send it with their next save. Both `409` cases share the status; `code` tells them apart.
+         *
+         *     A value the question does not offer is a `422` (`code` = `VALIDATION_FAILED`, field `answer`).
+         *     Permission `assessment:answer`
          *     (Designated Officer). An analyst answers only the questions delegated to them, through
          *     `PUT .../assigned-questions/{questionId}/answer`.
          */
@@ -2160,9 +2171,16 @@ export interface components {
             answer: components["schemas"]["AnswerValue"] | null;
             /** Format: date-time */
             answeredAt: string | null;
+            /** @description Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered. */
+            version?: number;
         };
         SaveAnswerRequest: {
             answer: components["schemas"]["AnswerValue"];
+            /**
+             * @description The version of the answer being replaced, as last received; `0` when the question had no answer.
+             *     Without it the save is not checked against changes made elsewhere.
+             */
+            version?: number;
         };
         SavedAnswer: {
             questionId: string;
@@ -2172,6 +2190,8 @@ export interface components {
              * @description Unchanged when the same value is sent again.
              */
             answeredAt: string;
+            /** @description Version of the saved answer; unchanged when the same value is sent again. */
+            version?: number;
             progress: components["schemas"]["Progress"];
         };
         /** @description A question delegated to the caller, without the rest of the assessment. */
@@ -2190,6 +2210,20 @@ export interface components {
         };
         AssessmentPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AssessmentSummary"][];
+        };
+        AnswerChangedProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ANSWER_CHANGED";
+            questionId: string;
+            answer: components["schemas"]["AnswerValue"];
+            /** Format: date-time */
+            answeredAt: string;
+            /** @description Version of the saved answer, to send back when replacing it. */
+            version: number;
+        };
+        AssessmentNotEditableProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ASSESSMENT_NOT_EDITABLE";
         };
         AssessmentAlreadyOpenProblem: components["schemas"]["Problem"] & {
             /**
@@ -3939,13 +3973,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`). */
+            /**
+             * @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`), or the answer changed
+             *     since the `version` sent (`code` = `ANSWER_CHANGED`, an `AnswerChangedProblem` with the saved
+             *     answer).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["AnswerChangedProblem"] | components["schemas"]["AssessmentNotEditableProblem"];
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
