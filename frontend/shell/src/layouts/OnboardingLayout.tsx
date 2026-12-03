@@ -70,7 +70,7 @@ export function OnboardingLayout() {
             <Avatar initials={initialsOf(me.user.name)} size={28} />
           </div>
         </header>
-        <main id="conteudo" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 px-5 pb-16 pt-10 outline-none sm:px-8">
+        <main id="conteudo" tabIndex={-1} className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-7 px-5 pb-16 pt-10 outline-none sm:px-8">
           {notUpdated ? <SessionNotUpdatedPage /> : <Suspense fallback={<LoadingPage />}><Outlet /></Suspense>}
         </main>
       </div>
