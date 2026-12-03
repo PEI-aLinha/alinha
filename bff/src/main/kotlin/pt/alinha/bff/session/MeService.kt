@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
@@ -13,20 +14,35 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.server.ServerWebExchange
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.auth.TokenRefreshService
+import pt.alinha.bff.auth.endSessionIfRejected
+import pt.alinha.bff.auth.isRejectedRefreshToken
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 private const val ORGANIZATION_CONCURRENCY = 4
+
+/**
+ * Shown while an organization has no profile (or it cannot be read). Never the tenant id: the shell puts the name
+ * in the header, the switcher and the portfolio list (#205).
+ */
+const val UNNAMED_ORGANIZATION = "Organização sem nome"
 private val NO_ROLES = InternalMe(emptyList(), emptyList(), emptyList())
 
 @Service
 class MeService(
     private val app: AppClient,
     private val clients: ReactiveOAuth2AuthorizedClientManager,
+    private val refresher: TokenRefreshService,
     private val props: BffProperties,
 ) {
 
     private val log = LoggerFactory.getLogger(javaClass)
+
+    /** Tenants whose profile lookup is failing: warn once per failure, not on every /api/me. */
+    private val failingProfiles = ConcurrentHashMap.newKeySet<String>()
 
     fun me(exchange: ServerWebExchange, authentication: Authentication, user: OidcUser): Mono<MeResponse> =
         clients.authorize(
@@ -36,6 +52,7 @@ class MeService(
                 .build(),
         )
             .switchIfEmpty(Mono.error(ResponseStatusException(HttpStatus.UNAUTHORIZED)))
+            .flatMap { fresh(it, authentication, exchange) }
             .flatMap { client ->
                 val token = client.accessToken.tokenValue
                 app.internalMe(token)
@@ -58,6 +75,7 @@ class MeService(
                         }
                     }
             }
+            .onErrorResume { endSessionIfRejected(exchange, it) }
             .onErrorMap { error ->
                 when {
                     error is ResponseStatusException || error is MeFailure -> error
@@ -71,6 +89,28 @@ class MeService(
             }
 
     /**
+     * The roles and organizations come from the access token, which lives for minutes. `/api/me` is asked on every
+     * page load, so it renews an older token first: a reload shows a client assigned or removed since (#218). A
+     * refused renewal fails (the caller ends the session); any other failure keeps the current, still valid token.
+     */
+    private fun fresh(
+        client: OAuth2AuthorizedClient,
+        authentication: Authentication,
+        exchange: ServerWebExchange,
+    ): Mono<OAuth2AuthorizedClient> {
+        val issuedAt = client.accessToken.issuedAt ?: return Mono.just(client)
+        if (issuedAt.plus(props.meTokenMaxAge).isAfter(Instant.now())) return Mono.just(client)
+        return refresher.renew(client, authentication, exchange).onErrorResume { error ->
+            if (isRejectedRefreshToken(error)) {
+                Mono.error(error)
+            } else {
+                log.warn("Could not renew the access token for /api/me, using the current one: {}", error.message)
+                Mono.just(client)
+            }
+        }
+    }
+
+    /**
      * The slug is the tenant UUID, on purpose. ADR 0006 relies on it: plugin pages at `/portfolio/<path>` share
      * their first segment with clients at `/portfolio/<slug>`, and a UUID can never equal a plugin path. If slugs
      * become readable names, reserve the plugins' portfolio paths first (`MeServiceTest` fails until then).
@@ -81,18 +121,22 @@ class MeService(
             .flatMapSequential({ tenantId ->
                 app.organization(token, tenantId)
                     .map { MeOrganization(tenantId, tenantId, it.name) }
+                    .doOnNext { failingProfiles.remove(tenantId) }
                     // The profile endpoint is still being built (#93/#94): a login must not depend on it.
                     .onErrorResume { error ->
-                        if (error !is WebClientResponseException ||
-                            error.statusCode.value() !in setOf(404, 501)
-                        ) {
-                            // No stack trace: this repeats on every /api/me while the failure lasts.
+                        val noProfileYet = error is WebClientResponseException &&
+                            error.statusCode.value() in setOf(404, 501)
+                        if (noProfileYet) {
+                            // The lookup answers again, so the next failure is news.
+                            failingProfiles.remove(tenantId)
+                        } else if (failingProfiles.add(tenantId)) {
+                            // No stack trace, and only the first time until the lookup answers again.
                             log.warn(
                                 "Organization {} profile lookup failed: {}",
                                 tenantId, (error as? WebClientResponseException)?.statusCode ?: error.message,
                             )
                         }
-                        Mono.just(MeOrganization(tenantId, tenantId, tenantId))
+                        Mono.just(MeOrganization(tenantId, tenantId, UNNAMED_ORGANIZATION))
                     }
             }, ORGANIZATION_CONCURRENCY)
             .collectList()

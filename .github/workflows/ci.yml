@@ -80,6 +80,11 @@ jobs:
           submodules: recursive
           token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}   # read-only PAT for the plugin repos
       - run: ./scripts/check-submodules.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Every consumer in docs/events.md has a listener (alinha#217)
+        run: node scripts/check-event-consumers.mjs
 
   backend:
     name: Backend (core + plugins + Modulith verify)
