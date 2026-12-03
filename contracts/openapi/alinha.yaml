@@ -1493,6 +1493,43 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/risk-assets/risk-owners:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [risk-assets]
+      operationId: listRiskOwners
+      summary: The people who may be responsible for a risk
+      description: |
+        Everyone with an account in the current organization (Designated Officer and analysts), the Designated Officer first and then by name, to
+        choose a risk's `ownerId` and to show who is responsible. Consultants are not members: they are assigned.
+        Only the id and a display name: no email or role (least privilege). Permission `risk:read`
+        (consultant, Designated Officer).
+      responses:
+        '200':
+          description: The organization's members.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RiskOwner'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/risk-assets/risks:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -1527,7 +1564,8 @@ paths:
         Adds a risk to the register (ISO/IEC 27005). `level` and `score` are computed by the server from
         `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
         values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
-        `errors`: `threat`, `vulnerability`, `likelihood`, `impact` or `treatment`). Audited and published as
+        `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
+        `acceptanceJustification` or `plainLanguage`). Audited and published as
         `RiskRegistered`. Permission `risk:edit` (consultant).
       requestBody:
         required: true
@@ -1550,6 +1588,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          description: The identity provider did not answer while checking `ownerId` (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/risk-assets/risks/{riskId}:
     parameters:
@@ -1618,6 +1665,15 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          description: The identity provider did not answer while checking `ownerId` (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/code-repository/connection:
     parameters:
@@ -3937,8 +3993,22 @@ components:
           type: [string, 'null']
           format: uuid
           description: |
-            Account responsible for the risk (the token's `sub`), or null. Not checked against the organization's
-            members until they exist (organization#6).
+            Account responsible for the risk (the token's `sub`, an `id` of `listRiskOwners`), or null. Must be a
+            member of the organization (`422` field `ownerId`), except on `updateRisk` when it is sent back
+            unchanged (the person may have left since).
+        acceptanceJustification:
+          type: [string, 'null']
+          maxLength: 1000
+          description: |
+            Why the organization accepts the risk (ISO/IEC 27005 records an acceptance decision with its reason).
+            Required when `treatment` is `accept` (`422` field `acceptanceJustification`); ignored and stored as null
+            with any other treatment.
+        plainLanguage:
+          type: [string, 'null']
+          maxLength: 300
+          description: |
+            The risk in plain words for the Designated Officer (e.g. `Um vírus pode parar a produção durante
+            dias.`). Optional; the client's pages show it instead of `threat` when it is set.
 
     RiskUpdate:
       allOf:
@@ -3954,7 +4024,7 @@ components:
     Risk:
       type: object
       required: [id, version, assetId, threat, vulnerability, likelihood, impact, score, level, treatment, ownerId,
-                 createdAt, updatedAt]
+                 acceptanceJustification, plainLanguage, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -3989,6 +4059,11 @@ components:
         ownerId:
           type: [string, 'null']
           format: uuid
+        acceptanceJustification:
+          type: [string, 'null']
+          description: Set only when `treatment` is `accept`.
+        plainLanguage:
+          type: [string, 'null']
         createdAt:
           type: string
           format: date-time
@@ -4006,6 +4081,18 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/Risk'
+
+    RiskOwner:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The account's token `sub`, as `RiskInput.ownerId`.
+        name:
+          type: string
+          description: Name to show; `Sem nome` when the account has no name (never the e-mail).
 
     AuditEvent:
       type: object

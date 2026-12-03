@@ -130,7 +130,7 @@ Served by the BFF or public, so not in the generated table:
 | `code-repository:read` | yes | yes | yes | no | 3 | none |
 | `external-surface:activate` | no | yes | no | no | 1 | none |
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
-| `external-surface:read` | yes | yes | no | no | 2 | none |
+| `external-surface:read` | yes | yes | yes | no | 2 | none |
 | `invitation:accept` | no | no | no | yes | 1 | 1 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
@@ -175,9 +175,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | no | no |
+| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
 | `PUT /api/external-surface/hosts` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | no | no |
+| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | yes | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
 | `GET /api/notifications/ping` | `plugins:read` | yes | yes | yes | no |
