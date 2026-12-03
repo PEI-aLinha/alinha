@@ -25,4 +25,14 @@ interface TenantContext {
      * continue the same chain. Use it in event listeners; same rules as the other [runAs].
      */
     fun <T> runAs(event: DomainEvent, block: () -> T): T
+
+    /**
+     * The organizations a consultant's token may act on (its `tenants` claim), for the portfolio endpoints that read
+     * across them (ADR 0006, ADR 0010). Always from the token, never from the request (RNF03). Empty for a token
+     * without the `consultant` role, and outside an authenticated request: only consultants read across tenants.
+     * Filter every query with it (`tenant_id = any(:assigned)`) and answer an empty set without querying.
+     *
+     * Empty by default (no access), so other implementations, such as test fakes, need not know about it.
+     */
+    fun assignedTenants(): Set<TenantId> = emptySet()
 }

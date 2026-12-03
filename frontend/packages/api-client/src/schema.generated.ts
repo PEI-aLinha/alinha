@@ -222,9 +222,12 @@ export interface paths {
          *     `token` **once**: the link is `/onboarding/invitation#<token>` (in the fragment, so it never reaches a server
          *     log). Until the invitation email exists (notifications#3) the page shows the link to copy.
          *
-         *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); an invalid
-         *     one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited. Permission `member:manage` (Designated
-         *     Officer).
+         *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); one whose
+         *     account belongs to another organization, or to a consultant, can never accept and is a `409` too (`code` =
+         *     `INVITEE_HAS_ORGANIZATION`); an invalid one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited,
+         *     the `INVITEE_HAS_ORGANIZATION` refusal included (without the email). Each organization may try at most 20
+         *     invitations an hour, refused ones included (`429`).
+         *     Permission `member:manage` (Designated Officer).
          */
         post: operations["inviteAnalyst"];
         delete?: never;
@@ -1466,11 +1469,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description RFC 9457 Problem Details with two aLinha extensions. */
+        /**
+         * @description RFC 9457 Problem Details with two aLinha extensions.
+         *
+         *     Every problem is `type: about:blank` with `title` set to the HTTP reason phrase: the meaning is in `code`,
+         *     and `detail` is the sentence to show the user, in Portuguese. Besides each operation's own codes, any
+         *     request can get these from the platform:
+         *
+         *     - `UNAUTHENTICATED` (401): no session, or it has ended.
+         *     - `FORBIDDEN` (403): the user lacks the permission for this operation.
+         *     - `TENANT_FORBIDDEN` (403): the token may not act on the requested organization.
+         *     - `INVALID_TENANT_HEADER` (400): `X-Alinha-Tenant` is malformed, or a consultant did not send it.
+         *     - `CSRF_INVALID` (403): the BFF's CSRF check failed; reloading the page fixes it.
+         *     - `TOO_MANY_REQUESTS` (429): the BFF rate limit; `Retry-After` gives the seconds to wait.
+         *
+         *     An error without a code of its own gets the name of its HTTP status (`NOT_FOUND`, `CONFLICT`, ...).
+         */
         Problem: {
             /**
              * Format: uri
-             * @description Problem type URI, or `about:blank`.
+             * @description Problem type URI, or `about:blank`. Currently always `about:blank`.
              */
             type: string;
             /** @description Short, stable summary of the problem. */
@@ -1783,6 +1801,12 @@ export interface components {
              * @description When the latest assessment was evaluated; null if none.
              */
             lastAssessedAt: string | null;
+            /**
+             * @description Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
+             *     (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
+             *     models through no event yet (ADR 0010). Absent or empty when every figure is known.
+             */
+            unavailable?: ("coverage" | "openGaps" | "pendingValidations" | "overdueActions")[];
         };
         StartAssessmentRequest: {
             /** @description Framework id, as in `frameworks/<id>/`, e.g. `nis2-qnrcs`, `gdpr`, `ai-act`. */
@@ -2983,7 +3007,10 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description This email already has an account in the organization (`code` = `ALREADY_MEMBER`). */
+            /**
+             * @description This email already has an account in the organization (`code` = `ALREADY_MEMBER`), or in another
+             *     organization or as a consultant, so it could never accept (`code` = `INVITEE_HAS_ORGANIZATION`).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2993,6 +3020,19 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+            /**
+             * @description Too many invitations from this organization in the last hour (`code` = `TOO_MANY_INVITATIONS`); no
+             *     invitation was created.
+             */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /**
              * @description The identity provider did not answer while checking the team (`code` = `IDENTITY_UNAVAILABLE`); no
              *     invitation was created.

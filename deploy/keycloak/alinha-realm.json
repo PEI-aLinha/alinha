@@ -23,6 +23,7 @@
   ],
   "defaultLocale": "pt",
   "accessTokenLifespan": 300,
+  "revokeRefreshToken": false,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 36000,
   "smtpServer": {
@@ -151,8 +152,12 @@
       "fullScopeAllowed": true,
       "rootUrl": "http://localhost:8081",
       "baseUrl": "http://localhost:8081",
+      "frontchannelLogout": false,
       "attributes": {
-        "post.logout.redirect.uris": "http://localhost:5173/*"
+        "post.logout.redirect.uris": "http://localhost:5173/*",
+        "backchannel.logout.url": "http://host.docker.internal:8081/logout/connect/back-channel/keycloak",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false"
       },
       "redirectUris": [
         "http://localhost:8081/*"
