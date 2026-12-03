@@ -21,12 +21,12 @@ describe('the 7 plugins in the shell', () => {
 
   it('mounts the client menu and lands on the dashboard', async () => {
     // Permissions a Designated Officer has (docs/rbac.md), for the entries that name one (alinha#209).
-    const me = meFor('responsible', { permissions: ['task:read', 'organization:edit', 'asset:read', 'external-surface:read'] })
+    const me = meFor('responsible', { permissions: ['task:read', 'organization:edit', 'asset:read', 'risk:read', 'external-surface:read'] })
     const { router } = renderApp({ url: '/org/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/dashboard'))
     // Evidence providers (integrations/*) are grouped under the shell's own "Integrações" entry.
     expect(await navLabels()).toEqual([
-      'Início', 'As minhas tarefas', 'Organização', 'Avaliação', 'Ativos', 'Integrações', 'Notificações',
+      'Início', 'As minhas tarefas', 'Organização', 'Avaliação', 'Ativos', 'Riscos', 'Integrações', 'Notificações',
     ])
   })
 
@@ -47,10 +47,10 @@ describe('the 7 plugins in the shell', () => {
   })
 
   it('mounts the consultant menu for a client organization', async () => {
-    const me = meFor('consultant', { permissions: ['portfolio:read', 'external-surface:read'] })
+    const me = meFor('consultant', { permissions: ['portfolio:read', 'risk:read', 'external-surface:read'] })
     const { router } = renderApp({ url: '/portfolio/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/dashboard'))
     // external-surface has a consultant page, so the consultant gets the "Integrações" entry too.
-    expect(await navLabels()).toEqual(['Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Integrações'])
+    expect(await navLabels()).toEqual(['Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Riscos', 'Integrações'])
   })
 })
