@@ -661,8 +661,7 @@ export interface paths {
          *     optional so that clients built before it keep working.
          *
          *     A `200` carries the current `version` of the answer, also when nothing changed: clients adopt it and
-         *     send it with their next save. Both `409` cases share the status, so clients tell them apart by `code`
-         *     and only then read the fields of `AnswerChangedProblem` (the generated type does not narrow by itself).
+         *     send it with their next save. Both `409` cases share the status; `code` tells them apart.
          *
          *     A value the question does not offer is a `422` (`code` = `VALIDATION_FAILED`, field `answer`).
          *     Permission `assessment:answer` (Designated Officer, analyst).
@@ -2049,6 +2048,10 @@ export interface components {
             answeredAt: string;
             /** @description Version of the saved answer, to send back when replacing it. */
             version: number;
+        };
+        AssessmentNotEditableProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ASSESSMENT_NOT_EDITABLE";
         };
         AssessmentAlreadyOpenProblem: components["schemas"]["Problem"] & {
             /**
@@ -3744,7 +3747,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["AnswerChangedProblem"] | components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["AnswerChangedProblem"] | components["schemas"]["AssessmentNotEditableProblem"];
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
