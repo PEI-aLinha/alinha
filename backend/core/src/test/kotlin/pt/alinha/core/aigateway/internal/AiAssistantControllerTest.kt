@@ -244,7 +244,9 @@ class AiAssistantControllerTest {
     fun `a rejected answer is the not answered answer, not an outage`() {
         // An uncited or unsourced answer is FR21's "not in the reference legislation": tell the user, do not tell
         // them to try again later.
-        gateway.answer = { throw AiDraftRejectedException(AiDraftRejection.NO_SOURCES) }
+        gateway.answer = {
+            throw AiDraftRejectedException(AiDraftRejection.NO_SOURCES, "fake/eu-model-1", "question.v1")
+        }
 
         ask("Que medidas técnicas tenho de tomar?").andExpect {
             status { isOk() }
@@ -255,8 +257,28 @@ class AiAssistantControllerTest {
             }
             jsonPath("$.consultantEmail") { value(CONSULTANT) }
         }
-        // Nothing AI-generated reached the client, so there is no provenance to record.
-        assertThat(audit.records).isEmpty()
+        // Nothing AI-generated reached the client, so there is no provenance; the refusal is still on record.
+        val record = audit.records.single()
+        assertThat(record.action).isEqualTo("ai.assistant-rejected")
+        assertThat(record.entityType).isEqualTo("assistant")
+        assertThat(record.details["reason"]).isEqualTo("no_sources")
+        assertThat(record.details["model"]).isEqualTo("fake/eu-model-1")
+        assertThat(record.details["promptVersion"]).isEqualTo("question.v1")
+        assertThat(record.provenance).isNull()
+        assertThat(record.details.values.map { it.toString() }).noneMatch { "Que medidas" in it }
+    }
+
+    @Test
+    fun `a catalogue version without a framework is a 422`() {
+        mockMvc.post(PATH) {
+            header("Authorization", "Bearer analyst")
+            contentType = MediaType.APPLICATION_JSON
+            content = questionJson("E neste controlo?", catalogueVersion = 3)
+        }.andExpect {
+            status { isUnprocessableContent() }
+            jsonPath("$.code") { value("INVALID_PAGE_CONTEXT") }
+        }
+        assertThat(gateway.questions).isEmpty()
     }
 
     @Test

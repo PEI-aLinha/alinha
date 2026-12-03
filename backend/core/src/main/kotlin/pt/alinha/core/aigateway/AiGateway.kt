@@ -162,7 +162,12 @@ enum class AiDraftRejection {
 }
 
 /** The AI Service's answer failed a check. The message never contains the draft. */
-class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
+class AiDraftRejectedException(
+    val reason: AiDraftRejection,
+    /** What the service said it used, when its answer got that far: for the refusal's audit event. */
+    val model: String? = null,
+    val promptVersion: String? = null,
+) : RuntimeException("AI draft rejected: $reason")
 
 /**
  * The AI Service could not be reached or answered with an error. The message never contains the response body.

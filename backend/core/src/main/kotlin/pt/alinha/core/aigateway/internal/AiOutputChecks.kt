@@ -1,6 +1,5 @@
 package pt.alinha.core.aigateway.internal
 
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftItem
@@ -45,11 +44,11 @@ class AiOutputChecks(
         ranked: Boolean = true,
         allowNotAnswered: Boolean = false,
     ): AiDraft {
-        if (body["aiGenerated"] != true) reject(AiDraftRejection.NOT_LABELLED)
+        if (body["aiGenerated"] != true) reject(body, AiDraftRejection.NOT_LABELLED)
         try {
             validator.validate("AiDraft", body)
         } catch (_: IllegalArgumentException) {
-            reject(AiDraftRejection.INVALID_FORMAT)
+            reject(body, AiDraftRejection.INVALID_FORMAT)
         }
 
         val text = body["text"] as String
@@ -57,7 +56,7 @@ class AiOutputChecks(
         // A "not sure" answer that still cites something is a guess dressed as an answer: the AI Service sends the
         // platform's own text and no sources, or it is refused.
         if (allowNotAnswered && body["notAnswered"] == true) {
-            if (sources.isNotEmpty() || text.isBlank()) reject(AiDraftRejection.INVALID_FORMAT)
+            if (sources.isNotEmpty() || text.isBlank()) reject(body, AiDraftRejection.INVALID_FORMAT)
             return AiDraft(
                 text = text,
                 model = body["model"] as String,
@@ -68,23 +67,23 @@ class AiOutputChecks(
             )
         }
 
-        if (sources.isEmpty() && actionIds == null) reject(AiDraftRejection.NO_SOURCES)
-        if (!sources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
+        if (sources.isEmpty() && actionIds == null) reject(body, AiDraftRejection.NO_SOURCES)
+        if (!sources.all(known::contains)) reject(body, AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
-        if (!sources.all { normaliseReference(it) in cited }) reject(AiDraftRejection.SOURCE_NOT_CITED)
+        if (!sources.all { normaliseReference(it) in cited }) reject(body, AiDraftRejection.SOURCE_NOT_CITED)
         // Every reference cited must be a source, so none is made up or slipped past the known list (alinha#237).
         val listed = sources.map(::normaliseReference).toSet()
         if ((cited + linkTexts(text)).any { looksLikeReference(it) && it !in listed }) {
-            reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
+            reject(body, AiDraftRejection.CITATION_NOT_A_SOURCE)
         }
 
         val items = itemsOf(body)
         // Item sources and bracketed references in a rationale follow the same rule as the text (alinha#237).
-        if (items.any { item -> cites(item, listed) }) reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        if (items.any { item -> cites(item, listed) }) reject(body, AiDraftRejection.CITATION_NOT_A_SOURCE)
         // One item per action sent, each once, and no other: a free-text draft has no items.
-        if (items.map { it.actionId }.sorted() != actionIds.orEmpty().sorted()) reject(AiDraftRejection.INVALID_FORMAT)
+        if (items.map { it.actionId }.sorted() != actionIds.orEmpty().sorted()) reject(body, AiDraftRejection.INVALID_FORMAT)
         val ranks = items.mapNotNull { it.rank }.sorted()
-        if (ranks != if (ranked) (1..items.size).toList() else emptyList()) reject(AiDraftRejection.INVALID_FORMAT)
+        if (ranks != if (ranked) (1..items.size).toList() else emptyList()) reject(body, AiDraftRejection.INVALID_FORMAT)
 
         return AiDraft(
             text = text,
@@ -116,15 +115,9 @@ class AiOutputChecks(
         item.sources.any { normaliseReference(it) !in listed } ||
             (citations(item.rationale) + linkTexts(item.rationale)).any { looksLikeReference(it) && it !in listed }
 
-    /** Never the draft or the validator's message in the exception or the log: the reason only. */
-    private fun reject(reason: AiDraftRejection): Nothing {
-        log.warn("AI draft rejected: {}", reason)
-        throw AiDraftRejectedException(reason)
-    }
-
-    private companion object {
-        val log = LoggerFactory.getLogger(AiOutputChecks::class.java)
-    }
+    /** Never the draft or the validator's message in the exception: the reason and the provenance only. */
+    private fun reject(body: Map<String, Any?>, reason: AiDraftRejection): Nothing =
+        throw AiDraftRejectedException(reason, body["model"] as? String, body["promptVersion"] as? String)
 }
 
 private val CITATION = Regex("\\[([^\\[\\]]+)]")
