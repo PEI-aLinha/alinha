@@ -97,13 +97,15 @@ class RbacDocTest {
         return buildString {
             appendLine("### Permission catalogue")
             appendLine()
-            appendLine("| Permission | $titles | Endpoints |")
-            appendLine("|---|$separator---|")
+            appendLine("`@TenantAgnostic` counts the endpoints that need no organization: the only ones a registrant reaches.")
+            appendLine()
+            appendLine("| Permission | $titles | Endpoints | `@TenantAgnostic` |")
+            appendLine("|---|$separator---|---|")
             for (permission in permissions) {
-                val used = endpoints.count { it.permission == permission }
+                val used = endpoints.filter { it.permission == permission }
                 append("| `$permission` | ")
                 append(roles.joinToString(" | ") { yesNo(permission in byRole.getValue(it)) })
-                appendLine(" | ${if (used == 0) "none" else used} |")
+                appendLine(" | ${countOf(used.size)} | ${countOf(used.count { it.tenantAgnostic })} |")
             }
             appendLine()
             appendLine("### Endpoint × role")
@@ -128,6 +130,8 @@ class RbacDocTest {
             }
         }
     }
+
+    private fun countOf(endpoints: Int) = if (endpoints == 0) "none" else endpoints.toString()
 
     private fun yesNo(value: Boolean) = if (value) "yes" else "no"
 

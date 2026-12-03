@@ -108,33 +108,35 @@ Served by the BFF or public, so not in the generated table:
 <!-- rbac:generated:start -->
 ### Permission catalogue
 
-| Permission | Consultant | Designated Officer | Analyst | Registrant | Endpoints |
-|---|---|---|---|---|---|
-| `assessment:answer` | no | yes | yes | no | 1 |
-| `assessment:read` | yes | yes | yes | no | 2 |
-| `assessment:review` | yes | no | no | no | 1 |
-| `assessment:start` | no | yes | no | no | 1 |
-| `assessment:submit` | no | yes | no | no | 1 |
-| `audit:read` | yes | yes | no | no | 1 |
-| `code-repository:assign` | yes | yes | no | no | 2 |
-| `code-repository:connect` | yes | yes | yes | no | 5 |
-| `code-repository:read` | yes | yes | yes | no | 3 |
-| `external-surface:activate` | no | yes | no | no | 1 |
-| `external-surface:manage` | yes | yes | no | no | 3 |
-| `external-surface:read` | yes | yes | yes | no | 2 |
-| `invitation:accept` | no | no | no | yes | 1 |
-| `member:manage` | no | yes | no | no | 3 |
-| `member:read` | no | yes | no | no | 2 |
-| `organization:edit` | yes | yes | no | no | 3 |
-| `organization:read` | yes | yes | yes | no | 2 |
-| `organization:register` | no | no | no | yes | 1 |
-| `plugins:read` | yes | yes | yes | yes | 6 |
-| `portfolio:read` | yes | no | no | no | none |
-| `risk:edit` | yes | no | no | no | 2 |
-| `risk:read` | yes | yes | no | no | 3 |
-| `session:read` | yes | yes | yes | yes | 1 |
-| `task:read` | no | yes | yes | no | 1 |
-| `traceability:read` | yes | no | no | no | 2 |
+`@TenantAgnostic` counts the endpoints that need no organization: the only ones a registrant reaches.
+
+| Permission | Consultant | Designated Officer | Analyst | Registrant | Endpoints | `@TenantAgnostic` |
+|---|---|---|---|---|---|---|
+| `assessment:answer` | no | yes | yes | no | 1 | none |
+| `assessment:read` | yes | yes | yes | no | 2 | none |
+| `assessment:review` | yes | no | no | no | 1 | none |
+| `assessment:start` | no | yes | no | no | 1 | none |
+| `assessment:submit` | no | yes | no | no | 1 | none |
+| `audit:read` | yes | yes | no | no | 1 | none |
+| `code-repository:assign` | yes | yes | no | no | 2 | none |
+| `code-repository:connect` | yes | yes | yes | no | 5 | none |
+| `code-repository:read` | yes | yes | yes | no | 3 | none |
+| `external-surface:activate` | no | yes | no | no | 1 | none |
+| `external-surface:manage` | yes | yes | no | no | 3 | none |
+| `external-surface:read` | yes | yes | yes | no | 2 | none |
+| `invitation:accept` | no | no | no | yes | 1 | 1 |
+| `member:manage` | no | yes | no | no | 3 | none |
+| `member:read` | no | yes | no | no | 2 | none |
+| `organization:edit` | yes | yes | no | no | 3 | none |
+| `organization:read` | yes | yes | yes | no | 2 | none |
+| `organization:register` | no | no | no | yes | 1 | 1 |
+| `plugins:read` | yes | yes | yes | yes | 6 | 1 |
+| `portfolio:read` | yes | no | no | no | none | none |
+| `risk:edit` | yes | no | no | no | 2 | none |
+| `risk:read` | yes | yes | no | no | 3 | none |
+| `session:read` | yes | yes | yes | yes | 1 | 1 |
+| `task:read` | no | yes | yes | no | 1 | none |
+| `traceability:read` | yes | no | no | no | 2 | none |
 
 ### Endpoint × role
 
