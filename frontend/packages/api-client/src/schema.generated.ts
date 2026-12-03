@@ -192,9 +192,12 @@ export interface paths {
          *     `token` **once**: the link is `/onboarding/invitation#<token>` (in the fragment, so it never reaches a server
          *     log). Until the invitation email exists (notifications#3) the page shows the link to copy.
          *
-         *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); an invalid
-         *     one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited. Permission `member:manage` (Designated
-         *     Officer).
+         *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); one whose
+         *     account belongs to another organization, or to a consultant, can never accept and is a `409` too (`code` =
+         *     `INVITEE_HAS_ORGANIZATION`); an invalid one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited,
+         *     the `INVITEE_HAS_ORGANIZATION` refusal included (without the email). Each organization may try at most 20
+         *     invitations an hour, refused ones included (`429`).
+         *     Permission `member:manage` (Designated Officer).
          */
         post: operations["inviteAnalyst"];
         delete?: never;
@@ -2837,7 +2840,10 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description This email already has an account in the organization (`code` = `ALREADY_MEMBER`). */
+            /**
+             * @description This email already has an account in the organization (`code` = `ALREADY_MEMBER`), or in another
+             *     organization or as a consultant, so it could never accept (`code` = `INVITEE_HAS_ORGANIZATION`).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2847,6 +2853,19 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+            /**
+             * @description Too many invitations from this organization in the last hour (`code` = `TOO_MANY_INVITATIONS`); no
+             *     invitation was created.
+             */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /**
              * @description The identity provider did not answer while checking the team (`code` = `IDENTITY_UNAVAILABLE`); no
              *     invitation was created.
