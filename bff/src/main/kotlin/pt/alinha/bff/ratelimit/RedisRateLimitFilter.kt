@@ -1,5 +1,6 @@
 package pt.alinha.bff.ratelimit
 
+import org.slf4j.LoggerFactory
 import org.springframework.core.annotation.Order
 import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
@@ -12,6 +13,7 @@ import org.springframework.web.server.WebFilterChain
 import pt.alinha.bff.BffProperties
 import pt.alinha.bff.session.AppClient
 import reactor.core.publisher.Mono
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Per-user limiter for the authenticated API. Runs after Spring Security so the key can use the token subject.
@@ -31,6 +33,11 @@ class RedisRateLimitFilter(
     private val app: AppClient,
 ) : WebFilter {
 
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    /** Log the outage once when it starts and once when it ends, not on every assistant call. */
+    private val tenantLookupFailed = AtomicBoolean(false)
+
     override fun filter(exchange: ServerWebExchange, chain: WebFilterChain): Mono<Void> {
         val path = exchange.request.path.value()
         if (!props.rateLimit.enabled || !(path.startsWith("/api/") || path.startsWith("/auth/"))) {
@@ -44,7 +51,7 @@ class RedisRateLimitFilter(
                 val limit = if (assistant) props.rateLimit.aiUserRequests else props.rateLimit.requests
                 val key = "${if (assistant) "ai-user" else "user"}:$subject"
                 guard.retryAfterSeconds(key, limit).flatMap { wait ->
-                    if (assistant && wait == 0L) tenantQuota(exchange, auth) else Mono.just(wait)
+                    if (assistant && wait == 0L) tenantQuota(exchange, auth, subject) else Mono.just(wait)
                 }
             }
             // Security (order -100) already answered 401 to anonymous calls, so there is nothing to count here.
@@ -52,23 +59,33 @@ class RedisRateLimitFilter(
             .flatMap { wait -> if (wait == 0L) chain.filter(exchange) else guard.tooManyRequests(exchange, wait) }
     }
 
-    private fun tenantQuota(exchange: ServerWebExchange, auth: Authentication): Mono<Long> =
-        tenantOf(exchange, auth).flatMap { guard.retryAfterSeconds("ai-tenant:$it", props.rateLimit.aiTenantRequests) }
+    private fun tenantQuota(exchange: ServerWebExchange, auth: Authentication, subject: String): Mono<Long> =
+        tenantOf(exchange, auth).flatMap { tenant ->
+            val bucket = if (tenant == NO_TENANT) "none:$subject" else tenant
+            guard.retryAfterSeconds("ai-tenant:$bucket", props.rateLimit.aiTenantRequests)
+        }
 
     /**
      * The organization the call is for: the `X-Alinha-Tenant` header only when the token's tenants list it, otherwise
      * the token's first one. A client-supplied header must not open a fresh bucket (quota evasion) or make another
      * organization pay. The list comes from `/internal/me`, which validates the access token: the realm keeps
      * `tenants` and `tenant_id` out of the ID token on purpose (`check-dev-env.mjs`), so the [OidcUser] has neither.
-     * `none` is one shared bucket, so a call with no resolvable tenant still pays the quota.
+     * [NO_TENANT] means the caller's own bucket, not one shared one: during an application outage one user must not
+     * be able to lock every organization out of the assistant.
      */
     private fun tenantOf(exchange: ServerWebExchange, auth: Authentication): Mono<String> {
         val header = exchange.request.headers.getFirst(TENANT_HEADER)?.takeIf { it.isNotBlank() }
         return clients.loadAuthorizedClient<OAuth2AuthorizedClient>(props.registrationId, auth, exchange)
             .flatMap { app.internalMe(it.accessToken.tokenValue) }
             .map { me -> header?.takeIf { it in me.tenants } ?: me.tenants.firstOrNull() ?: NO_TENANT }
+            .doOnNext { if (tenantLookupFailed.compareAndSet(true, false)) log.info("Assistant tenant lookup available again") }
             .defaultIfEmpty(NO_TENANT)
-            .onErrorResume { Mono.just(NO_TENANT) }
+            .onErrorResume { error ->
+                if (tenantLookupFailed.compareAndSet(false, true)) {
+                    log.warn("Cannot resolve the assistant quota tenant, counting it per user: {}", error.message)
+                }
+                Mono.just(NO_TENANT)
+            }
     }
 
     private companion object {
