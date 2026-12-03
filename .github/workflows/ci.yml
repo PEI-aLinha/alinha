@@ -79,7 +79,10 @@ jobs:
         with:
           submodules: recursive
           token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}   # read-only PAT for the plugin repos
+          fetch-depth: 2             # HEAD^1: the base branch on a pull request, the previous main on a push
       - run: ./scripts/check-submodules.sh
+        env:
+          POINTER_BASE: HEAD^1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
