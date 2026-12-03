@@ -41,6 +41,9 @@ private val REVOKE_DEADLINE: Duration = Duration.ofSeconds(5)
  */
 private val CONSULTANT_DEADLINE: Duration = Duration.ofSeconds(10)
 
+/** Upper bound for listing the accounts of one organization, to show people's names in a user's request (#204). */
+private val ROSTER_DEADLINE: Duration = Duration.ofSeconds(5)
+
 /** Writes of a consultant's `tenants` before an assignment gives up, when another write keeps replacing it. */
 internal const val ASSIGN_ATTEMPTS = 2
 
@@ -87,7 +90,7 @@ class KeycloakIdentityDirectory internal constructor(
     private val properties: IdentityProperties,
     restClientBuilder: RestClient.Builder,
     private val clock: Clock = Clock.systemUTC(),
-) : IdentityDirectory, ConsultantIdentity, IdentityMembership {
+) : IdentityDirectory, ConsultantIdentity, IdentityMembership, IdentityAccounts {
 
     @Volatile private var cached: CachedToken? = null
 
@@ -124,26 +127,60 @@ class KeycloakIdentityDirectory internal constructor(
         var result: List<DirectoryMember> = emptyList()
         forgettingRejectedToken {
             val token = token()
-            val found = http.get()
-                .uri { it.path(users).queryParam("q", "$TENANT_CLAIM:${tenantId.value}").queryParam("exact", true)
-                    .queryParam("briefRepresentation", false).queryParam("max", MAX_MEMBERS).build() }
-                .headers { it.setBearerAuth(token) }.retrieve()
-                .body<List<Map<String, Any?>>>().orEmpty()
-            result = found
-                // Keycloak's attribute search is a filter we do not control: check the attribute ourselves.
-                .filter { user -> attributesOf(user)[TENANT_CLAIM].orEmpty().any { it.equals(tenantId.value.toString(), true) } }
+            result = usersOfTenant(token, tenantId)
                 .map { user ->
                     val id = user["id"] as String
                     DirectoryMember(
                         subject = id,
                         email = user["email"] as String?,
-                        name = listOfNotNull(user["firstName"] as String?, user["lastName"] as String?)
-                            .joinToString(" ").ifBlank { null },
+                        name = nameOf(user),
                         roles = mappedRealmRoles(token, id).map { it.name }.toSet(),
                     )
                 }
         }
         return result
+    }
+
+    /** Accounts whose `tenant_id` attribute is [tenantId]; one call, at most [MAX_MEMBERS]. */
+    private fun usersOfTenant(token: String, tenantId: TenantId): List<Map<String, Any?>> =
+        http.get()
+            .uri { it.path(users).queryParam("q", "$TENANT_CLAIM:${tenantId.value}").queryParam("exact", true)
+                .queryParam("briefRepresentation", false).queryParam("max", MAX_MEMBERS).build() }
+            .headers { it.setBearerAuth(token) }.retrieve()
+            .body<List<Map<String, Any?>>>().orEmpty()
+            // Keycloak's attribute search is a filter we do not control: check the attribute ourselves.
+            .filter { user -> attributesOf(user)[TENANT_CLAIM].orEmpty().any { it.equals(tenantId.value.toString(), true) } }
+
+    /** The organization's users, one call, and the consultants group's members, filtered by their `tenants`. */
+    override fun accountsIn(tenantId: TenantId): List<DirectoryAccount> = forgettingRejectedToken {
+        val deadline = Deadline(ROSTER_DEADLINE, "organization listing")
+        val token = deadline.step { token() }
+        val users = deadline.step { usersOfTenant(token, tenantId) }
+        // A realm without the group (a misconfiguration that stops assignments) still names the organization's users.
+        val consultants = consultantsGroup(token, deadline)?.let { groupMembers(token, it, deadline) }.orEmpty()
+            .filter { tenantId in tenantsOf(attributesOf(it)) }
+        (users + consultants).map { accountOf(it["id"] as String, it) }.distinctBy { it.subject }
+    }
+
+    private fun accountOf(subject: String, user: Map<String, Any?>): DirectoryAccount {
+        val attributes = attributesOf(user)
+        return DirectoryAccount(
+            subject = subject,
+            name = nameOf(user),
+            tenantId = attributes[TENANT_CLAIM].orEmpty().firstNotNullOfOrNull(::tenantIdOrNull),
+            assignedTenants = tenantsOf(attributes),
+        )
+    }
+
+    /** One call, no deadline of its own: the caller bounds a batch ([pt.alinha.core.identity.UserDirectory]). */
+    override fun account(subject: String): DirectoryAccount? = forgettingRejectedToken {
+        val token = token()
+        val user = try {
+            readUser(token, subject)
+        } catch (_: HttpClientErrorException.NotFound) {
+            return@forgettingRejectedToken null
+        }
+        accountOf(subject, user)
     }
 
     /**
@@ -248,11 +285,22 @@ class KeycloakIdentityDirectory internal constructor(
 
     /** Enabled members of the consultants group, every page. The group must exist (deploy/keycloak/alinha-realm.json). */
     private fun consultantMembers(token: String, deadline: Deadline): List<Member> {
+        val group = consultantsGroup(token, deadline)
+            ?: error("Group '${properties.consultantsGroup}' is missing in the identity provider")
+        return groupMembers(token, group, deadline)
+            .map { Member(it["id"] as String, attributesOf(it), (it["email"] as String?)?.takeIf { e -> e.isNotBlank() }) }
+    }
+
+    private fun consultantsGroup(token: String, deadline: Deadline): GroupRepresentation? {
         val name = properties.consultantsGroup
-        val group = deadline.step {
+        return deadline.step {
             http.get().uri("/admin/realms/{realm}/groups?search={name}&exact=true", properties.realm, name)
                 .headers { it.setBearerAuth(token) }.retrieve().body<List<GroupRepresentation>>().orEmpty()
-        }.firstOrNull { it.path == "/$name" } ?: error("Group '$name' is missing in the identity provider")
+        }.firstOrNull { it.path == "/$name" }
+    }
+
+    /** Enabled members of [group], every page. */
+    private fun groupMembers(token: String, group: GroupRepresentation, deadline: Deadline): List<Map<String, Any?>> {
         val members = mutableListOf<Map<String, Any?>>()
         do {
             val page = deadline.step {
@@ -266,14 +314,17 @@ class KeycloakIdentityDirectory internal constructor(
             members += page
         } while (page.size == MEMBERS_PAGE)
         return members.filter { it["enabled"] == true }
-            .map { Member(it["id"] as String, attributesOf(it), (it["email"] as String?)?.takeIf { e -> e.isNotBlank() }) }
     }
 
     /** The `tenants` attribute as tenant ids. A value that is not a UUID is skipped, as token resolution does. */
     private fun tenantsOf(attributes: Map<String, List<String>>): Set<TenantId> =
-        attributes[ASSIGNED_TENANTS_CLAIM].orEmpty()
-            .mapNotNull { runCatching { TenantId(UUID.fromString(it)) }.getOrNull() }
-            .toSet()
+        attributes[ASSIGNED_TENANTS_CLAIM].orEmpty().mapNotNull(::tenantIdOrNull).toSet()
+
+    private fun tenantIdOrNull(value: String): TenantId? = runCatching { TenantId(UUID.fromString(value)) }.getOrNull()
+
+    /** First and last name, as the account shows them; null when both are empty. */
+    private fun nameOf(user: Map<String, Any?>): String? =
+        listOfNotNull(user["firstName"] as String?, user["lastName"] as String?).joinToString(" ").trim().ifBlank { null }
 
     /** The roles the account gets through the default composite, except `registrant`, that are not mapped directly. */
     private fun rolesKeptFromDefault(token: String, subject: String, mapped: List<RoleRepresentation>) =

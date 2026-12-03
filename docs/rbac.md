@@ -31,7 +31,8 @@ fun create(...) = ...
 
 The application refuses to start if a controller endpoint has no `@RequiresPermission`, or if an annotation names a permission no role is granted (no plugin declares it, or it is declared but missing from every `rolePermissions`), so a forgotten annotation, a typo such as `"assesment"` or a forgotten role mapping fails at startup instead of answering 403 to everyone. Spring's own `BasicErrorController` is the only exemption, and the interceptor lets only Spring's internal error dispatches through: a direct request to `/error` is checked like any endpoint and denied. At request time the interceptor still denies any endpoint without a permission, as a backstop. The startup check only sees annotated controllers (`@RequestMapping` and friends); functional routes are not checked at startup and are always denied at request time, so plugins must use annotated controllers.
 
-The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`).
+The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`), and every
+role of an organization (consultant, Designated Officer, analyst) `user:read` (people's names, `POST /api/users/names`).
 
 A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`. An endpoint for every role that has an organization (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`, and answers a registrant with `403`. Whether the pings should be open without an organization is not decided (alinha#222).
 
@@ -49,7 +50,7 @@ Declare permissions, their roles and the plugin's menu entries in its `PluginMan
 - a permission is not in `resource:action` form;
 - a role is unknown, or a mapped permission is not in `permissions`;
 - two plugins declare the same permission (each permission has exactly one owner, so a plugin cannot grant another plugin's permission);
-- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`: every permission the core grants is reserved);
+- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`, `user:read`: every permission the core grants is reserved);
 - a declared permission is granted to no role (add it to `rolePermissions`): its endpoints would answer 403 to everyone;
 - a menu path is not relative kebab-case (`risks/assets`, never `/assets` or `..`);
 - a menu entry (`nav`) needs a permission no plugin declares and the core does not own. An entry may use another plugin's permission (e.g. a dashboard entry behind `assessment:read`), but prefer the plugin's own;
@@ -76,7 +77,10 @@ PluginManifest(
 
 `GET /api/plugins` returns every manifest with `nav` limited to the entries the caller may see: in an area its roles open (`consultant` → consultant, `responsible`/`analyst` → client, `registrant` → onboarding, as the shell routes them; the onboarding has no menu) and behind a permission it holds. Role mappings stay on the server.
 
-Analysts follow least privilege: never grant them global results or roadmap permissions.
+Analysts follow least privilege: never grant them global results or roadmap permissions. An analyst sees only the
+tasks assigned to them (PRODUCT.md, #223): no organization profile or scope (only its name, `organization-summary:read`,
+for the session), no external surface, and in an assessment only the questions delegated to them as tasks
+(`assessment:answer-assigned`, checked against an open `assessment-question` task assigned to the caller's `sub`).
 
 ## Permissions and endpoints
 
@@ -92,6 +96,9 @@ RBAC_WRITE=true ./gradlew :app:test --tests '*RbacDocTest*'
 The rewriting run fails on purpose: review the diff and run the test again without the variable. In the catalogue,
 "Endpoints" counts the endpoints that require the permission, including those a role holding it cannot reach without
 an organization.
+
+`user:read` names only people related to the current organization (its members, its consultants and whoever is
+recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
@@ -114,16 +121,14 @@ Served by the BFF or public, so not in the generated table:
 |---|---|---|---|---|---|---|
 | `assessment:answer` | no | yes | yes | no | 1 | none |
 | `assessment:read` | yes | yes | yes | no | 2 | none |
-| `assessment:review` | yes | no | no | no | 1 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
-| `assessment:submit` | no | yes | no | no | 1 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
 | `code-repository:read` | yes | yes | yes | no | 3 | none |
 | `external-surface:activate` | no | yes | no | no | 1 | none |
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
-| `external-surface:read` | yes | yes | yes | no | 2 | none |
+| `external-surface:read` | yes | yes | no | no | 2 | none |
 | `invitation:accept` | no | no | no | yes | 1 | 1 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
@@ -137,6 +142,7 @@ Served by the BFF or public, so not in the generated table:
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
+| `user:read` | yes | yes | yes | no | 1 | none |
 
 ### Endpoint × role
 
@@ -149,8 +155,6 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/assessment/assessments` | `assessment:start` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | yes | no |
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | yes | no |
-| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
-| `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
 | `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
@@ -167,9 +171,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
+| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/hosts` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | yes | no |
+| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
 | `GET /api/notifications/ping` | `plugins:read` | yes | yes | yes | no |
@@ -194,5 +198,6 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/risk-assets/risks` | `risk:edit` | yes | no | no | no |
 | `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
 | `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
+| `POST /api/users/names` | `user:read` | yes | yes | yes | no |
 | `GET /internal/me` (BFF only) | `session:read` | yes | yes | yes | yes |
 <!-- rbac:generated:end -->
