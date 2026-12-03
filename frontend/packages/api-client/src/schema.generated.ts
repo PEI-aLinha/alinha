@@ -858,16 +858,22 @@ export interface paths {
         };
         /**
          * The organization's critical services and assets as CSV, for the CNCS
-         * @description The inventory the CNCS asks for (Regulamento 756/2026, risk-assets#7), as one CSV file: UTF-8 with a byte
-         *     order mark (so spreadsheets keep the accents), `;` between columns, CRLF between rows, every cell quoted.
-         *     The header row is `Tipo de registo;Nome;Categoria;Descrição;Responsável;Criticidade;Serviços críticos
-         *     suportados`. Critical services come first, then assets, each ordered by `name` then `id`. Values are in
-         *     Portuguese (`Serviço crítico`, `Ativo`, `Servidor`, `Alta`, ...); an asset's critical services are joined
-         *     with `, `. A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a
-         *     spreadsheet never runs it as a formula (CSV injection).
+         * @description The inventory the CNCS asks for (Regulamento 756/2026, risk-assets#7), as one CSV file (RFC 4180, with `;`):
+         *     - UTF-8 with a byte order mark (so spreadsheets keep the accents), CRLF between rows.
+         *     - Every cell, the header row's included, is in double quotes, and a double quote inside a cell is doubled
+         *       (`Diz "olá"` is written `"Diz ""olá"""`).
+         *     - The header row is `"Tipo de registo";"Nome";"Categoria";"Descrição";"Responsável";"Criticidade";"Serviços
+         *       críticos suportados"`.
+         *     - Critical services come first, then assets, each ordered by `name` then `id`. Values are in Portuguese
+         *       (`Serviço crítico`, `Ativo`, `Servidor`, `Alta`, ...); an asset's critical services are joined with `, `.
+         *     - A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'` inside its quotes, so a
+         *       spreadsheet never runs it as a formula (CSV injection).
          *
          *     Only the current organization's inventory. Not paged: an SME has tens of records. A read, so not audited.
-         *     Permission `asset:read` (Designated Officer, analyst, consultant), as the inventory.
+         *
+         *     Permission `asset:read`. The file also lists critical services, whose own permission is
+         *     `critical-service:read`: every role that holds `asset:read` (Designated Officer, analyst, consultant) holds
+         *     `critical-service:read` too, and the plugin's manifest test fails if a grant ever breaks that.
          */
         get: operations["exportInventory"];
         put?: never;
@@ -2521,6 +2527,8 @@ export interface components {
     };
     requestBodies: never;
     headers: {
+        /** @description Always `attachment; filename="inventario-ativos.csv"`, so the browser saves it with that name. */
+        InventoryExportFile: string;
         /** @description Seconds to wait before trying again. */
         RetryAfter: number;
     };
@@ -3916,13 +3924,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The CSV file, with `Content-Disposition` `attachment; filename="inventario-ativos.csv"`. */
+            /** @description The CSV file. */
             200: {
                 headers: {
+                    "Content-Disposition": components["headers"]["InventoryExportFile"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/csv": string;
+                    "text/csv; charset=utf-8": string;
                 };
             };
             400: components["responses"]["BadRequest"];
