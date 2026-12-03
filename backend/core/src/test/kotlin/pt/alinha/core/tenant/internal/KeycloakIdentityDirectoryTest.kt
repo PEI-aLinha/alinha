@@ -306,6 +306,49 @@ class KeycloakIdentityDirectoryTest {
         server.verify()
     }
 
+    // --- Accounts by email (organization#45) ----------------------------------------------------------------------
+
+    private val byEmail = "http://kc/admin/realms/alinha/users?email=ana@empresa.pt&exact=true&briefRepresentation=false"
+
+    @Test
+    fun `an account found by email carries its organization, without reading its groups`() {
+        expectToken()
+        expectGet(byEmail, """[{"id":"$subject","email":"ana@empresa.pt","attributes":{"tenant_id":["${tenant.value}"]}}]""")
+
+        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(InviteeAccount(subject, tenant, consultant = false))
+        server.verify()
+    }
+
+    @Test
+    fun `an account with no organization is a consultant only when it is in the consultants group`() {
+        expectToken()
+        expectGet(byEmail, """[{"id":"$joao","email":"Ana@Empresa.pt"}]""")
+        expectGroupsOf(joao, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+
+        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(InviteeAccount(joao, null, consultant = true))
+        server.verify()
+    }
+
+    @Test
+    fun `a new account found by email has no organization and is not a consultant`() {
+        expectToken()
+        expectGet(byEmail, """[{"id":"$joao","email":"ana@empresa.pt"}]""")
+        expectGroupsOf(joao, "[]")
+
+        assertThat(directory.accountByEmail("ana@empresa.pt")).isEqualTo(InviteeAccount(joao, null, consultant = false))
+        server.verify()
+    }
+
+    @Test
+    fun `no account has the email when the search only finds others`() {
+        expectToken()
+        // Keycloak's email search is a filter we do not control: only the exact email counts.
+        expectGet(byEmail, """[{"id":"$joao","email":"ana@empresa.pt.example"}]""")
+
+        assertThat(directory.accountByEmail("ana@empresa.pt")).isNull()
+        server.verify()
+    }
+
     @Test
     fun `ending sessions signs the account out`() {
         expectToken()
@@ -350,6 +393,28 @@ class KeycloakIdentityDirectoryTest {
         assertThat(consultants).containsExactly(
             Consultant(marta, setOf(tenant, other)),
             Consultant(joao, emptySet()),
+        )
+        server.verify()
+    }
+
+    @Test
+    fun `lists each consultant's email, null when the account has none`() {
+        expectToken()
+        expectGet(groups, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        expectGet(
+            members,
+            """[
+              {"id":"$marta","username":"marta","email":"marta@alinha.pt","enabled":true,
+               "attributes":{"tenants":["${tenant.value}"]}},
+              {"id":"$joao","username":"joao","enabled":true}
+            ]""",
+        )
+
+        val consultants = directory.consultants()
+
+        assertThat(consultants).containsExactly(
+            Consultant(marta, setOf(tenant), email = "marta@alinha.pt"),
+            Consultant(joao, emptySet(), email = null),
         )
         server.verify()
     }

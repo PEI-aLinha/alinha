@@ -26,4 +26,12 @@ describe('AppearanceMenu', () => {
     expect(screen.getByText('Padaria Lda')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Protanopia/ })).toBeInTheDocument()
   })
+
+  it('offers sign-out in the menu when given a handler', () => {
+    const onSignOut = vi.fn()
+    renderMenu({ account: { initials: 'AS', name: 'Ana Silva', subtitle: 'Padaria Lda' }, onSignOut })
+    fireEvent.click(screen.getByRole('button', { name: 'Ana Silva: conta e aparência' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Terminar sessão' }))
+    expect(onSignOut).toHaveBeenCalledOnce()
+  })
 })
