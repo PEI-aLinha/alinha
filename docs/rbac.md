@@ -147,6 +147,8 @@ Served by the BFF or public, so not in the generated table:
 | `portfolio:read` | yes | no | no | no | none | none |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
+| `roadmap:edit` | yes | no | no | no | 1 | none |
+| `roadmap:read` | yes | no | no | no | 1 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
@@ -164,6 +166,8 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | yes | no |
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | yes | no |
 | `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/assessment/roadmap` | `roadmap:read` | yes | no | no | no |
+| `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
 | `DELETE /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
