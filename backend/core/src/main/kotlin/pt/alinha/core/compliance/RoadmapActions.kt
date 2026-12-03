@@ -22,14 +22,16 @@ interface RoadmapActions {
     /**
      * Adds a proposed action titled [title] (already validated by the caller) at the end of the current tenant's
      * latest roadmap, in the caller's transaction, audited by the implementation. So a record that links it and the
-     * new action are saved, or rolled back, together. Null when the tenant has no roadmap, or when the implementation
-     * only reads (the default).
+     * new action are saved, or rolled back, together. Null only when the tenant has no roadmap yet, so a caller can
+     * answer that as a validation error. An implementation that only reads (the default) throws
+     * [UnsupportedOperationException]: a wiring fault, never a user error.
      *
      * It writes to the roadmap and checks no permission itself: the caller must first require `roadmap:edit` with
      * [pt.alinha.core.access.Permissions] (as the roadmap's own endpoint does), on top of its own endpoint's
      * permission, so no other permission ever adds roadmap actions.
      */
-    fun addProposed(title: String): RoadmapActionRef? = null
+    fun addProposed(title: String): RoadmapActionRef? =
+        throw UnsupportedOperationException("${javaClass.name} cannot add roadmap actions")
 }
 
 /** A roadmap action as other plugins may know it: ids only, no text. [controlId] is null for a proposed action. */

@@ -1,6 +1,6 @@
 package pt.alinha.core.compliance
 
-import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
@@ -15,7 +15,9 @@ class RoadmapActionsTest {
     }
 
     @Test
-    fun `an implementation that only reads proposes nothing`() {
-        assertNull(readOnly.addProposed("Isolar as cópias de segurança da rede"))
+    fun `an implementation that only reads refuses to propose, unlike a tenant without a roadmap (null)`() {
+        assertThrows(UnsupportedOperationException::class.java) {
+            readOnly.addProposed("Isolar as cópias de segurança da rede")
+        }
     }
 }
