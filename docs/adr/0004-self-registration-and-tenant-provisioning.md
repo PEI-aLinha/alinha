@@ -49,12 +49,15 @@ handler cannot pick a tenant either. Nothing in the platform creates a tenant.
     address from guessing tokens or taking the slots.
 
   A refusal of what the person sent (the core's own 409 and 422, or an exception the plugin marks with
-  `core.tenant.RejectedInput`, such as a NIF already registered) is given back to the allowance, not to the ceilings: those
-  refusals take a lock and a slot, and a duplicate NIF says whether an organization is registered. A status code alone,
+  `core.tenant.RejectedInput`) is given back to the allowance, not to the ceilings: those refusals take a lock and a slot,
+  and a duplicate NIF says whether an organization is registered. The organization plugin marks a NIF already registered
+  and invalid data in PEI-aLinha/alinha-plugin-organization#54; until the main repo points at that change, those two
+  still use the allowance. A status code alone,
   thrown by caller code, gives nothing back. An attempt that ends in one of the core's 503s counts toward neither: the
   platform could not serve it. Over the limits: 503 `REGISTRATION_BUSY` or 429 `TOO_MANY_REGISTRATIONS`, both with
   `Retry-After` (as is 503 `IDENTITY_UNAVAILABLE`). The IP comes from `X-Forwarded-For` only through an internal proxy.
-  The limits are in memory, per instance; with several instances they move to the BFF on Redis (#14).
+  The limits are in memory, per instance, so every number above is per instance (two instances allow twice as many);
+  with several instances they move to the BFF on Redis (#14).
 - **The token is stale after provisioning.** The new `tenant_id` and role appear in the next token, so the BFF
   refreshes the session (or the shell re-authenticates silently) after a successful registration (#14).
 
