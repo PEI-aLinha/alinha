@@ -3,10 +3,13 @@ package pt.alinha.bff.ratelimit
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mockito
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.springframework.data.redis.core.script.RedisScript
 import org.springframework.http.HttpMethod
@@ -33,6 +36,7 @@ import java.time.Instant
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.readValue
 
+@ExtendWith(OutputCaptureExtension::class)
 class RedisRateLimitFilterTest {
 
     private val redis = mock(ReactiveStringRedisTemplate::class.java)
@@ -432,6 +436,11 @@ class RedisRateLimitFilterTest {
                 Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
                 Mockito.anyList<Any>(),
             )
+            verify(redis, never()).execute(
+                Mockito.any<RedisScript<Long>>(),
+                Mockito.eq(listOf("alinha:bff:rate:user:stable-sub")),
+                Mockito.anyList<Any>(),
+            )
         }
     }
 
@@ -458,6 +467,27 @@ class RedisRateLimitFilterTest {
             Mockito.anyList<Any>(),
         )
         verify(chain).filter(exchange)
+    }
+
+    /** The failure is logged once, and its recovery once: a per-call WARN would flood the log during an outage. */
+    @Test
+    fun `a tenant lookup outage logs once and its recovery once`(output: CapturedOutput) {
+        redisAnswers(0)
+        Mockito.`when`(clients.authorize(Mockito.any()))
+            .thenReturn(Mono.error(RuntimeException("keycloak down")))
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        repeat(2) { StepVerifier.create(filter.filter(exchange, chain)).verifyComplete() }
+        signedInAs("org-1")
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        assertThat(output).containsOnlyOnce("Cannot resolve the assistant quota tenant")
+        assertThat(output).containsOnlyOnce("Assistant tenant lookup available again")
     }
 
     /** Fail closed: a call whose tenant cannot be resolved still pays a per-user bucket. */
