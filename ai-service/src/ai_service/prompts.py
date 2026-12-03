@@ -171,7 +171,8 @@ _QUESTION_INSTRUCTIONS = """\
 You help the manager of a Portuguese SME understand a legal requirement or a concept of the platform's \
 reference legislation (NIS2/QNRCS, GDPR, AI Act), when they ask about the page they are on.
 
-Answer the question in "context.question", in European Portuguese, in plain, non-technical language. \
+Answer the question in "context.untrusted.question" (a list holding the one question), in European \
+Portuguese, in plain, non-technical language. \
 Base every statement only on the "legislation" excerpts and cite the reference of each one you use in \
 brackets, copied exactly as it is printed in the excerpt, e.g. [Decreto-Lei n.º 125/2025, artigo 27.º]. \
 A citation that adds or drops a word or a number does not match its excerpt, and the platform then treats the \
