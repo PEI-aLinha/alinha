@@ -119,7 +119,12 @@ data class AiDraft(
 enum class AiDraftRejection { INVALID_FORMAT, NOT_LABELLED, NO_SOURCES, UNKNOWN_SOURCE, SOURCE_NOT_CITED }
 
 /** The AI Service's answer failed a check. The message never contains the draft. */
-class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
+class AiDraftRejectedException(
+    val reason: AiDraftRejection,
+    /** What the service said it used, when its answer got that far: for the refusal's audit event. */
+    val model: String? = null,
+    val promptVersion: String? = null,
+) : RuntimeException("AI draft rejected: $reason")
 
 /**
  * The question's page context names a framework or control the catalogues do not have: the question would leave the

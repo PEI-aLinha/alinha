@@ -20,11 +20,11 @@ class AiOutputChecks(
     private val known: KnownSources,
 ) {
     fun check(body: Map<String, Any?>, allowNotAnswered: Boolean): AiDraft {
-        if (body["aiGenerated"] != true) reject(AiDraftRejection.NOT_LABELLED)
+        if (body["aiGenerated"] != true) reject(body, AiDraftRejection.NOT_LABELLED)
         try {
             validator.validate("AiDraft", body)
         } catch (_: IllegalArgumentException) {
-            reject(AiDraftRejection.INVALID_FORMAT)
+            reject(body, AiDraftRejection.INVALID_FORMAT)
         }
 
         val text = body["text"] as String
@@ -32,7 +32,7 @@ class AiOutputChecks(
         // A "not sure" answer that still cites something is a guess dressed as an answer: the AI Service sends the
         // platform's own text and no sources, or it is refused.
         if (allowNotAnswered && body["notAnswered"] == true) {
-            if (sources.isNotEmpty() || text.isBlank()) reject(AiDraftRejection.INVALID_FORMAT)
+            if (sources.isNotEmpty() || text.isBlank()) reject(body, AiDraftRejection.INVALID_FORMAT)
             return AiDraft(
                 text = text,
                 model = body["model"] as String,
@@ -43,10 +43,10 @@ class AiOutputChecks(
             )
         }
 
-        if (sources.isEmpty()) reject(AiDraftRejection.NO_SOURCES)
-        if (!sources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
+        if (sources.isEmpty()) reject(body, AiDraftRejection.NO_SOURCES)
+        if (!sources.all(known::contains)) reject(body, AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
-        if (!sources.all { normaliseReference(it) in cited }) reject(AiDraftRejection.SOURCE_NOT_CITED)
+        if (!sources.all { normaliseReference(it) in cited }) reject(body, AiDraftRejection.SOURCE_NOT_CITED)
 
         return AiDraft(
             text = text,
@@ -57,8 +57,9 @@ class AiOutputChecks(
         )
     }
 
-    /** Never the draft or the validator's message in the exception: the reason only. */
-    private fun reject(reason: AiDraftRejection): Nothing = throw AiDraftRejectedException(reason)
+    /** Never the draft or the validator's message in the exception: the reason and the provenance only. */
+    private fun reject(body: Map<String, Any?>, reason: AiDraftRejection): Nothing =
+        throw AiDraftRejectedException(reason, body["model"] as? String, body["promptVersion"] as? String)
 }
 
 private val CITATION = Regex("\\[([^\\[\\]]+)]")

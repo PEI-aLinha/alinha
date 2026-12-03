@@ -64,14 +64,18 @@ class AiAssistantController(
         val question = request.question.trim()
         // Nothing to ask in "?!" or "😀", and a question with no letters has no legal concept to look up.
         if (question.length !in 1..MAX_QUESTION_CHARS || !LETTER.containsMatchIn(question)) throw InvalidQuestionException()
+        // A catalogue version without a framework names no catalogue: refuse instead of silently using the newest one.
+        if (request.catalogueVersion != null && request.framework == null) throw InvalidPageContextException()
 
         val draft = try {
             gateway.ask(
                 AiQuestionRequest(question, request.framework, request.controlId, request.catalogueVersion),
             )
-        } catch (_: AiDraftRejectedException) {
+        } catch (rejected: AiDraftRejectedException) {
             // An answer refused for being uncited or unsourced is FR21's "not in the reference legislation", not an
             // outage: it gets the platform's own answer and the consultant, never a "try again" that cannot work.
+            // The refusal is still recorded — a stream of them is a prompt-injection attempt — never the question.
+            recordRejection(rejected)
             return notAnswered()
         }
         // AuditTrail.record throws outside a transaction (RNF04), and an answer has no write of its own to join.
@@ -109,6 +113,21 @@ class AiAssistantController(
         consultantEmail = consultantEmail(),
     )
 
+    /** No provenance: nothing AI-generated reached the client. The model and prompt version are what the service said. */
+    private fun recordRejection(rejected: AiDraftRejectedException) = transactions.executeWithoutResult {
+        audit.record(
+            ASSISTANT_REJECTED,
+            "assistant",
+            UUID.randomUUID().toString(),
+            mapOf(
+                "reason" to rejected.reason.name.lowercase(),
+                "model" to rejected.model,
+                "promptVersion" to rejected.promptVersion,
+            ),
+            null,
+        )
+    }
+
     /**
      * The current tenant's consultant: the first address when the organization has several. Falls back to the
      * platform-wide address for an organization that has none yet, and when the identity provider cannot be read:
@@ -123,6 +142,13 @@ class AiAssistantController(
     @ExceptionHandler(InvalidQuestionException::class)
     fun invalidQuestion(): ProblemDetail =
         problem(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_FAILED", "Escreva a sua pergunta, até $MAX_QUESTION_CHARS caracteres.")
+
+    @ExceptionHandler(InvalidPageContextException::class)
+    fun invalidPageContext(): ProblemDetail = problem(
+        HttpStatus.UNPROCESSABLE_CONTENT,
+        "INVALID_PAGE_CONTEXT",
+        "A página do assistente já não é válida. Recarregue a página e tente de novo.",
+    )
 
     @ExceptionHandler(UnknownControlException::class)
     fun unknownControl(): ProblemDetail = problem(
@@ -144,6 +170,7 @@ class AiAssistantController(
     private companion object {
         const val MAX_QUESTION_CHARS = 1000
         const val ASSISTANT_ANSWERED = "ai.assistant-answered"
+        const val ASSISTANT_REJECTED = "ai.assistant-rejected"
 
         /** What the user reads when the legislation does not cover the question (FR21). Never the AI Service's text. */
         const val NOT_ANSWERED_TEXT =
@@ -154,3 +181,6 @@ class AiAssistantController(
 
 /** The question is empty, whitespace only, or longer than the endpoint accepts (FR21): a 422, never a 500. */
 private class InvalidQuestionException : RuntimeException()
+
+/** A catalogue version was sent without a framework: it names no catalogue, so the page context is not usable. */
+private class InvalidPageContextException : RuntimeException()

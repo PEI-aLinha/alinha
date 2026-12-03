@@ -2029,12 +2029,14 @@ paths:
 
         The question is at most 1000 characters; only its first 400 characters are used to search the
         legislation, so a long question still reaches the model in full. A `framework`, `controlId` or
-        `catalogueVersion` the catalogues do not have is a `422` (`code` = `UNKNOWN_CONTROL`). The AI Service being
-        unavailable is a `503` (`code` = `ASSISTANT_UNAVAILABLE`).
+        `catalogueVersion` the catalogues do not have is a `422` (`code` = `UNKNOWN_CONTROL`); a
+        `catalogueVersion` without a `framework` names no catalogue and is a `422` (`code` =
+        `INVALID_PAGE_CONTEXT`). The AI Service being unavailable is a `503` (`code` = `ASSISTANT_UNAVAILABLE`).
 
         Nothing is stored: each answer is ephemeral, and the Audit Trail records only its provenance (model,
-        prompt version, sources), never the question. Permission `assistant:ask` (consultant, Designated Officer,
-        analyst).
+        prompt version, sources), never the question. An answer the checks reject is answered as "not covered by
+        the reference legislation" and recorded as `ai.assistant-rejected` (reason and model, never the question;
+        no sources, so no provenance). Permission `assistant:ask` (consultant, Designated Officer, analyst).
       requestBody:
         required: true
         content:
@@ -2055,7 +2057,8 @@ paths:
         '422':
           description: |
             The question is empty, whitespace only, has no letters, or is longer than 1000 characters (`code` =
-            `VALIDATION_FAILED`), or the page's framework, control id or catalogue version is not in the
+            `VALIDATION_FAILED`), a `catalogueVersion` was sent without a `framework` (`code` =
+            `INVALID_PAGE_CONTEXT`), or the page's framework, control id or catalogue version is not in the
             catalogues (`code` = `UNKNOWN_CONTROL`).
           content:
             application/problem+json:

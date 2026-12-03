@@ -73,6 +73,9 @@ not-answered answer, or to the person's own message to their consultant.
 
 An answer the checks reject (uncited, or citing an unknown source) is not an outage: it is treated as "not covered by
 the reference legislation" and answered with the platform's own text, `notAnswered: true` and the consultant action.
+The refusal is still recorded (`ai.assistant-rejected`, with the reason, model and prompt version and never the
+question): a run of them is a prompt-injection attempt worth seeing. There are no sources, so it carries no
+provenance.
 
 ## Configuration
 
