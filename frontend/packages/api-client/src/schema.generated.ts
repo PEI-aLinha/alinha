@@ -82,7 +82,8 @@ export interface paths {
         };
         /**
          * The current organization's data
-         * @description Permission `organization:read` (Designated Officer, consultant, analyst).
+         * @description Permission `organization:read` (Designated Officer, consultant). An analyst reads only the name, through
+         *     `GET /api/organization/summary` (alinha#223).
          */
         get: operations["getOrganizationProfile"];
         /**
@@ -95,6 +96,35 @@ export interface paths {
          *     (Designated Officer, consultant).
          */
         put: operations["updateOrganizationProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/summary": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current organization's id and name
+         * @description What every member may know of their organization, e.g. its name in the session (the BFF's `/api/me`).
+         *     `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the organization registers. Permission
+         *     `organization-summary:read` (Designated Officer, consultant, analyst).
+         */
+        get: operations["getOrganizationSummary"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -316,7 +346,7 @@ export interface paths {
          *     applicability rules (`docs/applicability.md`), so a later change to the number of employees or the
          *     turnover shows at once; `rulesVersion` says which rules produced it (NFR05). The result is indicative:
          *     once registered, the CNCS qualification is the one that counts (`nis2`). Permission `organization:read`
-         *     (Designated Officer, consultant, analyst). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
+         *     (Designated Officer, consultant). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
          *     organization registers.
          */
         get: operations["getOrganizationScope"];
@@ -654,9 +684,79 @@ export interface paths {
          *     Answers can only change while the assessment is `draft`; otherwise `409`
          *     (`code` = `ASSESSMENT_NOT_EDITABLE`). A value the question does not offer is a `422`
          *     (`code` = `VALIDATION_FAILED`, field `answer`). Permission `assessment:answer`
-         *     (Designated Officer, analyst).
+         *     (Designated Officer). An analyst answers only the questions delegated to them, through
+         *     `PUT .../assigned-questions/{questionId}/answer`.
          */
         put: operations["saveAnswer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One question delegated to the caller
+         * @description The question with its saved answer, its control and what the assessment is, and nothing else of the
+         *     assessment (an analyst never reads the whole assessment, assessment#37). The caller needs an open task of
+         *     the organization plugin of type `assessment-question`, reference `<assessmentId>/<questionId>`, assigned
+         *     to their token's `sub`; otherwise `404` (`code` = `QUESTION_NOT_ASSIGNED`), also for an assessment or
+         *     question that does not exist. Permission `assessment:answer-assigned` (analyst).
+         */
+        get: operations["getAssignedQuestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the answer to a question delegated to the caller
+         * @description Same rules, response and audit entry as `PUT .../answers/{questionId}`, for a question delegated to the
+         *     caller (an open `assessment-question` task, as in `GET .../assigned-questions/{questionId}`); otherwise
+         *     `404` (`code` = `QUESTION_NOT_ASSIGNED`) and nothing is saved. Permission `assessment:answer-assigned`
+         *     (analyst).
+         */
+        put: operations["saveAssignedAnswer"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1576,6 +1676,11 @@ export interface components {
             /** Format: date-time */
             completedAt: string | null;
         };
+        OrganizationSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         OrganizationProfile: {
             /** Format: uuid */
             id: string;
@@ -2016,6 +2121,20 @@ export interface components {
              */
             answeredAt: string;
             progress: components["schemas"]["Progress"];
+        };
+        /** @description A question delegated to the caller, without the rest of the assessment. */
+        AssignedQuestion: {
+            /** Format: uuid */
+            assessmentId: string;
+            framework: string;
+            catalogueTitle: string;
+            status: components["schemas"]["AssessmentStatus"];
+            control: {
+                id: string;
+                title: string;
+                technical: boolean;
+            };
+            question: components["schemas"]["QuestionnaireQuestion"];
         };
         AssessmentPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AssessmentSummary"][];
@@ -2501,6 +2620,8 @@ export interface components {
         /** @description Items per page. */
         PageSize: number;
         AssessmentId: string;
+        /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+        QuestionId: string;
         AssetId: string;
         ServiceId: string;
         RiskId: string;
@@ -2709,6 +2830,37 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getOrganizationSummary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's id and name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listMembers: {
@@ -3696,6 +3848,109 @@ export interface operations {
              * @description `code` is `ASSESSMENT_NOT_FOUND` (no such assessment in this organization) or
              *     `QUESTION_NOT_IN_ASSESSMENT` (the question exists but is not part of this assessment).
              */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getAssignedQuestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The delegated question. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignedQuestion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description `code` is `QUESTION_NOT_ASSIGNED` (no open task gives the caller this question),
+             *     `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveAssignedAnswer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved answer and the new progress. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedAnswer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `code` is `QUESTION_NOT_ASSIGNED`, `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`. */
             404: {
                 headers: {
                     [name: string]: unknown;
