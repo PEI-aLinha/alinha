@@ -30,6 +30,62 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    fun `releases only the versions listed in RELEASES`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        write("nis2-qnrcs", "v2", validCatalogue().replace("version: 1", "version: 2"))
+        frameworksDir.resolve("RELEASES").writeText("# comment\n\nnis2-qnrcs/v1\n")
+        val loader = CatalogueLoader(frameworksDir)
+
+        val loaded = loader.loadAll()
+
+        assertThat(loaded.map { it.version }).containsExactly(1, 2)
+        assertThat(loader.released(loaded).map { it.version }).containsExactly(1)
+    }
+
+    @Test
+    fun `an unreleased version is still validated, so a broken draft fails before it is released`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        write(
+            "nis2-qnrcs",
+            "v2",
+            validCatalogue().replace("version: 1", "version: 2").replace("controls: [CTRL-MFA]", "controls: [CTRL-MISSING]"),
+        )
+        frameworksDir.resolve("RELEASES").writeText("nis2-qnrcs/v1\n")
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+    }
+
+    @Test
+    fun `releasing without a RELEASES file stops the load`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        val loader = CatalogueLoader(frameworksDir)
+
+        assertThatThrownBy { loader.released(loader.loadAll()) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("RELEASES")
+    }
+
+    @Test
+    fun `a RELEASES line that names no catalogue stops the load`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        frameworksDir.resolve("RELEASES").writeText("nis2-qnrcs/v1\nnis2-qnrcs/v01\nsoc-cmm\n")
+        val loader = CatalogueLoader(frameworksDir)
+
+        assertThatThrownBy { loader.released(loader.loadAll()) }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("'nis2-qnrcs/v01'")
+            .hasMessageContaining("'soc-cmm'")
+    }
+
+    @Test
+    fun `the repo's RELEASES file matches the repo's catalogues`() {
+        val loader = CatalogueLoader(Path.of("../../frameworks"))
+
+        assertThat(loader.released(loader.loadAll())).anyMatch { it.framework == "nis2-qnrcs" && it.version == 1 }
+    }
+
+    @Test
     fun `reads requirements, controls and questions`() {
         write("nis2-qnrcs", "v1", validCatalogue())
 
