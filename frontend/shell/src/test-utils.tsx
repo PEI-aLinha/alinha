@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { render } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -30,12 +31,14 @@ interface RenderAppOptions {
   me?: MeDto | number | (() => Promise<Response>)
   /** Responses to any other /api call. */
   api?: (path: string, init: RequestInit) => Response | Promise<Response>
+  /** Wraps the app in StrictMode, as main.tsx does: effects run twice in development. */
+  strict?: boolean
 }
 
 export interface ApiCall { url: string; init: RequestInit }
 
 /** Renders the whole shell (session, layouts, plugin routes) at `url`, with a fake backend. */
-export function renderApp({ url, plugins = [], me = meFor('responsible'), api }: RenderAppOptions) {
+export function renderApp({ url, plugins = [], me = meFor('responsible'), api, strict = false }: RenderAppOptions) {
   const calls: ApiCall[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const path = String(input)
@@ -49,10 +52,11 @@ export function renderApp({ url, plugins = [], me = meFor('responsible'), api }:
   vi.stubGlobal('fetch', fetchMock)
   const router = createMemoryRouter(createRoutes(plugins), { initialEntries: [url] })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const view = render(
+  const app = (
     <AppProviders queryClient={queryClient}>
       <RouterProvider router={router} />
-    </AppProviders>,
+    </AppProviders>
   )
+  const view = render(strict ? <StrictMode>{app}</StrictMode> : app)
   return { ...view, router, calls, fetchMock, queryClient }
 }

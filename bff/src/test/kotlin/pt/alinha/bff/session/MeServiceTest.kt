@@ -1,9 +1,14 @@
 package pt.alinha.bff.session
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.mockito.Mockito.mock
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
@@ -188,7 +193,7 @@ class MeServiceTest {
     }
 
     @Test
-    fun `falls back to the tenant id when the profile endpoint is not available`() {
+    fun `names an organization without a profile neutrally, never with its id`() {
         givenSession()
         val tenant = UUID.randomUUID().toString()
         Mockito.`when`(app.internalMe(token))
@@ -198,7 +203,7 @@ class MeServiceTest {
 
         StepVerifier.create(service.me(exchange, authentication, user()))
             .assertNext { me ->
-                assertThat(me.organizations).containsExactly(MeOrganization(tenant, tenant, tenant))
+                assertThat(me.organizations).containsExactly(MeOrganization(tenant, tenant, UNNAMED_ORGANIZATION))
             }
             .verifyComplete()
     }
@@ -214,9 +219,39 @@ class MeServiceTest {
 
         StepVerifier.create(service.me(exchange, authentication, user()))
             .assertNext { me ->
-                assertThat(me.organizations).containsExactly(MeOrganization(tenant, tenant, tenant))
+                assertThat(me.organizations).containsExactly(MeOrganization(tenant, tenant, UNNAMED_ORGANIZATION))
             }
             .verifyComplete()
+    }
+
+    @Test
+    fun `warns about a failing profile lookup once, until it answers again`() {
+        givenSession()
+        val tenant = UUID.randomUUID().toString()
+        Mockito.`when`(app.internalMe(token))
+            .thenReturn(Mono.just(InternalMe(listOf("responsible"), listOf("session:read"), listOf(tenant))))
+        val found = Mono.just(AppOrganization("Componentes Águeda"))
+
+        assertThat(warningsAfter(tenant, Mono.error(serverError()), Mono.error(serverError()))).isEqualTo(1)
+        assertThat(warningsAfter(tenant, found, Mono.error(serverError()))).isEqualTo(1)
+        // A 404 is an answer too: the failure that follows it is a new one.
+        assertThat(warningsAfter(tenant, Mono.error(notFound()), Mono.error(serverError()))).isEqualTo(1)
+    }
+
+    /** Calls /api/me once per profile answer and counts the warnings logged meanwhile. */
+    private fun warningsAfter(tenant: String, vararg answers: Mono<AppOrganization>): Int {
+        val logger = LoggerFactory.getLogger(MeService::class.java) as Logger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            answers.forEach { answer ->
+                Mockito.`when`(app.organization(token, tenant)).thenReturn(answer)
+                StepVerifier.create(service.me(exchange, authentication, user())).expectNextCount(1).verifyComplete()
+            }
+        } finally {
+            logger.detachAppender(appender)
+        }
+        return appender.list.count { it.level == Level.WARN }
     }
 
     @Test
