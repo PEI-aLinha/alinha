@@ -12,10 +12,14 @@ if [[ ${#catalogues[@]} -eq 0 ]]; then
   exit 0
 fi
 
+<<<<<<< HEAD
 # A catalogue with a top-level `levels:` is in the v2 format (ADR 0007); the others are v1 — but only a released v1
 # may omit the scale. The runtime loader refuses any other, and the v1 schema would happily accept a v2 file that
 # forgot the key, so the same rule is enforced here.
 released=" $(grep -v '^#' frameworks/RELEASES 2>/dev/null | tr -d ' \t\r' | tr '\n' ' ' || true) "
+=======
+# A catalogue with a top-level `levels:` is in the v2 format (ADR 0008); the others are v1.
+>>>>>>> 842c96fb (fix(core): tenant consultant, 4/7 NIFs redacted, rejection as not answered)
 v1=() v2=()
 for c in "${catalogues[@]}"; do
   if grep -q '^levels:' "$c"; then

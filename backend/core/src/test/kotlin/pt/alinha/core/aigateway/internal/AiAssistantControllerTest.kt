@@ -39,6 +39,7 @@ import pt.alinha.core.aigateway.UnknownControlException
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.registry.PluginRegistry
+import pt.alinha.core.tenant.ConsultantContacts
 import pt.alinha.core.tenant.internal.ASSIGNED_TENANTS_CLAIM
 import pt.alinha.core.tenant.internal.JwtTenantContext
 import pt.alinha.core.tenant.internal.TENANT_CLAIM
@@ -74,12 +75,15 @@ class AiAssistantControllerTest {
     @Autowired private lateinit var mockMvc: MockMvc
     @Autowired private lateinit var gateway: RecordingAiGateway
     @Autowired private lateinit var audit: RecordingAudit
+    @Autowired private lateinit var contacts: FakeConsultantContacts
 
     @BeforeEach
     fun reset() {
         gateway.questions.clear()
         gateway.answer = { RecordingAiGateway.answered() }
         audit.records.clear()
+        contacts.emails = emptyMap()
+        contacts.failure = null
     }
 
     private fun questionJson(
@@ -125,6 +129,29 @@ class AiAssistantControllerTest {
             status { isOk() }
             jsonPath("$.notAnswered") { value(true) }
             jsonPath("$.sources") { isEmpty() }
+            jsonPath("$.consultantEmail") { value(CONSULTANT) }
+        }
+    }
+
+    @Test
+    fun `the organization's own consultant is offered, not the platform address`() {
+        // Multi-tenant: "your consultant" is a different person per organization; #275 reads them per tenant.
+        contacts.emails = mapOf("sub-1" to "ana@consultoria.pt", "sub-2" to "rui@consultoria.pt")
+        gateway.answer = { notAnswered() }
+
+        ask("Qual é o prazo de notificação de incidentes?").andExpect {
+            status { isOk() }
+            jsonPath("$.consultantEmail") { value("ana@consultoria.pt") }
+        }
+    }
+
+    @Test
+    fun `the platform address is the fallback when the identity provider cannot be read`() {
+        // The address is a hint: an answer must not fail because the directory is down.
+        contacts.failure = IllegalStateException("keycloak down")
+
+        ask("Que medidas técnicas tenho de tomar?").andExpect {
+            status { isOk() }
             jsonPath("$.consultantEmail") { value(CONSULTANT) }
         }
     }
@@ -214,13 +241,22 @@ class AiAssistantControllerTest {
     }
 
     @Test
-    fun `a rejected answer is a 503 too`() {
+    fun `a rejected answer is the not answered answer, not an outage`() {
+        // An uncited or unsourced answer is FR21's "not in the reference legislation": tell the user, do not tell
+        // them to try again later.
         gateway.answer = { throw AiDraftRejectedException(AiDraftRejection.NO_SOURCES) }
 
         ask("Que medidas técnicas tenho de tomar?").andExpect {
-            status { isServiceUnavailable() }
-            jsonPath("$.code") { value("ASSISTANT_UNAVAILABLE") }
+            status { isOk() }
+            jsonPath("$.notAnswered") { value(true) }
+            jsonPath("$.sources") { isEmpty() }
+            jsonPath("$.text") {
+                value("Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor.")
+            }
+            jsonPath("$.consultantEmail") { value(CONSULTANT) }
         }
+        // Nothing AI-generated reached the client, so there is no provenance to record.
+        assertThat(audit.records).isEmpty()
     }
 
     @Test
@@ -316,6 +352,17 @@ class RecordingAudit : AuditTrail {
     }
 }
 
+/** The tenant's consultants, as the identity provider would give them; a failure to read it is a test too. */
+class FakeConsultantContacts : ConsultantContacts {
+    var emails: Map<String, String> = emptyMap()
+    var failure: RuntimeException? = null
+
+    override fun consultantEmails(): Map<String, String> {
+        failure?.let { throw it }
+        return emails
+    }
+}
+
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import(
@@ -351,6 +398,9 @@ class AssistantWebTestApplication {
 
     @Bean
     fun auditTrail(): RecordingAudit = RecordingAudit()
+
+    @Bean
+    fun consultantContacts(): FakeConsultantContacts = FakeConsultantContacts()
 
     /** Real begin/commit life cycle, without a database: the controller must record its audit event inside one. */
     @Bean

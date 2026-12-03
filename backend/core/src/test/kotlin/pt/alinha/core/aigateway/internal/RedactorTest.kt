@@ -34,6 +34,26 @@ class RedactorTest {
     }
 
     @Test
+    fun `a name key that is not exactly a name is replaced too`() {
+        val context = mapOf("signatoryName" to "Rui", "primaryOwner" to "Rui Silva", "personEmail" to "rui@exemplo.pt")
+        assertThat(redactor.redact(context, emptySet()))
+            .isEqualTo(mapOf("signatoryName" to "<name>", "primaryOwner" to "<name>", "personEmail" to "<name>"))
+    }
+
+    @Test
+    fun `a secret key that is not exactly a secret is replaced too`() {
+        assertThat(redactor.redact(mapOf("refreshToken" to "abc", "clientSecretValue" to "xyz"), emptySet()))
+            .isEqualTo(mapOf("refreshToken" to "<secret>", "clientSecretValue" to "<secret>"))
+    }
+
+    @Test
+    fun `a NIF starting with 4 or 7 is redacted`() {
+        // 45: non-resident individuals; 7: inheritances and other entities.
+        assertThat(redactor.redact(mapOf("f" to "NIF 451234561 e 712345671"), emptySet()))
+            .isEqualTo(mapOf("f" to "NIF <nif> e <nif>"))
+    }
+
+    @Test
     fun `a value under a secret key is replaced whole`() {
         assertThat(redactor.redact(mapOf("apiKey" to "abc", "password" to "hunter2"), emptySet()))
             .isEqualTo(mapOf("apiKey" to "<secret>", "password" to "<secret>"))
@@ -303,6 +323,8 @@ class RedactorTest {
             "ana.marques@empresa.pt" to "<email>",
             "123456789" to "<nif>",
             "123 456 789" to "<nif>",
+            "451234561" to "<nif>",
+            "712345671" to "<nif>",
             "+351 912 345 678" to "<phone>",
             "212345678" to "<phone>",
             "PT50 0002 0123 1234 5678 9015 4" to "<iban>",
