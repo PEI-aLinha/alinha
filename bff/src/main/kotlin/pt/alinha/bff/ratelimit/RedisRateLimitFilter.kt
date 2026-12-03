@@ -57,7 +57,7 @@ class RedisRateLimitFilter(
                 val limit = if (assistant) props.rateLimit.aiUserRequests else props.rateLimit.requests
                 val key = "${if (assistant) "ai-user" else "user"}:$subject"
                 guard.retryAfterSeconds(key, limit).flatMap { wait ->
-                    if (assistant && wait == 0L) tenantQuota(exchange, auth, subject) else Mono.just(wait)
+                    if (assistant && wait == 0L) tenantQuota(exchange, auth) else Mono.just(wait)
                 }
             }
             // Security (order -100) already answered 401 to anonymous calls, so there is nothing to count here.
@@ -65,10 +65,15 @@ class RedisRateLimitFilter(
             .flatMap { wait -> if (wait == 0L) chain.filter(exchange) else guard.tooManyRequests(exchange, wait) }
     }
 
-    private fun tenantQuota(exchange: ServerWebExchange, auth: Authentication, subject: String): Mono<Long> =
+    private fun tenantQuota(exchange: ServerWebExchange, auth: Authentication): Mono<Long> =
         tenantOf(exchange, auth).flatMap { tenant ->
-            val bucket = if (tenant == NO_TENANT) "none:$subject" else tenant
-            guard.retryAfterSeconds("ai-tenant:$bucket", props.rateLimit.aiTenantRequests)
+            // No tenant: the per-user bucket already counted and is the only guard. A second per-user bucket with the
+            // tenant's 30/min would be looser than the 10/min one, so it could never bind: no dead quota.
+            if (tenant == NO_TENANT) {
+                Mono.just(0L)
+            } else {
+                guard.retryAfterSeconds("ai-tenant:$tenant", props.rateLimit.aiTenantRequests)
+            }
         }
 
     /**
@@ -78,9 +83,9 @@ class RedisRateLimitFilter(
      * `tenants` and `tenant_id` out of the ID token on purpose (`check-dev-env.mjs`), so the [OidcUser] has neither.
      * The authorized-client manager renews an expired access token before the call, so an aged session keeps its
      * tenant bucket instead of dropping to [NO_TENANT]. The timeout covers that renewal too: a slow identity provider
-     * must not hold the request, it falls back like any other lookup failure.
-     * [NO_TENANT] means the caller's own bucket, not one shared one: during an application outage one user must not
-     * be able to lock every organization out of the assistant.
+     * must not hold the request, it falls back like any other lookup failure. When the tenant cannot be resolved the
+     * per-user bucket is the only guard and the aggregate quota does not apply until the lookup recovers: that is
+     * logged once, and it cannot lock other organizations out of the assistant.
      */
     private fun tenantOf(exchange: ServerWebExchange, auth: Authentication): Mono<String> {
         val header = exchange.request.headers.getFirst(TENANT_HEADER)?.takeIf { it.isNotBlank() }
@@ -97,7 +102,7 @@ class RedisRateLimitFilter(
             .defaultIfEmpty(NO_TENANT)
             .onErrorResume { error ->
                 if (tenantLookupFailed.compareAndSet(false, true)) {
-                    log.warn("Cannot resolve the assistant quota tenant, counting it per user: {}", error.message)
+                    log.warn("Cannot resolve the assistant quota tenant, the per-user limit is the only guard: {}", error.message)
                 }
                 Mono.just(NO_TENANT)
             }
@@ -107,6 +112,7 @@ class RedisRateLimitFilter(
         const val ASSISTANT_PATH = "/api/ai/assistant/ask"
         val ASSISTANT_ROUTE: PathPattern = PathPatternParser.defaultInstance.parse(ASSISTANT_PATH)
         const val TENANT_HEADER = "X-Alinha-Tenant"
+        /** No tenant yet: the per-user bucket is the only guard. Never a bucket key. */
         const val NO_TENANT = "none"
     }
 }

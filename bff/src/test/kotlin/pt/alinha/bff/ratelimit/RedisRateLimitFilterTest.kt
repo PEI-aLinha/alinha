@@ -85,6 +85,15 @@ class RedisRateLimitFilterTest {
         .principal(principal as org.springframework.security.core.Authentication)
         .build()
 
+    /** The tenant bucket was not counted: no tenant means the per-user bucket is the only guard. */
+    private fun verifyNoTenantBucket() {
+        verify(redis, never()).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.argThat<List<String>> { keys -> keys.any { it.startsWith("alinha:bff:rate:ai-tenant:") } },
+            Mockito.anyList<Any>(),
+        )
+    }
+
     /** What the script answers: 0 under the limit, otherwise the milliseconds left in the window. */
     private fun redisAnswers(waitMillis: Long) {
         Mockito.`when`(
@@ -394,7 +403,7 @@ class RedisRateLimitFilterTest {
 
     /** The identity provider failing to renew the token is a lookup failure like any other: the per-user bucket. */
     @Test
-    fun `a failed token renewal pays the per-user fallback bucket`() {
+    fun `a failed token renewal runs on the per-user bucket`() {
         redisAnswers(0)
         Mockito.`when`(clients.authorize(Mockito.any()))
             .thenReturn(Mono.error(RuntimeException("keycloak down")))
@@ -407,11 +416,8 @@ class RedisRateLimitFilterTest {
 
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
-        verify(redis).execute(
-            Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
-            Mockito.anyList<Any>(),
-        )
+        verifyNoTenantBucket()
+        verify(chain).filter(exchange)
     }
 
     /** The route matches decoded segments and ignores `;params`, so the assistant buckets must too. */
@@ -446,7 +452,7 @@ class RedisRateLimitFilterTest {
 
     /** The timeout is what keeps a hung identity provider or app from holding the request: it falls back too. */
     @Test
-    fun `a hung tenant lookup times out into the per-user fallback bucket`() {
+    fun `a hung tenant lookup times out and runs on the per-user bucket`() {
         redisAnswers(0)
         signedInAs("org-1")
         Mockito.`when`(app.internalMe("access-token")).thenReturn(Mono.never())
@@ -461,11 +467,8 @@ class RedisRateLimitFilterTest {
             .thenAwait(props.appTimeout.plusSeconds(1))
             .verifyComplete()
 
-        verify(redis).execute(
-            Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
-            Mockito.anyList<Any>(),
-        )
+        verifyNoTenantBucket()
+        verify(chain).filter(exchange)
         verify(chain).filter(exchange)
     }
 
@@ -492,7 +495,7 @@ class RedisRateLimitFilterTest {
 
     /** Fail closed: a call whose tenant cannot be resolved still pays a per-user bucket. */
     @Test
-    fun `a call with no tenant pays the per-user fallback bucket`() {
+    fun `a call with no tenant runs on the per-user bucket`() {
         redisAnswers(0)
         signedInAs()
         val oidc = mock(OidcUser::class.java)
@@ -504,15 +507,12 @@ class RedisRateLimitFilterTest {
 
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
-        verify(redis).execute(
-            Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
-            Mockito.anyList<Any>(),
-        )
+        verifyNoTenantBucket()
+        verify(chain).filter(exchange)
     }
 
     @Test
-    fun `a session without an access token pays the per-user fallback bucket`() {
+    fun `a session without an access token runs on the per-user bucket`() {
         redisAnswers(0)
         val oidc = mock(OidcUser::class.java)
         Mockito.`when`(oidc.subject).thenReturn("stable-sub")
@@ -523,15 +523,12 @@ class RedisRateLimitFilterTest {
 
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
-        verify(redis).execute(
-            Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
-            Mockito.anyList<Any>(),
-        )
+        verifyNoTenantBucket()
+        verify(chain).filter(exchange)
     }
 
     @Test
-    fun `the application failing to say the tenant pays the per-user fallback bucket`() {
+    fun `the application failing to say the tenant runs on the per-user bucket`() {
         redisAnswers(0)
         signedInAs("org-1")
         Mockito.`when`(app.internalMe("access-token")).thenReturn(Mono.error(RuntimeException("app down")))
@@ -544,11 +541,8 @@ class RedisRateLimitFilterTest {
 
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
-        verify(redis).execute(
-            Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
-            Mockito.anyList<Any>(),
-        )
+        verifyNoTenantBucket()
+        verify(chain).filter(exchange)
         verify(chain).filter(exchange)
     }
 
