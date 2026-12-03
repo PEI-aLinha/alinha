@@ -66,6 +66,9 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
   next to its input.
 - Backend developers: when an error is meant for the user, send a `code` and a `detail` that follows the rules
   below. Without a `code`, the frontend ignores `detail`.
+- Backend errors without a message of their own use the sentences of the table above. A 4xx
+  `ResponseStatusException` raised by the application keeps its reason as `detail`, so in a plugin write that
+  reason for the user, in Portuguese.
 
 ## Dates and numbers
 

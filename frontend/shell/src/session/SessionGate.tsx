@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Outlet, useNavigate } from 'react-router'
+import { Navigate, Outlet, useLocation } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import type { MeDto } from '@alinha/api-client'
 import { ApiError } from '@alinha/plugin-sdk'
@@ -37,19 +37,23 @@ function GoToLogin() {
 }
 
 function SessionReady({ me, children }: { me: MeDto; children: ReactNode }) {
-  const navigate = useNavigate()
-  // Once per session: go back to the page the person was opening before the login, then forget it,
-  // so later navigation is never pulled back there. (Child effects run first, so this wins over "/" → home.)
+  const { key } = useLocation()
+  // Once per session: go back to the page the person was opening before the login, then forget it, so later
+  // navigation is never pulled back there. The pages are not rendered until then: a page's own redirect (such as
+  // "/" → the first onboarding page) would otherwise race this one, and win when StrictMode runs effects twice
+  // (organization#45). Read while rendering (pure), forgotten after the commit.
+  const [returnTo, setReturnTo] = useState(() => login.returnPath())
+  const [startKey] = useState(key)
+  useEffect(() => login.succeeded(), [])
   useEffect(() => {
-    const returnTo = login.returnPath()
-    login.succeeded()
-    if (returnTo) navigate(returnTo, { replace: true })
-  }, [navigate])
+    if (key !== startKey) setReturnTo(null)
+  }, [key, startKey])
   // A re-authentication is only "pending" while the account still has no organization (see OnboardingLayout).
   useEffect(() => {
     if (!needsOnboarding(me.roles, me.organizations)) reauthentication.forget()
   }, [me])
   const session = useMemo<Session>(() => ({ me, can: makeCan(me.permissions), isConsultant: isConsultant(me.roles) }), [me])
+  if (returnTo) return <Navigate to={returnTo} replace />
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>
 }
 

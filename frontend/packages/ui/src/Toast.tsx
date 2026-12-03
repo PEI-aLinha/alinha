@@ -123,7 +123,7 @@ function Toast({ item, held, onDismiss, onClose }: {
   return (
     <div
       onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
-      className={cn('pointer-events-auto flex items-center gap-2.5 rounded-[12px] py-3 pl-4 pr-2 text-[0.875rem] font-bold text-white shadow-[0_12px_32px_rgb(var(--shadow-rgb)/0.25)] animate-pop-in', error ? 'bg-risk-high-ink' : 'bg-brand-deep')}
+      className={cn('pointer-events-auto flex items-center gap-2.5 rounded-[12px] py-3 pl-4 pr-2 text-[0.9375rem] font-bold text-white shadow-[0_12px_32px_rgb(var(--shadow-rgb)/0.25)] animate-pop-in', error ? 'bg-risk-high-ink' : 'bg-brand-deep')}
     >
       <span aria-hidden className={cn('font-extrabold text-signal-soft', item.tone === 'info' && 'grid size-[18px] shrink-0 place-items-center rounded-full border border-signal-soft/70 font-serif text-[0.75rem] italic')}>{ICON[item.tone]}</span>
       <span className="min-w-0 flex-1">{item.message}</span>

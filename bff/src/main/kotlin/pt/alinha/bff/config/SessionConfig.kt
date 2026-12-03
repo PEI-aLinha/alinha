@@ -7,6 +7,9 @@ import org.springframework.web.server.session.WebSessionIdResolver
 import pt.alinha.bff.BffProperties
 import java.time.Duration
 
+/** The session cookie's absolute lifetime. Anything kept per session in Redis (the OIDC session registry) expires with it. */
+val SESSION_MAX_AGE: Duration = Duration.ofHours(8)
+
 @Configuration
 class SessionConfig(private val props: BffProperties) {
 
@@ -14,7 +17,7 @@ class SessionConfig(private val props: BffProperties) {
     @Bean
     fun webSessionIdResolver(): WebSessionIdResolver = CookieWebSessionIdResolver().apply {
         setCookieName("ALINHA_SESSION")
-        setCookieMaxAge(Duration.ofHours(8))
+        setCookieMaxAge(SESSION_MAX_AGE)
         addCookieInitializer {
             it.path("/").httpOnly(true).secure(props.cookieSecure).sameSite("Lax")
         }
