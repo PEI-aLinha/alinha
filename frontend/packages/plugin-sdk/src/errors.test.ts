@@ -57,6 +57,18 @@ describe('errorMessage', () => {
     expect(errorMessage(error)).toBe('Foram feitos demasiados registos.')
   })
 
+  it.each([undefined, 'SERVICE_UNAVAILABLE'])('a plain 503 (code %s) with Retry-After says how long to wait', (code) => {
+    const problem = code ? { code, detail: ERROR_MESSAGES.unavailable } : undefined
+    const error = new ApiError(503, '/x', undefined, problem, { retryAfter: 30 })
+    expect(errorMessage(error)).toBe('O serviço está com dificuldades. Tente de novo dentro de 30 segundos.')
+  })
+
+  it('a 503 with its own code keeps its detail', () => {
+    const problem = { code: 'IDENTITY_UNAVAILABLE', detail: 'O serviço de contas não respondeu.' }
+    const error = new ApiError(503, '/x', undefined, problem, { retryAfter: 60 })
+    expect(errorMessage(error)).toBe('O serviço de contas não respondeu.')
+  })
+
   it('a 403 with a body that is not Problem Details is not explained as a missing permission', () => {
     const error = new ApiError(403, '/x', undefined, undefined, { hasForeignBody: true })
     expect(isPermissionRefusal(error)).toBe(false)

@@ -6,15 +6,14 @@ import { ApiError, type Problem } from './index'
  * Turns any error from `host.api` (or a query or mutation) into a short message in plain European Portuguese,
  * ready to show to the user. Pages show this, never `error.message`, which is technical and in English.
  *
- * A 429 with `Retry-After` says how long to wait, unless the backend sent a more specific problem of its own.
+ * A 429 or 503 with `Retry-After` says how long to wait, unless the backend sent a more specific problem of its own.
  * Otherwise, when the backend sends an aLinha Problem Details body (ADR 0003: it has a `code`, and `detail` is
  * written for the user in Portuguese), its `detail` is used. Without one the message depends on the HTTP status.
  * A 403 that is not a permission refusal (see [isPermissionRefusal]) gets the generic message.
  */
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.status === 429 && error.retryAfter !== undefined && isPlainRateLimit(error)) {
-    return tooManyRequests(error.retryAfter)
-  }
+  const wait = plainWaitMessage(error)
+  if (wait) return wait
   const problem = problemOf(error)
   if (problem?.code && problem.detail?.trim()) return problem.detail
   if (error instanceof ApiError && error.status === 403 && !isPermissionRefusal(error)) return ERROR_MESSAGES.unexpected
@@ -65,17 +64,14 @@ export class NetworkError extends Error {
 }
 
 /**
- * The code of a rate limit with nothing of its own to say (the BFF's, or a 429 without a message). Its `detail`
- * cannot know the wait, so `Retry-After` wins over it.
+ * Statuses whose wait `Retry-After` gives, each with the code the platform sends when it has nothing of its own to say
+ * (the BFF's rate limit, the core's plain 503). That problem's `detail` cannot know the wait, so `Retry-After` wins.
  */
-const PLAIN_RATE_LIMIT_CODE = 'TOO_MANY_REQUESTS'
-
-function isPlainRateLimit(error: ApiError): boolean {
-  const code = error.problem?.code
-  return !code || code === PLAIN_RATE_LIMIT_CODE
+const PLAIN_WAITS: Record<number, { code: string; what: string }> = {
+  429: { code: 'TOO_MANY_REQUESTS', what: 'Fez muitos pedidos seguidos.' },
+  503: { code: 'SERVICE_UNAVAILABLE', what: 'O serviço está com dificuldades.' },
 }
 
-const TOO_MANY_REQUESTS = 'Fez muitos pedidos seguidos.'
 /** From this wait on, minutes read better than seconds. */
 const WAIT_IN_MINUTES_FROM_SECONDS = 120
 
@@ -87,14 +83,19 @@ export const ERROR_MESSAGES = {
   notFound: 'Não encontrámos o que procura. Pode ter sido apagado.',
   conflict: 'Estes dados foram alterados entretanto. Atualize a página e tente de novo.',
   tooLarge: 'O ficheiro é demasiado grande.',
-  tooManyRequests: `${TOO_MANY_REQUESTS} Aguarde um pouco e tente de novo.`,
-  unavailable: 'O serviço está com dificuldades. Tente de novo dentro de alguns minutos.',
+  tooManyRequests: `${PLAIN_WAITS[429].what} Aguarde um pouco e tente de novo.`,
+  unavailable: `${PLAIN_WAITS[503].what} Tente de novo dentro de alguns minutos.`,
   network: 'Não foi possível ligar ao serviço. Verifique a sua ligação à internet.',
   unexpected: 'Ocorreu um erro inesperado. Tente de novo.',
 } as const
 
-function tooManyRequests(seconds: number): string {
-  return `${TOO_MANY_REQUESTS} Tente de novo dentro de ${waitFor(seconds)}.`
+/** The message with the wait, for a plain 429 or 503 that has `Retry-After`; undefined for anything else. */
+function plainWaitMessage(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || error.retryAfter === undefined) return undefined
+  const plain = PLAIN_WAITS[error.status]
+  const code = error.problem?.code
+  if (!plain || (code && code !== plain.code)) return undefined
+  return `${plain.what} Tente de novo dentro de ${waitFor(error.retryAfter)}.`
 }
 
 /** `Retry-After` in words; 0 (or a date already past) means the wait is over. */

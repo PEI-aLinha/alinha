@@ -104,7 +104,7 @@ export interface ApiErrorResponse {
  * A failed call to /api. `status` is the HTTP status (403: no permission, 404: not found, ...).
  * `problem` is the response's Problem Details body, when it had one; read `problem.detail` to show the server's
  * message. `message` is always `HTTP <status> on <path>`, for logs, never for the user. `retryAfter` is the
- * response's `Retry-After` in seconds, when it had one; `errorMessage` says it for a 429.
+ * response's `Retry-After` in seconds, when it had one; `errorMessage` says it for a plain 429 or 503.
  */
 export class ApiError extends Error {
   readonly status: number
