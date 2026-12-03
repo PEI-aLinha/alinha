@@ -8,7 +8,11 @@ import org.mockito.ArgumentMatchers.anyString
 import org.mockito.BDDMockito.given
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.oauth2.jwt.Jwt
@@ -24,6 +28,10 @@ import org.springframework.test.web.servlet.post
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
+import pt.alinha.core.compliance.ApplicabilityQuery
+import pt.alinha.core.compliance.ApplicabilityResult
+import pt.alinha.core.compliance.CompanySize
+import pt.alinha.core.compliance.Nis2Classification
 
 /**
  * The whole application, without the demo profile, over a frameworks folder where `soc-cmm/v1` is not released yet:
@@ -33,7 +41,19 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 @AutoConfigureMockMvc
 @DirtiesContext
 @SpringBootTest(classes = [AlinhaApplication::class])
+@Import(UnreleasedFrameworkStartTest.AnsweredScope::class)
 class UnreleasedFrameworkStartTest {
+    /** The organization has answered the scope questions, so a start gets as far as the catalogue. */
+    @TestConfiguration
+    class AnsweredScope {
+        @Bean
+        @Primary
+        fun answeredApplicability(): ApplicabilityQuery = object : ApplicabilityQuery {
+            override fun current() =
+                ApplicabilityResult("test", CompanySize.MEDIUM, Nis2Classification.IMPORTANT, false, emptyList())
+        }
+    }
+
     companion object {
         @Container
         @JvmStatic
@@ -112,10 +132,7 @@ class UnreleasedFrameworkStartTest {
         return mvc.post("/api/assessment/assessments") {
             header("Authorization", "Bearer token")
             contentType = MediaType.APPLICATION_JSON
-            content = """{"framework": "$framework", "scope": {
-                "size": {"employees": 120, "annualTurnoverEur": 18500000},
-                "nis2": {"entityTypes": ["MACHINERY_MANUFACTURING"]},
-                "gdpr": {"processesPersonalData": true}, "aiAct": {}}}"""
+            content = """{"framework": "$framework"}"""
         }
     }
 }
