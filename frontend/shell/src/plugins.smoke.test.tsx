@@ -21,7 +21,7 @@ describe('the 7 plugins in the shell', () => {
 
   it('mounts the client menu and lands on the dashboard', async () => {
     // Permissions a Designated Officer has (docs/rbac.md), for the entries that name one (alinha#209).
-    const me = meFor('responsible', { permissions: ['task:read', 'organization:edit', 'external-surface:read'] })
+    const me = meFor('responsible', { permissions: ['task:read', 'organization:edit', 'asset:read', 'external-surface:read'] })
     const { router } = renderApp({ url: '/org/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/dashboard'))
     // Evidence providers (integrations/*) are grouped under the shell's own "Integrações" entry.
