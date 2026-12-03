@@ -79,6 +79,11 @@ describe('RiskMatrix', () => {
     expect(readOnlyCell(/^Probabilidade Alta, impacto Alto:/)).toHaveClass('bg-risk-high')
   })
 
+  it('keeps the level word on a coloured cell at full opacity', () => {
+    render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 1} />)
+    expect(readOnlyCells().filter((c) => c.innerHTML.includes('opacity-'))).toEqual([])
+  })
+
   it('sets the likelihood column width on a colgroup, which fixed table layout reads', () => {
     const { container } = render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 0} />)
     const cols = container.querySelectorAll('colgroup col')
