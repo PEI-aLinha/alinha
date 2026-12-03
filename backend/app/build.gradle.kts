@@ -47,4 +47,6 @@ tasks.test {
     // context tests should use Testcontainers (@ServiceConnection / @DynamicPropertySource), which overrides these.
     systemProperty("db.username", System.getenv("DB_USER") ?: "")
     systemProperty("db.password", System.getenv("DB_PASSWORD") ?: "")
+    // RbacDocTest compares docs/rbac.md with the code: a doc edit alone must rerun it.
+    inputs.file(rootProject.file("docs/rbac.md")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
