@@ -16,13 +16,17 @@ mode=${1:-check}
 cd "$(dirname "$0")/.."
 root=$(pwd)
 
+provider_projects=
 for provider in plugins/provider/*/; do
   if [ -z "$(ls -A "$provider")" ]; then
     echo "::error::$provider is empty: run git submodule update --init --recursive." >&2
     exit 1
   fi
+  # A provider without a worker package is skipped, as in the image.
+  if [ -f "$provider/worker/pyproject.toml" ]; then
+    provider_projects="$provider_projects $root/${provider}worker/pyproject.toml"
+  fi
 done
-provider_projects=$(ls "$root"/plugins/provider/*/worker/pyproject.toml)
 
 cd workers/job_consumer
 pinned_uv() { uv tool run "uv@$UV_VERSION" "$@"; }
@@ -33,7 +37,7 @@ trap 'rm -rf "$work"' EXIT
 status=0
 
 # Pins and hashes only.
-pins() { grep -v '^ *#' "$1"; }
+pins() { grep -v '^ *#' "$1" || true; }
 
 compare_or_write() { # <file> <fresh export>
   if [ "$mode" = --write ]; then
@@ -59,11 +63,14 @@ export_lock() { # <file> [export option...]
 export_lock requirements.txt
 export_lock requirements-test.txt --extra test
 
-# The current file seeds the output, so uv keeps its pins instead of taking every new release.
-cp requirements-providers.txt "$work/providers"
-# shellcheck disable=SC2086 # one argument per project
-pinned_uv pip compile --quiet --generate-hashes --universal --python-version 3.12 --no-header --no-annotate \
-  --constraint requirements.txt $provider_projects -o "$work/providers" >/dev/null
+: >"$work/providers"
+if [ -n "$provider_projects" ]; then
+  # The current file seeds the output, so uv keeps its pins instead of taking every new release.
+  cp requirements-providers.txt "$work/providers"
+  # shellcheck disable=SC2086 # one argument per project
+  pinned_uv pip compile --quiet --generate-hashes --universal --python-version 3.12 --no-header --no-annotate \
+    --constraint requirements.txt $provider_projects -o "$work/providers" >/dev/null
+fi
 compare_or_write requirements-providers.txt "$work/providers"
 
 exit "$status"
