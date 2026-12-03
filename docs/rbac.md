@@ -31,11 +31,9 @@ fun create(...) = ...
 
 The application refuses to start if a controller endpoint has no `@RequiresPermission`, or if an annotation names a permission no role is granted (no plugin declares it, or it is declared but missing from every `rolePermissions`), so a forgotten annotation, a typo such as `"assesment"` or a forgotten role mapping fails at startup instead of answering 403 to everyone. Spring's own `BasicErrorController` is the only exemption, and the interceptor lets only Spring's internal error dispatches through: a direct request to `/error` is checked like any endpoint and denied. At request time the interceptor still denies any endpoint without a permission, as a backstop. The startup check only sees annotated controllers (`@RequestMapping` and friends); functional routes are not checked at startup and are always denied at request time, so plugins must use annotated controllers.
 
-An endpoint open to every role (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`.
-
 The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`).
 
-A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it gets `403` on the plugin pings and reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`.
+A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`. An endpoint for every role that has an organization (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`, and answers a registrant with `403`. Whether the pings should be open without an organization is not decided (alinha#222).
 
 ## Tenant scope
 
