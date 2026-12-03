@@ -931,7 +931,7 @@ export interface paths {
          * @description Adds a risk to the register (ISO/IEC 27005). `level` and `score` are computed by the server from
          *     `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
          *     values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
-         *     `errors`: `assetId`, `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
+         *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
          *     `acceptanceJustification` or `plainLanguage`). Audited and published as
          *     `RiskRegistered`. Permission `risk:edit` (consultant).
          */
