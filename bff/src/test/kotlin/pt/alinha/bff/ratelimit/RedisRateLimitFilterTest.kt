@@ -312,9 +312,62 @@ class RedisRateLimitFilterTest {
         )
     }
 
-    /** Fail closed: a call whose tenant cannot be resolved still pays one shared bucket. */
     @Test
-    fun `a call with no tenant pays the shared bucket`() {
+    fun `a tenant header listed among several is the bucket, not the first one`() {
+        redisAnswers(0)
+        signedInAs("org-1", "org-2")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+            tenant = "org-2",
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-2")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    /** A user already over their own limit does not spend the organization's quota, and never reaches /internal/me. */
+    @Test
+    fun `a user over their own limit never touches the tenant bucket`() {
+        Mockito.`when`(
+            redis.execute(
+                Mockito.any<RedisScript<Long>>(),
+                Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
+                Mockito.anyList<Any>(),
+            ),
+        ).thenReturn(Flux.just(5_000L))
+        Mockito.`when`(chain.filter(Mockito.any())).thenReturn(Mono.empty())
+        signedInAs("org-1")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+            tenant = "org-1",
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        assertThat(exchange.response.statusCode).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
+        verify(redis, never()).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-1")),
+            Mockito.anyList<Any>(),
+        )
+        verify(app, never()).internalMe(Mockito.anyString())
+        verify(chain, never()).filter(Mockito.any())
+    }
+
+    /** Fail closed: a call whose tenant cannot be resolved still pays a per-user bucket. */
+    @Test
+    fun `a call with no tenant pays the per-user fallback bucket`() {
         redisAnswers(0)
         signedInAs()
         val oidc = mock(OidcUser::class.java)
@@ -328,13 +381,13 @@ class RedisRateLimitFilterTest {
 
         verify(redis).execute(
             Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none")),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
             Mockito.anyList<Any>(),
         )
     }
 
     @Test
-    fun `a session without an access token pays the shared bucket`() {
+    fun `a session without an access token pays the per-user fallback bucket`() {
         redisAnswers(0)
         val oidc = mock(OidcUser::class.java)
         Mockito.`when`(oidc.subject).thenReturn("stable-sub")
@@ -347,13 +400,13 @@ class RedisRateLimitFilterTest {
 
         verify(redis).execute(
             Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none")),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
             Mockito.anyList<Any>(),
         )
     }
 
     @Test
-    fun `the application failing to say the tenant pays the shared bucket`() {
+    fun `the application failing to say the tenant pays the per-user fallback bucket`() {
         redisAnswers(0)
         signedInAs("org-1")
         Mockito.`when`(app.internalMe("access-token")).thenReturn(Mono.error(RuntimeException("app down")))
@@ -368,7 +421,7 @@ class RedisRateLimitFilterTest {
 
         verify(redis).execute(
             Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none")),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
             Mockito.anyList<Any>(),
         )
         verify(chain).filter(exchange)
