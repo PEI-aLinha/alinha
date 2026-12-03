@@ -110,13 +110,13 @@ function MatrixCellView({ likelihood, impact, level, n, isSelected, onSelect }: 
   const label = `Probabilidade ${likelihood.label}, impacto ${impact.label}: nível ${levelText}, ${n} ${n === 1 ? 'risco' : 'riscos'}`
   const className = cn(
     'relative flex h-[72px] w-full flex-col items-center justify-center rounded-[10px]',
-    level ? levelClass(level) : NEUTRAL_CELL,
-    n === 0 && 'opacity-55',
+    // An empty cell loses its level colour; fading it would take the text under the AA contrast ratio.
+    level && n > 0 ? levelClass(level) : NEUTRAL_CELL,
   )
   const content = (
     <>
       <span className="text-[1.125rem] font-extrabold leading-none">{n}</span>
-      {level && <span className="mt-1 text-[0.6875rem] font-bold opacity-80">{LEVEL_LABEL[level]}</span>}
+      {level && <span className={cn('mt-1 text-[0.6875rem] font-bold', n > 0 && 'opacity-80')}>{LEVEL_LABEL[level]}</span>}
     </>
   )
   // A read-only cell is not a disabled button: its count and level are the content, so a screen reader must read them.

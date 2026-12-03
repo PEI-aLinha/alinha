@@ -69,6 +69,16 @@ describe('RiskMatrix', () => {
     expect(cell('Média', 'Médio')).toHaveTextContent('Probabilidade Média, impacto Médio: nível sem nível, 1 risco')
   })
 
+  it('dims an empty cell through its background, never through the opacity of its text', () => {
+    render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={(l, i) => (l === 3 && i === 3 ? 1 : 0)} />)
+    const empty = readOnlyCell(/^Probabilidade Baixa, impacto Baixo:/)
+    expect(empty).toHaveClass('bg-paper-deep', 'text-ink-soft')
+    expect(empty).not.toHaveClass('bg-risk-low')
+    expect(empty.innerHTML).not.toContain('opacity-')
+    expect(empty).not.toHaveClass('opacity-55')
+    expect(readOnlyCell(/^Probabilidade Alta, impacto Alto:/)).toHaveClass('bg-risk-high')
+  })
+
   it('shows the count and the level word', () => {
     render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 3} />)
     expect(within(readOnlyCells()[0]).getByText('Médio')).toBeInTheDocument()
