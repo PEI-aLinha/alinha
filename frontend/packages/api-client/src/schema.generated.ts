@@ -990,6 +990,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/risk-assets/risk-owners": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people who may be responsible for a risk
+         * @description Everyone with an account in the current organization (Designated Officer and analysts), the Designated Officer first and then by name, to
+         *     choose a risk's `ownerId` and to show who is responsible. Consultants are not members: they are assigned.
+         *     Only the id and a display name: no email or role (least privilege). Permission `risk:read`
+         *     (consultant, Designated Officer).
+         */
+        get: operations["listRiskOwners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/risk-assets/risks": {
         parameters: {
             query?: never;
@@ -1016,7 +1046,8 @@ export interface paths {
          * @description Adds a risk to the register (ISO/IEC 27005). `level` and `score` are computed by the server from
          *     `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
          *     values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
-         *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact` or `treatment`). Audited and published as
+         *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
+         *     `acceptanceJustification` or `plainLanguage`). Audited and published as
          *     `RiskRegistered`. Permission `risk:edit` (consultant).
          */
         post: operations["registerRisk"];
@@ -2396,10 +2427,22 @@ export interface components {
             treatment?: components["schemas"]["RiskTreatment"] | null;
             /**
              * Format: uuid
-             * @description Account responsible for the risk (the token's `sub`), or null. Not checked against the organization's
-             *     members until they exist (organization#6).
+             * @description Account responsible for the risk (the token's `sub`, an `id` of `listRiskOwners`), or null. Must be a
+             *     member of the organization (`422` field `ownerId`), except on `updateRisk` when it is sent back
+             *     unchanged (the person may have left since).
              */
             ownerId?: string | null;
+            /**
+             * @description Why the organization accepts the risk (ISO/IEC 27005 records an acceptance decision with its reason).
+             *     Required when `treatment` is `accept` (`422` field `acceptanceJustification`); ignored and stored as null
+             *     with any other treatment.
+             */
+            acceptanceJustification?: string | null;
+            /**
+             * @description The risk in plain words for the Designated Officer (e.g. `Um vírus pode parar a produção durante
+             *     dias.`). Optional; the client's pages show it instead of `threat` when it is set.
+             */
+            plainLanguage?: string | null;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -2422,6 +2465,9 @@ export interface components {
             treatment: components["schemas"]["RiskTreatment"] | null;
             /** Format: uuid */
             ownerId: string | null;
+            /** @description Set only when `treatment` is `accept`. */
+            acceptanceJustification: string | null;
+            plainLanguage: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2429,6 +2475,15 @@ export interface components {
         };
         RiskPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["Risk"][];
+        };
+        RiskOwner: {
+            /**
+             * Format: uuid
+             * @description The account's token `sub`, as `RiskInput.ownerId`.
+             */
+            id: string;
+            /** @description Name to show; `Sem nome` when the account has no name (never the e-mail). */
+            name: string;
         };
         AuditEvent: {
             /** Format: uuid */
@@ -4310,6 +4365,46 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listRiskOwners: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's members. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskOwner"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listRisks: {
         parameters: {
             query?: {
@@ -4378,6 +4473,16 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["UnprocessableEntity"];
+            /** @description The identity provider did not answer while checking `ownerId` (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getRisk: {
@@ -4458,6 +4563,16 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+            /** @description The identity provider did not answer while checking `ownerId` (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getCodeRepositoryConnection: {
