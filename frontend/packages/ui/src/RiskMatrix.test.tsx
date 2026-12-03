@@ -79,6 +79,13 @@ describe('RiskMatrix', () => {
     expect(readOnlyCell(/^Probabilidade Alta, impacto Alto:/)).toHaveClass('bg-risk-high')
   })
 
+  it('sets the likelihood column width on a colgroup, which fixed table layout reads', () => {
+    const { container } = render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 0} />)
+    const cols = container.querySelectorAll('colgroup col')
+    expect(cols).toHaveLength(1 + impact3.length)
+    expect(cols[0]).toHaveClass('w-16')
+  })
+
   it('shows the count and the level word', () => {
     render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 3} />)
     expect(within(readOnlyCells()[0]).getByText('Médio')).toBeInTheDocument()

@@ -57,6 +57,11 @@ export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelec
       <div className="min-w-0 flex-1">
         <table className="w-full table-fixed border-separate border-spacing-1.5">
           <caption className="sr-only">Matriz de risco: probabilidade por impacto, com o número de riscos em cada quadrado</caption>
+          {/* table-fixed takes column widths from here: the sr-only thead leaves the first row without any. */}
+          <colgroup>
+            <col className="w-16" />
+            {impact.map((i) => <col key={i.value} />)}
+          </colgroup>
           <thead className="sr-only">
             <tr>
               <th scope="col">Probabilidade</th>
@@ -66,7 +71,7 @@ export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelec
           <tbody>
             {rows.map((l) => (
               <tr key={l.value}>
-                <th scope="row" className="w-16 pr-1 text-right text-[0.75rem] font-semibold text-ink-soft">{l.label}</th>
+                <th scope="row" className="pr-1 text-right text-[0.75rem] font-semibold text-ink-soft">{l.label}</th>
                 {impact.map((i) => (
                   <td key={i.value} className="p-0">
                     <MatrixCellView
