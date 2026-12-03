@@ -209,6 +209,35 @@ class RegistrationRateLimiterTest {
         (1..10).forEach { ceilinged.limit(LimitedAction.INVITATION, "analyst-$it") { } }
     }
 
+    @Test
+    fun `a RejectedInput on an invitation leaves the allowance and counts toward the ceiling`() {
+        from("10.0.0.1")
+        repeat(4) { assertThrows<NifTaken> { ceilinged.limit(LimitedAction.INVITATION, "u1") { throw NifTaken() } } }
+
+        assertTooMany { ceilinged.limit(LimitedAction.INVITATION, "u1") { } }
+    }
+
+    @Test
+    fun `one account keeps one invitation allowance across IPs`() {
+        from("10.0.0.1")
+        limiter.limit(LimitedAction.INVITATION, "u1") { }
+        from("10.0.0.2")
+        limiter.limit(LimitedAction.INVITATION, "u1") { }
+
+        from("10.0.0.3")
+        assertTooMany { limiter.limit(LimitedAction.INVITATION, "u1") { } }
+    }
+
+    @Test
+    fun `one account has a registration allowance on each IP (ADR 0004)`() {
+        from("10.0.0.1")
+        repeat(2) { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
+        assertTooMany { limiter.limit(LimitedAction.REGISTRATION, "u1") { } }
+
+        from("10.0.0.2")
+        repeat(2) { assertThat(limiter.limit(LimitedAction.REGISTRATION, "u1") { "ok" }).isEqualTo("ok") }
+    }
+
     private val officeLimited = RegistrationRateLimiter(
         ProvisioningProperties(maxPerClientPerHour = 2, ceilingPerHour = 4, invitationIpCeilingPerHour = 6),
         clock,
