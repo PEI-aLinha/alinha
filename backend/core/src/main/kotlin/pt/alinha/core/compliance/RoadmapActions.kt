@@ -24,6 +24,10 @@ interface RoadmapActions {
      * latest roadmap, in the caller's transaction, audited by the implementation. So a record that links it and the
      * new action are saved, or rolled back, together. Null when the tenant has no roadmap, or when the implementation
      * only reads (the default).
+     *
+     * It writes to the roadmap and checks no permission itself: the caller must first require `roadmap:edit` with
+     * [pt.alinha.core.access.Permissions] (as the roadmap's own endpoint does), on top of its own endpoint's
+     * permission, so no other permission ever adds roadmap actions.
      */
     fun addProposed(title: String): RoadmapActionRef? = null
 }
