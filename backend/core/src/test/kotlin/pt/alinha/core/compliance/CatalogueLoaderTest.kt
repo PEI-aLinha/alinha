@@ -24,7 +24,13 @@ class CatalogueLoaderTest {
     @Test
     fun `releases only the versions listed in RELEASES`() {
         write("nis2-qnrcs", "v1", validCatalogue())
-        write("nis2-qnrcs", "v2", validCatalogue().replace("version: 1", "version: 2"))
+        // v2 is a draft, so it declares its level scale (ADR 0007).
+        write(
+            "nis2-qnrcs",
+            "v2",
+            validCatalogue().replace("version: 1", "version: 2")
+                .replace("sources:", "levels: [{id: basic, label: \"Básico\"}]\nsources:"),
+        )
         frameworksDir.resolve("RELEASES").writeText("# comment\n\nnis2-qnrcs/v1\n")
         val loader = CatalogueLoader(frameworksDir)
 
@@ -40,17 +46,20 @@ class CatalogueLoaderTest {
         write(
             "nis2-qnrcs",
             "v2",
-            validCatalogue().replace("version: 1", "version: 2").replace("controls: [CTRL-MFA]", "controls: [CTRL-MISSING]"),
+            validCatalogue().replace("version: 1", "version: 2").replace("controls: [CTRL-MFA]", "controls: [CTRL-MISSING]")
+                .replace("sources:", "levels: [{id: basic, label: \"Básico\"}]\nsources:"),
         )
         frameworksDir.resolve("RELEASES").writeText("nis2-qnrcs/v1\n")
 
         assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
             .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("CTRL-MISSING")
     }
 
     @Test
     fun `releasing without a RELEASES file stops the load`() {
         write("nis2-qnrcs", "v1", validCatalogue())
+        frameworksDir.resolve(CatalogueLoader.RELEASES_FILE).toFile().delete()
         val loader = CatalogueLoader(frameworksDir)
 
         assertThatThrownBy { loader.released(loader.loadAll()) }

@@ -157,9 +157,6 @@ class CatalogueRegistryTest {
 
     private fun write(framework: String, version: Int, title: String = "NIS2 v$version") {
         val dir = frameworksDir.resolve(framework).resolve("v$version").createDirectories()
-        // The catalogue omits `levels`, so it must be a released version: the loader only defaults to the QNRCS scale
-        // for those (ADR 0007).
-        frameworksDir.resolve(CatalogueLoader.RELEASES_FILE).toFile().appendText("$framework/v$version\n")
         dir.resolve(CatalogueLoader.CATALOGUE_FILE).writeText(
             """
             framework: $framework
@@ -167,6 +164,9 @@ class CatalogueRegistryTest {
             title: "$title"
             sources:
               - "Fonte"
+            levels:
+              - id: basic
+                label: "Básico"
             requirements:
               - id: REQ-1
                 reference: "Ref"

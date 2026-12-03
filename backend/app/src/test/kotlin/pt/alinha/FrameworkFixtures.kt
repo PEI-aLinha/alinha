@@ -20,6 +20,9 @@ private fun writeCatalogue(frameworksDir: Path, framework: String) {
         title: "$framework"
         sources:
           - "Fonte"
+        levels:
+          - id: basic
+            label: "Básico"
         requirements:
           - id: REQ-1
             reference: "Ref"
