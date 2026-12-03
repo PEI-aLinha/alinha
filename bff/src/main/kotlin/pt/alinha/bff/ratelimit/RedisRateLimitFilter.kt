@@ -3,8 +3,8 @@ package pt.alinha.bff.ratelimit
 import org.slf4j.LoggerFactory
 import org.springframework.core.annotation.Order
 import org.springframework.security.core.Authentication
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
-import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository
+import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest
+import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ServerWebExchange
@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class RedisRateLimitFilter(
     private val guard: RateLimitGuard,
     private val props: BffProperties,
-    private val clients: ServerOAuth2AuthorizedClientRepository,
+    private val clients: ReactiveOAuth2AuthorizedClientManager,
     private val app: AppClient,
 ) : WebFilter {
 
@@ -70,12 +70,19 @@ class RedisRateLimitFilter(
      * the token's first one. A client-supplied header must not open a fresh bucket (quota evasion) or make another
      * organization pay. The list comes from `/internal/me`, which validates the access token: the realm keeps
      * `tenants` and `tenant_id` out of the ID token on purpose (`check-dev-env.mjs`), so the [OidcUser] has neither.
+     * The authorized-client manager renews an expired access token before the call, so an aged session keeps its
+     * tenant bucket instead of dropping to [NO_TENANT].
      * [NO_TENANT] means the caller's own bucket, not one shared one: during an application outage one user must not
      * be able to lock every organization out of the assistant.
      */
     private fun tenantOf(exchange: ServerWebExchange, auth: Authentication): Mono<String> {
         val header = exchange.request.headers.getFirst(TENANT_HEADER)?.takeIf { it.isNotBlank() }
-        return clients.loadAuthorizedClient<OAuth2AuthorizedClient>(props.registrationId, auth, exchange)
+        return clients.authorize(
+            OAuth2AuthorizeRequest.withClientRegistrationId(props.registrationId)
+                .principal(auth)
+                .attribute(ServerWebExchange::class.java.name, exchange)
+                .build(),
+        )
             .flatMap { app.internalMe(it.accessToken.tokenValue) }
             .map { me -> header?.takeIf { it in me.tenants } ?: me.tenants.firstOrNull() ?: NO_TENANT }
             .doOnNext { if (tenantLookupFailed.compareAndSet(true, false)) log.info("Assistant tenant lookup available again") }
