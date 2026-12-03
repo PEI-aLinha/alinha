@@ -35,7 +35,7 @@ def knowledge():
 def ask(provider, question: str = QUESTION, knowledge_base=None):
     app = create_app(provider=provider, service_token=SecretStr(TOKEN),
                      knowledge=knowledge_base or knowledge())
-    body = {"task": "question", "context": {"question": question, "page": {"framework": "nis2-qnrcs"}}}
+    body = {"task": "question", "context": {"untrusted": {"question": [question]}, "page": {"framework": "nis2-qnrcs"}}}
     with TestClient(app) as c:
         return c.post("/v1/drafts", json=body, headers={"Authorization": f"Bearer {TOKEN}"})
 
@@ -80,7 +80,7 @@ def test_question_ignores_instructions_inside_the_text():
     assert "Lei 99/2099" not in body["text"]
     # The question stays in the user message, as data, and never reaches the system prompt.
     [(system, user)] = provider.calls
-    assert json.loads(user)["context"]["question"] == injection
+    assert json.loads(user)["context"]["untrusted"]["question"] == [injection]
     assert "Lei 99/2099" not in system
 
 
@@ -101,4 +101,5 @@ def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     system = TEMPLATES["question"].system
 
     assert TEMPLATES["question"].version == "question.v1"
+    assert "context.untrusted.question" in system
     assert "exactly as it is printed" in system
