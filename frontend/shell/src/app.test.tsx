@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
@@ -33,6 +34,19 @@ function Draft() {
   return <input aria-label="Rascunho" value={text} onChange={(e) => setText(e.target.value)} />
 }
 
+/** An onboarding page that reads its secret from the address, like the invitation page. */
+function InvitationProbe() {
+  const { hash } = useLocation()
+  return <h1>Convite {hash}</h1>
+}
+
+/** Starts a login from [path], as SessionGate does on a 401, without leaving the test page. */
+function loginFrom(path: string) {
+  vi.stubGlobal('location', { ...window.location, assign: vi.fn() })
+  login.go(path)
+  vi.unstubAllGlobals()
+}
+
 const Boom = () => { throw new Error('boom') }
 const Denied = () => { throw new ApiError(403, '/x') }
 
@@ -59,6 +73,7 @@ const testPlugin = definePlugin({
     ],
     onboarding: [
       { path: 'registration', Component: TenantProbe },
+      { path: 'invitation', Component: InvitationProbe },
     ],
     portfolio: [
       { path: 'overview', handle: { title: 'Visão geral' }, Component: TenantProbe },
@@ -81,10 +96,13 @@ const testPlugin = definePlugin({
 })
 const plugins = [testPlugin]
 
+const registrant = () => meFor('registrant', { organizations: [], permissions: ['organization:register'] })
+
 const nav = () => within(screen.getByRole('navigation', { name: 'Navegação principal' }))
 
 beforeEach(() => {
   sessionStorage.clear()
+  localStorage.clear()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -126,14 +144,33 @@ describe('session bootstrap', () => {
   })
 
   it('goes back to the page saved before the login', async () => {
-    sessionStorage.setItem('alinha.return-to', '/org/acme/probe')
+    loginFrom('/org/acme/probe')
     const { router } = renderApp({ url: '/', plugins, api: async () => json({ value: 'x' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/probe'))
-    expect(sessionStorage.getItem('alinha.return-to')).toBeNull()
+    expect(login.returnPath()).toBeNull()
+  })
+
+  it('goes back to the saved page instead of the first onboarding page, in StrictMode too', async () => {
+    loginFrom('/onboarding/invitation#secret')
+    const { router } = renderApp({ url: '/', plugins, me: registrant(), strict: true })
+    expect(await screen.findByRole('heading', { name: 'Convite #secret' })).toBeInTheDocument()
+    // StrictMode runs the effects twice: the redirect to the first onboarding page must not win afterwards.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(router.state.location.pathname).toBe('/onboarding/invitation')
+    expect(router.state.location.hash).toBe('#secret')
+    expect(login.returnPath()).toBeNull()
+  })
+
+  it('goes back to the saved page when the login ends in another tab (e.g. the email verification link)', async () => {
+    loginFrom('/onboarding/invitation#secret')
+    sessionStorage.clear() // a new tab starts with an empty sessionStorage
+    const { router } = renderApp({ url: '/', plugins, me: registrant() })
+    expect(await screen.findByRole('heading', { name: 'Convite #secret' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/onboarding/invitation')
   })
 
   it('lets the person move on after going back to the saved page', async () => {
-    sessionStorage.setItem('alinha.return-to', '/org/acme/probe')
+    loginFrom('/org/acme/probe')
     const { router } = renderApp({ url: '/', plugins, api: async () => json({ value: 'x' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/probe'))
     // The URL changes before the layout renders: wait for the menu, not just the address.
@@ -145,7 +182,7 @@ describe('session bootstrap', () => {
   })
 
   it('goes back to a saved page with a query string, once', async () => {
-    sessionStorage.setItem('alinha.return-to', '/org/acme/probe?filter=open')
+    loginFrom('/org/acme/probe?filter=open')
     const { router } = renderApp({ url: '/', plugins, api: async () => json({ value: 'x' }) })
     await waitFor(() => expect(router.state.location.search).toBe('?filter=open'))
     await router.navigate('/org/acme/assets')
@@ -167,6 +204,20 @@ describe('client area (/org/:org)', () => {
     expect(router.state.location.pathname).toBe('/org/acme/assets')
     expect(screen.getByText('Rui Santos')).toBeInTheDocument()
     expect(screen.getByText('Responsável')).toBeInTheDocument()
+  })
+
+  it('opens the page named in ?to= inside the user organization', async () => {
+    // A plugin that cannot know the new organization's address yet (registration, then reauthenticate) names
+    // only the page: `reauthenticate('/?to=organization/scope')` (organization#35).
+    const { router } = renderApp({ url: '/?to=risks', plugins, me: meFor('responsible', { permissions: ['risk:read'] }) })
+    expect(await screen.findByRole('heading', { name: 'Página de riscos' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/org/acme/risks')
+  })
+
+  it('ignores a ?to= that is not a plain page path', async () => {
+    const { router } = renderApp({ url: '/?to=%2F%2Fevil.example', plugins })
+    expect(await screen.findByRole('heading', { name: 'Página de ativos' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/org/acme/assets')
   })
 
   it('shows only the menu entries the role may see, in order', async () => {
@@ -427,6 +478,61 @@ describe('a 401 on a plugin call', () => {
   })
 })
 
+// #218: a consultant removed from a client, or assigned a new one, sees it without a new login.
+describe('a 403 for an organization the token no longer holds', () => {
+  const refreshCalls = (calls: { url: string }[]) => calls.filter((c) => c.url === '/auth/refresh').length
+  const tenantForbidden = () => new Response(JSON.stringify({ status: 403, code: 'TENANT_FORBIDDEN' }), {
+    status: 403, headers: { 'Content-Type': 'application/problem+json' },
+  })
+
+  it('refreshes the session once and drops the removed client from the switcher', async () => {
+    let refreshed = false
+    const { calls } = renderApp({
+      url: '/portfolio/beta/probe',
+      plugins,
+      me: async () => json(refreshed ? meFor('consultant', { organizations: [ACME] }) : meFor('consultant')),
+      api: async (path) => {
+        if (path === '/auth/refresh') { refreshed = true; return new Response(null, { status: 204 }) }
+        return tenantForbidden()
+      },
+    })
+    expect(await screen.findByRole('heading', { name: 'Não tem acesso a esta organização' })).toBeInTheDocument()
+    expect(refreshCalls(calls)).toBe(1)
+    const refresh = calls.find((c) => c.url === '/auth/refresh')!
+    expect(refresh.init.method).toBe('POST')
+    expect(screen.queryByRole('option', { name: 'Beta, S.A.' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Acme, Lda.' })).toBeInTheDocument()
+  })
+
+  it('refreshes once for several refused calls, and does not loop when the client is still listed', async () => {
+    const { calls } = renderApp({
+      url: '/org/acme/two-calls',
+      plugins,
+      api: async (path) => (path === '/auth/refresh' ? new Response(null, { status: 204 }) : tenantForbidden()),
+    })
+    expect(await screen.findByText('Pedidos recusados')).toBeInTheDocument()
+    await waitFor(() => expect(refreshCalls(calls)).toBe(1))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(refreshCalls(calls)).toBe(1)
+  })
+
+  it('goes to the login when the refresh shows the session has ended', async () => {
+    const go = vi.spyOn(login, 'go').mockImplementation(() => {})
+    let sessionAlive = true
+    renderApp({
+      url: '/org/acme/probe',
+      plugins,
+      me: async () => (sessionAlive ? json(meFor('responsible')) : json({}, 401)),
+      api: async (path) => {
+        if (path === '/auth/refresh') { sessionAlive = false; return json({}, 401) }
+        return tenantForbidden()
+      },
+    })
+    expect(await screen.findByText('A abrir a página de entrada…')).toBeInTheDocument()
+    expect(go).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('session answers that are not JSON', () => {
   it('shows the error page when /api/me answers 200 with HTML', async () => {
     renderApp({ url: '/', plugins, me: async () => new Response('<!doctype html><title>Keycloak</title>', { status: 200, headers: { 'Content-Type': 'text/html' } }) })
@@ -459,7 +565,6 @@ describe('error pages', () => {
 })
 
 describe('onboarding (/onboarding)', () => {
-  const registrant = () => meFor('registrant', { organizations: [], permissions: ['organization:register'] })
 
   it('sends a new account without an organization to the first onboarding page, with no tenant', async () => {
     const { router, calls } = renderApp({ url: '/', plugins, me: registrant(), api: () => json({ value: 'ok' }) })

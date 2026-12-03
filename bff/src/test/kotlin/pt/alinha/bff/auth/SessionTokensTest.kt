@@ -7,6 +7,8 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.ApplicationContext
 import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
+import org.springframework.security.oauth2.client.oidc.server.session.InMemoryReactiveOidcSessionRegistry
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import org.springframework.mock.web.server.MockServerWebExchange
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -91,7 +93,9 @@ class SessionTokensTest {
                 assertThat(location)
                     .startsWith("http://localhost:8180/realms/alinha/protocol/openid-connect/logout?")
                     .contains("post_logout_redirect_uri=http://localhost:5173/")
-                    .contains("id_token_hint=")
+                    .contains("client_id=bff")
+                    // The ID token must not end up in the address bar, the history or proxy logs (#218).
+                    .doesNotContain("id_token_hint")
             }
 
         // Not just the old id: logout renames the session (changeSessionId), so check that no session is left at all.
@@ -104,6 +108,11 @@ class SessionTokensTest {
     class InMemorySessions {
         @Bean
         fun sessionRepository() = ReactiveMapSessionRepository(STORED_SESSIONS)
+
+        /** The back-channel logout registry is in Redis too. */
+        @Bean
+        @Primary
+        fun oidcSessionRegistry() = InMemoryReactiveOidcSessionRegistry()
     }
 
     private companion object {
