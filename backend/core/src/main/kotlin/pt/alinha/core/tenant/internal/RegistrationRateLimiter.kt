@@ -53,7 +53,7 @@ private data class Quota(val key: String, val max: Int)
 private data class Quotas(val allowance: Quota, val ceilings: List<Quota>)
 
 /** What is being limited, and so who counts as one client (alinha#220). */
-enum class LimitedAction {
+internal enum class LimitedAction {
     /** Registering an organization: per account and IP, so one office behind one IP does not share an allowance. */
     REGISTRATION,
     /** Accepting an invitation: per account, so colleagues accepting theirs from the same office never block each other. */
@@ -85,8 +85,9 @@ class RegistrationRateLimiter internal constructor(
     private val calls = AtomicInteger()
 
     /**
-     * Runs [block] if [account] may start [action] now; otherwise throws 429 `TOO_MANY_REGISTRATIONS` with
-     * `Retry-After`: the time until all its limits have room again.
+     * Runs [block] if [account] may start [action] now; otherwise throws 429 `TOO_MANY_REGISTRATIONS` (the contract's
+     * code for both actions, so its messages name neither) with `Retry-After`: the time until all its limits have room
+     * again.
      *
      * An attempt the platform could not serve (the core's 503 `REGISTRATION_BUSY`, `IDENTITY_UNAVAILABLE`) is given
      * back to all of them, so a client following `Retry-After` through an outage keeps them. A refusal of what the person
@@ -94,7 +95,7 @@ class RegistrationRateLimiter internal constructor(
      * does not lock anyone out, but it still counts toward the ceilings. Everything else counts, including any other
      * exception from [block], whatever its status.
      */
-    fun <T> limit(action: LimitedAction, account: String, block: () -> T): T {
+    internal fun <T> limit(action: LimitedAction, account: String, block: () -> T): T {
         val ip = currentClient() ?: return block()
         val (allowance, ceilings) = quotas(action, account, ip)
         val all = listOf(allowance) + ceilings
@@ -151,7 +152,7 @@ class RegistrationRateLimiter internal constructor(
     }
 
     private fun tooMany(retryAfter: Duration) = RegistrationProblem(
-        HttpStatus.TOO_MANY_REQUESTS, "Too many registrations from this client", TOO_MANY_REGISTRATIONS, retryAfter,
+        HttpStatus.TOO_MANY_REQUESTS, "Too many attempts from this client", TOO_MANY_REGISTRATIONS, retryAfter,
     )
 
     /** Records an attempt and returns null, or, over the limit, how long until the quota has room again. */
