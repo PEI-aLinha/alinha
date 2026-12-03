@@ -2,6 +2,8 @@ package pt.alinha.core.tenant.internal
 
 import org.slf4j.LoggerFactory
 import org.springframework.boot.health.contributor.Health
+import org.springframework.context.annotation.Configuration
+import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
@@ -35,3 +37,8 @@ internal class ConsultantsGroupInitializer(
         }
     }
 }
+
+/** The check runs on a schedule of its own, whatever else in the core is scheduled. */
+@Configuration(proxyBeanMethods = false)
+@EnableScheduling
+internal class ConsultantsGroupSchedulingConfig

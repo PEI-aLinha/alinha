@@ -70,7 +70,7 @@ spring:
   task:
     scheduling:
       pool:
-        size: 4                   # outbox relay, dead job notifier, results consumer and consultants group check
+        size: 5                   # outbox relay, dead job notifier, results consumer, consultants group check, spare
   modulith:
     events:
       jdbc:
