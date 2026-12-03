@@ -1,6 +1,7 @@
 package pt.alinha.bff.ratelimit
 
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.mockito.Mockito.mock
@@ -13,22 +14,60 @@ import org.springframework.http.MediaType
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import org.springframework.mock.web.server.MockServerWebExchange
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
+import org.springframework.security.oauth2.client.registration.ClientRegistration
+import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository
+import org.springframework.security.oauth2.core.AuthorizationGrantType
+import org.springframework.security.oauth2.core.OAuth2AccessToken
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.web.server.WebFilterChain
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.session.AppClient
+import pt.alinha.bff.session.InternalMe
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import reactor.test.StepVerifier
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.readValue
+import java.time.Instant
 
 class RedisRateLimitFilterTest {
 
     private val redis = mock(ReactiveStringRedisTemplate::class.java)
     private val chain = mock(WebFilterChain::class.java)
+    private val clients = mock(ServerOAuth2AuthorizedClientRepository::class.java)
+    private val app = mock(AppClient::class.java)
     private val props = BffProperties(rateLimit = BffProperties.RateLimit(requests = 2))
     private val guard = RateLimitGuard(redis, props)
-    private val filter = RedisRateLimitFilter(guard, props)
+    private val filter = RedisRateLimitFilter(guard, props, clients, app)
+
+    @BeforeEach
+    fun noSessionTokenByDefault() {
+        // A test that wants a tenant stubs this with `signedInAs`.
+        Mockito.`when`(clients.loadAuthorizedClient<OAuth2AuthorizedClient>(Mockito.anyString(), Mockito.any(), Mockito.any()))
+            .thenReturn(Mono.empty())
+    }
+
+    /** What the app answers on `/internal/me`: the tenants the access token, not the ID token, holds. */
+    private fun signedInAs(vararg tenants: String) {
+        val registration = ClientRegistration.withRegistrationId("keycloak")
+            .clientId("bff")
+            .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+            .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
+            .authorizationUri("https://keycloak.test/auth")
+            .tokenUri("https://keycloak.test/token")
+            .build()
+        val token = OAuth2AccessToken(
+            OAuth2AccessToken.TokenType.BEARER,
+            "access-token",
+            Instant.now(),
+            Instant.now().plusSeconds(300),
+        )
+        Mockito.`when`(clients.loadAuthorizedClient<OAuth2AuthorizedClient>(Mockito.anyString(), Mockito.any(), Mockito.any()))
+            .thenReturn(Mono.just(OAuth2AuthorizedClient(registration, "rui", token)))
+        Mockito.`when`(app.internalMe("access-token"))
+            .thenReturn(Mono.just(InternalMe(emptyList(), emptyList(), tenants.toList())))
+    }
 
     private fun exchange(
         path: String = "/api/me",
@@ -160,6 +199,7 @@ class RedisRateLimitFilterTest {
     @Test
     fun `the assistant route counts against its own, tighter per-user bucket`() {
         redisAnswers(0)
+        signedInAs("org-1")
         val oidc = mock(OidcUser::class.java)
         Mockito.`when`(oidc.subject).thenReturn("stable-sub")
         val exchange = exchange(
@@ -194,9 +234,9 @@ class RedisRateLimitFilterTest {
             ),
         ).thenReturn(Flux.just(5_000L))
         Mockito.`when`(chain.filter(Mockito.any())).thenReturn(Mono.empty())
+        signedInAs("org-1")
         val oidc = mock(OidcUser::class.java)
         Mockito.`when`(oidc.subject).thenReturn("stable-sub")
-        Mockito.`when`(oidc.getClaimAsStringList("tenants")).thenReturn(listOf("org-1"))
         val exchange = exchange(
             path = "/api/ai/assistant/ask",
             principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
@@ -211,11 +251,11 @@ class RedisRateLimitFilterTest {
     }
 
     @Test
-    fun `without a tenant header the token's tenants claim is the bucket`() {
+    fun `without a tenant header the token's first tenant is the bucket`() {
         redisAnswers(0)
+        signedInAs("org-2")
         val oidc = mock(OidcUser::class.java)
         Mockito.`when`(oidc.subject).thenReturn("stable-sub")
-        Mockito.`when`(oidc.getClaimAsStringList("tenants")).thenReturn(listOf("org-2"))
         val exchange = exchange(
             path = "/api/ai/assistant/ask",
             principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
@@ -233,9 +273,9 @@ class RedisRateLimitFilterTest {
     @Test
     fun `a tenant header the token does not list is ignored`() {
         redisAnswers(0)
+        signedInAs("org-2")
         val oidc = mock(OidcUser::class.java)
         Mockito.`when`(oidc.subject).thenReturn("stable-sub")
-        Mockito.`when`(oidc.getClaimAsStringList("tenants")).thenReturn(listOf("org-2"))
         val exchange = exchange(
             path = "/api/ai/assistant/ask",
             principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
@@ -249,6 +289,119 @@ class RedisRateLimitFilterTest {
             Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-2")),
             Mockito.anyList<Any>(),
         )
+    }
+
+    @Test
+    fun `a blank tenant header falls back to the token's tenant`() {
+        redisAnswers(0)
+        signedInAs("org-2")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+            tenant = "",
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-2")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    /** Fail closed: a call whose tenant cannot be resolved still pays one shared bucket. */
+    @Test
+    fun `a call with no tenant pays the shared bucket`() {
+        redisAnswers(0)
+        signedInAs()
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    @Test
+    fun `a session without an access token pays the shared bucket`() {
+        redisAnswers(0)
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    @Test
+    fun `the application failing to say the tenant pays the shared bucket`() {
+        redisAnswers(0)
+        signedInAs("org-1")
+        Mockito.`when`(app.internalMe("access-token")).thenReturn(Mono.error(RuntimeException("app down")))
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none")),
+            Mockito.anyList<Any>(),
+        )
+        verify(chain).filter(exchange)
+    }
+
+    @Test
+    fun `fails open when Redis fails on the tenant bucket`() {
+        Mockito.`when`(
+            redis.execute(
+                Mockito.any<RedisScript<Long>>(),
+                Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
+                Mockito.anyList<Any>(),
+            ),
+        ).thenReturn(Flux.just(0L))
+        Mockito.`when`(
+            redis.execute(
+                Mockito.any<RedisScript<Long>>(),
+                Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-1")),
+                Mockito.anyList<Any>(),
+            ),
+        ).thenReturn(Flux.error(RuntimeException("Redis down")))
+        Mockito.`when`(chain.filter(Mockito.any())).thenReturn(Mono.empty())
+        signedInAs("org-1")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(chain).filter(exchange)
     }
 
     @Test
