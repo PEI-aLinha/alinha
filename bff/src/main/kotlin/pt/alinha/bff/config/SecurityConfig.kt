@@ -1,5 +1,6 @@
 package pt.alinha.bff.config
 
+import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.Ordered
@@ -47,6 +48,8 @@ import java.nio.charset.StandardCharsets
 @Configuration
 @EnableWebFluxSecurity
 class SecurityConfig(private val props: BffProperties) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     @Bean
     fun securityWebFilterChain(
@@ -177,13 +180,13 @@ class SecurityConfig(private val props: BffProperties) {
      * `client_id`, never `id_token_hint`: this is a browser redirect, and the ID token would end up in the address
      * bar, the history and proxy logs (#218). Without the hint Keycloak asks the person to confirm the logout.
      * Without the client registration there is no client to name, so the browser goes straight to the post logout
-     * address instead of getting an empty response.
+     * address instead of getting an empty response. The Keycloak SSO session then stays open, hence the warning.
      */
     internal fun keycloakLogoutSuccessHandler(registrations: ReactiveClientRegistrationRepository) =
         ServerLogoutSuccessHandler { exchange, _ ->
             registrations.findByRegistrationId(props.registrationId)
                 .map { endSessionLocation(it.clientId) }
-                .defaultIfEmpty(URI.create(props.postLogoutUri))
+                .switchIfEmpty(Mono.fromSupplier { postLogoutWithoutEndingSso() })
                 .flatMap { location ->
                     val response = exchange.exchange.response
                     response.statusCode = HttpStatus.FOUND
@@ -191,6 +194,14 @@ class SecurityConfig(private val props: BffProperties) {
                     response.setComplete()
                 }
         }
+
+    private fun postLogoutWithoutEndingSso(): URI {
+        log.warn(
+            "Client registration '{}' not found: logged out of the BFF only, the Keycloak SSO session stays open",
+            props.registrationId,
+        )
+        return URI.create(props.postLogoutUri)
+    }
 
     private fun endSessionLocation(clientId: String): URI =
         UriComponentsBuilder.fromUriString(props.endSessionUri)
