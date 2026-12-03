@@ -2,6 +2,7 @@
 *
 !workers/job_consumer/pyproject.toml
 !workers/job_consumer/requirements.txt
+!workers/job_consumer/requirements-providers.txt
 !workers/job_consumer/src
 !contracts/jobs
 contracts/jobs/examples
