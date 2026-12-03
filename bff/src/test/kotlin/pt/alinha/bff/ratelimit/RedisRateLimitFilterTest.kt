@@ -435,6 +435,31 @@ class RedisRateLimitFilterTest {
         }
     }
 
+    /** The timeout is what keeps a hung identity provider or app from holding the request: it falls back too. */
+    @Test
+    fun `a hung tenant lookup times out into the per-user fallback bucket`() {
+        redisAnswers(0)
+        signedInAs("org-1")
+        Mockito.`when`(app.internalMe("access-token")).thenReturn(Mono.never())
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.withVirtualTime { filter.filter(exchange, chain) }
+            .thenAwait(props.appTimeout.plusSeconds(1))
+            .verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
+            Mockito.anyList<Any>(),
+        )
+        verify(chain).filter(exchange)
+    }
+
     /** Fail closed: a call whose tenant cannot be resolved still pays a per-user bucket. */
     @Test
     fun `a call with no tenant pays the per-user fallback bucket`() {
