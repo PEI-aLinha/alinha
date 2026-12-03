@@ -111,6 +111,15 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `a bracketed citation that is not a source is rejected on the question task`() {
+        val invented = "Lei 99/2099, artigo 1.º"
+
+        val e = rejection(body(text = "Adote medidas [$REG] e também [$invented].", sources = listOf(REG)))
+
+        assertThat(e.reason).isEqualTo(AiDraftRejection.SOURCE_NOT_CITED)
+    }
+
+    @Test
     fun `a source cited inside a group like A semicolon B counts`() {
         val draft = checks.check(body(text = "Fazer X [$RJC; $REG].", sources = listOf(RJC, REG)), allowNotAnswered = false)
         assertThat(draft.sources).containsExactly(RJC, REG)

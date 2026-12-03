@@ -9,7 +9,9 @@ import java.time.Instant
 /**
  * Checks the AI Service's answer before it is trusted (#33): it is a separate process, and its text comes from an LLM.
  * In order: the AI-generated label, the contract, then the sources — there is at least one, each is a known legislation
- * reference, and each is cited in the text in brackets. Unknown response fields are ignored (contract v1).
+ * reference, and each is cited in the text in brackets. For a question, every bracketed citation is also one of those
+ * sources, so the client never reads a legal reference the platform cannot back. Unknown response fields are ignored
+ * (contract v1).
  *
  * [allowNotAnswered] is true only for the question task (FR21), whose answer says "not answered" with no sources; a
  * roadmap draft has no such outcome, so the flag is ignored there and a source-less draft stays a failure.
@@ -46,7 +48,10 @@ class AiOutputChecks(
         if (sources.isEmpty()) reject(body, AiDraftRejection.NO_SOURCES)
         if (!sources.all(known::contains)) reject(body, AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
-        if (!sources.all { normaliseReference(it) in cited }) reject(body, AiDraftRejection.SOURCE_NOT_CITED)
+        val citedSources = sources.map(::normaliseReference).toSet()
+        if (!citedSources.all { it in cited }) reject(body, AiDraftRejection.SOURCE_NOT_CITED)
+        // A question must not show a legal reference the platform cannot back: every bracketed citation is a source.
+        if (allowNotAnswered && !cited.all { it in citedSources }) reject(body, AiDraftRejection.SOURCE_NOT_CITED)
 
         return AiDraft(
             text = text,
