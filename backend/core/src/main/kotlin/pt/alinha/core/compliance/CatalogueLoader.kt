@@ -38,16 +38,22 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
      * level scale: [Catalogue.levels] defaults to the QNRCS scale for the released v1 catalogues, which cannot be
      * edited, and any other catalogue must declare its own (ADR 0007).
      *
-     * Null when the folder has no RELEASES file: a test fixture folder or a volume that only carries the catalogues.
-     * Being strict there would turn a missing file into an outage, and the deployed folder is the repo's, which has
-     * it; the CI check (`scripts/validate-frameworks.sh`) enforces the same rule on the catalogues we publish.
+     * Null when the folder has no RELEASES file: a test fixture folder, or a volume that only carries the catalogues.
+     * Being strict there would turn a missing file into an outage, and it would also reject every plugin's test
+     * fixtures, which predate ADR 0007. The warning in [loadAll] keeps it visible, and the CI check
+     * (`scripts/validate-frameworks.sh`) enforces the rule on the catalogues we publish. An unreadable file is a load
+     * error.
      */
     private val released: Set<String>? by lazy {
         val file = frameworksDir.resolve(RELEASES_FILE)
         if (!file.exists()) {
             null
         } else {
-            file.readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+            try {
+                file.readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+            } catch (e: IOException) {
+                throw InvalidCatalogueException(file, listOf(e.message ?: "cannot be read"), e)
+            }
         }
     }
 
@@ -58,8 +64,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         }
 
         if (released == null) {
-            // Not fatal (a fixture folder, or a volume that carries only the catalogues), but never silent: without
-            // this file a catalogue that forgets `levels` is read with the QNRCS scale.
+            // Not fatal (a fixture folder, or a volume that carries only the catalogues), but never silent.
             log.warn(
                 "{} has no {}: catalogues without 'levels' fall back to the QNRCS scale (ADR 0007)",
                 frameworksDir.toAbsolutePath().normalize(),

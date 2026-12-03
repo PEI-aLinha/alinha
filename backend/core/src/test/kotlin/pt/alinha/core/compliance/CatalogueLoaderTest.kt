@@ -6,8 +6,12 @@ import kotlin.io.path.writeText
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 
+@ExtendWith(OutputCaptureExtension::class)
 class CatalogueLoaderTest {
 
     @TempDir
@@ -372,12 +376,14 @@ class CatalogueLoaderTest {
     }
 
     @Test
-    fun `a folder without RELEASES does not enforce the released-versions gate`() {
-        // Test fixtures and volumes that carry only the catalogues: a missing file must not become an outage.
+    fun `a folder without RELEASES does not enforce the released-versions gate`(output: CapturedOutput) {
+        // Test fixtures and volumes that carry only the catalogues: a missing file must not become an outage, but it
+        // must not be silent either — a catalogue without `levels` then reads with the QNRCS scale.
         write("gdpr", "v1", validCatalogue().replace("framework: nis2-qnrcs", "framework: gdpr"))
         frameworksDir.resolve(CatalogueLoader.RELEASES_FILE).toFile().delete()
 
         assertThat(CatalogueLoader(frameworksDir).loadAll().single().levels).isEqualTo(QNRCS_LEVELS)
+        assertThat(output).contains("has no RELEASES", "fall back to the QNRCS scale")
     }
 
     @Test
