@@ -1,5 +1,6 @@
 package pt.alinha.core.aigateway.internal
 
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
@@ -57,6 +58,7 @@ class AiAssistantController(
     @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
 ) {
     private val platformConsultant = consultantEmail.ifBlank { null }
+    private val log = LoggerFactory.getLogger(javaClass)
 
     @RequiresPermission("assistant", "ask")
     @PostMapping("/api/ai/assistant/ask")
@@ -136,7 +138,12 @@ class AiAssistantController(
      */
     private fun consultantEmail(): String? = try {
         contacts.consultantEmails().values.sorted().firstOrNull() ?: platformConsultant
-    } catch (_: RuntimeException) {
+    } catch (error: RuntimeException) {
+        // The address is a hint: the answer still goes out. Only the failure's type is logged, never an address.
+        log.warn(
+            "Cannot read the organization's consultant email, using the platform address ({})",
+            error.javaClass.simpleName,
+        )
         platformConsultant
     }
 
