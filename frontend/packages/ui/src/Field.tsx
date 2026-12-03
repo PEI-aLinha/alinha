@@ -85,7 +85,7 @@ export function Select({ id, value, onChange, options, placeholder = 'Escolherâ€
         <RSelect.Content position="popper" sideOffset={6} className="z-[80] max-h-[320px] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[12px] border border-line-soft bg-paper shadow-[0_12px_32px_rgb(var(--shadow-rgb)/0.14)] animate-pop-in">
           <RSelect.Viewport className="p-1.5">
             {options.map((o) => (
-              <RSelect.Item key={o.value} value={o.value} className="flex cursor-pointer items-start gap-2 rounded-[8px] px-3 py-2 text-[0.875rem] text-ink outline-none data-[highlighted]:bg-paper-soft data-[state=checked]:font-bold data-[state=checked]:text-brand">
+              <RSelect.Item key={o.value} value={o.value} className="flex cursor-pointer items-start gap-2 rounded-[8px] px-3 py-2 text-[0.9375rem] text-ink outline-none data-[highlighted]:bg-paper-soft data-[state=checked]:font-bold data-[state=checked]:text-brand">
                 <span className="flex-1">
                   <RSelect.ItemText>{o.label}</RSelect.ItemText>
                   {o.hint && <span className="block text-[0.75rem] font-normal text-muted">{o.hint}</span>}

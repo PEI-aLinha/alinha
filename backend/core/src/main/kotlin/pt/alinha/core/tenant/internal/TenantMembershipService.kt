@@ -30,6 +30,7 @@ import java.util.concurrent.Semaphore
 internal const val ANALYST_ROLE = "analyst"
 internal const val RESPONSIBLE_MEMBER_ROLE = "responsible"
 internal const val INVITATION_CREATED = "tenant.invitation-created"
+internal const val INVITATION_REFUSED = "tenant.invitation-refused"
 internal const val INVITATION_REVOKED = "tenant.invitation-revoked"
 internal const val INVITATION_ACCEPTED = "tenant.invitation-accepted"
 internal const val MEMBER_REMOVED = "tenant.member-removed"
@@ -39,6 +40,8 @@ internal const val INVITATION_ALREADY_USED = "INVITATION_ALREADY_USED"
 internal const val INVITATION_FOR_ANOTHER_EMAIL = "INVITATION_FOR_ANOTHER_EMAIL"
 internal const val MEMBER_NOT_FOUND = "MEMBER_NOT_FOUND"
 internal const val INVALID_EMAIL = "INVALID_EMAIL"
+internal const val INVITEE_HAS_ORGANIZATION = "INVITEE_HAS_ORGANIZATION"
+internal const val ALREADY_MEMBER = "ALREADY_MEMBER"
 private const val INVITATION_ENTITY = "invitation"
 private const val MEMBER_ENTITY = "member"
 private const val EMAIL_CLAIM = "email"
@@ -67,6 +70,7 @@ class TenantMembershipService(
     /** Accepting holds a connection while it calls the identity provider, like registering (ADR 0004). */
     private val slots = Semaphore(MAX_CONCURRENT_PROVISIONING)
     private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val invitations = InvitationRateLimiter(properties.maxPerHour)
 
     override fun invite(email: String): IssuedInvitation {
         val normalized = email.trim().lowercase()
@@ -74,6 +78,8 @@ class TenantMembershipService(
             throw RegistrationProblem(HttpStatus.UNPROCESSABLE_CONTENT, "Invalid email", INVALID_EMAIL)
         }
         val tenant = tenants.current()
+        invitations.take(tenant) // before the lookup, whose answer must not be scriptable
+        refuseInviteeWithOrganization(normalized, tenant)
         val invitedBy = currentSubject()
         val token = newToken()
         val now = Instant.now()
@@ -94,6 +100,26 @@ class TenantMembershipService(
             audit.record(INVITATION_CREATED, INVITATION_ENTITY, id.toString(), mapOf("role" to ANALYST_ROLE))
         }
         return IssuedInvitation(id, normalized, token, now, expiresAt)
+    }
+
+    /**
+     * An account that already belongs to an organization, or a consultant, can never accept (organization#45): say so
+     * now rather than send a link that cannot work. A friendly check, not the guarantee: accepting checks again.
+     */
+    private fun refuseInviteeWithOrganization(email: String, tenant: TenantId) {
+        val account = identity("looking up an invited email") { directory.accountByEmail(email) } ?: return
+        // A colleague: it says nothing about another organization, so it is not a refusal worth auditing.
+        if (account.tenantId == tenant) {
+            throw RegistrationProblem(HttpStatus.CONFLICT, "This person is already a member", ALREADY_MEMBER)
+        }
+        if (account.consultant || account.tenantId != null) {
+            // The answer says something about an account elsewhere, so who asked stays on record. No email nor
+            // account id: the history is visible to the client (docs/audit.md).
+            tx.executeWithoutResult {
+                audit.record(INVITATION_REFUSED, INVITATION_ENTITY, UUID.randomUUID().toString(), mapOf("reason" to INVITEE_HAS_ORGANIZATION))
+            }
+            throw RegistrationProblem(HttpStatus.CONFLICT, "This email already has an organization", INVITEE_HAS_ORGANIZATION)
+        }
     }
 
     override fun pendingInvitations(): List<PendingInvitation> {

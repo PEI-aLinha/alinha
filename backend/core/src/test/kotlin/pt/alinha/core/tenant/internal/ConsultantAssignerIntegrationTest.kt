@@ -47,8 +47,11 @@ class FakeConsultantIdentity : ConsultantIdentity {
     /** Runs right after [consultants] took its snapshot: what changes between the listing and the lock. */
     @Volatile var afterListing: () -> Unit = {}
 
+    /** Emails by subject; a consultant missing here has no email. */
+    val emails: MutableMap<String, String> = Collections.synchronizedMap(linkedMapOf())
+
     override fun consultants(): List<Consultant> {
-        val listed = synchronized(pool) { pool.map { (subject, tenants) -> Consultant(subject, tenants.toSet()) } }
+        val listed = synchronized(pool) { pool.map { (subject, tenants) -> Consultant(subject, tenants.toSet(), emails[subject]) } }
         afterListing()
         return listed
     }
