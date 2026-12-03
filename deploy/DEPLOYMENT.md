@@ -153,7 +153,10 @@ recreated) and on production **before** deploying that release. Recreating the r
 - **`consultants` group (organization#5, automatic consultant assignment).** The app takes the pool of consultants
   from this group. In the background, after start-up and then every 5 minutes, it creates the group (top level) when
   the realm lacks it and grants it the realm role `consultant` when it lacks that. A failed check is logged as an
-  error, `Could not check the 'consultants' group`; assigning a consultant never changes the realm.
+  error, `Could not check the 'consultants' group`; assigning a consultant never changes the realm. While the group is
+  missing and cannot be created, the app's `/actuator/health` answers `DOWN` (503); an unreachable identity provider
+  does not. The container healthcheck reads `/actuator/health/runtime`, which leaves this check out, so the app is not
+  restarted for it: whoever monitors the realm reads `/actuator/health`.
   What stays manual, and until it is done new organizations get no consultant (the log warns that the group has no
   enabled members): each consultant must be **in** the group. For an existing consultant: Users → the user → Groups →
   Join group `consultants`, then Role mapping → unassign the direct `consultant` role (it now comes from the group).

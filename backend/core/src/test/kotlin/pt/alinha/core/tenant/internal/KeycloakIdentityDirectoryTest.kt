@@ -654,13 +654,48 @@ class KeycloakIdentityDirectoryTest {
     }
 
     @Test
+    fun `a group that is missing and cannot be created is reported as missing`() {
+        expectToken()
+        expectGet(groups, "[]")
+        expectGroupPost().andRespond(withStatus(HttpStatus.FORBIDDEN))
+
+        assertThatThrownBy { directory.ensureConsultantsGroup() }
+            .isInstanceOf(ConsultantsGroupMissingException::class.java)
+            .hasCauseInstanceOf(HttpClientErrorException.Forbidden::class.java)
+        server.verify()
+    }
+
+    @Test
+    fun `a create that fails without an answer does not report the group as missing`() {
+        expectToken()
+        expectGet(groups, "[]")
+        expectGroupPost().andRespond(withServerError())
+
+        assertThatThrownBy { directory.ensureConsultantsGroup() }
+            .isNotInstanceOf(ConsultantsGroupMissingException::class.java)
+        server.verify()
+    }
+
+    @Test
+    fun `a failed search does not report the group as missing`() {
+        expectToken()
+        server.expect(requestTo(groups)).andRespond(withServerError())
+
+        assertThatThrownBy { directory.ensureConsultantsGroup() }
+            .isNotInstanceOf(ConsultantsGroupMissingException::class.java)
+        server.verify()
+    }
+
+    @Test
     fun `ensuring fails when the created group cannot be read back`() {
         expectToken()
         expectGet(groups, "[]")
         expectGroupPost().andRespond(withStatus(HttpStatus.CREATED))
         expectGet(groups, "[]")
 
-        assertThatThrownBy { directory.ensureConsultantsGroup() }.hasMessageContaining("could not be read back")
+        assertThatThrownBy { directory.ensureConsultantsGroup() }
+            .isInstanceOf(ConsultantsGroupMissingException::class.java)
+            .hasMessageContaining("could not be read back")
         server.verify()
     }
 

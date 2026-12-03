@@ -87,6 +87,14 @@ management:
     web:
       exposure:
         include: health   # everything else is denied by SecurityConfig
+  endpoint:
+    health:
+      group:
+        # What the production healthcheck reads (deploy/docker-compose.prod.yml): everything that a restart can help
+        # with. A missing consultants group is not, but it does turn /actuator/health DOWN (#212).
+        runtime:
+          include: "*"
+          exclude: consultantsGroup
   health:
     mail:
       # SMTP down must not mark the app down: emails stay in the outbox and are retried (RNF02)

@@ -63,6 +63,10 @@ private data class AccessToken(
 
 private data class CachedToken(val value: String, val renewAt: Instant)
 
+/** The identity provider answered that it has no consultants group, and there is still none after trying to create it. */
+internal class ConsultantsGroupMissingException(group: String, reason: String, cause: Throwable? = null) :
+    IllegalStateException("Group '$group' is missing in the identity provider: it $reason", cause)
+
 /** A group as the Admin REST API returns it. `path` tells a top-level group from a subgroup of the same name. */
 private data class GroupRepresentation(val id: String, val name: String, val path: String? = null)
 
@@ -314,8 +318,13 @@ class KeycloakIdentityDirectory internal constructor(
         } catch (_: HttpClientErrorException.Conflict) {
             // Another instance, or an admin, created it since the search.
             log.info("The '{}' group already exists in the identity provider", name)
+        } catch (e: HttpClientErrorException) {
+            if (e is HttpClientErrorException.Unauthorized) throw e // the token, not the group
+            // The provider said there is no group, and refuses to create it.
+            throw ConsultantsGroupMissingException(name, "could not be created", e)
         }
-        return checkNotNull(findConsultantsGroup(token, deadline)) { "Group '$name' was created but could not be read back" }
+        return findConsultantsGroup(token, deadline)
+            ?: throw ConsultantsGroupMissingException(name, "was created but could not be read back")
     }
 
     /** Also repairs a group left without the role, by an earlier failure here or by hand. */

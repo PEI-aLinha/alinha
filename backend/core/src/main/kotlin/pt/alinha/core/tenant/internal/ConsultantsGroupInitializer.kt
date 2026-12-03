@@ -1,6 +1,7 @@
 package pt.alinha.core.tenant.internal
 
 import org.slf4j.LoggerFactory
+import org.springframework.boot.health.contributor.Health
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component
 internal class ConsultantsGroupInitializer(
     private val directory: KeycloakIdentityDirectory,
     private val properties: IdentityProperties,
+    private val health: ConsultantsGroupHealth,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -22,7 +24,10 @@ internal class ConsultantsGroupInitializer(
         if (properties.clientSecret.isBlank()) return
         try {
             directory.ensureConsultantsGroup()
+            health.report(Health.up().build())
         } catch (e: Exception) {
+            val status = if (e is ConsultantsGroupMissingException) Health.down() else Health.unknown()
+            health.report(status.build())
             log.error(
                 "Could not check the '{}' group in the identity provider: consultant assignment may fail until it is fixed",
                 properties.consultantsGroup, e,
