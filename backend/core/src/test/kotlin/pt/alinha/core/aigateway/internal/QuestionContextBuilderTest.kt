@@ -67,6 +67,15 @@ class QuestionContextBuilderTest {
     }
 
     @Test
+    fun `a framework without a control sends no control ids and no requirements`() {
+        val page = pageOf(builder.build(AiQuestionRequest("O que é o RGPD?", "nis2-qnrcs")))
+
+        assertThat(page["framework"]).isEqualTo("nis2-qnrcs")
+        assertThat(page.keys).doesNotContain("controlId", "controlTitle")
+        assertThat(page["requirements"]).isEqualTo(emptyList<String>())
+    }
+
+    @Test
     fun `a question without a control sends no page ids`() {
         val page = pageOf(builder.build(AiQuestionRequest("O que é o RGPD?")))
 

@@ -38,7 +38,11 @@ class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
                     put("controlTitle", it.title)
                 }
                 // The law's own words for the control, so the search finds the article and not just the question.
-                put("requirements", catalogue?.requirements.orEmpty().filter { it.controls.contains(control?.id) }.map { it.text })
+                put(
+                    "requirements",
+                    if (control == null) emptyList()
+                    else catalogue?.requirements.orEmpty().filter { control.id in it.controls }.map { it.text },
+                )
             },
         )
     }
