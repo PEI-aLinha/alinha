@@ -147,6 +147,25 @@ class KeycloakIdentityDirectory internal constructor(
         return result
     }
 
+    /**
+     * The account with this exact email (Keycloak's `email` search also matches by prefix), with its organization.
+     * Its groups are only read when it has no organization: a consultant has none of its own.
+     */
+    override fun accountByEmail(email: String): InviteeAccount? = forgettingRejectedToken {
+        val token = token()
+        val user = http.get()
+            .uri { it.path(users).queryParam("email", email).queryParam("exact", true)
+                .queryParam("briefRepresentation", false).build() }
+            .headers { it.setBearerAuth(token) }.retrieve()
+            .body<List<Map<String, Any?>>>().orEmpty()
+            .firstOrNull { (it["email"] as String?).equals(email, ignoreCase = true) }
+            ?: return@forgettingRejectedToken null
+        val id = user["id"] as String
+        val tenant = attributesOf(user)[TENANT_CLAIM].orEmpty()
+            .firstNotNullOfOrNull { runCatching { TenantId(UUID.fromString(it)) }.getOrNull() }
+        InviteeAccount(id, tenant, consultant = tenant == null && inConsultantsGroup(token, id))
+    }
+
     /** Signs the account out everywhere, so a removed member's refresh token stops working at once. */
     override fun endSessions(subject: String): Unit = forgettingRejectedToken {
         val token = token()
@@ -176,7 +195,7 @@ class KeycloakIdentityDirectory internal constructor(
     override fun consultants(): List<Consultant> = forgettingRejectedToken {
         val deadline = Deadline(CONSULTANT_DEADLINE, "consultant listing")
         val token = deadline.step { token() }
-        consultantMembers(token, deadline).map { Consultant(it.id, tenantsOf(it.attributes)) }
+        consultantMembers(token, deadline).map { Consultant(it.id, tenantsOf(it.attributes), it.email) }
     }
 
     /**
@@ -226,7 +245,7 @@ class KeycloakIdentityDirectory internal constructor(
             .any { it.path == "/$name" }
     }
 
-    private data class Member(val id: String, val attributes: Map<String, List<String>>)
+    private data class Member(val id: String, val attributes: Map<String, List<String>>, val email: String?)
 
     /**
      * Creates the consultants group when the realm lacks it, and grants it the `consultant` role when it lacks that.
@@ -268,7 +287,8 @@ class KeycloakIdentityDirectory internal constructor(
             }
             members += page
         } while (page.size == MEMBERS_PAGE)
-        return members.filter { it["enabled"] == true }.map { Member(it["id"] as String, attributesOf(it)) }
+        return members.filter { it["enabled"] == true }
+            .map { Member(it["id"] as String, attributesOf(it), (it["email"] as String?)?.takeIf { e -> e.isNotBlank() }) }
     }
 
     /** The top-level consultants group's id, or null when the realm has none. */

@@ -112,7 +112,10 @@ App connections then fail with `provider_not_configured` until a new key is set.
 
 - **Realm:** `deploy/Dockerfile.keycloak` builds the production realm from `deploy/keycloak/alinha-realm.json` with
   `scripts/gen-prod-realm.mjs`. `--import-realm` only imports a realm that does not exist yet: after the first
-  deploy, realm changes must be made in the admin console (or the `keycloak` database reset).
+  deploy, realm changes must be made in the admin console (or the `keycloak` database reset). A realm imported
+  before back-channel logout (#218) needs it set by hand on the `bff` client: *Backchannel logout URL*
+  `http://bff:8081/logout/connect/back-channel/keycloak`, *Backchannel logout session required* on, *Front channel
+  logout* off. Without it a removed member's session lasts until the BFF next refreshes their token.
 - **OpenBao** is a real server with its data on the `openbao-data` volume (`deploy/openbao/server.hcl`). It is
   healthy only when unsealed. The secrets engine, policies and tokens are set up by hand with the root token
   (`deploy/openbao/bootstrap.sh`). On every deploy the `openbao-seed` job only writes the platform secrets
@@ -129,7 +132,17 @@ App connections then fail with `provider_not_configured` until a new key is set.
   `plugins/*/frontend`, and CI and the `web`/`keycloak` images install with `--frozen-lockfile`. A pointer update
   that changes a plugin's `package.json` must commit a regenerated `pnpm-lock.yaml` with it (see `CLAUDE.md`), or
   the release cannot build.
-- **Memory:** limits add up to about 3 GB (`mem_limit` in the compose file); the VM has about 4.8 GB free.
+- **Redis** runs with AOF and `appendfsync always` (prod and staging, as in dev) on the `redis` volume. Once a job
+  is published it exists only in Redis, so without AOF a restart loses it (`docs/jobs.md`). Do not drop the
+  `command:` line. A Redis started with it over a volume that only has `dump.rdb` comes up **empty**, so `deploy.yml`
+  first runs `deploy/redis/enable-aof.sh alinha-prod`, which enables AOF on the running server. Run the same script
+  (with that stack's compose project name) before recreating any other stack that still runs without AOF.
+- **Rolling back past the AOF switch:** a release without the `command:` line starts Redis from `dump.rdb` only. The
+  recreate keeps the data as long as the running Redis stops cleanly, because it writes `dump.rdb` on shutdown (the
+  image's default save points). A Redis that crashed or was killed leaves `dump.rdb` stale, and the jobs published
+  since its last snapshot would be lost: before rolling back, start it with the current release and let it be stopped
+  by the rollback. Rolling forward again is covered by the script above.
+- **Memory:** limits add up to about 3.2 GB (`mem_limit` in the compose file); the VM has about 4.8 GB free.
 
 ## Realm changes made by hand
 
@@ -148,7 +161,8 @@ recreated) and on production **before** deploying that release. Recreating the r
 
 ## One-time setup of the VM
 
-1. Runner: repo → Settings → Actions → Runners → New self-hosted runner (Linux x64). On the VM:
+1. Runner: repo → Settings → Actions → Runners → New self-hosted runner (Linux, **ARM64**: the VM is aarch64, see
+   `publish.yml`). On the VM:
    ```sh
    mkdir ~/actions-runner-alinha && cd ~/actions-runner-alinha
    # download and extract the runner as GitHub shows, then:
