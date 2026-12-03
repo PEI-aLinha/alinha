@@ -414,6 +414,8 @@ class RedisRateLimitFilterTest {
     @Test
     fun `an encoded or parameterised assistant path still matches the assistant route`() {
         for (uri in listOf(URI.create("/api/ai/assistant/%61sk"), URI.create("/api/ai/assistant/ask;x=1"))) {
+            // Each variant is checked on its own: the invocations of the previous one must not satisfy this one.
+            Mockito.clearInvocations(redis, chain)
             redisAnswers(0)
             signedInAs("org-1")
             val oidc = mock(OidcUser::class.java)
@@ -425,8 +427,7 @@ class RedisRateLimitFilterTest {
 
             StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
-            // Both iterations count into the assistant bucket; the mock keeps both invocations.
-            verify(redis, Mockito.atLeastOnce()).execute(
+            verify(redis).execute(
                 Mockito.any<RedisScript<Long>>(),
                 Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
                 Mockito.anyList<Any>(),
