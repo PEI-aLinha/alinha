@@ -16,7 +16,7 @@ import org.springframework.mock.web.server.MockServerWebExchange
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
 import org.springframework.security.oauth2.client.registration.ClientRegistration
-import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository
+import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.core.AuthorizationGrantType
 import org.springframework.security.oauth2.core.OAuth2AccessToken
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
@@ -35,7 +35,7 @@ class RedisRateLimitFilterTest {
 
     private val redis = mock(ReactiveStringRedisTemplate::class.java)
     private val chain = mock(WebFilterChain::class.java)
-    private val clients = mock(ServerOAuth2AuthorizedClientRepository::class.java)
+    private val clients = mock(ReactiveOAuth2AuthorizedClientManager::class.java)
     private val app = mock(AppClient::class.java)
     private val props = BffProperties(rateLimit = BffProperties.RateLimit(requests = 2))
     private val guard = RateLimitGuard(redis, props)
@@ -44,7 +44,7 @@ class RedisRateLimitFilterTest {
     @BeforeEach
     fun noSessionTokenByDefault() {
         // A test that wants a tenant stubs this with `signedInAs`.
-        Mockito.`when`(clients.loadAuthorizedClient<OAuth2AuthorizedClient>(Mockito.anyString(), Mockito.any(), Mockito.any()))
+        Mockito.`when`(clients.authorize(Mockito.any()))
             .thenReturn(Mono.empty())
     }
 
@@ -63,7 +63,7 @@ class RedisRateLimitFilterTest {
             Instant.now(),
             Instant.now().plusSeconds(300),
         )
-        Mockito.`when`(clients.loadAuthorizedClient<OAuth2AuthorizedClient>(Mockito.anyString(), Mockito.any(), Mockito.any()))
+        Mockito.`when`(clients.authorize(Mockito.any()))
             .thenReturn(Mono.just(OAuth2AuthorizedClient(registration, "rui", token)))
         Mockito.`when`(app.internalMe("access-token"))
             .thenReturn(Mono.just(InternalMe(emptyList(), emptyList(), tenants.toList())))
