@@ -121,6 +121,9 @@ App connections then fail with `provider_not_configured` until a new key is set.
   (`deploy/openbao/bootstrap.sh`). On every deploy the `openbao-seed` job only writes the platform secrets
   (`deploy/openbao/secrets.sh`) with the narrow `BAO_SEED_TOKEN`, and the app waits for it. Staging keeps dev mode
   but seeds with the same narrow token; `deploy/openbao/test-seed.sh` (CI) runs the real server path. See **OpenBao** below.
+- **Framework catalogues:** `frameworks/` is mounted read-only into the app, which offers new assessments only the
+  versions listed in `frameworks/RELEASES`. The app does not start if that file is missing or one of its lines names
+  no catalogue folder.
 - **Emails** (Keycloak's verification and password reset, the notifications plugin) go through the SMTP relay in
   `SMTP_*`. Staging sends them to Mailpit instead (http://localhost:8026). Registration and password reset are
   open to anyone, so `web` rate limits `/kc/realms/alinha/login-actions/` per client address (10 a minute, burst

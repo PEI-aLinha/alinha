@@ -1001,7 +1001,8 @@ paths:
         deprecated and ignored.
 
         At most one open (not `validated`) assessment per framework: a second one is a `409`
-        (`code` = `ASSESSMENT_ALREADY_OPEN`, with `assessmentId` of the open one). Permission
+        (`code` = `ASSESSMENT_ALREADY_OPEN`, with `assessmentId` of the open one). A framework whose
+        catalogue is not released yet is a `404` (`code` = `FRAMEWORK_NOT_RELEASED`). Permission
         `assessment:start` (Designated Officer).
       requestBody:
         required: true
@@ -1022,6 +1023,13 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `code` = `FRAMEWORK_NOT_RELEASED`: the framework has a catalogue, but no released version yet.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '409':
           description: |
             `code` is one of:
@@ -1351,7 +1359,8 @@ paths:
         (`code` = `CATALOGUE_VERSION_MISSING`) rather than statuses shown against another version's controls.
 
         A framework with no catalogue, malformed ids included (the server does not check `framework` against its
-        pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`). Permission `traceability:read`
+        pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`); one with only unreleased versions and no
+        evaluation yet is a `404` with `code` = `FRAMEWORK_NOT_RELEASED`. Permission `traceability:read`
         (consultant): the view shows results before the consultant validates them, so the client's people never
         get it.
       parameters:
