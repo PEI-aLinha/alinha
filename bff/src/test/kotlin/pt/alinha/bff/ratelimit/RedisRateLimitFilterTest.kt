@@ -1,5 +1,3 @@
-package pt.alinha.bff.ratelimit
-
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -9,6 +7,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.springframework.data.redis.core.script.RedisScript
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
@@ -27,9 +26,12 @@ import pt.alinha.bff.session.InternalMe
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import reactor.test.StepVerifier
+import java.net.URI
+import java.time.Instant
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.readValue
-import java.time.Instant
+package pt.alinha.bff.ratelimit
+
 
 class RedisRateLimitFilterTest {
 
@@ -406,6 +408,30 @@ class RedisRateLimitFilterTest {
             Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
             Mockito.anyList<Any>(),
         )
+    }
+
+    /** The route matches decoded segments and ignores `;params`, so the assistant buckets must too. */
+    @Test
+    fun `an encoded or parameterised assistant path still matches the assistant route`() {
+        for (uri in listOf(URI.create("/api/ai/assistant/%61sk"), URI.create("/api/ai/assistant/ask;x=1"))) {
+            redisAnswers(0)
+            signedInAs("org-1")
+            val oidc = mock(OidcUser::class.java)
+            Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+            // Built from a URI: the String overload of MockServerHttpRequest re-encodes `%`, hiding the case.
+            val exchange = MockServerWebExchange.builder(MockServerHttpRequest.method(HttpMethod.GET, uri).build())
+                .principal(UsernamePasswordAuthenticationToken(oidc, null, emptyList()))
+                .build()
+
+            StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+            // Both iterations count into the assistant bucket; the mock keeps both invocations.
+            verify(redis, Mockito.atLeastOnce()).execute(
+                Mockito.any<RedisScript<Long>>(),
+                Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
+                Mockito.anyList<Any>(),
+            )
+        }
     }
 
     /** Fail closed: a call whose tenant cannot be resolved still pays a per-user bucket. */

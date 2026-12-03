@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component
 import org.springframework.web.server.ServerWebExchange
 import org.springframework.web.server.WebFilter
 import org.springframework.web.server.WebFilterChain
+import org.springframework.web.util.pattern.PathPattern
+import org.springframework.web.util.pattern.PathPatternParser
 import pt.alinha.bff.BffProperties
 import pt.alinha.bff.session.AppClient
 import reactor.core.publisher.Mono
@@ -45,7 +47,9 @@ class RedisRateLimitFilter(
         if (!props.rateLimit.enabled || !(path.startsWith("/api/") || path.startsWith("/auth/"))) {
             return chain.filter(exchange)
         }
-        val assistant = path == ASSISTANT_PATH
+        // Matched like the route itself (decoded segments, path parameters ignored): `/api/ai/assistant/%61sk`
+        // and `/api/ai/assistant/ask;x=1` reach the controller, so they must count against the assistant buckets.
+        val assistant = ASSISTANT_ROUTE.matches(exchange.request.path.pathWithinApplication())
         return exchange.getPrincipal<Authentication>()
             // `sub` is stable; the OIDC name is preferred_username, which a person can change.
             .map { auth -> auth to (auth.principal as? OidcUser)?.subject.orEmpty().ifEmpty { auth.name } }
@@ -101,6 +105,7 @@ class RedisRateLimitFilter(
 
     private companion object {
         const val ASSISTANT_PATH = "/api/ai/assistant/ask"
+        val ASSISTANT_ROUTE: PathPattern = PathPatternParser.defaultInstance.parse(ASSISTANT_PATH)
         const val TENANT_HEADER = "X-Alinha-Tenant"
         const val NO_TENANT = "none"
     }
