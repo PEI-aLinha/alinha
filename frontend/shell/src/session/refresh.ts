@@ -4,16 +4,11 @@ import { ApiError } from '@alinha/plugin-sdk'
 export const TENANT_FORBIDDEN = 'TENANT_FORBIDDEN'
 
 /**
- * A 403 saying the token no longer holds the organization: `TENANT_FORBIDDEN`, or a 403 with no Problem code at all
- * (the app answered an empty 403 before Problem Details). A 403 with another code (a missing permission, a stale
- * CSRF token) is not one: a fresh token would not change it.
+ * A 403 saying the token no longer holds the organization: `TENANT_FORBIDDEN`. Any other 403 (a missing permission,
+ * a stale CSRF token, a proxy's page) is not one: a fresh token would not change it.
  */
 export function isTenantForbidden(error: unknown): boolean {
-  // TODO(#264): once the app answers every tenant refusal with Problem Details, drop the `code === undefined` case,
-  // which also matches an empty 403 from a missing permission or from a proxy.
-  if (!(error instanceof ApiError) || error.status !== 403) return false
-  const code = error.problem?.code
-  return code === undefined || code === TENANT_FORBIDDEN
+  return error instanceof ApiError && error.status === 403 && error.problem?.code === TENANT_FORBIDDEN
 }
 
 /** How long after a refresh another refusal is left alone, so a 403 that a fresh token does not fix cannot loop. */

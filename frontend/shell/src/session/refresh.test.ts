@@ -7,9 +7,9 @@ describe('isTenantForbidden', () => {
     expect(isTenantForbidden(new ApiError(403, '/x', undefined, { code: 'TENANT_FORBIDDEN' }))).toBe(true)
   })
 
-  it('is a 403 without a Problem code, as the app answered before Problem Details', () => {
-    expect(isTenantForbidden(new ApiError(403, '/x'))).toBe(true)
-    expect(isTenantForbidden(new ApiError(403, '/x', undefined, { title: 'Forbidden' }))).toBe(true)
+  it('is not a 403 without a Problem code: the app codes every tenant refusal', () => {
+    expect(isTenantForbidden(new ApiError(403, '/x'))).toBe(false)
+    expect(isTenantForbidden(new ApiError(403, '/x', undefined, { title: 'Forbidden' }))).toBe(false)
   })
 
   it('is not a 403 for another reason (a missing permission, the CSRF token)', () => {
