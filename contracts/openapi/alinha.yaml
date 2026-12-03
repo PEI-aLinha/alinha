@@ -163,7 +163,9 @@ paths:
       tags: [organization]
       operationId: getOrganizationProfile
       summary: The current organization's data
-      description: Permission `organization:read` (Designated Officer, consultant, analyst).
+      description: |
+        Permission `organization:read` (Designated Officer, consultant). An analyst reads only the name, through
+        `GET /api/organization/summary` (alinha#223).
       responses:
         '200':
           description: The organization's data.
@@ -220,6 +222,33 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/organization/summary:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [organization]
+      operationId: getOrganizationSummary
+      summary: The current organization's id and name
+      description: |
+        What every member may know of their organization, e.g. its name in the session (the BFF's `/api/me`).
+        `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the organization registers. Permission
+        `organization-summary:read` (Designated Officer, consultant, analyst).
+      responses:
+        '200':
+          description: The organization's id and name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/organization/members:
     parameters:
@@ -529,7 +558,7 @@ paths:
         applicability rules (`docs/applicability.md`), so a later change to the number of employees or the
         turnover shows at once; `rulesVersion` says which rules produced it (NFR05). The result is indicative:
         once registered, the CNCS qualification is the one that counts (`nis2`). Permission `organization:read`
-        (Designated Officer, consultant, analyst). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
+        (Designated Officer, consultant). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
         organization registers.
       responses:
         '200':
@@ -1085,7 +1114,8 @@ paths:
         Answers can only change while the assessment is `draft`; otherwise `409`
         (`code` = `ASSESSMENT_NOT_EDITABLE`). A value the question does not offer is a `422`
         (`code` = `VALIDATION_FAILED`, field `answer`). Permission `assessment:answer`
-        (Designated Officer, analyst).
+        (Designated Officer). An analyst answers only the questions delegated to them, through
+        `PUT .../assigned-questions/{questionId}/answer`.
       requestBody:
         required: true
         content:
@@ -1109,6 +1139,92 @@ paths:
           description: |
             `code` is `ASSESSMENT_NOT_FOUND` (no such assessment in this organization) or
             `QUESTION_NOT_IN_ASSESSMENT` (the question exists but is not part of this assessment).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+      - $ref: '#/components/parameters/QuestionId'
+    get:
+      tags: [assessment]
+      operationId: getAssignedQuestion
+      summary: One question delegated to the caller
+      description: |
+        The question with its saved answer, its control and what the assessment is, and nothing else of the
+        assessment (an analyst never reads the whole assessment, assessment#37). The caller needs an open task of
+        the organization plugin of type `assessment-question`, reference `<assessmentId>/<questionId>`, assigned
+        to their token's `sub`; otherwise `404` (`code` = `QUESTION_NOT_ASSIGNED`), also for an assessment or
+        question that does not exist. Permission `assessment:answer-assigned` (analyst).
+      responses:
+        '200':
+          description: The delegated question.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignedQuestion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `code` is `QUESTION_NOT_ASSIGNED` (no open task gives the caller this question),
+            `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+      - $ref: '#/components/parameters/QuestionId'
+    put:
+      tags: [assessment]
+      operationId: saveAssignedAnswer
+      summary: Save the answer to a question delegated to the caller
+      description: |
+        Same rules, response and audit entry as `PUT .../answers/{questionId}`, for a question delegated to the
+        caller (an open `assessment-question` task, as in `GET .../assigned-questions/{questionId}`); otherwise
+        `404` (`code` = `QUESTION_NOT_ASSIGNED`) and nothing is saved. Permission `assessment:answer-assigned`
+        (analyst).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveAnswerRequest'
+      responses:
+        '200':
+          description: The saved answer and the new progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedAnswer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `code` is `QUESTION_NOT_ASSIGNED`, `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`.
           content:
             application/problem+json:
               schema:
@@ -2147,6 +2263,15 @@ components:
       schema:
         type: string
         format: uuid
+    QuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: Question id from the catalogue, e.g. `GV.OC-01-Q1`.
+      schema:
+        type: string
+        maxLength: 100
+        pattern: '^[A-Z0-9]+([.-][A-Za-z0-9]+)*$'
     AssetId:
       name: assetId
       in: path
@@ -2540,6 +2665,16 @@ components:
         completedAt:
           type: [string, 'null']
           format: date-time
+
+    OrganizationSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
 
     OrganizationProfile:
       type: object
@@ -3310,6 +3445,33 @@ components:
           description: Unchanged when the same value is sent again.
         progress:
           $ref: '#/components/schemas/Progress'
+
+    AssignedQuestion:
+      type: object
+      description: A question delegated to the caller, without the rest of the assessment.
+      required: [assessmentId, framework, catalogueTitle, status, control, question]
+      properties:
+        assessmentId:
+          type: string
+          format: uuid
+        framework:
+          type: string
+        catalogueTitle:
+          type: string
+        status:
+          $ref: '#/components/schemas/AssessmentStatus'
+        control:
+          type: object
+          required: [id, title, technical]
+          properties:
+            id:
+              type: string
+            title:
+              type: string
+            technical:
+              type: boolean
+        question:
+          $ref: '#/components/schemas/QuestionnaireQuestion'
 
     AssessmentPage:
       allOf:
