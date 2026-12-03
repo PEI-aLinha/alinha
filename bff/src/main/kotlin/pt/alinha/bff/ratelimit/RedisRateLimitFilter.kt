@@ -19,10 +19,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Per-user limiter for the authenticated API. Runs after Spring Security so the key can use the token subject.
  * Login and OAuth endpoints are covered earlier by [IpRateLimitFilter].
  *
- * The AI assistant route ([ASSISTANT_PATH]) costs one LLM call per request, so it also gets a tighter per-user bucket
- * and a per-tenant one, shared by the whole client organization: a single user or tenant cannot run up the model bill
- * (#279). The tenant is the one the call is for — the `X-Alinha-Tenant` header when the token holds it, the first one
- * when it does not — and it is only counted when the user is still under their own quota.
+ * The AI assistant route ([ASSISTANT_PATH]) costs one LLM call per request, so it gets a tighter per-user bucket and
+ * a per-tenant one, shared by the whole client organization: a single user or tenant cannot run up the model bill
+ * (#279). On that path they replace the shared bucket rather than stack on it — 10/min is already below 120 — and
+ * every other route keeps the shared one. The tenant is the one the call is for — the `X-Alinha-Tenant` header when
+ * the token holds it, the first one when it does not — and it is only counted when the user is still under their own
+ * quota.
  */
 @Component
 @Order(-50)
@@ -71,7 +73,8 @@ class RedisRateLimitFilter(
      * organization pay. The list comes from `/internal/me`, which validates the access token: the realm keeps
      * `tenants` and `tenant_id` out of the ID token on purpose (`check-dev-env.mjs`), so the [OidcUser] has neither.
      * The authorized-client manager renews an expired access token before the call, so an aged session keeps its
-     * tenant bucket instead of dropping to [NO_TENANT].
+     * tenant bucket instead of dropping to [NO_TENANT]. The timeout covers that renewal too: a slow identity provider
+     * must not hold the request, it falls back like any other lookup failure.
      * [NO_TENANT] means the caller's own bucket, not one shared one: during an application outage one user must not
      * be able to lock every organization out of the assistant.
      */
@@ -86,6 +89,7 @@ class RedisRateLimitFilter(
             .flatMap { app.internalMe(it.accessToken.tokenValue) }
             .map { me -> header?.takeIf { it in me.tenants } ?: me.tenants.firstOrNull() ?: NO_TENANT }
             .doOnNext { if (tenantLookupFailed.compareAndSet(true, false)) log.info("Assistant tenant lookup available again") }
+            .timeout(props.appTimeout)
             .defaultIfEmpty(NO_TENANT)
             .onErrorResume { error ->
                 if (tenantLookupFailed.compareAndSet(false, true)) {

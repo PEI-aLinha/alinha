@@ -365,6 +365,49 @@ class RedisRateLimitFilterTest {
         verify(chain, never()).filter(Mockito.any())
     }
 
+    /** The assistant path replaces the shared bucket, it does not stack on it: the user is counted once, at 10/min. */
+    @Test
+    fun `the assistant path does not spend the shared bucket`() {
+        redisAnswers(0)
+        signedInAs("org-1")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis, never()).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:user:stable-sub")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    /** The identity provider failing to renew the token is a lookup failure like any other: the per-user bucket. */
+    @Test
+    fun `a failed token renewal pays the per-user fallback bucket`() {
+        redisAnswers(0)
+        Mockito.`when`(clients.authorize(Mockito.any()))
+            .thenReturn(Mono.error(RuntimeException("keycloak down")))
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:none:stable-sub")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
     /** Fail closed: a call whose tenant cannot be resolved still pays a per-user bucket. */
     @Test
     fun `a call with no tenant pays the per-user fallback bucket`() {
