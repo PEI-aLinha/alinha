@@ -111,6 +111,26 @@ class RbacDocTest {
             .containsExactly("GET /base/inherited")
     }
 
+    @RequestMapping("/contract")
+    private interface ContractApi {
+        @GetMapping("/declared")
+        @RequiresPermission("plugins")
+        fun declared()
+
+        @GetMapping("/default")
+        fun byDefault() = Unit
+    }
+
+    private class ContractController : ContractApi {
+        override fun declared() = Unit
+    }
+
+    @Test
+    fun `a mapping declared on an interface is listed`() {
+        assertThat(endpointsOf(ContractController::class.java).map { "${it.method} ${it.path} ${it.permission}" })
+            .containsExactlyInAnyOrder("GET /contract/declared plugins:read", "GET /contract/default null")
+    }
+
     private fun generate(): String {
         val registry = RolePermissionRegistry(PluginRegistry(plugins()))
         val roles = Roles.KNOWN.toList()
@@ -173,7 +193,7 @@ class RbacDocTest {
 
     private fun endpointsOf(type: Class<*>): List<Endpoint> {
         val base = AnnotatedElementUtils.findMergedAnnotation(type, RequestMapping::class.java)?.path?.firstOrNull().orEmpty()
-        // Inherited mappings too, as Spring serves them: a base controller or interface must not hide an endpoint.
+        // Inherited mappings too, as Spring serves them: from a base controller, or declared on an interface.
         return ReflectionUtils.getUniqueDeclaredMethods(type, ReflectionUtils.USER_DECLARED_METHODS).flatMap { method ->
             val mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping::class.java)
                 ?: return@flatMap emptyList()
