@@ -40,6 +40,8 @@ tags:
     description: Daily outside checks of the organization's public domain (TLS, web headers, email DNS) and their evidence (external-surface provider).
   - name: audit
     description: Who did what and when in the current organization (core audit trail).
+  - name: users
+    description: People's names for the ids the platform stores (core).
   - name: internal
     description: Walking-skeleton endpoints. Temporary; remove when the real endpoint exists.
 
@@ -2122,6 +2124,59 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/users/names:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      tags: [users]
+      operationId: resolveUserNames
+      summary: People's names for the subjects a screen shows
+      description: |
+        Names for Keycloak `sub`s stored by the platform (audit actors, risk owners, task assignees, consultants),
+        so no screen shows an id (#204). A POST so a page of subjects fits in the body; it only reads.
+        Permission `user:read` (consultant, Designated Officer, analyst).
+
+        Every distinct subject asked for gets one entry. `system` is "Sistema" (`kind` = `system`). Only people
+        related to the current organization are named: its members, its consultants and whoever is recorded in its
+        data (audit trail, owner, invitations). A deleted account, and any other subject, is "Utilizador removido"
+        (`kind` = `removed`), so nothing is learned about other organizations. Names are cached for a short time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserNamesRequest'
+      responses:
+        '200':
+          description: One name per distinct subject asked for.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserNames'
+        '400':
+          description: |
+            No `subjects`, more than 100, or a blank subject or one longer than 255 characters
+            (`code` = `VALIDATION_FAILED`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: |
+            The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. Show a
+            generic label instead of the names; never the ids.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/{plugin}/ping:
     parameters:
       - name: plugin
@@ -3867,6 +3922,43 @@ components:
         occurredAt:
           type: string
           format: date-time
+
+    UserNamesRequest:
+      type: object
+      required: [subjects]
+      properties:
+        subjects:
+          type: array
+          maxItems: 100
+          description: Keycloak `sub`s or `system`; repeated ones are answered once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 255
+
+    UserName:
+      type: object
+      required: [name, kind]
+      properties:
+        name:
+          type: string
+          description: In Portuguese, ready to show. Never an id.
+        kind:
+          type: string
+          enum: [person, system, removed]
+          description: |
+            `person`: the person's name ("Utilizador sem nome" when the account has none); `system`: "Sistema";
+            `removed`: "Utilizador removido" (deleted, or not related to the organization).
+
+    UserNames:
+      type: object
+      required: [names]
+      properties:
+        names:
+          type: object
+          description: Subject → name, one entry per distinct subject asked for.
+          additionalProperties:
+            $ref: '#/components/schemas/UserName'
 
     AiProvenance:
       type: object
