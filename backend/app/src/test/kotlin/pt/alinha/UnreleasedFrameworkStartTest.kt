@@ -19,6 +19,7 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
@@ -84,13 +85,30 @@ class UnreleasedFrameworkStartTest {
         }
     }
 
-    private fun start(framework: String): ResultActionsDsl {
+    @Test
+    fun `the traceability of an unreleased framework gives the same answer`() {
+        signIn("consultant", "tenants", listOf(tenant.toString()))
+
+        mvc.get("/api/dashboard-reports/traceability/soc-cmm") {
+            header("Authorization", "Bearer token")
+            header("X-Alinha-Tenant", tenant.toString())
+        }.andExpect {
+            status { isNotFound() }
+            jsonPath("$.code") { value("FRAMEWORK_NOT_RELEASED") }
+        }
+    }
+
+    private fun signIn(role: String, tenantClaim: String, value: Any) {
         val jwt = Jwt.withTokenValue("token").header("alg", "none").subject(UUID.randomUUID().toString())
             .claim("email_verified", true)
-            .claim("realm_access", mapOf("roles" to listOf("responsible")))
-            .claim("tenant_id", tenant.toString())
+            .claim("realm_access", mapOf("roles" to listOf(role)))
+            .claim(tenantClaim, value)
             .build()
         given(jwtDecoder.decode(anyString())).willReturn(jwt)
+    }
+
+    private fun start(framework: String): ResultActionsDsl {
+        signIn("responsible", "tenant_id", tenant.toString())
         return mvc.post("/api/assessment/assessments") {
             header("Authorization", "Bearer token")
             contentType = MediaType.APPLICATION_JSON
