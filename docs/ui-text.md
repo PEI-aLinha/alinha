@@ -48,7 +48,8 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
   |---|---|
   | 400, 422 | Alguns dados não estão corretos. Reveja-os e tente de novo. |
   | 401 | A sua sessão terminou. Entre novamente para continuar. |
-  | 403 (Problem Details or no body) | Não tem permissão para fazer isto. |
+  | 403 (Problem Details without its own message, or no body) | Não tem permissão para fazer isto. |
+  | 403 with `CSRF_INVALID` (the page is stale) | A página está desatualizada. Recarregue a página e tente de novo. |
   | 403 with any other body | Ocorreu um erro inesperado. Tente de novo. |
   | 404, 410 | Não encontrámos o que procura. Pode ter sido apagado. |
   | 409, 412 | Estes dados foram alterados entretanto. Atualize a página e tente de novo. |
@@ -62,7 +63,8 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
 
 - A page or section that could not load shows `<ErrorState error={…} />`: the same message, under "Não conseguimos
   carregar estes dados", or under "Não tem permissão para ver estes dados" (with no retry) for a permission refusal
-  (`isPermissionRefusal`: a 403 as above, other than `CSRF_INVALID`).
+  (`isPermissionRefusal`: a 403 with Problem Details or no body, other than `CSRF_INVALID`). A stale page
+  (`isStalePage`: `CSRF_INVALID`) gets "Atualizar a página" instead of the retry, which would fail again.
 - For forms, `fieldErrors(error)` returns `{ field: message }` from the Problem `errors` list. Show each message
   next to its input.
 - Backend developers: when an error is meant for the user, send a `code` and a `detail` that follows the rules

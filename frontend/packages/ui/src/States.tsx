@@ -1,8 +1,8 @@
-import { ApiError, NetworkError, errorMessage, isPermissionRefusal } from '@alinha/plugin-sdk'
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { CloudOff } from 'lucide-react'
 import { Button } from './Button'
 import { cn } from './cn'
+import { ErrorDescriberContext } from './ErrorDescriber'
 
 export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cn('animate-pulse rounded-[8px] bg-paper-deep/70', className)} />
@@ -37,24 +37,26 @@ export function EmptyState({ icon, title, children, action, className, headingLe
 }
 
 /**
- * A page or section that could not load. Says why with `errorMessage`, as everywhere else (alinha#219). A permission
- * refusal gets its own title and no retry. Only an unexpected error (a bug, not an HTTP answer) shows its technical
- * detail, folded.
+ * A page or section that could not load. What it says, and whether a retry can help, comes from the
+ * `ErrorDescriberProvider` around it (the shell's), so pages only pass the error.
  */
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const forbidden = isPermissionRefusal(error)
-  const canRetry = onRetry && !forbidden
-  const detail = !(error instanceof ApiError) && !(error instanceof NetworkError) && error instanceof Error ? error.message : null
+  const { title, message, canRetry, action, technicalDetail } = useContext(ErrorDescriberContext)(error)
+  const retry = canRetry ? onRetry : undefined
   return (
-    <EmptyState icon={<CloudOff className="size-5" aria-hidden />}
-      title={forbidden ? 'Não tem permissão para ver estes dados' : 'Não conseguimos carregar estes dados'}
-      action={canRetry && <Button variant="secondary" size="sm" onClick={onRetry}>Tentar de novo</Button>}>
+    <EmptyState icon={<CloudOff className="size-5" aria-hidden />} title={title}
+      action={(action || retry) && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {action && <Button variant="secondary" size="sm" onClick={action.run}>{action.label}</Button>}
+          {retry && <Button variant="secondary" size="sm" onClick={retry}>Tentar de novo</Button>}
+        </div>
+      )}>
       <div role="alert" className="flex flex-col gap-2">
-        <p>{errorMessage(error)}</p>
-        {detail && (
+        <p>{message}</p>
+        {technicalDetail && (
           <details className="text-[0.75rem] text-muted">
             <summary className="cursor-pointer">Detalhe técnico</summary>
-            <p className="mt-1">{detail}</p>
+            <p className="mt-1">{technicalDetail}</p>
           </details>
         )}
       </div>

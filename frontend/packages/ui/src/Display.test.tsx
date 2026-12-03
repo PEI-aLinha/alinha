@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AIBadge, Badge, CriticalityBadge, RiskBadge, levelClass } from './Badge'
 import { Card, Note, StatCard } from './Card'
 import { PageHeader } from './PageHeader'
-import { ApiError, ERROR_MESSAGES, NetworkError } from '@alinha/plugin-sdk'
+import { ErrorDescriberProvider, type ErrorDescription } from './ErrorDescriber'
 import { EmptyState, ErrorState, SkeletonRows } from './States'
 
 describe('badges', () => {
@@ -72,52 +72,37 @@ describe('states', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Ainda não há ativos' })).toBeInTheDocument()
   })
 
-  it('the error state blames the connection only for a network failure, and offers a retry', () => {
+  it('the error state without a describer says only that it could not load, and offers a retry', () => {
     const onRetry = vi.fn()
-    render(<ErrorState error={new NetworkError('/assets')} onRetry={onRetry} />)
-    expect(screen.getByRole('alert')).toHaveTextContent(ERROR_MESSAGES.network)
+    render(<ErrorState error={new Error('HTTP 503')} onRetry={onRetry} />)
+    expect(screen.getByRole('heading', { name: 'Não conseguimos carregar estes dados' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Tente de novo dentro de instantes.')
+    expect(screen.queryByText(/HTTP 503/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
     expect(onRetry).toHaveBeenCalledOnce()
   })
 
-  it('says the server\'s own message, never the technical one (alinha#219)', () => {
-    const error = new ApiError(503, '/assets', undefined, { code: 'IDENTITY_UNAVAILABLE', detail: 'Tente dentro de minutos.' })
-    render(<ErrorState error={error} onRetry={() => {}} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Tente dentro de minutos.')
-    expect(screen.queryByText(/HTTP 503/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/falha de ligação/)).not.toBeInTheDocument()
-  })
+  const described = (description: ErrorDescription, onRetry?: () => void) =>
+    render(
+      <ErrorDescriberProvider describe={() => description}>
+        <ErrorState error={new Error('x')} onRetry={onRetry} />
+      </ErrorDescriberProvider>,
+    )
 
-  it('a 403 refusal says there is no permission, without a retry', () => {
-    render(<ErrorState error={new ApiError(403, '/risks')} onRetry={() => {}} />)
-    expect(screen.getByRole('heading', { name: 'Não tem permissão para ver estes dados' })).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent(ERROR_MESSAGES.forbidden)
-    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument()
-  })
-
-  it('a 403 refusal with the server\'s own message shows it', () => {
-    const error = new ApiError(403, '/risks', undefined, { code: 'TENANT_FORBIDDEN', detail: 'Não tem acesso a esta organização.' })
-    render(<ErrorState error={error} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Não tem acesso a esta organização.')
-  })
-
-  it('a 403 that is not a refusal keeps the generic title and the retry', () => {
-    const error = new ApiError(403, '/risks', undefined, undefined, { hasForeignBody: true })
-    render(<ErrorState error={error} onRetry={() => {}} />)
-    expect(screen.getByRole('heading', { name: 'Não conseguimos carregar estes dados' })).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent(ERROR_MESSAGES.unexpected)
-    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument()
-  })
-
-  it('a 429 says how long to wait', () => {
-    render(<ErrorState error={new ApiError(429, '/risks', undefined, undefined, { retryAfter: 30 })} onRetry={() => {}} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Tente de novo dentro de 30 segundos.')
-  })
-
-  it('an unexpected error keeps its technical detail, folded', () => {
-    render(<ErrorState error={new TypeError('x is undefined')} />)
-    expect(screen.getByRole('alert')).toHaveTextContent(ERROR_MESSAGES.unexpected)
+  it('shows what the describer says, with the technical detail folded', () => {
+    described({ title: 'Título', message: 'Mensagem.', canRetry: true, technicalDetail: 'x is undefined' })
+    expect(screen.getByRole('heading', { name: 'Título' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Mensagem.')
     expect(screen.getByText('x is undefined')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('offers no retry when asking again cannot work, only the describer\'s action', () => {
+    const run = vi.fn()
+    described({ title: 'Título', message: 'Mensagem.', canRetry: false, action: { label: 'Atualizar a página', run } }, () => {})
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar a página' }))
+    expect(run).toHaveBeenCalledOnce()
   })
 
   it('loading rows are announced once, as a status', () => {
