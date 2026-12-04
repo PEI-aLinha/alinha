@@ -318,6 +318,9 @@ class RedactorLeakTest {
             "+351.912.345.678" to "<phone>",
             "00351912345678" to "<phone>",
             "234 12 34 56" to "<phone>",
+            "(912) 345 678" to "<phone>",
+            "(212)345678" to "<phone>",
+            "+351 (912) 345-678" to "<phone>",
             // Secrets in text
             "pwd=hunter2" to "<secret>",
             "palavra-passe: hunter2" to "<secret>",

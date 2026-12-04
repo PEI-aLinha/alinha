@@ -84,11 +84,13 @@ internal object TextRedaction {
     // 9 digits, together or 3-3-3; the check digit decides.
     private val NIF = Regex("$NOT_AFTER_DOTTED(?<!\\+)[1-9]\\d{2}$SEP\\d{3}$SEP\\d{3}$NOT_BEFORE_DOTTED")
 
-    // 9 digits starting with 2 or 9: together, 3-3-3, 2-3-2-2 or 3-2-2-2, with an optional +351 / 00351.
+    // 9 digits starting with 2 or 9: together, 3-3-3, 2-3-2-2 or 3-2-2-2, with an optional +351 / 00351. The first
+    // three may be in brackets: "(912) 345 678".
+    private const val FIRST_GROUPED = "[29]\\d{2}$SEP\\d{3}$SEP\\d{3}"
+    private const val FIRST_BRACKETED = "\\([29]\\d{2}\\)$SEP\\d{3}$SEP\\d{3}"
+    private const val OTHER_GROUPS = "[29](?:\\d$SEP\\d{3}$SEP\\d{2}$SEP\\d{2}|\\d{2}$SEP\\d{2}$SEP\\d{2}$SEP\\d{2})"
     private val PHONE = Regex(
-        "(?:(?:\\+|\\b00)351$SEP|$NOT_AFTER_DOTTED)[29]" +
-            "(?:\\d{2}$SEP\\d{3}$SEP\\d{3}|\\d$SEP\\d{3}$SEP\\d{2}$SEP\\d{2}|\\d{2}$SEP\\d{2}$SEP\\d{2}$SEP\\d{2})" +
-            NOT_BEFORE_DOTTED,
+        "(?:(?:\\+|\\b00)351$SEP|$NOT_AFTER_DOTTED)(?:$FIRST_GROUPED|$FIRST_BRACKETED|$OTHER_GROUPS)$NOT_BEFORE_DOTTED",
     )
 }
 
