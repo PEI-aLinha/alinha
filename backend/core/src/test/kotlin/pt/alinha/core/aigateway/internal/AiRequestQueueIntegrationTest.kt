@@ -1,0 +1,256 @@
+package pt.alinha.core.aigateway.internal
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.event.ApplicationEvents
+import org.springframework.test.context.event.RecordApplicationEvents
+import org.springframework.transaction.IllegalTransactionStateException
+import org.springframework.transaction.support.TransactionTemplate
+import pt.alinha.core.aigateway.AiDraftFailed
+import pt.alinha.core.aigateway.AiDraftFailure
+import pt.alinha.core.aigateway.AiDraftReady
+import pt.alinha.core.aigateway.AiDraftStatus
+import pt.alinha.core.aigateway.AiDrafts
+import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiRequest
+import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.AiTask
+import pt.alinha.core.aigateway.ClientData
+import pt.alinha.core.aigateway.ClientDataKind
+import pt.alinha.core.audit.internal.AuditDatabase
+import pt.alinha.core.compliance.Catalogue
+import pt.alinha.core.compliance.ComplianceLevel.BASIC
+import pt.alinha.core.compliance.Control
+import pt.alinha.core.compliance.ControlEvaluation
+import pt.alinha.core.compliance.ControlStatus
+import pt.alinha.core.compliance.Evaluation
+import pt.alinha.core.compliance.Requirement
+import pt.alinha.core.tenant.TenantContext
+import pt.alinha.pluginapi.TenantId
+import java.util.UUID
+
+/** Drafts queued with requestDraft and sent by the retrier (#35), on the audit tests' PostgreSQL. */
+@SpringBootTest(
+    classes = [AiProvenanceTestApplication::class],
+    webEnvironment = SpringBootTest.WebEnvironment.NONE,
+    properties = ["alinha.ai.retry.max-attempts=2"],
+)
+@RecordApplicationEvents
+class AiRequestQueueIntegrationTest {
+    companion object {
+        @DynamicPropertySource
+        @JvmStatic
+        fun datasource(registry: DynamicPropertyRegistry) = AuditDatabase.register(registry)
+
+        const val PERSON = "Rui Componentes"
+    }
+
+    @Autowired private lateinit var gateway: AiGateway
+    @Autowired private lateinit var drafts: AiDrafts
+    @Autowired private lateinit var retrier: AiRequestRetrier
+    @Autowired private lateinit var stub: StubAiService
+    @Autowired private lateinit var tenants: TenantContext
+    @Autowired private lateinit var tx: TransactionTemplate
+    @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var events: ApplicationEvents
+
+    private val tenantA = TenantId(UUID.randomUUID())
+    private val tenantB = TenantId(UUID.randomUUID())
+
+    private fun request(tenant: TenantId = tenantA) = AiRequest(
+        task = AiTask.ROADMAP,
+        catalogue = Catalogue(
+            framework = "nis2-qnrcs",
+            version = 1,
+            title = "NIS2",
+            sources = emptyList(),
+            requirements = listOf(Requirement("R-1", "Regulamento 756/2026, anexos I e III, GR.CO-3", "Texto.", listOf("C-1"))),
+            controls = listOf(Control("C-1", "Requisitos legais conhecidos", BASIC, false, emptyList(), emptyList())),
+        ),
+        evaluation = Evaluation("rules.v1", null, BASIC, 0.0, listOf(ControlEvaluation("C-1", BASIC, ControlStatus.GAP))),
+        clientData = listOf(ClientData(tenant, ClientDataKind.PROFILE, mapOf("responsible" to PERSON))),
+        personalData = setOf(PERSON),
+    )
+
+    @BeforeEach
+    fun clean() {
+        jdbc.update("delete from core.ai_request")
+        stub.requests.clear()
+        stub.response = { StubAiService.validDraft() }
+    }
+
+    private fun queue(entityId: String = "assessment-1", tenant: TenantId = tenantA): UUID =
+        tenants.runAs(tenant) {
+            tx.execute { gateway.requestDraft(request(tenant), "assessment", "assessment", entityId) }!!
+        }
+
+    private fun row(id: UUID): Map<String, Any?> = jdbc.queryForMap(
+        "select status, failures, body::text as body, failure, last_error, next_attempt_at > now() as waiting " +
+            "from core.ai_request where id = ?",
+        id,
+    )
+
+    private fun makeDue(id: UUID) = jdbc.update("update core.ai_request set next_attempt_at = now() where id = ?", id)
+
+    private fun audit(id: UUID, action: String): Long = jdbc.queryForObject(
+        "select count(*) from audit.audit_event where entity_id = ? and action = ?",
+        Long::class.java,
+        id.toString(),
+        action,
+    )!!
+
+    private fun unavailable(code: String?, status: Int? = 503) {
+        stub.response = { throw AiServiceUnavailableException(status, code) }
+    }
+
+    @Test
+    fun `requestDraft stores only the redacted request and audits it`() {
+        val id = queue()
+
+        val stored = row(id)
+        assertThat(stored["status"]).isEqualTo("pending")
+        assertThat(stored["body"] as String).contains("\"roadmap\"").doesNotContain(PERSON)
+        assertThat(audit(id, DefaultAiGateway.DRAFT_REQUESTED)).isEqualTo(1)
+        assertThat(stub.requests).isEmpty()
+    }
+
+    @Test
+    fun `asking again while a request is open returns the same id`() {
+        assertThat(queue()).isEqualTo(queue())
+        assertThat(queue("assessment-2")).isNotEqualTo(queue())
+    }
+
+    @Test
+    fun `requestDraft outside a transaction throws`() {
+        assertThrows<IllegalTransactionStateException> {
+            tenants.runAs(tenantA) { gateway.requestDraft(request(), "assessment", "assessment", "a-1") }
+        }
+    }
+
+    @Test
+    fun `a sent draft is stored, audited with its provenance and announced`() {
+        val id = queue()
+
+        assertThat(retrier.runOnce()).isEqualTo(1)
+
+        val stored = row(id)
+        assertThat(stored["status"]).isEqualTo("completed")
+        assertThat(stored["body"]).isNull()
+        assertThat(stub.requests.single().toString()).doesNotContain(PERSON)
+        assertThat(audit(id, DefaultAiGateway.DRAFT_CREATED)).isEqualTo(1)
+        val ready = events.stream(AiDraftReady::class.java).toList().single()
+        assertThat(ready.requestId).isEqualTo(id)
+        assertThat(ready.tenantId).isEqualTo(tenantA)
+        assertThat(ready.requestedBy).isEqualTo("assessment")
+
+        val found = tenants.runAs(tenantA) { drafts.find(id) }!!
+        assertThat(found.status).isEqualTo(AiDraftStatus.COMPLETED)
+        assertThat(found.draft!!.sources).containsExactly(StubAiService.SOURCE)
+        assertThat(found.draft!!.aiGenerated).isTrue()
+        // A draft read back from the queue was checked by the gateway, so its provenance can go with the plugin's row.
+        tenants.runAs(tenantA) {
+            tx.executeWithoutResult { gateway.recordProvenance(found.draft!!, AiTask.ROADMAP, "roadmap", "r-1") }
+        }
+    }
+
+    @Test
+    fun `another tenant cannot read the request`() {
+        val id = queue()
+
+        assertThat(tenants.runAs(tenantB) { drafts.find(id) }).isNull()
+    }
+
+    @Test
+    fun `an unavailable AI Service is retried later, then the request fails`() {
+        unavailable("unreachable", status = null)
+        val id = queue()
+
+        retrier.runOnce()
+        assertThat(row(id)).containsEntry("status", "pending").containsEntry("failures", 1).containsEntry("waiting", true)
+        assertThat(retrier.runOnce()).isZero() // not due yet
+
+        makeDue(id)
+        retrier.runOnce()
+
+        assertThat(row(id)).containsEntry("status", "failed").containsEntry("failure", "UNAVAILABLE")
+            .containsEntry("failures", 2)
+        assertThat(row(id)["body"]).isNull()
+        assertThat(events.stream(AiDraftFailed::class.java).toList().single().failure).isEqualTo(AiDraftFailure.UNAVAILABLE)
+        assertThat(audit(id, DefaultAiGateway.DRAFT_FAILED)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a request comes through once the AI Service is back`() {
+        unavailable(null)
+        val id = queue()
+        retrier.runOnce()
+
+        stub.response = { StubAiService.validDraft() }
+        makeDue(id)
+        retrier.runOnce()
+
+        assertThat(row(id)).containsEntry("status", "completed").containsEntry("failures", 1)
+    }
+
+    @Test
+    fun `an open circuit is waited for without counting a failure`() {
+        unavailable("circuit_open", status = null)
+        val id = queue()
+
+        repeat(3) {
+            makeDue(id)
+            retrier.runOnce()
+        }
+
+        assertThat(row(id)).containsEntry("status", "pending").containsEntry("failures", 0)
+            .containsEntry("last_error", "circuit_open")
+    }
+
+    @Test
+    fun `without an AI Service the request fails at once`() {
+        unavailable("not_configured", status = null)
+        val id = queue()
+
+        retrier.runOnce()
+
+        assertThat(row(id)).containsEntry("status", "failed").containsEntry("failure", "NOT_CONFIGURED")
+        val found = tenants.runAs(tenantA) { drafts.find(id) }!!
+        assertThat(found.failure).isEqualTo(AiDraftFailure.NOT_CONFIGURED)
+        assertThat(found.draft).isNull()
+    }
+
+    @Test
+    fun `a draft that fails the checks is not retried`() {
+        stub.response = { StubAiService.validDraft(sources = emptyList()) }
+        val id = queue()
+
+        retrier.runOnce()
+
+        assertThat(row(id)).containsEntry("status", "failed").containsEntry("failure", "REJECTED")
+        assertThat(stub.requests).hasSize(1)
+    }
+
+    @Test
+    fun `a run whose lease ended is taken again, and the old run cannot finish it`() {
+        val id = queue()
+        val repository = AiRequestRepository(org.springframework.jdbc.core.simple.JdbcClient.create(jdbc))
+        val stale = tx.execute { repository.claimDue(0) }!! // lease over at once, as if its instance died
+
+        assertThat(retrier.runOnce()).isEqualTo(1)
+
+        assertThat(row(id)["status"]).isEqualTo("completed")
+        assertThat(repository.complete(id, stale.claim, "{}")).isFalse()
+    }
+
+    @Test
+    fun `nothing due means an empty round`() {
+        assertThat(retrier.runOnce()).isZero()
+    }
+}

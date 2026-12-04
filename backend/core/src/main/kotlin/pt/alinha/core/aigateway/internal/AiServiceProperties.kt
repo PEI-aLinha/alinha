@@ -24,7 +24,37 @@ data class AiServiceProperties(
      */
     val failureThreshold: Int = 3,
     val openFor: Duration = Duration.ofSeconds(60),
+    val retry: Retry = Retry(),
 ) {
+    init {
+        // A request still being sent must not be claimed again by another instance.
+        require(retry.lease > connectTimeout + readTimeout) {
+            "alinha.ai.retry.lease must be longer than connect-timeout + read-timeout"
+        }
+    }
+
     /** Blank, or the `none` placeholder deployments use for "no AI Service" (alinha#237). */
     val isConfigured: Boolean get() = token.isNotBlank() && !token.trim().equals("none", ignoreCase = true)
+
+    /**
+     * Drafts queued with `AiGateway.requestDraft` (#35). poll-interval-ms is read by @Scheduled directly. A request
+     * whose call failed (unreachable, 5xx, timeout) waits [backoffBase] doubled per failure, up to [backoffMax], and
+     * fails for good after [maxAttempts] such failures. While the circuit is open it waits [openFor] without counting.
+     * A request claimed by an instance that died is claimed again after [lease].
+     */
+    data class Retry(
+        val enabled: Boolean = true,
+        val pollIntervalMs: Long = 5_000,
+        val batchSize: Int = 10,
+        val maxAttempts: Int = 5,
+        val backoffBase: Duration = Duration.ofSeconds(30),
+        val backoffMax: Duration = Duration.ofMinutes(15),
+        val lease: Duration = Duration.ofMinutes(2),
+    ) {
+        init {
+            require(pollIntervalMs > 0 && batchSize > 0 && maxAttempts >= 1) { "Invalid alinha.ai.retry settings" }
+            require(backoffBase.isPositive) { "alinha.ai.retry.backoff-base must be positive" }
+            require(backoffMax >= backoffBase) { "alinha.ai.retry.backoff-max must be >= backoff-base" }
+        }
+    }
 }
