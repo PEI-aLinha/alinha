@@ -43,6 +43,13 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `the sources of a checked draft cannot be changed afterwards`() {
+        val draft = checks.check(body(text = "Fazer X [$REG; $RJC].", sources = listOf(REG, RJC)))
+
+        assertThrows<UnsupportedOperationException> { (draft.sources as MutableList<String>).add("Lei 99/2099") }
+    }
+
+    @Test
     fun `aiGenerated missing or false is NOT_LABELLED`() {
         assertThat(rejection(body() - "aiGenerated").reason).isEqualTo(AiDraftRejection.NOT_LABELLED)
         assertThat(rejection(body() + ("aiGenerated" to false)).reason).isEqualTo(AiDraftRejection.NOT_LABELLED)
@@ -64,6 +71,31 @@ class AiOutputChecksTest {
         val madeUp = "Lei 99/2099, art. 1.º"
         assertThat(rejection(body(text = "Fazer X [$madeUp].", sources = listOf(madeUp))).reason)
             .isEqualTo(AiDraftRejection.UNKNOWN_SOURCE)
+    }
+
+    @Test
+    fun `a bracketed citation that is not one of the draft's sources is CITATION_NOT_A_SOURCE (alinha#237)`() {
+        val madeUp = "Lei 99/2099, art. 1.º"
+        assertThat(rejection(body(text = "Definir a política [$REG] e rever [$madeUp].")).reason)
+            .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        // A known reference cited but not listed as a source is refused too: sources must say what the text cites.
+        assertThat(rejection(body(text = "Definir a política [$REG] e rever [$RJC].")).reason)
+            .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+    }
+
+    @Test
+    fun `a checklist box in brackets is not a citation`() {
+        val draft = checks.check(body(text = "- [ ] Definir a política [$REG].\n- [x] Rever. - [X] Aprovar."))
+
+        assertThat(draft.sources).containsExactly(REG)
+    }
+
+    @Test
+    fun `a placeholder or a numbered note in brackets is refused like any citation that is not a source`() {
+        listOf("[Nome da empresa]", "[1]", "[texto](https://exemplo.pt)").forEach { bracket ->
+            assertThat(rejection(body(text = "Definir a política [$REG] de $bracket.")).reason)
+                .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        }
     }
 
     @Test

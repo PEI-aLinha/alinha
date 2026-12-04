@@ -25,6 +25,8 @@ import pt.alinha.core.compliance.ControlStatus.COMPLIANT
 import pt.alinha.core.compliance.ControlStatus.GAP
 import pt.alinha.core.compliance.Evaluation
 import pt.alinha.core.compliance.Requirement
+import pt.alinha.core.tenant.TenantContext
+import pt.alinha.pluginapi.DomainEvent
 import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
@@ -34,8 +36,15 @@ class DefaultAiGatewayTest {
     private val tenantA = TenantId(UUID.randomUUID())
     private val tenantB = TenantId(UUID.randomUUID())
     private val stub = StubAiService()
+    private var currentTenant = tenantA
+    private val tenants = object : TenantContext {
+        override fun current(): TenantId = currentTenant
+        override fun <T> runAs(tenantId: TenantId, block: () -> T): T = error("not used")
+        override fun <T> runAs(event: DomainEvent, block: () -> T): T = error("not used")
+    }
     private val gateway = DefaultAiGateway(
-        AiContextBuilder(FixedTenant(tenantA)),
+        tenants,
+        AiContextBuilder(tenants),
         Redactor(),
         AiContractValidator(json),
         stub,
@@ -66,6 +75,30 @@ class DefaultAiGatewayTest {
 
     private fun data(kind: ClientDataKind, content: Map<String, Any?>, tenant: TenantId = tenantA) =
         ClientData(tenant, kind, content)
+
+    @Test
+    fun `provenance is refused for a draft the gateway did not return (alinha#237)`() {
+        val made = gateway.draft(request()).copy(text = "Texto alterado [${StubAiService.SOURCE}].")
+
+        assertThrows<IllegalArgumentException> { gateway.recordProvenance(made, AiTask.ROADMAP, "roadmap", "r-1") }
+    }
+
+    @Test
+    fun `provenance is refused for a hand-made draft equal to a returned one (alinha#237)`() {
+        val returned = gateway.draft(request())
+        val lookalike = returned.copy()
+
+        assertThat(lookalike).isEqualTo(returned)
+        assertThrows<IllegalArgumentException> { gateway.recordProvenance(lookalike, AiTask.ROADMAP, "roadmap", "r-1") }
+    }
+
+    @Test
+    fun `provenance is refused under another tenant than the one the draft was made for`() {
+        val draft = gateway.draft(request())
+        currentTenant = tenantB
+
+        assertThrows<IllegalArgumentException> { gateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", "r-1") }
+    }
 
     @Test
     fun `returns the checked draft from the stub`() {

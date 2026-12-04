@@ -13,6 +13,18 @@ data class AiServiceProperties(
     val baseUrl: String = "http://localhost:8000",
     val token: String = "",
     val connectTimeout: Duration = Duration.ofSeconds(2),
-    /** An LLM draft takes a while; the gateway is never called inside a transaction, so nothing is held meanwhile. */
-    val readTimeout: Duration = Duration.ofSeconds(90),
-)
+    /**
+     * An LLM draft takes a while, but the call runs inside a user's request: past this the user gets "unavailable"
+     * and the page carries on without AI (#35). Never in a transaction, so nothing is held meanwhile.
+     */
+    val readTimeout: Duration = Duration.ofSeconds(30),
+    /**
+     * Failures (unreachable, 5xx or 429) since the last success that open the circuit: then calls fail at once for
+     * [openFor] (#35). Any other 4xx in between neither counts nor clears them.
+     */
+    val failureThreshold: Int = 3,
+    val openFor: Duration = Duration.ofSeconds(60),
+) {
+    /** Blank, or the `none` placeholder deployments use for "no AI Service" (alinha#237). */
+    val isConfigured: Boolean get() = token.isNotBlank() && !token.trim().equals("none", ignoreCase = true)
+}

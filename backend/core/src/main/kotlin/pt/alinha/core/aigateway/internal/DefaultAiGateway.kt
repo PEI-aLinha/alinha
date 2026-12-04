@@ -9,6 +9,7 @@ import pt.alinha.core.aigateway.AiGateway
 import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.audit.AuditTrail
+import pt.alinha.core.tenant.TenantContext
 import tools.jackson.databind.json.JsonMapper
 
 /**
@@ -19,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper
  */
 @Component
 class DefaultAiGateway(
+    private val tenants: TenantContext,
     private val contextBuilder: AiContextBuilder,
     private val redactor: Redactor,
     private val validator: AiContractValidator,
@@ -27,6 +29,9 @@ class DefaultAiGateway(
     private val audit: AuditTrail,
 ) : AiGateway {
     private val json = JsonMapper.builder().build()
+
+    /** [recordProvenance] accepts only these, for the same tenant (alinha#237). */
+    private val issued = IssuedDrafts()
 
     override fun draft(request: AiRequest): AiDraft {
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -41,7 +46,8 @@ class DefaultAiGateway(
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
 
-        return checks.check(client.createDraft(body))
+        val tenant = tenants.current()
+        return checks.check(client.createDraft(body)).also { issued.add(it, tenant) }
     }
 
     private fun requireWithinLimits(body: Map<String, Any?>) {
@@ -53,6 +59,9 @@ class DefaultAiGateway(
     /** MANDATORY: the entry commits or rolls back with the write that stores the draft (RNF04). Never the text. */
     @Transactional(propagation = Propagation.MANDATORY)
     override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
+        require(issued.tenantOf(draft) == tenants.current()) {
+            "provenance is recorded only for a draft AiGateway.draft() returned to the current tenant"
+        }
         audit.record(DRAFT_CREATED, entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
     }
 

@@ -32,6 +32,8 @@ interface AiGateway {
     /**
      * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
      * next to the write that stores the draft, so both commit or roll back together (RNF04).
+     * @throws IllegalArgumentException when [draft] is not the object [draft] returned to the current tenant (a copy,
+     * changed or not, is refused): only a checked draft gets provenance (alinha#237).
      */
     fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
 }
@@ -54,7 +56,9 @@ data class AiRequest(
 
 /**
  * Anything the client wrote or that was collected from them. Always untrusted (prompt injection): sent only as data,
- * never as instructions. [tenantId] must be the current tenant, or the request is refused.
+ * never as instructions. [tenantId] must be the current tenant, or the request is refused. It is the caller's own
+ * label, so the check catches mistakes only: the gateway cannot tell whether [content] was read with a tenant filter.
+ * Filtering every query by tenant (RNF03) stays the plugin's job.
  */
 data class ClientData(
     val tenantId: TenantId,
@@ -86,11 +90,26 @@ data class AiDraft(
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
 
-enum class AiDraftRejection { INVALID_FORMAT, NOT_LABELLED, NO_SOURCES, UNKNOWN_SOURCE, SOURCE_NOT_CITED }
+enum class AiDraftRejection {
+    INVALID_FORMAT,
+    NOT_LABELLED,
+    NO_SOURCES,
+    UNKNOWN_SOURCE,
+    SOURCE_NOT_CITED,
+
+    /** The text cites, in brackets, a reference that is not one of the draft's sources (alinha#237). */
+    CITATION_NOT_A_SOURCE,
+}
 
 /** The AI Service's answer failed a check. The message never contains the draft. */
 class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
 
-/** The AI Service could not be reached or answered with an error. The message never contains the response body. */
+/**
+ * The AI Service could not be reached or answered with an error. The message never contains the response body.
+ *
+ * [code] is the AI Service's own (contract `Error.code`) or one of the gateway's: `not_configured` (no service token),
+ * `circuit_open` (not called, after repeated failures), `unreachable` and `invalid_body`. A caller that lists the
+ * reasons it falls back on must expect all of them.
+ */
 class AiServiceUnavailableException(val status: Int?, val code: String?) :
     RuntimeException("AI Service unavailable (status=$status, code=$code)")
