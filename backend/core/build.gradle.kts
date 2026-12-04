@@ -22,6 +22,7 @@ dependencies {
     implementation(libs.spring.boot.starter.data.redis) // job outbox relay -> Redis Streams (RNF02)
     implementation(libs.json.schema.validator) // job envelopes and AI Service bodies checked against contracts/
     implementation(libs.micrometer.core) // alerts on provisioning failures
+    implementation(libs.spring.boot.health) // the consultants group health indicator
 
     implementation(libs.spring.boot.starter.security.oauth2.resource.server) // Keycloak JWTs + RBAC
 

@@ -2,7 +2,7 @@
 import { after, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { checkEventConsumers, documentedConsumers, manifestConsumes, listenedEvents } from './check-event-consumers.mjs'
@@ -193,4 +193,31 @@ describe('docs/events.md in this checkout', () => {
     const run = spawnSync(process.execPath, [join(root, 'scripts/check-event-consumers.mjs')], { cwd: root, encoding: 'utf8' })
     assert.equal(run.status, 0, run.stderr)
   })
+})
+
+describe('the command line', () => {
+  // A space in the path is percent-encoded in import.meta.url, and a symlink differs from it too.
+  const temp = mkdtempSync(join(tmpdir(), 'event consumers '))
+  after(() => rmSync(temp, { recursive: true, force: true }))
+  const repo = join(temp, 'repo')
+  mkdirSync(join(repo, 'scripts'), { recursive: true })
+  mkdirSync(join(repo, 'docs'))
+  copyFileSync(join(root, 'scripts/check-event-consumers.mjs'), join(repo, 'scripts/check-event-consumers.mjs'))
+  writeFileSync(join(repo, 'docs/events.md'), catalogue(['| `TaskCompleted` | organization | none yet | | `taskId` | x |']))
+  symlinkSync(repo, join(temp, 'link'))
+
+  const run = (script, cwd) => spawnSync(process.execPath, [script], { cwd, encoding: 'utf8' })
+
+  for (const [name, script, cwd] of [
+    ['a path with a space', join(repo, 'scripts/check-event-consumers.mjs'), temp],
+    ['a relative path', 'scripts/check-event-consumers.mjs', repo],
+    ['a symlinked path', join(temp, 'link/scripts/check-event-consumers.mjs'), temp],
+  ]) {
+    it(`runs the check when started by ${name}`, () => {
+      const result = run(script, cwd)
+
+      assert.equal(result.status, 0, result.stderr)
+      assert.match(result.stdout, /every documented consumer has a listener/)
+    })
+  }
 })

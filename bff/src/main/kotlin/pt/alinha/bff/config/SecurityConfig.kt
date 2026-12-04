@@ -1,12 +1,12 @@
 package pt.alinha.bff.config
 
+import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
-import org.springframework.http.MediaType
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity
 import org.springframework.security.config.web.server.ServerHttpSecurity
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
@@ -40,13 +40,16 @@ import pt.alinha.bff.BffProperties
 import pt.alinha.bff.auth.SessionRevokingLogoutHandler
 import pt.alinha.bff.auth.endSession
 import pt.alinha.bff.auth.isRejectedRefreshToken
+import pt.alinha.bff.problem.BffProblem
+import pt.alinha.bff.problem.writeProblem
 import reactor.core.publisher.Mono
 import java.net.URI
-import java.nio.charset.StandardCharsets
 
 @Configuration
 @EnableWebFluxSecurity
 class SecurityConfig(private val props: BffProperties) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     @Bean
     fun securityWebFilterChain(
@@ -60,13 +63,18 @@ class SecurityConfig(private val props: BffProperties) {
                 // The shell echoes the raw cookie value in X-XSRF-TOKEN, so skip the default Xor masking.
                 it.csrfTokenRepository(CookieServerCsrfTokenRepository.withHttpOnlyFalse())
                 it.csrfTokenRequestHandler(ServerCsrfTokenRequestAttributeHandler())
+                // Spring answers a text/plain "Access Denied"; the shell needs the code to ask for a reload.
+                it.accessDeniedHandler { exchange, _ -> exchange.writeProblem(BffProblem.CSRF_INVALID) }
             }
             .authorizeExchange {
                 it.pathMatchers("/oauth2/**", "/login/**", "/error", "/actuator/health/**").permitAll()
                 it.pathMatchers("/api/**", "/auth/**").authenticated()
                 it.anyExchange().authenticated()
             }
-            .exceptionHandling { it.authenticationEntryPoint { exchange, _ -> unauthorizedOrLogin(exchange) } }
+            .exceptionHandling {
+                it.authenticationEntryPoint { exchange, _ -> unauthorizedOrLogin(exchange) }
+                it.accessDeniedHandler { exchange, _ -> exchange.writeProblem(BffProblem.FORBIDDEN) }
+            }
             .oauth2Login {
                 it.authenticationSuccessHandler(RedirectServerAuthenticationSuccessHandler(props.afterLoginUri))
                 // Links each login to its Keycloak session (`sid`), for the back-channel logout below.
@@ -159,12 +167,7 @@ class SecurityConfig(private val props: BffProperties) {
     private fun unauthorizedOrLogin(exchange: ServerWebExchange): Mono<Void> {
         val path = exchange.request.path.value()
         return if (path.startsWith("/api/") || path.startsWith("/auth/")) {
-            val body = """{"type":"about:blank","title":"Unauthorized","status":401}"""
-            exchange.response.statusCode = HttpStatus.UNAUTHORIZED
-            exchange.response.headers.contentType = MediaType.APPLICATION_PROBLEM_JSON
-            exchange.response.writeWith(
-                Mono.just(exchange.response.bufferFactory().wrap(body.toByteArray(StandardCharsets.UTF_8))),
-            )
+            exchange.writeProblem(BffProblem.UNAUTHENTICATED)
         } else {
             exchange.response.statusCode = HttpStatus.FOUND
             exchange.response.headers.location = URI.create("/oauth2/authorization/${props.registrationId}")
@@ -176,20 +179,35 @@ class SecurityConfig(private val props: BffProperties) {
      * RP-initiated logout: clear the BFF session, then end the Keycloak SSO session too. It names the client with
      * `client_id`, never `id_token_hint`: this is a browser redirect, and the ID token would end up in the address
      * bar, the history and proxy logs (#218). Without the hint Keycloak asks the person to confirm the logout.
+     * Without the client registration there is no client to name, so the browser goes straight to the post logout
+     * address instead of getting an empty response. The Keycloak SSO session then stays open, hence the warning.
      */
-    private fun keycloakLogoutSuccessHandler(registrations: ReactiveClientRegistrationRepository) =
+    internal fun keycloakLogoutSuccessHandler(registrations: ReactiveClientRegistrationRepository) =
         ServerLogoutSuccessHandler { exchange, _ ->
-            registrations.findByRegistrationId(props.registrationId).flatMap { registration ->
-                val location = UriComponentsBuilder.fromUriString(props.endSessionUri)
-                    .queryParam("client_id", registration.clientId)
-                    .queryParam("post_logout_redirect_uri", props.postLogoutUri)
-                    .encode()
-                    .build()
-                    .toUri()
-                val response = exchange.exchange.response
-                response.statusCode = HttpStatus.FOUND
-                response.headers.location = location
-                response.setComplete()
-            }
+            registrations.findByRegistrationId(props.registrationId)
+                .map { endSessionLocation(it.clientId) }
+                .switchIfEmpty(Mono.fromSupplier { postLogoutWithoutEndingSso() })
+                .flatMap { location ->
+                    val response = exchange.exchange.response
+                    response.statusCode = HttpStatus.FOUND
+                    response.headers.location = location
+                    response.setComplete()
+                }
         }
+
+    private fun postLogoutWithoutEndingSso(): URI {
+        log.warn(
+            "Client registration '{}' not found: logged out of the BFF only, the Keycloak SSO session stays open",
+            props.registrationId,
+        )
+        return URI.create(props.postLogoutUri)
+    }
+
+    private fun endSessionLocation(clientId: String): URI =
+        UriComponentsBuilder.fromUriString(props.endSessionUri)
+            .queryParam("client_id", clientId)
+            .queryParam("post_logout_redirect_uri", props.postLogoutUri)
+            .encode()
+            .build()
+            .toUri()
 }
