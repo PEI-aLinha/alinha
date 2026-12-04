@@ -165,6 +165,17 @@ class AiAssistantController(
         "Esta pergunta é sobre uma página que já não existe. Recarregue a página e tente de novo.",
     )
 
+    /**
+     * The gateway refuses a request that breaks its limits or the AI Service contract with an `IllegalArgumentException`
+     * (a huge requirement list, a contract mismatch). Nothing about it is useful to the person, and a raw 500 would be
+     * indistinguishable from a bug: answer as "the assistant cannot answer now", which the page already handles.
+     */
+    @ExceptionHandler(IllegalArgumentException::class)
+    fun unbuildableRequest(error: IllegalArgumentException): ProblemDetail {
+        log.warn("Cannot build the assistant's AI request: {}", error.message)
+        return unavailable()
+    }
+
     @ExceptionHandler(AiServiceUnavailableException::class)
     fun unavailable(): ProblemDetail = problem(
         HttpStatus.SERVICE_UNAVAILABLE,

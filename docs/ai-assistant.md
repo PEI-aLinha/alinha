@@ -30,8 +30,9 @@ The question is written by the person, and it is the question — with the contr
 Before it leaves, `Redactor` (RNF13) removes what a pattern can find in every string: e-mails, Portuguese NIFs (check
 digit verified), phone numbers, IBANs (mod-97 verified) and secrets. **It cannot remove names, addresses or other
 identifiers nobody declared**, because there is no pattern for a name. `AiQuestionRequest.personalData` is the hook for
-a caller that knows such values; no caller supplies any today. The panel therefore tells the person not to type
-personal data, and nothing personal is stored: the audit event keeps the provenance only.
+a caller that knows such values; no caller supplies any today — the core knows the tenant id, not the person's name,
+and the organization's name belongs to the organization plugin. This is accepted for FR21 (ADR 0011): the panel tells
+the person not to type personal data, and nothing personal is stored — the audit event keeps the provenance only.
 
 ## Citations match exactly
 
