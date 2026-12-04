@@ -127,7 +127,7 @@ Served by the BFF or public, so not in the generated table:
 | `asset:create` | no | yes | yes | no | 1 | none |
 | `asset:delete` | no | yes | no | no | 1 | none |
 | `asset:edit` | no | yes | yes | no | 1 | none |
-| `asset:read` | yes | yes | yes | no | 2 | none |
+| `asset:read` | yes | yes | yes | no | 3 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
@@ -209,6 +209,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
+| `GET /api/risk-assets/export` | `asset:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
