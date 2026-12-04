@@ -26,6 +26,14 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    fun `the real SOC-CMM catalogue resolves level 0 and its label`() {
+        val soc = CatalogueLoader(Path.of("../../frameworks")).loadAll().single { it.framework == "soc-cmm" }
+
+        assertThat(soc.levelIndex("0")).isZero()
+        assertThat(soc.levels.first().label).isEqualTo("Inexistente")
+    }
+
+    @Test
     fun `releases only the versions listed in RELEASES`() {
         write("nis2-qnrcs", "v1", validCatalogue())
         // v2 is a draft, so it declares its level scale (ADR 0007).
