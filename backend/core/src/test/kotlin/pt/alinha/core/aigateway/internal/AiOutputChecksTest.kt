@@ -92,7 +92,7 @@ class AiOutputChecksTest {
 
     @Test
     fun `a placeholder or a numbered note in brackets is refused like any citation that is not a source`() {
-        listOf("[Nome da empresa]", "[1]").forEach { bracket ->
+        listOf("[Nome da empresa]", "[1]", "[texto](https://exemplo.pt)").forEach { bracket ->
             assertThat(rejection(body(text = "Definir a política [$REG] de $bracket.")).reason)
                 .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
         }
