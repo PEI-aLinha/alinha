@@ -12,7 +12,7 @@ internal const val SECRET_PLACEHOLDER = "<secret>"
  * joiner, ...) are dropped, and decomposed accents are composed (NFC). Only those characters change; the rest of the
  * text is kept as it was.
  *
- * Every pattern runs in linear time over the text: runs are bounded, and no pattern nests repetitions.
+ * Every pattern runs in linear time over the text: every repetition is bounded.
  */
 internal object TextRedaction {
 
@@ -21,7 +21,7 @@ internal object TextRedaction {
         var out = names.fold(normalise(text)) { acc, name -> name.replace(acc, NAME_PLACEHOLDER) }
         out = SECRETS.fold(out) { acc, secret -> secret.replace(acc, SECRET_PLACEHOLDER) }
         out = SECRET_ASSIGNMENT.replace(out) { "${it.groupValues[1]}${it.groupValues[2]}$SECRET_PLACEHOLDER" }
-        out = redactIbans(out)
+        out = Ibans.redact(out)
         out = EMAIL.replace(out, "<email>")
         out = NIF.replace(out) { if (isNif(digitsOf(it.value))) "<nif>" else it.value }
         return PHONE.replace(out, "<phone>")
@@ -51,48 +51,7 @@ internal object TextRedaction {
         }
     }
 
-    /**
-     * Tries every place where an IBAN can start (two letters, two digits), each with its own bounded candidate, so one
-     * glued to other letters (`IBANPT50…`, `XX12PT50…`), far into a long run or right after another IBAN is still
-     * found. For a country with a known IBAN length, exactly that many characters (separators aside) must form a valid
-     * IBAN; the rest is kept. Other countries: the whole candidate, only where a run of candidates begins.
-     */
-    private fun redactIbans(text: String): String {
-        val out = StringBuilder(text.length)
-        var copied = 0
-        var runEnd = 0
-        for (found in IBAN_START.findAll(text)) {
-            val start = found.range.first
-            if (start < copied) continue
-            val candidate = IBAN_CANDIDATE.matchAt(text, start) ?: continue
-            val startsRun = start >= runEnd
-            if (startsRun) runEnd = candidate.range.last + 1
-            val end = ibanEnd(candidate.value, startsRun) ?: continue
-            out.append(text, copied, start).append("<iban>")
-            copied = start + end
-            runEnd = copied
-        }
-        return out.append(text, copied, text.length).toString()
-    }
-
-    /** The end (exclusive) of a valid IBAN at the start of [candidate], or null. */
-    private fun ibanEnd(candidate: String, startsRun: Boolean): Int? {
-        val country = candidate.substring(0, 2).uppercase()
-        val length = IBAN_LENGTHS[country]
-            ?: if (startsRun) candidate.count { it !in IBAN_SEPARATORS } else return null
-        if (length !in MIN_IBAN..MAX_IBAN) return null
-        var taken = 0
-        val last = candidate.indexOfFirst { it !in IBAN_SEPARATORS && ++taken == length }
-        if (last < 0) return null
-        val iban = candidate.substring(0, last + 1).filter { it !in IBAN_SEPARATORS }.uppercase()
-        return if (ibanChecks(iban)) last + 1 else null
-    }
-
     private fun digitsOf(text: String): String = text.filter { it in '0'..'9' }
-
-    private const val MIN_IBAN = 15
-    private const val MAX_IBAN = 34
-    private const val IBAN_SEPARATORS = " -"
 
     private val SECRETS = listOf(
         Regex("-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
@@ -116,16 +75,6 @@ internal object TextRedaction {
         "(?i)\\b(password|passwd|passphrase|palavra-passe|pwd|passe|pass|senha|secret|token|api[_-]?key)(\\s*[:=]\\s*)" +
             "(?:\"[^\"\\n]{1,256}\"|'[^'\\n]{1,256}'|[^\\s,;]+)",
     )
-
-    /** ISO 13616 registry lengths of the countries a Portuguese SME is most likely to deal with. */
-    private val IBAN_LENGTHS = mapOf(
-        "PT" to 25, "ES" to 24, "FR" to 27, "DE" to 22, "IT" to 27, "GB" to 22, "IE" to 22, "NL" to 18,
-        "BE" to 16, "LU" to 20, "CH" to 21, "AT" to 20, "PL" to 28, "SE" to 24, "DK" to 18, "FI" to 18,
-        "NO" to 15, "GR" to 27, "CZ" to 24, "RO" to 24, "HU" to 28, "BR" to 29,
-    )
-    // No word boundary before it: an IBAN glued to a word ("IBANPT50…") is still a candidate.
-    private val IBAN_CANDIDATE = Regex("(?i)[A-Z]{2}\\d{2}(?:[ -]?[A-Z0-9]){11,60}")
-    private val IBAN_START = Regex("(?i)[A-Z]{2}\\d{2}")
 
     // Bounded (RFC 5321 limits): an unbounded run before "@" makes a long text without "@" take quadratic time.
     // Letters of any script: "joão@x.pt" is one address, not "jo" plus a leaked "ão@x.pt".
@@ -155,19 +104,4 @@ internal fun isNif(digits: String): Boolean {
     val remainder = sum % 11
     val check = if (remainder < 2) 0 else 11 - remainder
     return check == digits[8] - '0'
-}
-
-/** ISO 13616: move the first 4 characters to the end, letters to 10..35, and the number mod 97 must be 1. */
-internal fun ibanChecks(iban: String): Boolean {
-    val rearranged = iban.substring(4) + iban.substring(0, 4)
-    var mod = 0
-    for (c in rearranged) {
-        val value = when (c) {
-            in '0'..'9' -> c - '0'
-            in 'A'..'Z' -> c - 'A' + 10
-            else -> return false
-        }
-        mod = if (value >= 10) (mod * 100 + value) % 97 else (mod * 10 + value) % 97
-    }
-    return mod == 1
 }

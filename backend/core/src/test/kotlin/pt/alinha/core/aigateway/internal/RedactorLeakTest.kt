@@ -196,6 +196,17 @@ class RedactorLeakTest {
         assertThat(redactor.redact(mapOf("f" to text), emptySet())).isEqualTo(mapOf("f" to "AB12" + "x".repeat(55) + "<iban>"))
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["AE", "SA", "TR", "MT", "AO", "CV", "MZ"])
+    fun `a foreign IBAN followed by a word is replaced and the word stays`(country: String) {
+        val iban = iban(country)
+
+        assertThat(redactor.redact(mapOf("f" to "IBAN: $iban fim"), emptySet()))
+            .isEqualTo(mapOf("f" to "IBAN: <iban> fim"))
+        assertThat(redactor.redact(mapOf("f" to "IBAN: ${iban.chunked(4).joinToString(" ")} fim"), emptySet()))
+            .isEqualTo(mapOf("f" to "IBAN: <iban> fim"))
+    }
+
     @Test
     fun `ordinary text, dates and amounts stay`() {
         val context = mapOf(
@@ -209,9 +220,16 @@ class RedactorLeakTest {
         assertThat(redactor.redact(context, emptySet())).isEqualTo(context)
     }
 
+    /** A made-up IBAN of [country] with a valid check number. */
+    private fun iban(country: String): String {
+        val bban = "1234567890".repeat(3).take(IBAN_LENGTH.getValue(country) - 4)
+        return (2..98).map { country + it.toString().padStart(2, '0') + bban }.first(::ibanChecks)
+    }
+
     data class Contact(val fullName: String, val email: String, val taxId: String)
 
     companion object {
+        private val IBAN_LENGTH = mapOf("AE" to 23, "SA" to 24, "TR" to 26, "MT" to 31, "AO" to 25, "CV" to 25, "MZ" to 25)
         private const val IBAN = "PT50000201231234567890154"
         private const val SPACED_IBAN = "PT50 0002 0123 1234 5678 9015 4"
 
