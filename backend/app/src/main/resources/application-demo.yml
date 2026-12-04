@@ -6,3 +6,8 @@ spring:
     # db/demo holds only repeatable (R__) scripts: they run after every versioned migration and can be switched on
     # at any time without breaking the version order.
     locations: classpath:db/migration,classpath:db/demo
+
+alinha:
+  frameworks:
+    # The demo may show catalogue versions that are not released yet (#233).
+    released-only: false
