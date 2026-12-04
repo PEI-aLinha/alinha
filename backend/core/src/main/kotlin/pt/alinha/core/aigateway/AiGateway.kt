@@ -16,7 +16,8 @@ interface AiGateway {
      * @throws AiServiceException when the AI Service cannot give a usable draft. Never retried here: the caller
      * decides (a roadmap can be drafted again later).
      * @throws IllegalArgumentException when the request itself is wrong (a context that cannot be written as JSON,
-     * or, for "roadmap" and "explanation", no actions or an action without a unique id): a bug in the caller, not an
+     * or, for "roadmap" and "explanation", no actions, more than 100, or an action without a unique id of at most 200
+     * characters): a bug in the caller, not an
      * AI Service failure, so it is not an [AiServiceException]. Nothing is sent.
      */
     fun draft(task: String, context: Map<String, Any?>): AiDraft

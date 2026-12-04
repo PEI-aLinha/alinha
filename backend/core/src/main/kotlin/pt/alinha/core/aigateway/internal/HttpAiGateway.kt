@@ -23,6 +23,9 @@ private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(2)
 /** Above the AI Service's own LLM timeout (LLM_TIMEOUT_SECONDS, 30 s by default), so its 504 arrives first. */
 private val READ_TIMEOUT: Duration = Duration.ofSeconds(45)
 private const val DRAFTS = "/v1/drafts"
+/** The AI Service's limits on `context.actions` (ai_service/structured.py): beyond them it answers 422. */
+private const val MAX_ACTIONS = 100
+private const val MAX_ID_CHARS = 200
 private val JSON_OBJECT = object : ParameterizedTypeReference<Map<String, Any?>>() {}
 
 /**
@@ -114,12 +117,14 @@ class HttpAiGateway internal constructor(
         return AiServiceException(INVALID_RESPONSE, status)
     }
 
-    /** A structured task needs a non-empty `context["actions"]` with a unique, non-blank string id each. */
+    /** A structured task needs 1 to [MAX_ACTIONS] actions in `context["actions"]`, each with a unique, short string id. */
     private fun requireActions(context: Map<String, Any?>) {
         val actions = context["actions"]
         require(actions is List<*> && actions.isNotEmpty()) { "context.actions must be a non-empty list" }
+        require(actions.size <= MAX_ACTIONS) { "context.actions has more than $MAX_ACTIONS actions" }
         val ids = actions.map { ((it as? Map<*, *>)?.get("id") as? String)?.takeIf(String::isNotBlank) }
         require(ids.none { it == null }) { "every action needs a non-blank string id" }
+        require(ids.all { it!!.length <= MAX_ID_CHARS }) { "an action id has more than $MAX_ID_CHARS characters" }
         require(ids.toSet().size == ids.size) { "action ids must be unique" }
     }
 

@@ -258,6 +258,8 @@ class HttpAiGatewayTest {
             mapOf("actions" to listOf(action, action)),
             mapOf("actions" to listOf(action - "id")),
             mapOf("actions" to listOf(action + ("id" to 7))),
+            mapOf("actions" to listOf(action + ("id" to "x".repeat(201)))),
+            mapOf("actions" to (1..101).map { action + ("id" to "a$it") }),
         )
 
         invalid.forEach { context ->
