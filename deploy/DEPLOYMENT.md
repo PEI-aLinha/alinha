@@ -167,7 +167,7 @@ recreated) and on production **before** deploying that release. Recreating the r
 - **Consultant emergency phone (notifications#5, FR34).** Deadline reminders give the client their consultant's
   emergency phone, from the account attribute `emergency_phone`. Realm settings → User profile → Create attribute:
   name `emergency_phone`, display name `Contacto de emergência`, group `user-metadata`, not multivalued, view and
-  edit by admin only, validator `pattern` `^\+?[0-9 ]{9,20}$`. Then, for each consultant: Users → the user →
+  edit by admin only, validator `pattern` `^\+?( *[0-9]){9,15} *$` (9 to 15 digits, spaces allowed). Then, for each consultant: Users → the user →
   Attributes → `emergency_phone`. A consultant without one is left out of the e-mail; the reminder still goes.
 
 ## One-time setup of the VM

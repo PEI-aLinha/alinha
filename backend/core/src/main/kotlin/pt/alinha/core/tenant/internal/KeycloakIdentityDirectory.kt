@@ -55,8 +55,13 @@ private const val MEMBERS_PAGE = 100
 internal const val MAX_MEMBERS = 200
 /** Consultant account attribute with the phone a client calls in an emergency (FR34); admin-only in the user profile. */
 internal const val EMERGENCY_PHONE_ATTRIBUTE = "emergency_phone"
-/** A phone number once spaces are dropped: an optional `+` and 9 to 15 digits (E.164). Anything else is ignored. */
+/**
+ * A phone number once spaces are dropped: an optional `+` and 9 to 15 digits (E.164). The realm's user-profile
+ * validator for `emergency_phone` (deploy/keycloak/alinha-realm.json) counts digits the same way.
+ */
 private val PHONE = Regex("^\\+?[0-9]{9,15}$")
+/** Any space, NBSP included, which an admin may paste between the digits. */
+private val SPACES = Regex("[\\s\\p{Z}]+")
 /** Renew the service-account token this long before it expires. */
 private val TOKEN_MARGIN: Duration = Duration.ofSeconds(10)
 
@@ -241,7 +246,7 @@ class KeycloakIdentityDirectory internal constructor(
         val deadline = Deadline(CONSULTANT_DEADLINE, "consultant listing")
         val token = deadline.step { token() }
         consultantMembers(token, deadline).map {
-            Consultant(it.id, tenantsOf(it.attributes), it.email, emergencyPhoneOf(it.attributes))
+            Consultant(it.id, tenantsOf(it.attributes), it.email, emergencyPhoneOf(it.id, it.attributes))
         }
     }
 
@@ -399,8 +404,14 @@ class KeycloakIdentityDirectory internal constructor(
      * The `emergency_phone` attribute without spaces, or null when it is missing or is not a phone number: a typo in
      * the admin console must not reach a client's e-mail as if it were a number to call.
      */
-    private fun emergencyPhoneOf(attributes: Map<String, List<String>>): String? =
-        attributes[EMERGENCY_PHONE_ATTRIBUTE]?.firstOrNull()?.replace(" ", "")?.takeIf(PHONE::matches)
+    private fun emergencyPhoneOf(subject: String, attributes: Map<String, List<String>>): String? {
+        val raw = attributes[EMERGENCY_PHONE_ATTRIBUTE]?.firstOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        val phone = raw.replace(SPACES, "")
+        if (PHONE.matches(phone)) return phone
+        // The subject only, never the value: an admin can find the typo without a phone number in the log.
+        log.warn("Consultant {} has an emergency_phone that is not a phone number: left out of e-mails", subject)
+        return null
+    }
 
     private fun tenantIdOrNull(value: String): TenantId? = runCatching { TenantId(UUID.fromString(value)) }.getOrNull()
 

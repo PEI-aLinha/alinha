@@ -430,9 +430,10 @@ class KeycloakIdentityDirectoryTest {
             members,
             """[
               {"id":"$marta","username":"marta","enabled":true,
-               "attributes":{"tenants":["${tenant.value}"],"emergency_phone":["+351 912 345 678"]}},
+               "attributes":{"tenants":["${tenant.value}"],"emergency_phone":["+351 912\u00a0345 678"]}},
               {"id":"$joao","username":"joao","enabled":true,"attributes":{"emergency_phone":["ligue-me"]}},
-              {"id":"ines","username":"ines","enabled":true}
+              {"id":"ines","username":"ines","enabled":true},
+              {"id":"rita","username":"rita","enabled":true,"attributes":{"emergency_phone":["912 345 67"]}}
             ]""",
         )
 
@@ -442,6 +443,7 @@ class KeycloakIdentityDirectoryTest {
             marta to "+351912345678",
             joao to null,
             "ines" to null,
+            "rita" to null,
         )
         server.verify()
     }
