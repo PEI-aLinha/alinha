@@ -137,7 +137,7 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 | `LLM_TIMEOUT_SECONDS` | no | `30` |
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
-| `LLM_MAX_OUTPUT_TOKENS` | no | `4096` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
+| `LLM_MAX_OUTPUT_TOKENS` | no | `24576` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |
 | `KNOWLEDGE_DIR` | no | `knowledge/index` next to `src/` (`/app/knowledge/index` in the image) |
 | `KNOWLEDGE_TOP_K` | no | `8` (max `50`): least legislation excerpts sent to the LLM per draft (2 per gap, up to 24, when there are more gaps) |
