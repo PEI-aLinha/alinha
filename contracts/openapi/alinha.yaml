@@ -1465,11 +1465,11 @@ paths:
         '409':
           description: |
             The caller may read the register only after the consultant validates the roadmap (`code` =
-            `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:edit` (the consultant) is never refused.
+            `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:read-draft` (the consultant) is never refused.
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Problem'
+                $ref: '#/components/schemas/RoadmapNotValidatedProblem'
     post:
       tags: [risk-assets]
       operationId: registerRisk
@@ -1540,11 +1540,11 @@ paths:
         '409':
           description: |
             The caller may read the register only after the consultant validates the roadmap (`code` =
-            `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:edit` (the consultant) is never refused.
+            `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:read-draft` (the consultant) is never refused.
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Problem'
+                $ref: '#/components/schemas/RoadmapNotValidatedProblem'
     put:
       tags: [risk-assets]
       operationId: updateRisk
@@ -3381,6 +3381,16 @@ components:
               type: string
               format: uuid
               description: The open assessment of this framework.
+
+    RoadmapNotValidatedProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+              enum: [ROADMAP_NOT_VALIDATED]
 
     Criticality:
       type: string

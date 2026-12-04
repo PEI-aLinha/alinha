@@ -2101,6 +2101,10 @@ export interface components {
              */
             assessmentId: string;
         };
+        RoadmapNotValidatedProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ROADMAP_NOT_VALIDATED";
+        };
         /**
          * @description How much the organization depends on the service or asset.
          * @enum {string}
@@ -4231,14 +4235,14 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             /**
              * @description The caller may read the register only after the consultant validates the roadmap (`code` =
-             *     `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:edit` (the consultant) is never refused.
+             *     `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:read-draft` (the consultant) is never refused.
              */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["RoadmapNotValidatedProblem"];
                 };
             };
         };
@@ -4321,14 +4325,14 @@ export interface operations {
             404: components["responses"]["NotFound"];
             /**
              * @description The caller may read the register only after the consultant validates the roadmap (`code` =
-             *     `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:edit` (the consultant) is never refused.
+             *     `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:read-draft` (the consultant) is never refused.
              */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["RoadmapNotValidatedProblem"];
                 };
             };
         };
