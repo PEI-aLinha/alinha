@@ -15,8 +15,8 @@ import org.springframework.stereotype.Component
  * - Levels are ids of the catalogue's own scale, compared by position (ADR 0007).
  * - The current level is the highest level whose controls, and those of every level below, are all compliant.
  *   A level without controls is skipped, so it is never reported as reached from nothing. Per domain the same,
- *   over the same levels: a level with no controls in that domain counts as compliant, so the overall level is
- *   the lowest domain level.
+ *   over the levels that domain has controls at: a domain never reports a level it was not evaluated on
+ *   (alinha#235), so a domain without controls at the top level stops at its own highest level.
  * - Nothing in scope is a catalogue error, never full compliance.
  */
 @Component
@@ -76,7 +76,8 @@ class ControlRules : ComplianceEngine {
             framework = catalogue.framework,
             catalogueVersion = catalogue.version,
             domains = results.map { it.domain }.distinct().map { domain ->
-                val level = currentLevel(results.filter { it.domain == domain }, levels) ?: floor
+                val own = results.filter { it.domain == domain }
+                val level = currentLevel(own, levels.filter { level -> own.any { it.level == level } }) ?: floor
                 DomainEvaluation(domain, level, maxLevel)
             },
             gaps = gaps,
@@ -99,12 +100,12 @@ class ControlRules : ComplianceEngine {
         return if (control.technical) level.requiredStrengthTechnical else level.requiredStrength
     }
 
-    /** Highest of [levels] such that every result at it and below is compliant; a level with no results passes. */
+    /** Highest of [levels] such that every result at it and below is compliant. Callers pass levels with results. */
     private fun currentLevel(results: List<ControlEvaluation>, levels: List<String>): String? =
         levels.takeWhile { level -> results.filter { it.level == level }.all { it.status == ControlStatus.COMPLIANT } }
             .lastOrNull()
 
     companion object {
-        const val VERSION = "controls-2026.11-v2"
+        const val VERSION = "controls-2026.12-v3"
     }
 }
