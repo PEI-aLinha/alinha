@@ -91,7 +91,7 @@ demo: demo-env
 	$(DEMO_COMPOSE) up -d --remove-orphans --wait --wait-timeout 600
 
 # Empties the demo tenants, then restarts app so Flyway seeds db/demo again (scripts/reset-demo.sh).
-demo-reset:
+demo-reset: demo-env
 	COMPOSE_FILE=deploy/docker-compose.prod.yml:deploy/docker-compose.staging.yml:deploy/docker-compose.demo.yml \
 	  COMPOSE_PROJECT_NAME=alinha-demo COMPOSE_ENV_FILES=deploy/.env.demo ALINHA_DEMO_RESET=yes ./scripts/reset-demo.sh
 	$(DEMO_COMPOSE) restart app
