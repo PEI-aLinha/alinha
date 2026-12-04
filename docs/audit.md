@@ -41,6 +41,10 @@ The model, prompt version, sources and generation date are stored in their own c
   consultant and Designated Officer; `listAuditEvents` in `contracts/openapi/alinha.yaml`). `from`/`to` are
   ISO-8601 instants (`from` inclusive, `to` exclusive), `from` after `to` is a 400. Newest first, `pageSize`
   20 by default and at most 100, like every list in the contract.
+- `actor` is a `sub` or `system`, never a name. To show who did it, resolve the actors of the page with
+  `pt.alinha.core.identity.UserDirectory.names(...)` in the backend, or `useUserNames` from `@alinha/plugin-sdk`
+  (`POST /api/users/names`) in the frontend: `system` is "Sistema", a deleted account or anyone outside the
+  organization is "Utilizador removido" (#204).
 
 ## Append-only guarantees
 

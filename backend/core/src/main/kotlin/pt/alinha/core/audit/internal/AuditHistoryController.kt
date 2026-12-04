@@ -32,7 +32,7 @@ class AuditHistoryController(private val history: AuditHistory) {
         @RequestParam(defaultValue = "20") pageSize: Int,
     ): AuditPage {
         if (from != null && to != null && from.isAfter(to)) {
-            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "from must not be after to")
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "A data inicial não pode ser posterior à data final.")
         }
         val pageable = PageRequest.of(
             page.coerceAtLeast(0),

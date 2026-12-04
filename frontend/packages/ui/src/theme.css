@@ -39,6 +39,10 @@
   --color-risk-high-ink: #7a2617;
   --color-danger: #9b2c1c;
 
+  /* DESIGN.md type scale: body 15px, body small 13px, no 14px step. Tailwind's text-sm is body small. */
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.45;
+
   --font-sans: 'Nunito Sans', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
