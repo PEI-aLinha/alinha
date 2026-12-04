@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import pt.alinha.core.aigateway.ClientDataKind
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 import java.util.Base64
@@ -250,6 +251,22 @@ class RedactorLeakTest {
         assertThat(out["f"] as String).endsWith("DB_PASSWORD=<secret>")
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["ipAddress", "ip_addresses", "macAddress"])
+    fun `the address of a machine stays`(key: String) {
+        assertThat(redactor.redact(mapOf(key to "10.0.0.1"), emptySet())).isEqualTo(mapOf(key to "10.0.0.1"))
+    }
+
+    @Test
+    fun `no key of the context the gateway builds is masked`() {
+        val keys = listOf(
+            "assessment", "framework", "catalogueVersion", "engineVersion", "currentLevel", "targetLevel", "coverage",
+            "gaps", "controlId", "level", "status", "title", "requirements", "reference", "text", "untrusted",
+        ) + ClientDataKind.entries.map { it.key }
+
+        assertThat(keys).allMatch { SensitiveKeys.kind(it) == KeyKind.PLAIN }
+    }
+
     @Test
     fun `ordinary text, dates and amounts stay`() {
         val context = mapOf(
@@ -337,6 +354,8 @@ class RedactorLeakTest {
         fun nameKeys() = listOf(
             "responsibleName", "nome", "responsavel", "responsável", "nome_completo", "ownerName", "contactPerson",
             "apelido", "titular",
+            "morada", "moradas", "address", "homeAddress", "birthDate", "dataNascimento", "gestor", "gestores",
+            "colaborador", "colaboradores", "contactos", "contacts", "owners", "responsaveis",
         )
 
         @JvmStatic

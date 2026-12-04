@@ -19,8 +19,13 @@ internal object SensitiveKeys {
     /** Words that alone say the value is about a person. */
     private val PERSON_WORDS = setOf(
         "fullname", "firstname", "lastname", "surname", "username", "apelido", "apelidos", "responsible",
-        "responsavel", "owner", "dono", "person", "pessoa", "titular", "author", "autor", "assignee",
+        "responsavel", "responsaveis", "owner", "dono", "person", "people", "pessoa", "titular", "author", "autor",
+        "autores", "assignee", "gestor", "gestores", "colaborador", "colaboradores", "contact", "contacto",
+        "morada", "address", "addresses", "birth", "birthday", "birthdate", "nascimento",
     )
+    /** An `ipAddress` or a `mac_address` is a machine's, not a person's. */
+    private val MACHINE_WORDS = setOf("ip", "ips", "mac")
+    private val ADDRESS_WORDS = setOf("address", "addresses")
     /** The name of something: a person's, unless the key has one of [THING_WORDS] and none of [CONTACT_WORDS]. */
     private val NAME_WORDS = setOf("name", "names", "nome", "nomes")
     private val CONTACT_WORDS = setOf("contact", "contacto", "user", "utilizador")
@@ -40,7 +45,7 @@ internal object SensitiveKeys {
         val words = words(key)
         return when {
             namesASecret(words) -> KeyKind.SECRET
-            words.any { it in PERSON_WORDS } -> KeyKind.NAME
+            words.any { isAboutAPerson(it, words) } -> KeyKind.NAME
             words.any { it in NAME_WORDS } && namesAPerson(words) -> KeyKind.NAME
             else -> KeyKind.PLAIN
         }
@@ -51,6 +56,12 @@ internal object SensitiveKeys {
         return words.any { it in SECRET_WORDS || it.removeSuffix("s") in SECRET_WORDS } ||
             // Only the second word of a pair can be plural: "access" must keep its own "s".
             words.zipWithNext().any { it in SECRET_PAIRS || (it.first to it.second.removeSuffix("s")) in SECRET_PAIRS }
+    }
+
+    /** A word about a person, in the singular or the plural (`contactos`, `moradas`). */
+    private fun isAboutAPerson(word: String, words: List<String>): Boolean = when {
+        word in ADDRESS_WORDS && words.any { it in MACHINE_WORDS } -> false
+        else -> word in PERSON_WORDS || word.removeSuffix("s") in PERSON_WORDS
     }
 
     private fun namesAPerson(words: List<String>): Boolean =
