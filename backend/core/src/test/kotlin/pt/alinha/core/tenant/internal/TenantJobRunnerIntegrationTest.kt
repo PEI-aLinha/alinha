@@ -70,6 +70,15 @@ class TenantJobRunnerIntegrationTest {
 
         assertThat(failed).containsExactly(broken)
         assertThat(seen).contains(fine).doesNotContain(broken)
+        assertThrows<IllegalStateException> { tenants.current() }
+    }
+
+    @Test
+    fun `an Error is not caught, so it ends the run, and no tenant is left bound`() {
+        newTenant()
+
+        assertThrows<OutOfMemoryError> { jobs.forEachTenant { throw OutOfMemoryError("test") } }
+        assertThrows<IllegalStateException> { tenants.current() }
     }
 
     @Test

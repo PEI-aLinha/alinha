@@ -13,8 +13,9 @@ interface TenantJobs {
      * each. Call it from a `@Scheduled` method, outside any HTTP request and transaction; [block] opens its own
      * transactions, so each organization commits or rolls back alone.
      *
-     * A failure in one organization's [block] is logged and does not stop the others: the result names the ones
-     * that failed, so the caller can count them. Blocks run one after the other, on the caller's thread.
+     * A failure ([RuntimeException]) in one organization's [block] is logged and does not stop the others: the
+     * result names the ones that failed, so the caller can count them. An [Error] (out of memory, ...) ends the whole
+     * run. Blocks run one after the other, on the caller's thread.
      */
     fun forEachTenant(block: (TenantId) -> Unit): Set<TenantId>
 }
