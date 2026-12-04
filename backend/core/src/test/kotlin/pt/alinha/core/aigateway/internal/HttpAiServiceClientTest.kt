@@ -104,6 +104,18 @@ class HttpAiServiceClientTest {
     }
 
     @Test
+    fun `a rate limited service opens the circuit`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS))
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status).isEqualTo(429)
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code).isEqualTo("circuit_open")
+        server.verify()
+    }
+
+    @Test
     fun `a probe that fails unexpectedly reopens the circuit instead of leaving it stuck`() {
         val clock = MutableClock()
         val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)

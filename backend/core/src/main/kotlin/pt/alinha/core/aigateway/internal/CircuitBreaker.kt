@@ -45,7 +45,10 @@ internal class CircuitBreaker(
         probing = false
     }
 
-    /** The service answered but refused the request (4xx): not a failure; from a probe, proof that it is back. */
+    /**
+     * The service answered but refused the request (a 4xx other than 429): not a failure; from a probe, proof that
+     * it is back.
+     */
     @Synchronized
     fun refused() {
         if (probing) succeeded()

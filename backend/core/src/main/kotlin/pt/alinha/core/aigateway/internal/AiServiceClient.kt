@@ -54,13 +54,16 @@ class HttpAiServiceClient internal constructor(
         return try {
             call(body).also { circuit.succeeded() }
         } catch (e: AiServiceUnavailableException) {
-            if (e.status == null || e.status >= SERVER_ERROR) circuit.failed() else circuit.refused()
+            if (isOutage(e.status)) circuit.failed() else circuit.refused()
             throw e
         } catch (e: RuntimeException) {
             circuit.failed() // every allowed call reports, or a probe would keep the circuit open for good
             throw e
         }
     }
+
+    /** No answer, a 5xx, or a 429: the service cannot take calls now. Any other 4xx refuses this one request. */
+    private fun isOutage(status: Int?) = status == null || status >= SERVER_ERROR || status == TOO_MANY_REQUESTS
 
     private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
@@ -99,6 +102,7 @@ class HttpAiServiceClient internal constructor(
         const val DRAFTS = "/v1/drafts"
         const val MAX_ERROR_BYTES = 4096
         const val SERVER_ERROR = 500
+        const val TOO_MANY_REQUESTS = 429
         val SAFE_CODE = Regex("[a-z_]{1,40}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}
     }
