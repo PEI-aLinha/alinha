@@ -177,7 +177,8 @@ components:
       type: object
       required: [code, message]
       properties:
-        code: { type: string, examples: [provider_timeout, draft_truncated] }
+        # Constrained because the core logs it: a short snake_case word, never free text.
+        code: { type: string, pattern: '^[a-z][a-z0-9_]*$', maxLength: 64, examples: [provider_timeout, draft_truncated] }
         message: { type: string }
 # A correlation id (to link requests to the Audit Trail) is left out on purpose.
 # It can be added later as an optional request field without breaking v1.

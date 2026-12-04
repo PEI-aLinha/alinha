@@ -152,6 +152,21 @@ class HttpAiGatewayTest {
     }
 
     @Test
+    fun `an error code that is not a short snake case word is invalid_response`() {
+        val forged = listOf("x\\nERROR forged line", "provider_error\\n", "Not A Code", "a".repeat(65))
+        forged.forEach { code ->
+            server.expect(requestTo("http://ai/v1/drafts")).andRespond(
+                withStatus(HttpStatus.BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"code": "$code", "message": "m"}"""),
+            )
+
+            assertThat(assertThrows<AiServiceException> { gateway.draft("roadmap", context) }.code)
+                .isEqualTo("invalid_response")
+            server.reset()
+        }
+    }
+
+    @Test
     fun `a draft the contract refuses is never returned, and the message does not quote it`() {
         val unlabelled = draft(rankedItems).replace("\"aiGenerated\": true", "\"aiGenerated\": false")
         expectDraft().andRespond(withSuccess(unlabelled, MediaType.APPLICATION_JSON))
