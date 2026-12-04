@@ -40,8 +40,10 @@ export function AssetsPage() {
 Show `errorMessage(error)`, never `error.message`. `error.message` is technical and in English.
 
 - If the backend sent an aLinha Problem Details body (it has a `code`), its `detail` is shown. The backend writes
-  that text for the user, in Portuguese. One exception: a 429 or 503 with `Retry-After` whose code is the plain one
-  (`TOO_MANY_REQUESTS`, `SERVICE_UNAVAILABLE`) shows the wait instead (rows below).
+  that text for the user, in Portuguese. With `Retry-After`, a 429 or 503 whose code is the plain one
+  (`TOO_MANY_REQUESTS`, `SERVICE_UNAVAILABLE`) shows the wait instead (rows below), and the core's limits and outages
+  (`TOO_MANY_INVITATIONS`, `TOO_MANY_REGISTRATIONS`, `IDENTITY_UNAVAILABLE`, `REGISTRATION_BUSY`) show their `detail`
+  followed by "Pode tentar de novo dentro de N segundos." (same units).
 - Otherwise the message comes from the HTTP status:
 
   | Status | Message |

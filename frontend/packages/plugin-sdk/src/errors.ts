@@ -6,7 +6,8 @@ import { ApiError, type Problem } from './index'
  * Turns any error from `host.api` (or a query or mutation) into a short message in plain European Portuguese,
  * ready to show to the user. Pages show this, never `error.message`, which is technical and in English.
  *
- * A 429 or 503 with `Retry-After` says how long to wait, unless the backend sent a more specific problem of its own.
+ * A 429 or 503 with `Retry-After` says how long to wait: instead of a plain problem's sentence, after the `detail` of
+ * the core's own limits and outages, and not at all for any other specific problem.
  * Otherwise, when the backend sends an aLinha Problem Details body (ADR 0003: it has a `code`, and `detail` is
  * written for the user in Portuguese), its `detail` is used. Without one the message depends on the HTTP status.
  * A 403 that is not a permission refusal (see [isPermissionRefusal]) asks to reload the page: it is stale
@@ -16,7 +17,7 @@ export function errorMessage(error: unknown): string {
   const wait = plainWaitMessage(error)
   if (wait) return wait
   const problem = problemOf(error)
-  if (problem?.code && problem.detail?.trim()) return problem.detail
+  if (problem?.code && problem.detail?.trim()) return withCoreWait(error, problem.detail)
   if (isStalePage(error)) return ERROR_MESSAGES.stalePage
   if (error instanceof ApiError && error.status === 403 && !isPermissionRefusal(error)) return ERROR_MESSAGES.refused
   if (error instanceof ApiError) return messageForStatus(error.status)
@@ -79,6 +80,11 @@ const PLAIN_WAITS: Record<number, { code: string; what: string }> = {
   503: { code: 'SERVICE_UNAVAILABLE', what: 'O serviço está com dificuldades.' },
 }
 
+/** The core's limits and outages: their `detail` says what happened, `Retry-After` how long to wait. */
+const CORE_WAIT_CODES: ReadonlySet<string> = new Set([
+  'TOO_MANY_INVITATIONS', 'TOO_MANY_REGISTRATIONS', 'IDENTITY_UNAVAILABLE', 'REGISTRATION_BUSY',
+])
+
 /** From this wait on, minutes read better than seconds. */
 const WAIT_IN_MINUTES_FROM_SECONDS = 120
 
@@ -105,6 +111,13 @@ function plainWaitMessage(error: unknown): string | undefined {
   const code = error.problem?.code
   if (!plain || (code && code !== plain.code)) return undefined
   return `${plain.what} Tente de novo dentro de ${waitFor(error.retryAfter)}.`
+}
+
+/** The `detail`, followed by the wait when it is one of the core's limits or outages and has `Retry-After`. */
+function withCoreWait(error: unknown, detail: string): string {
+  if (!(error instanceof ApiError) || error.retryAfter === undefined) return detail
+  if (!CORE_WAIT_CODES.has(error.problem?.code ?? '')) return detail
+  return `${detail} Pode tentar de novo dentro de ${waitFor(error.retryAfter)}.`
 }
 
 /** `Retry-After` in words; 0 (or a date already past) means the wait is over. */

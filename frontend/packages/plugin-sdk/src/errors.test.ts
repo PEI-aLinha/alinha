@@ -51,8 +51,19 @@ describe('errorMessage', () => {
     expect(errorMessage(withProblem(429, problem))).toBe(ERROR_MESSAGES.tooManyRequests)
   })
 
+  it.each([
+    [429, 'TOO_MANY_INVITATIONS'],
+    [429, 'TOO_MANY_REGISTRATIONS'],
+    [503, 'IDENTITY_UNAVAILABLE'],
+    [503, 'REGISTRATION_BUSY'],
+  ])('a %i %s keeps its detail and says the wait after it', (status, code) => {
+    const error = new ApiError(status, '/x', undefined, { code, detail: 'Não foi possível agora.' }, { retryAfter: 3600 })
+    expect(errorMessage(error)).toBe('Não foi possível agora. Pode tentar de novo dentro de 60 minutos.')
+    expect(errorMessage(withProblem(status, { code, detail: 'Não foi possível agora.' }))).toBe('Não foi possível agora.')
+  })
+
   it('a rate limit with its own code keeps its detail', () => {
-    const problem = { code: 'TOO_MANY_REGISTRATIONS', detail: 'Foram feitos demasiados registos.' }
+    const problem = { code: 'SCAN_LIMIT', detail: 'Foram feitos demasiados registos.' }
     const error = new ApiError(429, '/x', undefined, problem, { retryAfter: 30 })
     expect(errorMessage(error)).toBe('Foram feitos demasiados registos.')
   })
@@ -64,7 +75,7 @@ describe('errorMessage', () => {
   })
 
   it('a 503 with its own code keeps its detail', () => {
-    const problem = { code: 'IDENTITY_UNAVAILABLE', detail: 'O serviço de contas não respondeu.' }
+    const problem = { code: 'COLLECTOR_DOWN', detail: 'O serviço de contas não respondeu.' }
     const error = new ApiError(503, '/x', undefined, problem, { retryAfter: 60 })
     expect(errorMessage(error)).toBe('O serviço de contas não respondeu.')
   })
