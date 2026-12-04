@@ -4,8 +4,10 @@ import pt.alinha.core.audit.AiProvenance
 import java.time.Instant
 
 /**
- * Single entry point to the AI Service (RNF11). Before leaving the core, the
- * context goes through Redaction (RNF13). Returns drafts — never decisions.
+ * Single entry point to the AI Service (RNF11). Returns drafts — never decisions.
+ *
+ * Redaction of the context (RNF13) and the audit of the draft's provenance (RNF14) are not done by the gateway yet
+ * (#33): until then the caller must pass an already redacted context and record the provenance.
  */
 interface AiGateway {
     /**
@@ -33,7 +35,7 @@ class AiServiceException(val code: String, val status: Int? = null, cause: Throw
     RuntimeException("AI Service gave no usable draft: $code" + (status?.let { " (HTTP $it)" } ?: ""), cause)
 
 /**
- * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
+ * AI-generated draft. Its provenance belongs in the Audit Trail (RNF14, see [AiGateway]).
  * Nothing client-facing is published without a consultant's approval (RNF12);
  * in the MVP that approval is the roadmap validation (RoadmapValidated).
  */
