@@ -36,3 +36,17 @@ if not re.fullmatch(regex, ip):
 ' || exit 1
 done
 echo "ok   ALINHA_TRUSTED_PROXIES matches BFF_IP"
+
+# The env files of the local stacks (make staging-env, demo-env) must satisfy the same rule.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for target in staging-env demo-env; do
+  make -s -C .. "$target" ENV_FILE="$tmp/$target" >/dev/null
+  python3 -c '
+import re, sys
+env = dict(line.rstrip("\n").split("=", 1) for line in open(sys.argv[1]))
+if not re.fullmatch(env["ALINHA_TRUSTED_PROXIES"], env["BFF_IP"]):
+    sys.exit(f"FAIL {sys.argv[2]}: ALINHA_TRUSTED_PROXIES does not match BFF_IP {env['BFF_IP']}")
+' "$tmp/$target" "$target" || exit 1
+done
+echo "ok   make staging-env and demo-env: ALINHA_TRUSTED_PROXIES matches BFF_IP"

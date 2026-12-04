@@ -53,7 +53,7 @@ staging-env demo-env:
 	  echo "TRUSTED_PROXY_CIDR=127.0.0.1/32"; \
 	  echo "ALINHA_SUBNET=10.$(SUBNET).0.0/24"; \
 	  echo "BFF_IP=10.$(SUBNET).0.10"; \
-	  echo 'ALINHA_TRUSTED_PROXIES=10\.$(SUBNET)\.0\.10'; \
+	  echo "ALINHA_TRUSTED_PROXIES=10\.$(SUBNET)\.0\.10"; \
 	  echo "KEYCLOAK_ADMIN=admin"; \
 	  echo "SMTP_HOST=mailpit"; \
 	  echo "SMTP_PORT=1025"; \
