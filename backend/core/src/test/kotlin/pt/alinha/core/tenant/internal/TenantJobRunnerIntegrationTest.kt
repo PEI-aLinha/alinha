@@ -74,6 +74,22 @@ class TenantJobRunnerIntegrationTest {
     }
 
     @Test
+    fun `a checked exception from Kotlin is a failure like any other, and no tenant is left bound`() {
+        val broken = newTenant()
+        val fine = newTenant()
+        val seen = mutableListOf<TenantId>()
+
+        val failed = jobs.forEachTenant { tenant ->
+            if (tenant == broken) throw java.io.IOException("disk")
+            seen += tenant
+        }
+
+        assertThat(failed).containsExactly(broken)
+        assertThat(seen).contains(fine)
+        assertThrows<IllegalStateException> { tenants.current() }
+    }
+
+    @Test
     fun `an Error is not caught, so it ends the run, and no tenant is left bound`() {
         newTenant()
 

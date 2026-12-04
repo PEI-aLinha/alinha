@@ -30,7 +30,8 @@ class TenantJobRunner(
             try {
                 tenants.runAs(tenant) { block(tenant) }
                 false
-            } catch (e: RuntimeException) {
+            } catch (e: Exception) {
+                // Exception, not RuntimeException: Kotlin code may throw a checked one (an IOException) too.
                 log.error("Scheduled work failed for tenant {}; the other tenants go on", tenant.value, e)
                 true
             }
