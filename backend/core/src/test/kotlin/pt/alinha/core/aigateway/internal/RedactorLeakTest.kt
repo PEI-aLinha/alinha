@@ -2,11 +2,13 @@ package pt.alinha.core.aigateway.internal
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
 import java.util.Base64
 
 /** Every leak found by the probe in alinha#236 (RNF13): none of these may reach the AI Service. */
@@ -220,6 +222,34 @@ class RedactorLeakTest {
         }
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("assignments")
+    fun `a secret in an env file or JSON text is replaced, the key stays`(before: String, after: String) {
+        val text = before + FAKE + after
+
+        assertThat(redactor.redact(mapOf("f" to text), emptySet()))
+            .isEqualTo(mapOf("f" to before + "<secret>" + after))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["json", "escaped"])
+    fun `a quoted secret in JSON text is replaced with its quotes`(form: String) {
+        val quote = if (form == "json") "\"" else "\\\""
+        val text = "{${quote}password$quote: $quote$FAKE$quote, ${quote}user$quote: ${quote}app$quote}"
+
+        assertThat(redactor.redact(mapOf("f" to text), emptySet()))
+            .isEqualTo(mapOf("f" to "{${quote}password$quote: <secret>, ${quote}user$quote: ${quote}app$quote}"))
+    }
+
+    @Test
+    fun `a long run of key characters is read in linear time`() {
+        val text = "a.".repeat(128 * 1024) + " DB_PASSWORD=$FAKE"
+
+        val out = assertTimeoutPreemptively(Duration.ofSeconds(2)) { redactor.redact(mapOf("f" to text), emptySet()) }
+
+        assertThat(out["f"] as String).endsWith("DB_PASSWORD=<secret>")
+    }
+
     @Test
     fun `ordinary text, dates and amounts stay`() {
         val context = mapOf(
@@ -281,6 +311,19 @@ class RedactorLeakTest {
             "github_pat_" + "D".repeat(30) to "<secret>",
             "https://$URL_USER_INFO@db.example.pt" to "<secret>",
         ).map { (original, placeholder) -> Arguments.of(original, placeholder) }
+
+        private val FAKE = listOf("not", "a", "real", "value").joinToString("-")
+
+        @JvmStatic
+        fun assignments() = listOf(
+            "DB_PASSWORD=" to "",
+            "access_token=" to "",
+            "AWS_SECRET_ACCESS_KEY=" to "\nAWS_REGION=eu-west-1",
+            "SECRET_KEY=" to "\nDEBUG=false",
+            "export SMTP_PASS=" to "",
+            "spring.datasource.password: " to "",
+            "url=https://x.test/cb?client_secret=" to "",
+        ).map { (before, after) -> Arguments.of(before, after) }
 
         @JvmStatic
         fun numberLeaks() = listOf(

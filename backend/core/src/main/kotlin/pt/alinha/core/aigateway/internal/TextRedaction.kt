@@ -20,7 +20,7 @@ internal object TextRedaction {
         // Known names first: a placeholder such as <email> must not be matched by a short name afterwards.
         var out = names.fold(normalise(text)) { acc, name -> name.replace(acc, NAME_PLACEHOLDER) }
         out = SECRETS.fold(out) { acc, secret -> secret.replace(acc, SECRET_PLACEHOLDER) }
-        out = SECRET_ASSIGNMENT.replace(out) { "${it.groupValues[1]}${it.groupValues[2]}$SECRET_PLACEHOLDER" }
+        out = SecretAssignments.redact(out)
         out = Ibans.redact(out)
         out = EMAIL.replace(out, "<email>")
         out = NIF.replace(out) { if (isNif(digitsOf(it.value))) "<nif>" else it.value }
@@ -70,12 +70,6 @@ internal object TextRedaction {
         // user:password in a URL, up to the last "@" before the path: a password may hold one.
         Regex("(?<=://)[^\\s/:@]{1,256}:[^\\s/]{1,256}(?=@)"),
     )
-    // A quoted value is taken whole, spaces and commas included; an unquoted one ends at the first of them.
-    private val SECRET_ASSIGNMENT = Regex(
-        "(?i)\\b(password|passwd|passphrase|palavra-passe|pwd|passe|pass|senha|secret|token|api[_-]?key)(\\s*[:=]\\s*)" +
-            "(?:\"[^\"\\n]{1,256}\"|'[^'\\n]{1,256}'|[^\\s,;]+)",
-    )
-
     // Bounded (RFC 5321 limits): an unbounded run before "@" makes a long text without "@" take quadratic time.
     // Letters of any script: "joão@x.pt" is one address, not "jo" plus a leaked "ão@x.pt".
     private val EMAIL = Regex("[\\p{L}\\p{N}._%+-]{1,64}@[\\p{L}\\p{N}.-]{1,253}\\.\\p{L}{2,63}")

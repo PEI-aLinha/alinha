@@ -56,7 +56,7 @@ internal object SensitiveKeys {
     private fun namesAPerson(words: List<String>): Boolean =
         words.none { it in THING_WORDS } || words.any { it in CONTACT_WORDS }
 
-    private fun words(key: String): List<String> {
+    fun words(key: String): List<String> {
         val plain = MARKS.replace(Normalizer.normalize(key, Normalizer.Form.NFD), "")
         return WORD.findAll(plain).map { it.value.lowercase() }.toList()
     }
