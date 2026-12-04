@@ -6,7 +6,8 @@
 # base branch (an older commit can be on main too), or if a migration of that
 # commit was removed, renamed or edited: Flyway then refuses to start the app on
 # an existing database. Intentional migration changes are listed, one path per
-# line, in scripts/migration-exceptions.txt.
+# line, in scripts/migration-exceptions.txt. An intentional pointer rollback is
+# listed there too, as 'pointer <path> <full sha of the target commit>'.
 # The base is POINTER_BASE (default origin/main); only changes since the merge
 # base with it are judged.
 set -euo pipefail
@@ -44,8 +45,10 @@ while read -r _ path; do
     continue
   fi
   old=$(git ls-tree "$base" -- "$path" | awk '{print $3}')
-  if [[ -n "$old" ]] && ! git -C "$path" merge-base --is-ancestor "$old" "$sha"; then
+  if [[ -n "$old" ]] && ! git -C "$path" merge-base --is-ancestor "$old" "$sha" &&
+    ! grep -qxF "pointer $path $sha" "$exceptions" 2>/dev/null; then
     echo "ERROR  $path @ ${sha:0:8} does not contain ${old:0:8}, the pointer on the base branch"
+    echo "       Intentional rollback: add 'pointer $path $sha' to $exceptions"
     fail=1
     continue
   fi

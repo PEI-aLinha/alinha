@@ -53,6 +53,12 @@ a second run waits for the first instead of starting halfway through its `up`.
 migration was added since that version: migrations are forward-only, and an older `app` refuses to start against
 a schema it does not know (Flyway validation). If one was, roll forward instead: fix it in a new release.
 
+**Rolling back a plugin pointer** (`git revert` of the pointer commit) fails the *Submodule pointers* check, which
+refuses pointers that go backwards. In the same PR, add `pointer <submodule path> <full sha of the target commit>` to
+`scripts/migration-exceptions.txt`, with the reason above it. The check prints the exact line. If the rollback also
+takes migrations out, it lists them next: add those paths only after confirming that no database worth keeping has
+applied them (otherwise roll forward). Delete the lines once the pointer has moved forward again.
+
 ## Secrets and variables (environment `production`)
 
 Generate each secret with `openssl rand -hex 24` and set it with `gh secret set <NAME> --env production`.

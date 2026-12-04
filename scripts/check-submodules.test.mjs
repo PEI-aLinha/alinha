@@ -105,6 +105,27 @@ test('refuses a pointer that moves backwards', (t) => {
   assert.match(result.stdout, /does not contain .* the pointer on the base branch/)
 })
 
+test('accepts a rollback listed as a pointer exception', (t) => {
+  const repo = repositories(t)
+  repo.rootCommit({ 'scripts/migration-exceptions.txt': `pointer ${PLUGIN} ${repo.first}\n${PLUGIN}/${MIGRATION}\n` })
+  repo.pointAt(repo.first)
+
+  const result = repo.check()
+
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+})
+
+test('still checks the migrations of a listed rollback', (t) => {
+  const repo = repositories(t)
+  repo.rootCommit({ 'scripts/migration-exceptions.txt': `pointer ${PLUGIN} ${repo.first}\n` })
+  repo.pointAt(repo.first)
+
+  const result = repo.check()
+
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /V20260101000000__demo_init\.sql was removed, renamed or edited/)
+})
+
 test('refuses an older branch commit that only later reached the plugin main', (t) => {
   const repo = repositories(t)
   repo.pluginGit('switch', '-q', '-c', 'feat/old', repo.first)

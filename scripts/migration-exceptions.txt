@@ -1,5 +1,9 @@
-# Migrations that may be removed, renamed or edited, one path per line (checked by check-submodules.sh).
-# Only for a migration that no database worth keeping has applied. Say why above the line.
+# Exceptions to check-submodules.sh, one per line. Say why above the line.
+#
+# - A migration that may be removed, renamed or edited: its path. Only for a migration that no database worth keeping
+#   has applied, or one that a pointer rollback takes out.
+# - A pointer rollback: `pointer <submodule path> <full sha of the target commit>`. Delete the line once the pointer
+#   has moved forward again.
 
 # Numbered below V20261126190000__assessment_result, which 0.1.0 had already applied, so Flyway refused 0.1.1.
 # The assessment plugin renamed it to V20261130130000.
