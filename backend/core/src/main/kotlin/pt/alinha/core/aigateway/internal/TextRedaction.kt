@@ -84,7 +84,8 @@ internal object TextRedaction {
     // take "2026-12-02 10:30" for a phone. A dot next to more digits means an IP address or a version, not either.
     private const val NOT_AFTER_DOTTED = "(?<!\\d)(?<!\\d\\.)"
     private const val NOT_BEFORE_DOTTED = "(?!\\d)(?!\\.\\d)"
-    private const val SEP = "[ .-]?"
+    // A dot, a hyphen, or up to three blanks: tabs and line breaks are what a paste from a table gives.
+    private const val SEP = "(?:[.-]|\\s{1,3})?"
 
     // 9 digits, together or 3-3-3; the check digit decides.
     private val NIF = Regex("$NOT_AFTER_DOTTED(?<!\\+)[1-9]\\d{2}$SEP\\d{3}$SEP\\d{3}$NOT_BEFORE_DOTTED")

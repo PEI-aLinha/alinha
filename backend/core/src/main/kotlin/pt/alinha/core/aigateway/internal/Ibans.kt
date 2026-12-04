@@ -36,7 +36,7 @@ internal object Ibans {
         return if (ibanChecks(iban)) last + 1 else null
     }
 
-    private fun isSeparator(c: Char) = c == '-' || c == ' '
+    private fun isSeparator(c: Char) = c == '-' || c.isWhitespace()
 
     /** "PT25 AE23 ..." read as country to length. */
     private val LENGTHS: Map<String, Int> = (
@@ -50,8 +50,9 @@ internal object Ibans {
             "AO25 CV25 GW25 MZ25"
         ).split(" ").associate { it.take(2) to it.drop(2).toInt() }
 
-    // No word boundary before it: an IBAN glued to a word ("IBANPT50…") is still a candidate.
-    private val CANDIDATE = Regex("(?i)[A-Z]{2}\\d{2}(?:[ -]?[A-Z0-9]){11,30}")
+    // No word boundary before it: an IBAN glued to a word ("IBANPT50…") is still a candidate. Between two characters:
+    // a hyphen, or up to three blanks (a tab or a line break from a pasted table).
+    private val CANDIDATE = Regex("(?i)[A-Z]{2}\\d{2}(?:(?:-|\\s{1,3})?[A-Z0-9]){11,30}")
     private val START = Regex("(?i)[A-Z]{2}\\d{2}")
 }
 

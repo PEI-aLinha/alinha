@@ -201,10 +201,23 @@ class RedactorLeakTest {
     fun `a foreign IBAN followed by a word is replaced and the word stays`(country: String) {
         val iban = iban(country)
 
-        assertThat(redactor.redact(mapOf("f" to "IBAN: $iban fim"), emptySet()))
-            .isEqualTo(mapOf("f" to "IBAN: <iban> fim"))
+        assertThat(redactor.redact(mapOf("f" to "IBAN: $iban\nfim"), emptySet()))
+            .isEqualTo(mapOf("f" to "IBAN: <iban>\nfim"))
         assertThat(redactor.redact(mapOf("f" to "IBAN: ${iban.chunked(4).joinToString(" ")} fim"), emptySet()))
             .isEqualTo(mapOf("f" to "IBAN: <iban> fim"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["\t", "  ", "\n", "\r\n", " \t "])
+    fun `a NIF, phone or IBAN split by tabs or line breaks is replaced`(separator: String) {
+        mapOf(
+            listOf("123", "456", "789") to "<nif>",
+            listOf("912", "345", "678") to "<phone>",
+            SPACED_IBAN.split(" ") to "<iban>",
+        ).forEach { (parts, placeholder) ->
+            assertThat(redactor.redact(mapOf("f" to "tel ${parts.joinToString(separator)} fim"), emptySet()))
+                .isEqualTo(mapOf("f" to "tel $placeholder fim"))
+        }
     }
 
     @Test
