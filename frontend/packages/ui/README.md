@@ -33,6 +33,7 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | A box of content, a number with a caption, a notice | `Card`, `StatCard`, `Note` |
 | A status or category | `Badge`; risk and criticality: `RiskBadge`, `CriticalityBadge` |
 | Content drafted by AI | `AIBadge` (mandatory, AI Act) |
+| AI suggestions missing or still coming (the page carries on, #35) | `AiUnavailableNotice` (with `isAiUnavailable` from the SDK) |
 | A list of records | `DataTable` (sorting, row click, selection, cards on small screens) |
 | Sections on one page | `Tabs` |
 | A multi-step flow | `Stepper` |
