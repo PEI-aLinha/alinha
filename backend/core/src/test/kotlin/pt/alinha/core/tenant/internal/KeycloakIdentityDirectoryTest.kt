@@ -422,6 +422,30 @@ class KeycloakIdentityDirectoryTest {
         server.verify()
     }
 
+    @Test
+    fun `lists each consultant's emergency phone without spaces, null when missing or not a phone number`() {
+        expectToken()
+        expectGet(groups, """[{"id":"g-cons","name":"consultants","path":"/consultants"}]""")
+        expectGet(
+            members,
+            """[
+              {"id":"$marta","username":"marta","enabled":true,
+               "attributes":{"tenants":["${tenant.value}"],"emergency_phone":["+351 912 345 678"]}},
+              {"id":"$joao","username":"joao","enabled":true,"attributes":{"emergency_phone":["ligue-me"]}},
+              {"id":"ines","username":"ines","enabled":true}
+            ]""",
+        )
+
+        val consultants = directory.consultants()
+
+        assertThat(consultants.map { it.subject to it.emergencyPhone }).containsExactly(
+            marta to "+351912345678",
+            joao to null,
+            "ines" to null,
+        )
+        server.verify()
+    }
+
     private fun expectGroupsOf(subject: String, groupsJson: String) =
         expectGet("http://kc/admin/realms/alinha/users/$subject/groups?search=consultants&briefRepresentation=true", groupsJson)
 

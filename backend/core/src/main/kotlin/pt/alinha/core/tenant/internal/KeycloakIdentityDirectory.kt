@@ -53,6 +53,10 @@ private val log = LoggerFactory.getLogger(KeycloakIdentityDirectory::class.java)
 private const val MEMBERS_PAGE = 100
 /** Upper bound of [KeycloakIdentityDirectory.members]: far above an SME's team, low enough to keep the call small. */
 internal const val MAX_MEMBERS = 200
+/** Consultant account attribute with the phone a client calls in an emergency (FR34); admin-only in the user profile. */
+internal const val EMERGENCY_PHONE_ATTRIBUTE = "emergency_phone"
+/** A phone number once spaces are dropped: an optional `+` and 9 to 15 digits (E.164). Anything else is ignored. */
+private val PHONE = Regex("^\\+?[0-9]{9,15}$")
 /** Renew the service-account token this long before it expires. */
 private val TOKEN_MARGIN: Duration = Duration.ofSeconds(10)
 
@@ -236,7 +240,9 @@ class KeycloakIdentityDirectory internal constructor(
     override fun consultants(): List<Consultant> = forgettingRejectedToken {
         val deadline = Deadline(CONSULTANT_DEADLINE, "consultant listing")
         val token = deadline.step { token() }
-        consultantMembers(token, deadline).map { Consultant(it.id, tenantsOf(it.attributes), it.email) }
+        consultantMembers(token, deadline).map {
+            Consultant(it.id, tenantsOf(it.attributes), it.email, emergencyPhoneOf(it.attributes))
+        }
     }
 
     /**
@@ -388,6 +394,13 @@ class KeycloakIdentityDirectory internal constructor(
     /** The `tenants` attribute as tenant ids. A value that is not a UUID is skipped, as token resolution does. */
     private fun tenantsOf(attributes: Map<String, List<String>>): Set<TenantId> =
         attributes[ASSIGNED_TENANTS_CLAIM].orEmpty().mapNotNull(::tenantIdOrNull).toSet()
+
+    /**
+     * The `emergency_phone` attribute without spaces, or null when it is missing or is not a phone number: a typo in
+     * the admin console must not reach a client's e-mail as if it were a number to call.
+     */
+    private fun emergencyPhoneOf(attributes: Map<String, List<String>>): String? =
+        attributes[EMERGENCY_PHONE_ATTRIBUTE]?.firstOrNull()?.replace(" ", "")?.takeIf(PHONE::matches)
 
     private fun tenantIdOrNull(value: String): TenantId? = runCatching { TenantId(UUID.fromString(value)) }.getOrNull()
 
