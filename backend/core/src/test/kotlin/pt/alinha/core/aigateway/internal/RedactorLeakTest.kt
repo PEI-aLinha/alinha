@@ -290,6 +290,19 @@ class RedactorLeakTest {
     }
 
     @Test
+    fun `an object that cannot be turned into plain data is not sent as text`() {
+        val cyclic = Node("Rui Silva").apply { next = this }
+
+        assertThat(redactor.redact(mapOf("node" to cyclic), emptySet())).isEqualTo(mapOf("node" to "<unreadable>"))
+    }
+
+    class Node(val fullName: String) {
+        var next: Node? = null
+
+        override fun toString() = "Node($fullName)"
+    }
+
+    @Test
     fun `ordinary text, dates and amounts stay`() {
         val context = mapOf(
             "date" to "2026-12-02",

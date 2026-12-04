@@ -18,7 +18,8 @@ import java.util.regex.Pattern
  * `personalData` the caller knows belongs to a person. Everything under a secret key is replaced too ([SensitiveKeys]).
  *
  * Objects that are not maps, lists or plain values (data classes, `Pair`, ...) are turned into maps first, so their
- * fields are redacted like any other; one that cannot be turned into a map is sent as its redacted text.
+ * fields are redacted like any other; one that cannot be turned into plain data is replaced by [UNREADABLE]: its
+ * text would carry values without the keys that say what they are.
  */
 @Component
 class Redactor {
@@ -87,11 +88,11 @@ class Redactor {
         return if (redacted == digits) value else redacted
     }
 
-    /** Maps, lists and plain values for an object of another type; its text when Jackson cannot convert it. */
+    /** Maps, lists and plain values for an object of another type; [UNREADABLE] when Jackson cannot convert it. */
     private fun asPlainData(value: Any): Any? =
         runCatching { mapper.convertValue(value, Any::class.java) }.getOrNull()
             ?.takeUnless { it::class == value::class }
-            ?: value.toString()
+            ?: UNREADABLE
 
     /** Two keys redacted to the same text (two emails as keys) must not overwrite each other. */
     private fun uniqueKey(map: Map<String, Any?>, key: String): String {
@@ -102,6 +103,7 @@ class Redactor {
     }
 
     private companion object {
+        const val UNREADABLE = "<unreadable>"
         const val MIN_PERSONAL_DATA = 3
         /** Doubles above this are not exact integers, so they cannot be a NIF or phone number written as a number. */
         const val MAX_EXACT = 1e15
