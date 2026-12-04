@@ -67,10 +67,11 @@ panel only for someone who has the permission, and the endpoint answers `403` to
 ## When the AI is down
 
 The AI Service unreachable is a `503` (`ASSISTANT_UNAVAILABLE`) with the Portuguese message "O assistente não está
-disponível de momento. Tente mais tarde ou pergunte ao seu consultor." The page keeps working: the panel shows that
-message (the host page maps the problem detail with `errorMessage`), the question stays in the box and can be sent
-again. There is no answer, so there is no "ask the consultant" action on this response — that action belongs to a
-not-answered answer, or to the person's own message to their consultant.
+disponível de momento. Tente mais tarde ou pergunte ao seu consultor." A request the gateway refuses to build (a
+limit, a contract mismatch) answers the same `503`: the assistant cannot answer it either. The page keeps working:
+the panel shows that message (the host page maps the problem detail with `errorMessage`), the question stays in the
+box and can be sent again. There is no answer, so there is no "ask the consultant" action on this response — that
+action belongs to a not-answered answer, or to the person's own message to their consultant.
 
 An answer the checks reject (uncited, or citing an unknown source) is not an outage: it is treated as "not covered by
 the reference legislation" and answered with the platform's own text, `notAnswered: true` and the consultant action.

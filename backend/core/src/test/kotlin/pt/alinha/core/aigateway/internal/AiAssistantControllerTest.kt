@@ -1,6 +1,8 @@
 package pt.alinha.core.aigateway.internal
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import jakarta.servlet.ServletException
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -82,6 +84,7 @@ class AiAssistantControllerTest {
         gateway.questions.clear()
         gateway.answer = { RecordingAiGateway.answered() }
         audit.records.clear()
+        audit.failure = null
         contacts.emails = emptyMap()
         contacts.failure = null
     }
@@ -265,6 +268,17 @@ class AiAssistantControllerTest {
     }
 
     @Test
+    fun `an audit failure after a successful answer is not turned into a 503`() {
+        // The catch around the gateway call must not swallow every IllegalArgumentException in the controller: a
+        // broken provenance write is a real failure (RNF04). MockMvc rethrows it; a real container answers 500.
+        audit.failure = IllegalArgumentException("the audit write broke")
+
+        assertThatThrownBy { ask("Que medidas técnicas tenho de tomar?") }
+            .isInstanceOf(ServletException::class.java)
+            .hasRootCauseInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
     fun `a rejected answer is the not answered answer, not an outage`() {
         // An uncited or unsourced answer is FR21's "not in the reference legislation": tell the user, do not tell
         // them to try again later.
@@ -392,8 +406,12 @@ data class Recorded(
 class RecordingAudit : AuditTrail {
     val records = mutableListOf<Recorded>()
 
+    /** An audit write that fails after the answer was already generated: it must not look like an outage. */
+    var failure: RuntimeException? = null
+
     override fun record(action: String, entityType: String, entityId: String, details: Map<String, Any?>, provenance: AiProvenance?) {
         check(TransactionSynchronizationManager.isActualTransactionActive()) { "the audit event needs a transaction" }
+        failure?.let { throw it }
         records += Recorded(action, entityType, entityId, details, provenance)
     }
 }
