@@ -32,7 +32,11 @@ class SecurityIntegrationTest {
             .expectStatus().isUnauthorized
             .expectHeader().contentType(MediaType.APPLICATION_PROBLEM_JSON)
             .expectBody()
+            .jsonPath("$.type").isEqualTo("about:blank")
+            .jsonPath("$.title").isEqualTo("Unauthorized")
             .jsonPath("$.status").isEqualTo(401)
+            .jsonPath("$.code").isEqualTo("UNAUTHENTICATED")
+            .jsonPath("$.detail").isEqualTo("A sua sessão terminou. Entre novamente para continuar.")
     }
 
     @Test

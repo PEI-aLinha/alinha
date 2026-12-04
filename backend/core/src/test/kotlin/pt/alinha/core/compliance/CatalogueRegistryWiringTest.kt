@@ -1,7 +1,12 @@
 package pt.alinha.core.compliance
 
+import java.nio.file.Path
+import kotlin.io.path.copyTo
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.springframework.boot.WebApplicationType
 import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.annotation.Bean
@@ -37,6 +42,29 @@ class CatalogueRegistryWiringTest {
                 val module = context.getBean(ModuleRecorder::class.java).received
                 assertThat(module.map { it.framework to it.version }).isEqualTo(loaded)
             }
+    }
+
+    @Test
+    fun `the released-only property reaches the registry`(@TempDir dir: Path) {
+        val version = dir.resolve("nis2-qnrcs/v1").createDirectories()
+        Path.of("../../frameworks/nis2-qnrcs/v1", CatalogueLoader.CATALOGUE_FILE)
+            .copyTo(version.resolve(CatalogueLoader.CATALOGUE_FILE))
+        // Nothing is listed below, and an unlisted catalogue must declare its level scale (ADR 0007).
+        version.resolve(CatalogueLoader.CATALOGUE_FILE).toFile().appendText(
+            "\nlevels: [{id: basic, label: B}, {id: substantial, label: S}, {id: high, label: H}]\n",
+        )
+        dir.resolve(CatalogueLoader.RELEASES_FILE).writeText("# nothing released yet\n")
+
+        listOf(true, false).forEach { releasedOnly ->
+            SpringApplicationBuilder(TestApplication::class.java)
+                .web(WebApplicationType.NONE)
+                .properties("alinha.frameworks.dir=$dir", "alinha.frameworks.released-only=$releasedOnly")
+                .run()
+                .use { context ->
+                    val offered = context.getBean(CatalogueRegistry::class.java).all()
+                    assertThat(offered.isEmpty()).isEqualTo(releasedOnly)
+                }
+        }
     }
 
     @Configuration(proxyBeanMethods = false)
