@@ -202,6 +202,22 @@ make staging-clean   # stop and delete the volumes
 Staging has the four test personas of `deploy/keycloak/README.md`, with the password `ALINHA_TEST_USER_PASSWORD`
 from `deploy/.env.staging`. Production has no test users: its realm only keeps the provisioner's service account.
 
+## Demo (personas and demo organizations)
+
+The demo is staging as its own compose project (`alinha-demo`, its own volumes), with the `demo` profile that seeds
+the demo organizations (`backend/app/src/main/resources/db/demo`). It can run next to staging.
+
+```sh
+make demo-env        # deploy/.env.demo with random secrets (port 8089, Mailpit 8027)
+make demo-build
+make demo            # http://localhost:8089, personas as in staging
+make demo-reset      # demo organizations back to their seed state (scripts/reset-demo.sh), then restart app
+make demo-down
+```
+
+`deploy/docker-compose.demo.yml` sets `alinha.demo.allow-in-deployment=true`, the only way `DemoProfileGuard` lets
+the `demo` profile start on a database that is not on localhost. Never layer it on production.
+
 ## OpenBao
 
 Production OpenBao starts **sealed** after every container restart or VM reboot, and stays unhealthy until it is
