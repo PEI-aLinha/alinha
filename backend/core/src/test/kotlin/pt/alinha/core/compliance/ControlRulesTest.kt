@@ -234,6 +234,13 @@ class ControlRulesTest {
     }
 
     @Test
+    fun `gap reasons stored under the old upper case names are still read`() {
+        val json = tools.jackson.databind.json.JsonMapper.builder().build()
+
+        GapReason.entries.forEach { assertEquals(it, json.readValue("\"${it.name}\"", GapReason::class.java)) }
+    }
+
+    @Test
     fun `a domain with controls only above the first level reports its own level, or none`() {
         val catalogue = domains(control("PR.1-B", BASIC), control("GR.1-E", HIGH))
 

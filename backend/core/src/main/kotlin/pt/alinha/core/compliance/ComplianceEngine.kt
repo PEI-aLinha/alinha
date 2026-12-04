@@ -1,5 +1,6 @@
 package pt.alinha.core.compliance
 
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonProperty
 
 /**
@@ -82,11 +83,11 @@ data class Gap(
     val reason: GapReason,
 )
 
-/** Why a control is a gap. Lower case in JSON, like [ControlStatus] (alinha#235). */
+/** Why a control is a gap. Lower case in JSON, like [ControlStatus] (alinha#235); the old names are still read. */
 enum class GapReason {
-    @JsonProperty("answered-no") ANSWERED_NO,
-    @JsonProperty("answered-unknown") ANSWERED_UNKNOWN,
-    @JsonProperty("answered-partial") ANSWERED_PARTIAL,
+    @JsonProperty("answered-no") @JsonAlias("ANSWERED_NO") ANSWERED_NO,
+    @JsonProperty("answered-unknown") @JsonAlias("ANSWERED_UNKNOWN") ANSWERED_UNKNOWN,
+    @JsonProperty("answered-partial") @JsonAlias("ANSWERED_PARTIAL") ANSWERED_PARTIAL,
 }
 
 /** `partial` and `gap` both count as gaps for the roadmap. */
