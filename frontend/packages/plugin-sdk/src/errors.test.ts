@@ -80,7 +80,7 @@ describe('errorMessage', () => {
   it('a 403 with a body that is not Problem Details is not explained as a missing permission', () => {
     const error = new ApiError(403, '/x', undefined, undefined, { hasForeignBody: true })
     expect(isPermissionRefusal(error)).toBe(false)
-    expect(errorMessage(error)).toBe(ERROR_MESSAGES.unexpected)
+    expect(errorMessage(error)).toBe(ERROR_MESSAGES.refused)
   })
 
   it('a refused CSRF token is not a permission refusal, and says what the server said', () => {

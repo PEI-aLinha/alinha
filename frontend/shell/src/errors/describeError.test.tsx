@@ -32,11 +32,12 @@ describe('describeError', () => {
     })
   })
 
-  it('a 403 that is not a refusal keeps the generic title and the retry', () => {
+  it('a 403 that is not a refusal keeps the generic title and offers a reload, not a retry', () => {
     expect(describeError(new ApiError(403, '/risks', undefined, undefined, { hasForeignBody: true }))).toMatchObject({
       title: 'Não conseguimos carregar estes dados',
-      message: ERROR_MESSAGES.unexpected,
-      canRetry: true,
+      message: ERROR_MESSAGES.refused,
+      canRetry: false,
+      action: { label: 'Atualizar a página' },
     })
   })
 
