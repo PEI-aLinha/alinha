@@ -43,6 +43,12 @@ MAX_QUERIES = 64
 EXCERPTS_PER_QUERY = 2
 MAX_EXCERPTS = 24
 
+# FR21: the platform's own answer when the reference legislation does not cover the question. Produced here, never by
+# the model: a canned text a model could imitate is not a guarantee.
+NOT_ANSWERED_TEXT = "Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor."
+# The only task whose empty answer becomes NOT_ANSWERED_TEXT: a roadmap without sources is still a roadmap draft.
+QUESTION_TASK = "question"
+
 # Ids, statuses, levels and answers say nothing about the legislation ("gap", "partial", "no", a UUID): left out.
 _SKIPPED_KEY = re.compile(r"^(id|status|level|answer)$|_id$|[a-z]Id$", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
@@ -146,6 +152,7 @@ class AiDraft(BaseModel):
     generated_at: datetime
     ai_generated: Literal[True] = True
     requires_human_review: Literal[True] = True
+    not_answered: bool = False
 
 
 @router.post("/drafts", response_model=AiDraft)
@@ -184,10 +191,15 @@ async def create_draft(
     )
     result = await provider.complete(system=template.system, user=user)
 
+    sources = cited_references(result.text, hits)
+    # A question citing no excerpt was not answered by the reference legislation: the text is the platform's, not a guess.
+    not_answered = body.task == QUESTION_TASK and not sources
+
     return AiDraft(
-        text=result.text,
+        text=NOT_ANSWERED_TEXT if not_answered else result.text,
         model=result.model,
         prompt_version=template.version,
-        sources=cited_references(result.text, hits),
+        sources=sources,
         generated_at=datetime.now(UTC),
+        not_answered=not_answered,
     )

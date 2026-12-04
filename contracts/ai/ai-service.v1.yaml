@@ -134,6 +134,11 @@ components:
         generatedAt: { type: string, format: date-time }
         aiGenerated: { type: boolean, const: true }
         requiresHumanReview: { type: boolean, const: true }
+        notAnswered:
+          type: boolean
+          default: false
+          description: >
+            The excerpts did not cover the question; text is the platform's canned answer and sources is empty.
 
     Error:
       type: object

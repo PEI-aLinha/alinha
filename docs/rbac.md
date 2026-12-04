@@ -128,6 +128,7 @@ Served by the BFF or public, so not in the generated table:
 | `asset:delete` | no | yes | no | no | 1 | none |
 | `asset:edit` | no | yes | yes | no | 1 | none |
 | `asset:read` | yes | yes | yes | no | 2 | none |
+| `assistant:ask` | yes | yes | yes | no | 1 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
@@ -161,6 +162,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 
 | Endpoint | Permission | Consultant | Designated Officer | Analyst | Registrant |
 |---|---|---|---|---|---|
+| `POST /api/ai/assistant/ask` | `assistant:ask` | yes | yes | yes | no |
 | `GET /api/assessment/assessments` | `assessment:read` | yes | yes | yes | no |
 | `POST /api/assessment/assessments` | `assessment:start` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | yes | no |

@@ -128,6 +128,17 @@ alinha:
       max-deliveries: 5
       max-total-deliveries: 100
     default-max-attempts: 3
+  # AI Gateway -> AI Service (RNF11, contracts/ai/ai-service.v1.yaml). The token is ai-service.token in OpenBao
+  # secret/alinha/app; without it every draft fails with "not_configured", but the app still starts.
+  ai:
+    base-url: ${AI_SERVICE_URL:http://localhost:8000}
+    token: ${ai-service.token:}
+    connect-timeout: 2s
+    read-timeout: 90s
+  # FR21 legal assistant: the mailbox the "ask the consultant" action writes to. Blank: the panel copies the question
+  # and tells the user to send it to their consultant.
+  assistant:
+    consultant-email: ${assistant.consultant-email:}
   identity:
     # Admin access to Keycloak for tenant provisioning (ADR 0004). The secret comes from OpenBao.
     base-url: ${KEYCLOAK_URL:http://localhost:8180}
