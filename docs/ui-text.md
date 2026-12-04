@@ -65,7 +65,7 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
   carregar estes dados", or under "Não tem permissão para ver estes dados" (with no retry) for a permission refusal
   (`isPermissionRefusal`: a 403 with Problem Details or no body, other than `CSRF_INVALID`). Any other 403
   (a stale page, `CSRF_INVALID`, or a body that is not Problem Details) gets "Atualizar a página" instead of the
-  retry, which would fail again.
+  retry, which would fail again. An ended session (401) gets "Entrar novamente" instead.
 - For forms, `fieldErrors(error)` returns `{ field: message }` from the Problem `errors` list. Show each message
   next to its input.
 - Backend developers: when an error is meant for the user, send a `code` and a `detail` that follows the rules

@@ -4,6 +4,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppProviders } from '../AppProviders'
+import { login } from '../session/login'
 import { describeError } from './describeError'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -66,6 +67,16 @@ describe('ErrorState inside the app providers', () => {
     show(new ApiError(403, '/risks'))
     expect(screen.getByRole('heading', { name: 'Não tem permissão para ver estes dados' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument()
+  })
+
+  it('an ended session (401) offers the login, not a retry', () => {
+    const go = vi.spyOn(login, 'go').mockImplementation(() => {})
+    show(new ApiError(401, '/risks'))
+    expect(screen.getByText(ERROR_MESSAGES.unauthenticated)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar novamente' }))
+    expect(go).toHaveBeenCalledOnce()
+    go.mockRestore()
   })
 
   it('a stale page (CSRF) is reloaded, not retried', () => {
