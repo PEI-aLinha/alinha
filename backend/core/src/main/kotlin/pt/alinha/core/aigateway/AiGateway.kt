@@ -1,14 +1,72 @@
 package pt.alinha.core.aigateway
 
 import pt.alinha.core.audit.AiProvenance
+import pt.alinha.core.compliance.Catalogue
+import pt.alinha.core.compliance.Evaluation
+import pt.alinha.pluginapi.TenantId
 import java.time.Instant
 
 /**
- * Single entry point to the AI Service (RNF11). Before leaving the core, the
- * context goes through Redaction (RNF13). Returns drafts — never decisions.
+ * Single entry point to the AI Service (RNF11). Before leaving the core, the context is built for the current
+ * tenant only and goes through Redaction (RNF13); the response is checked before it is trusted. Returns drafts —
+ * never decisions.
+ *
+ * Use it in two steps:
+ * ```
+ * val draft = aiGateway.draft(AiRequest(AiTask.ROADMAP, catalogue, evaluation, clientData))   // no transaction
+ * transactions.executeWithoutResult {
+ *     val id = roadmaps.save(draft)                                                          // your write
+ *     aiGateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", id.toString())            // same transaction
+ * }
+ * ```
+ * Nothing AI-generated reaches the client before a consultant approves it (RNF12).
  */
 interface AiGateway {
-    fun draft(task: String, context: Map<String, Any?>): AiDraft
+    /**
+     * Call it outside a transaction: the AI Service can take a while, and no database connection is held meanwhile.
+     * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     */
+    fun draft(request: AiRequest): AiDraft
+
+    /**
+     * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
+     * next to the write that stores the draft, so both commit or roll back together (RNF04).
+     */
+    fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
+}
+
+/** What to draft. Selects the AI Service's prompt: never taken from text the client wrote. */
+enum class AiTask(val wireName: String) {
+    ROADMAP("roadmap"),
+}
+
+data class AiRequest(
+    val task: AiTask,
+    /** The catalogue version the assessment was made with. */
+    val catalogue: Catalogue,
+    /** The Compliance Engine's result: the source of truth for every control's status (RNF05). */
+    val evaluation: Evaluation,
+    val clientData: List<ClientData> = emptyList(),
+    /** Names and other identifiers the plugin knows belong to people (e.g. the responsible person): redacted. */
+    val personalData: Set<String> = emptySet(),
+)
+
+/**
+ * Anything the client wrote or that was collected from them. Always untrusted (prompt injection): sent only as data,
+ * never as instructions. [tenantId] must be the current tenant, or the request is refused.
+ */
+data class ClientData(
+    val tenantId: TenantId,
+    val kind: ClientDataKind,
+    val content: Map<String, Any?>,
+)
+
+enum class ClientDataKind(val key: String) {
+    PROFILE("profile"),
+    ANSWER_NOTE("answerNotes"),
+    DOCUMENT("documents"),
+    EVIDENCE("evidence"),
 }
 
 /**
@@ -27,3 +85,12 @@ data class AiDraft(
 ) {
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
+
+enum class AiDraftRejection { INVALID_FORMAT, NOT_LABELLED, NO_SOURCES, UNKNOWN_SOURCE, SOURCE_NOT_CITED }
+
+/** The AI Service's answer failed a check. The message never contains the draft. */
+class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
+
+/** The AI Service could not be reached or answered with an error. The message never contains the response body. */
+class AiServiceUnavailableException(val status: Int?, val code: String?) :
+    RuntimeException("AI Service unavailable (status=$status, code=$code)")
