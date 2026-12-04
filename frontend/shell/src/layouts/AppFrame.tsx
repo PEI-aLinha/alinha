@@ -91,22 +91,48 @@ export function AppFrame({ sections, subtitle, actions = [], tools, children }: 
   )
 }
 
-/** An icon button of the header: `label` names it for screen readers and shows as its tooltip. */
+/** Most a header badge shows; above it, "99+". */
+const MAX_BADGE = 99
+
+/**
+ * An icon button of the header: `label` names it for screen readers and shows as its tooltip. With a count hook
+ * (`useBadge`, e.g. unread notifications) it also shows the count and says it ("Notificações: 3 por ler").
+ */
 function HeaderLink({ link, active }: { link: FrameLink; active: boolean }) {
+  return link.useBadge
+    ? <CountedHeaderLink link={link} active={active} useBadge={link.useBadge} />
+    : <HeaderButton link={link} active={active} />
+}
+
+/** Its own component, so the plugin's hook always runs in the same place for the same button. */
+function CountedHeaderLink({ link, active, useBadge }: { link: FrameLink; active: boolean; useBadge: () => number | undefined }) {
+  return <HeaderButton link={link} active={active} count={useBadge() ?? 0} />
+}
+
+function HeaderButton({ link, active, count = 0 }: { link: FrameLink; active: boolean; count?: number }) {
   const Icon = link.icon
+  const name = count > 0 ? `${link.label}: ${count} por ler` : link.label
   return (
     <Link
       to={link.to}
-      aria-label={link.label}
-      title={link.label}
+      aria-label={name}
+      title={name}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'grid size-10 place-items-center rounded-full transition-colors duration-150',
+        'relative grid size-10 place-items-center rounded-full transition-colors duration-150',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
         active ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-paper-deep/60 hover:text-ink',
       )}
     >
       {Icon ? <Icon className="size-5" aria-hidden /> : <span className="text-[0.75rem] font-bold">{link.label.slice(0, 1)}</span>}
+      {count > 0 && (
+        <span
+          aria-hidden
+          className="absolute right-0.5 top-0.5 min-w-[18px] rounded-full bg-brand px-1 text-center text-[0.6563rem] font-extrabold leading-[18px] text-white ring-2 ring-paper"
+        >
+          {count > MAX_BADGE ? `${MAX_BADGE}+` : count}
+        </span>
+      )}
     </Link>
   )
 }

@@ -42,6 +42,12 @@ export interface NavItem {
    * names the button for screen readers and its tooltip.
    */
   placement?: 'menu' | 'header'
+  /**
+   * Header entries only: a hook the shell calls while the button is shown, returning a count to show on it (e.g.
+   * unread notifications), or `undefined`/0 for none. It runs inside the area's host, so it may call `useApiQuery`.
+   * The count also goes into the button's accessible name ("Notificações: 3 por ler").
+   */
+  useBadge?: () => number | undefined
 }
 
 /**
