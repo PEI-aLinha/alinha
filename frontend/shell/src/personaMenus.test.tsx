@@ -14,8 +14,10 @@ afterEach(() => vi.unstubAllGlobals())
  * the core's `CorePermissions` (docs/rbac.md). Update them when a grant changes there.
  */
 const EVERY_ROLE = ['plugins:read', 'session:read']
+/** Each person's own notices (notifications plugin): every role with an organization. */
+const NOTICES = ['notification:read', 'notification:edit']
 const ANALYST = [
-  ...EVERY_ROLE,
+  ...EVERY_ROLE, ...NOTICES,
   'assessment:read', 'assessment:answer',
   'organization:read', 'task:read',
   'asset:read', 'asset:create', 'asset:edit', 'critical-service:read',
@@ -23,7 +25,7 @@ const ANALYST = [
   'external-surface:read',
 ]
 const RESPONSIBLE = [
-  ...EVERY_ROLE, 'audit:read',
+  ...EVERY_ROLE, ...NOTICES, 'audit:read',
   'assessment:read', 'assessment:start', 'assessment:answer', 'assessment:submit',
   'organization:read', 'organization:edit', 'task:read', 'member:read', 'member:manage',
   'asset:read', 'asset:create', 'asset:edit', 'asset:delete',
@@ -32,7 +34,7 @@ const RESPONSIBLE = [
   'external-surface:read', 'external-surface:manage', 'external-surface:activate',
 ]
 const CONSULTANT = [
-  ...EVERY_ROLE, 'audit:read',
+  ...EVERY_ROLE, ...NOTICES, 'audit:read',
   'assessment:read', 'assessment:review',
   'organization:read', 'organization:edit',
   'portfolio:read', 'traceability:read',
@@ -118,6 +120,22 @@ describe('every persona has the notifications bell in the header, not in the sid
     expect(await navLabels()).not.toContain('Notificações')
   })
 
+  it('the bell shows and says how many notices are unread', async () => {
+    const api = async (path: string) => json(path.endsWith('/notifications/unread-count') ? { unread: 3 } : { status: 'UP' })
+    renderApp({ url: '/org/acme', plugins, me: responsible, api })
+    const bells = await screen.findAllByRole('link', { name: 'Notificações: 3 por ler' })
+    expect(bells.length).toBeGreaterThan(0)
+    expect(bells[0]).toHaveTextContent('3')
+  })
+
+  it('consultant: the bell counts the unread notices across clients', async () => {
+    const api = async (path: string) =>
+      json(path.endsWith('/notifications/portfolio/unread-count') ? { unread: 120 } : { status: 'UP' })
+    renderApp({ url: '/portfolio', plugins, me: consultant, api })
+    const bells = await screen.findAllByRole('link', { name: 'Notificações: 120 por ler' })
+    expect(bells[0]).toHaveTextContent('99+')
+  })
+
   it('consultant: the notifications page opens', async () => {
     renderApp({ url: '/portfolio/notifications', plugins, me: consultant, api: up })
     expect(await screen.findByRole('heading', { level: 1, name: 'Notificações' })).toBeInTheDocument()
@@ -128,11 +146,7 @@ describe('every persona has the notifications bell in the header, not in the sid
  * Pages every role of their area may open, so they name no permission. Anything else without a `resource` would
  * show to every role of the area (alinha#209).
  */
-const OPEN_TO_EVERY_ROLE = new Set([
-  // Each person's own notifications; the plugin declares no permission.
-  'notifications client notifications',
-  'notifications portfolio notifications',
-])
+const OPEN_TO_EVERY_ROLE = new Set<string>([])
 
 const AREAS: Area[] = ['client', 'consultant', 'portfolio', 'onboarding']
 
