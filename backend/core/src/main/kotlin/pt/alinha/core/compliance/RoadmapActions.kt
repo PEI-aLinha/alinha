@@ -27,15 +27,19 @@ interface RoadmapActions {
      * answer that as a validation error. An implementation that only reads (the default) throws
      * [UnsupportedOperationException]: a wiring fault, never a user error.
      *
-     * It writes to the roadmap and checks no permission itself: the caller must first require `roadmap:edit` with
-     * [pt.alinha.core.access.Permissions] (as the roadmap's own endpoint does), on top of its own endpoint's
-     * permission, so no other permission ever adds roadmap actions.
+     * It writes to the roadmap, so the caller of the current request needs `roadmap:edit` on top of the caller's own
+     * endpoint permission: require it with [pt.alinha.core.access.Permissions] before writing anything. An
+     * implementation that writes requires it too (403), so a caller that forgets never adds roadmap actions under
+     * another permission.
      */
     fun addProposed(title: String): RoadmapActionRef? =
         throw UnsupportedOperationException("${javaClass.name} cannot add roadmap actions")
 }
 
-/** A roadmap action as other plugins may know it: ids only, no text. [controlId] is null for a proposed action. */
+/**
+ * A roadmap action as other plugins may know it: ids only, no text. [roadmapId] is the roadmap the action belongs to,
+ * which for a proposed action may be older than the latest. [controlId] is null for a proposed action.
+ */
 data class RoadmapActionRef(
     val id: UUID,
     val roadmapId: UUID,
