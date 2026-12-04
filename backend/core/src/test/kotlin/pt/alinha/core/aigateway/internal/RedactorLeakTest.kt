@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertTimeoutPreemptively
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import pt.alinha.core.aigateway.ClientDataKind
@@ -265,6 +266,27 @@ class RedactorLeakTest {
         ) + ClientDataKind.entries.map { it.key }
 
         assertThat(keys).allMatch { SensitiveKeys.kind(it) == KeyKind.PLAIN }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "'git https://', '@host.test/repo'",
+        "'db ', '@db.example.pt:5432/app'",
+        "'db ', '@localhost/app'",
+    )
+    fun `a user and password before a host are replaced, with or without a scheme`(before: String, after: String) {
+        listOf("plain", "with/slash", "with@at/slash").forEach { password ->
+            val text = before + listOf("user", password).joinToString(":") + after
+
+            assertThat(redactor.redact(mapOf("f" to text), emptySet()))
+                .isEqualTo(mapOf("f" to "$before<secret>$after"))
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["http://host.test:8080/users/@me", "ver http://host.test:443/a", "git@github.com:org/repo"])
+    fun `a port or a path with an at sign is not read as a password`(text: String) {
+        assertThat(redactor.redact(mapOf("f" to text), emptySet()).getValue("f") as String).doesNotContain("<secret>")
     }
 
     @Test

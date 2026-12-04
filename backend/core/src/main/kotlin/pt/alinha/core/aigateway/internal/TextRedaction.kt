@@ -67,8 +67,15 @@ internal object TextRedaction {
         Regex("\\bAIza[0-9A-Za-z_-]{35}"),
         Regex("\\bAKIA[0-9A-Z]{16}\\b"),
         Regex("\\bxox[abprs]-[A-Za-z0-9-]{10,}"),
-        // user:password in a URL, up to the last "@" before the path: a password may hold one.
+        // user:password in a URL, up to the last "@": a password may hold one, and "/" too. A number followed by "/"
+        // after the colon is a port, so "host:8080/a@b" is left to the first pattern, which stops at the path.
+        Regex("(?<=://)[^\\s/:@]{1,256}:(?!\\d{1,5}/)[^\\s\"<>]{1,256}(?=@)"),
         Regex("(?<=://)[^\\s/:@]{1,256}:[^\\s/]{1,256}(?=@)"),
+        // The same without a scheme (`user:password@host:5432/db`): only before a host with a port or a path, so that
+        // "para:ana@x.pt" stays an email.
+        Regex(
+            "(?<![\\p{L}\\p{N}._%+/:@-])[\\w.-]{1,64}:[^\\s\"<>]{1,128}(?=@[\\p{L}\\p{N}.-]{1,253}(?::\\d{1,5}(?!\\d)|/))",
+        ),
     )
     // Bounded (RFC 5321 limits): an unbounded run before "@" makes a long text without "@" take quadratic time.
     // Letters of any script: "joão@x.pt" is one address, not "jo" plus a leaked "ão@x.pt".
