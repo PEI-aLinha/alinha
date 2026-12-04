@@ -121,7 +121,7 @@ class RegistrationRateLimiterTest {
 
     private class NifTaken : RuntimeException("NIF already registered"), RejectedInput
 
-    private val ceilinged = RegistrationRateLimiter(ProvisioningProperties(maxPerClientPerHour = 2, ceilingPerHour = 4), clock)
+    private val ceilinged = RegistrationRateLimiter(ProvisioningProperties(maxPerClientPerHour = 2, ceilingPerHour = 4, accountCeilingPerHour = 4), clock)
 
     private fun refusal(status: HttpStatus) = RegistrationProblem(status, "refused", "REFUSED")
 
@@ -239,7 +239,9 @@ class RegistrationRateLimiterTest {
     }
 
     private val officeLimited = RegistrationRateLimiter(
-        ProvisioningProperties(maxPerClientPerHour = 2, ceilingPerHour = 4, invitationIpCeilingPerHour = 6),
+        ProvisioningProperties(
+            maxPerClientPerHour = 2, ceilingPerHour = 4, accountCeilingPerHour = 4, invitationIpCeilingPerHour = 6,
+        ),
         clock,
     )
 
@@ -265,6 +267,45 @@ class RegistrationRateLimiterTest {
         }
 
         assertTooMany { officeLimited.limit(LimitedAction.INVITATION, "account-7") { } }
+    }
+
+    @Test
+    fun `one account's refused registrations do not use up the ceiling of its IP`() {
+        val defaults = RegistrationRateLimiter(ProvisioningProperties(), clock)
+        from("10.0.0.1")
+        repeat(10) { assertThrows<NifTaken> { defaults.limit(LimitedAction.REGISTRATION, "u1") { throw NifTaken() } } }
+        repeat(20) { assertTooMany { defaults.limit(LimitedAction.REGISTRATION, "u1") { } } }
+
+        assertThat(defaults.limit(LimitedAction.REGISTRATION, "neighbour") { "ok" }).isEqualTo("ok")
+    }
+
+    @Test
+    fun `one account's registration refusals are capped across IPs`() {
+        val defaults = RegistrationRateLimiter(ProvisioningProperties(), clock)
+        repeat(10) { n ->
+            from("10.0.2.$n")
+            assertThrows<NifTaken> { defaults.limit(LimitedAction.REGISTRATION, "u1") { throw NifTaken() } }
+        }
+
+        from("10.0.3.1")
+        assertTooMany { defaults.limit(LimitedAction.REGISTRATION, "u1") { } }
+    }
+
+    @Test
+    fun `one account takes at most a tenth of the invitation IP ceiling`() {
+        val defaults = RegistrationRateLimiter(ProvisioningProperties(), clock)
+        from("10.0.0.1")
+        repeat(10) { assertThrows<NifTaken> { defaults.limit(LimitedAction.INVITATION, "u1") { throw NifTaken() } } }
+
+        assertTooMany { defaults.limit(LimitedAction.INVITATION, "u1") { } }
+    }
+
+    @Test
+    fun `an unset account ceiling is half a ceiling`() {
+        assertThat(ProvisioningProperties().accountCeiling).isEqualTo(10)
+        assertThat(ProvisioningProperties(ceilingPerHour = 30).accountCeiling).isEqualTo(15)
+        assertThat(ProvisioningProperties(ceilingPerHour = 1).accountCeiling).isEqualTo(1)
+        assertThat(ProvisioningProperties(accountCeilingPerHour = 7).accountCeiling).isEqualTo(7)
     }
 
     @Test

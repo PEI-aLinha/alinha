@@ -41,11 +41,13 @@ handler cannot pick a tenant either. Nothing in the platform creates a tenant.
   strips). Over time there are hourly limits (changed by PEI-aLinha/alinha#220):
   - an **allowance** of 5 attempts (`alinha.provisioning.max-per-client-per-hour`): per account and IP to register, per
     account to accept an invitation (ADR 0007), so colleagues behind one office IP do not block each other;
-  - a **ceiling** of 20 attempts (`alinha.provisioning.ceiling-per-hour`; unset, 20 or four times a raised allowance): per
-    IP to register, so many accounts from one place cannot keep taking the provisioning slots, and per account to accept
-    an invitation;
+  - a **ceiling per IP** of 20 registrations (`alinha.provisioning.ceiling-per-hour`; unset, 20 or four times a raised
+    allowance), so many accounts from one place cannot keep taking the provisioning slots;
+  - a **ceiling per account** of 10 attempts (`alinha.provisioning.account-ceiling-per-hour`; unset, half the ceiling),
+    counted apart for registering (across IPs) and for accepting an invitation, so changing address gives no more
+    probes and one account's refusals cannot fill a ceiling its neighbours share (two accounts still can);
   - an **invitation ceiling per IP** of 100 attempts (`alinha.provisioning.invitation-ip-ceiling-per-hour`; unset, five
-    times the ceiling): far above what one office accepts in an hour, it keeps many self-registered accounts behind one
+    times the ceiling per IP): far above what one office accepts in an hour, it keeps many self-registered accounts behind one
     address from guessing tokens or taking the slots.
 
   A refusal of what the person sent (the core's own 409 and 422, or an exception the plugin marks with

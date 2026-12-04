@@ -24,7 +24,9 @@ private val CORE_REFUSALS = setOf(HttpStatus.CONFLICT, HttpStatus.UNPROCESSABLE_
 
 private const val DEFAULT_CEILING = 20
 private const val CEILING_PER_ALLOWANCE = 4
-/** The invitation ceiling per IP, in per-account ceilings: far above what one office accepts in an hour. */
+/** One account's share of a ceiling: its refusals alone must not fill a ceiling that others behind its IP share. */
+private const val ACCOUNT_SHARE_DIVISOR = 2
+/** The invitation ceiling per IP, in ceilings: far above what one office accepts in an hour. */
 private const val CEILINGS_PER_INVITATION_IP = 5
 
 internal const val TOO_MANY_REGISTRATIONS = "TOO_MANY_REGISTRATIONS"
@@ -35,14 +37,20 @@ data class ProvisioningProperties(
     /** The allowance per hour: per account and IP to register, per account to accept an invitation. */
     val maxPerClientPerHour: Int = 5,
     /**
-     * The ceiling per hour, refused data included: per IP to register, per account to accept an invitation. Unset, 20,
-     * or four times a raised allowance, so raising the allowance alone is enough.
+     * The ceiling per hour and IP to register, refused data included. Unset, 20, or four times a raised allowance, so
+     * raising the allowance alone is enough.
      */
     val ceilingPerHour: Int? = null,
+    /**
+     * The ceiling per hour and account, refused data included, to register (across IPs) and to accept an invitation.
+     * Unset, half of [ceiling] (10), so one account cannot fill a ceiling shared by an IP on its own.
+     */
+    val accountCeilingPerHour: Int? = null,
     /** The ceiling per hour and IP to accept invitations, whatever the accounts. Unset, five times [ceiling] (100). */
     val invitationIpCeilingPerHour: Int? = null,
 ) {
     val ceiling: Int get() = ceilingPerHour ?: maxOf(DEFAULT_CEILING, maxPerClientPerHour * CEILING_PER_ALLOWANCE)
+    val accountCeiling: Int get() = accountCeilingPerHour ?: maxOf(1, ceiling / ACCOUNT_SHARE_DIVISOR)
     val invitationIpCeiling: Int get() = invitationIpCeilingPerHour ?: ceiling * CEILINGS_PER_INVITATION_IP
 }
 
@@ -63,9 +71,9 @@ internal enum class LimitedAction {
 /**
  * Hourly limits (ADR 0004). The allowance, [ProvisioningProperties.maxPerClientPerHour] for each client
  * ([LimitedAction] says which). And the higher ceilings, which refused data does not escape:
- * [ProvisioningProperties.ceiling] per IP to register and per account to accept an invitation, plus
- * [ProvisioningProperties.invitationIpCeiling] per IP for invitations, so many accounts from one IP cannot keep
- * guessing tokens or taking the provisioning slots. One registration at a time per account is
+ * [ProvisioningProperties.accountCeiling] per account for each action, [ProvisioningProperties.ceiling] per IP to
+ * register and [ProvisioningProperties.invitationIpCeiling] per IP for invitations, so many accounts from one IP cannot
+ * keep guessing tokens or taking the provisioning slots. One registration at a time per account is
  * [TenantProvisioner]'s job. The IP is the request's remote address; with
  * `server.forward-headers-strategy: native` Tomcat replaces it with `X-Forwarded-For` only when the request comes from
  * an internal proxy (the BFF), so a client cannot choose its own.
@@ -116,12 +124,15 @@ class RegistrationRateLimiter internal constructor(
     private fun quotas(action: LimitedAction, account: String, ip: String): Quotas = when (action) {
         LimitedAction.REGISTRATION -> Quotas(
             Quota("registration|$account|$ip", properties.maxPerClientPerHour),
-            listOf(Quota("registration-ceiling|$ip", properties.ceiling)),
+            listOf(
+                Quota("registration-account|$account", properties.accountCeiling),
+                Quota("registration-ceiling|$ip", properties.ceiling),
+            ),
         )
         LimitedAction.INVITATION -> Quotas(
             Quota("invitation|$account", properties.maxPerClientPerHour),
             listOf(
-                Quota("invitation-ceiling|$account", properties.ceiling),
+                Quota("invitation-account|$account", properties.accountCeiling),
                 Quota("invitation-ip|$ip", properties.invitationIpCeiling),
             ),
         )
