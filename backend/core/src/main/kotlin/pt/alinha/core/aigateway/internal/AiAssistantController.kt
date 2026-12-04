@@ -79,6 +79,11 @@ class AiAssistantController(
             // The refusal is still recorded — a stream of them is a prompt-injection attempt — never the question.
             recordRejection(rejected)
             return notAnswered()
+        } catch (refused: IllegalArgumentException) {
+            // Only the gateway's own refusal (a limit, the AI Service contract) means the assistant cannot answer.
+            // Catching this controller-wide would also turn an audit or identity failure into a misleading 503.
+            log.warn("Cannot build the assistant's AI request: {}", refused.message)
+            throw AssistantRequestRefusedException()
         }
         // AuditTrail.record throws outside a transaction (RNF04), and an answer has no write of its own to join.
         transactions.executeWithoutResult {
@@ -165,16 +170,8 @@ class AiAssistantController(
         "Esta pergunta é sobre uma página que já não existe. Recarregue a página e tente de novo.",
     )
 
-    /**
-     * The gateway refuses a request that breaks its limits or the AI Service contract with an `IllegalArgumentException`
-     * (a huge requirement list, a contract mismatch). Nothing about it is useful to the person, and a raw 500 would be
-     * indistinguishable from a bug: answer as "the assistant cannot answer now", which the page already handles.
-     */
-    @ExceptionHandler(IllegalArgumentException::class)
-    fun unbuildableRequest(error: IllegalArgumentException): ProblemDetail {
-        log.warn("Cannot build the assistant's AI request: {}", error.message)
-        return unavailable()
-    }
+    @ExceptionHandler(AssistantRequestRefusedException::class)
+    fun requestRefused(): ProblemDetail = unavailable()
 
     @ExceptionHandler(AiServiceUnavailableException::class)
     fun unavailable(): ProblemDetail = problem(
@@ -203,3 +200,6 @@ private class InvalidQuestionException : RuntimeException()
 
 /** A catalogue version was sent without a framework: it names no catalogue, so the page context is not usable. */
 private class InvalidPageContextException : RuntimeException()
+
+/** The gateway refused the request it builds (a limit, the AI Service contract): mapped to the same 503 as an outage. */
+private class AssistantRequestRefusedException : RuntimeException()
