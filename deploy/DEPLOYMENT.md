@@ -164,6 +164,11 @@ recreated) and on production **before** deploying that release. Recreating the r
   enabled members): each consultant must be **in** the group. For an existing consultant: Users → the user → Groups →
   Join group `consultants`, then Role mapping → unassign the direct `consultant` role (it now comes from the group).
   An account with the role but not in the group gets no new assignments.
+- **Consultant emergency phone (notifications#5, FR34).** Deadline reminders give the client their consultant's
+  emergency phone, from the account attribute `emergency_phone`. Realm settings → User profile → Create attribute:
+  name `emergency_phone`, display name `Contacto de emergência`, group `user-metadata`, not multivalued, view and
+  edit by admin only, validator `pattern` `^\+?[0-9 ]{9,20}$`. Then, for each consultant: Users → the user →
+  Attributes → `emergency_phone`. A consultant without one is left out of the e-mail; the reminder still goes.
 
 ## One-time setup of the VM
 
