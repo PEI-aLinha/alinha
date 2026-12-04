@@ -10,6 +10,8 @@ from ai_service.main import create_app
 from ai_service.providers.fake import FakeProvider
 
 TOKEN = "test-service-token"
+# These tests cover the free-text path and what every draft shares; see the text_roadmap fixture.
+pytestmark = pytest.mark.usefixtures("text_roadmap")
 AUTH = {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"}
 
 
