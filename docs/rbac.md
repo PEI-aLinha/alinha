@@ -100,6 +100,10 @@ an organization.
 `user:read` names only people related to the current organization (its members, its consultants and whoever is
 recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 
+`dashboard:read` is the organization's compliance dashboard (`GET /api/dashboard-reports/summary`,
+dashboard-reports#4): the Designated Officer and the consultant, never an analyst. It shows the assigned
+consultant's name and work e-mail to the client, as the contact for urgent matters.
+
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
 
@@ -134,6 +138,7 @@ Served by the BFF or public, so not in the generated table:
 | `critical-service:delete` | no | yes | no | no | 1 | none |
 | `critical-service:edit` | no | yes | no | no | 1 | none |
 | `critical-service:read` | yes | yes | yes | no | 2 | none |
+| `dashboard:read` | yes | yes | no | no | none | none |
 | `external-surface:activate` | no | yes | no | no | 1 | none |
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
 | `external-surface:read` | yes | yes | no | no | 2 | none |
