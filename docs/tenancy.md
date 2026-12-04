@@ -89,7 +89,8 @@ secrets (`core.invitation`, SHA-256 hash only) and the one step a plugin cannot 
    `CompletableFuture`, virtual threads, `Callable`/`DeferredResult`) has **no tenant**: reads return nothing
    and inserts fail. It fails closed, but that work must set the tenant itself (see rule 4 for plugin authors).
 6. `runAs` is refused inside any HTTP request (`@TenantAgnostic` endpoints included), so a handler cannot
-   switch to another tenant.
+   switch to another tenant. The one exception is `AssignedTenantReads` (ADR 0010): only the tenants of the
+   consultant's own token, only from a tenant-agnostic request, only in a read-only transaction.
 7. A blank `X-Alinha-Tenant` counts as absent. The nil UUID (`00000000-…`) is never a tenant: it is rejected in
    the header (400) and ignored in the claims (403).
 
@@ -120,5 +121,9 @@ Tests: `TenantResolutionTest`, `JwtTenantContextTest`, `TenantFilterBypassTest`,
    has a working example (`FixtureNoteListener`).
 5. **Native SQL and raw JDBC are not filtered**, so `TenantFilterBypassTest` bans them in plugins.
    Use JPA/HQL. If a case truly needs raw SQL, ask for it in the core and add a cross-tenant test.
-6. Provider credentials go through `pluginapi.TenantSecretStore`, which also takes the tenant from
+6. A portfolio endpoint (consultant, no `X-Alinha-Tenant`, ADR 0006) is `@TenantAgnostic` and reads through
+   `AssignedTenantReads.readEach { ... }`: the block runs once per organization of the token's `tenants` claim,
+   as that tenant, in a read-only transaction, with your ordinary repositories (ADR 0010). Never loop over tenant
+   ids yourself.
+7. Provider credentials go through `pluginapi.TenantSecretStore`, which also takes the tenant from
    `TenantContext`: call it from a tenant-scoped request or inside `runAs`, never with a tenant id.

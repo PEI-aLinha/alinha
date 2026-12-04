@@ -43,6 +43,22 @@ twice, the core applies only the first result for a `(jobId, attempt)` and ignor
 
 Image: `docker build -f workers/job_consumer/Dockerfile .` from the repo root.
 
+## Python dependencies
+
+Each Python part pins its dependencies in its own way:
+
+| Part | Declared in | Pinned in | CI check that the pins are current |
+|---|---|---|---|
+| Job consumer (image and tests) | `workers/job_consumer/pyproject.toml` | `uv.lock`, exported to the hashed `requirements.txt` and `requirements-test.txt` | `scripts/check-worker-requirements.sh` |
+| Provider workers in the image | `plugins/provider/<id>/worker/pyproject.toml` | hashed `workers/job_consumer/requirements-providers.txt` | the same script |
+| Provider workers' tests (plugin CI) | `worker/requirements-test.in` in the plugin, plus `.github/plugin-ci/worker-requirements-test.in` | hashed `requirements-test.txt` next to each (`uv pip compile`, command in the file) | none |
+| AI Service | `ai-service/pyproject.toml` | `ai-service/uv.lock` | `uv sync --locked` |
+
+A `uv.lock` inside a provider's worker is not read by CI or by the image.
+
+After changing a consumer or provider worker dependency, or moving a provider pointer that changes one, run
+`./scripts/check-worker-requirements.sh --write` (needs `uv`) and commit the files with the change.
+
 ## Installing a provider collector
 
 A provider's worker package registers one callable in the `alinha.collectors` entry-point group, keyed by its

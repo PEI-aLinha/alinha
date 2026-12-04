@@ -2,6 +2,7 @@ package pt.alinha.bff.session
 
 import org.springframework.stereotype.Component
 import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import pt.alinha.bff.BffProperties
 import reactor.core.publisher.Mono
 
@@ -23,9 +24,26 @@ class AppClient(builder: WebClient.Builder, props: BffProperties) {
             .bodyToMono(InternalMe::class.java)
             .timeout(timeout)
 
+    /**
+     * The organization's name, from `GET /api/organization/summary`, which every member may read (an analyst may
+     * not read the profile, alinha#223). An application whose organization plugin has no summary yet answers 404:
+     * the profile is asked then, but not for an organization that is simply not registered, which the profile would
+     * answer the same way. Remove that fallback once the summary is on main (#273).
+     */
     fun organization(token: String, tenantId: String): Mono<AppOrganization> =
+        organizationFrom(SUMMARY, token, tenantId)
+            .onErrorResume(WebClientResponseException.NotFound::class.java) { notFound ->
+                if (problemCode(notFound) == NOT_REGISTERED) Mono.error(notFound)
+                else organizationFrom(PROFILE, token, tenantId)
+            }
+
+    /** The Problem `code` of an error answer, or null when its body is not a Problem (an unknown path). */
+    private fun problemCode(error: WebClientResponseException): String? =
+        runCatching { error.getResponseBodyAs(Map::class.java)?.get("code") as? String }.getOrNull()
+
+    private fun organizationFrom(path: String, token: String, tenantId: String): Mono<AppOrganization> =
         client.get()
-            .uri("/api/organization/profile")
+            .uri(path)
             .headers {
                 it.setBearerAuth(token)
                 it.set("X-Alinha-Tenant", tenantId)
@@ -33,4 +51,10 @@ class AppClient(builder: WebClient.Builder, props: BffProperties) {
             .retrieve()
             .bodyToMono(AppOrganization::class.java)
             .timeout(timeout)
+
+    private companion object {
+        const val SUMMARY = "/api/organization/summary"
+        const val PROFILE = "/api/organization/profile"
+        const val NOT_REGISTERED = "ORGANIZATION_NOT_REGISTERED"
+    }
 }

@@ -40,7 +40,7 @@ re-imports the realm and wipes every enrolled TOTP, so each user must scan the Q
 |---|---|---|---|
 | Rui Santos | `rui.santos@compagueda.pt` | `responsible` | `tenant_id` = Componentes Águeda |
 | Pedro Almeida | `pedro.almeida@tiagueda.pt` | `analyst` | `tenant_id` = Componentes Águeda |
-| Marta Ferreira | `marta.ferreira@alinha.pt` | `consultant` (group `consultants`) | `tenants` = Componentes Águeda, Metalúrgica de Aveiro |
+| Marta Ferreira | `marta.ferreira@alinha.pt` | `consultant` (group `consultants`) | `tenants` = all twelve demo organisations (below) |
 | João Pereira | `joao.pereira@alinha.pt` | `consultant` (group `consultants`) | `tenants` = Metalúrgica de Aveiro |
 
 Pedro's `@tiagueda.pt` address is intentional: he is the external IT analyst working for
@@ -48,16 +48,25 @@ Componentes Águeda, per the prototype personas.
 
 Dev tenant UUIDs, reused by the persona seed data (#42):
 
-| Organisation | UUID |
-|---|---|
-| Componentes Águeda | `11111111-1111-4111-8111-111111111111` |
-| Metalúrgica de Aveiro | `22222222-2222-4222-8222-222222222222` |
+| Organisation | UUID | Seed data |
+|---|---|---|
+| Componentes Águeda (Rui's factory) | `11111111-1111-4111-8111-111111111111` | profile, applicability answers, CNCS qualification (important), NIS2 assessment ready to submit |
+| Metalúrgica de Aveiro | `22222222-2222-4222-8222-222222222222` | profile |
+| Ten more clients (Cerâmica do Vouga … Moldes Marinha) | `33333333-…` to `99999999-…`, `aaaaaaaa-…` to `cccccccc-…` (same pattern) | profile |
 
-Their organization profiles (name, NIF, sector…) come from
-`backend/app/src/main/resources/db/demo/R__demo_organization_profiles.sql`, loaded only when the app runs with the
-`demo` Spring profile. Without it the menu shows the tenant UUID instead of the organization name.
+The seed data is in `backend/app/src/main/resources/db/demo/` (Flyway repeatable scripts, a `core.tenant` row for
+each organisation), loaded only when the app runs with the `demo` Spring profile. Without it the menu shows the
+tenant UUID instead of the organization name. `DemoSeedIntegrationTest` checks that Marta's `tenants` and the seed
+stay the same list.
 
-Marta can act on both organisations; João only on Metalúrgica de Aveiro, so "organization not
+The NIS2 assessment of Componentes Águeda is a draft with every basic and substantial question answered. Rui presses
+"Submeter avaliação" in the demo, and the engine computes the results and the roadmap; nobody fills in the questionnaire. Assets and
+risks are not seeded yet: the Risk & Assets plugin has no tables so far.
+
+To put the demo organisations back to the seed state, run `./scripts/reset-demo.sh` and restart the app (add
+`--keycloak` to re-import the realm too). Organisations registered during the demo are not touched.
+
+Marta can act on all twelve organisations; João only on Metalúrgica de Aveiro, so "organization not
 assigned to this consultant" (403) can be exercised locally.
 
 ## Consultants
@@ -69,10 +78,10 @@ reads the group's members through `alinha-provisioner` and adds the organization
 group and not the role, because listing a role's users needs `view-realm`, which the provisioner does not have.
 Remove a consultant from the group, or disable the account, to stop new assignments; the organizations already in
 their `tenants` stay until an admin removes them.
-An existing dev realm has no `consultants` group: recreate it (command at the top), or the assignment fails and the new
-organization stays without a consultant. The listener tries four times; after the last failure it logs an error and
-the event publication stays incomplete, which nothing retries yet (see docs/events.md). For staging and production,
-where the realm cannot be recreated, see "Realm changes made by hand" in `deploy/DEPLOYMENT.md`.
+An existing dev realm with no `consultants` group gets it from the app, in the background (`deploy/DEPLOYMENT.md`), but
+empty: recreate the realm (command at the top) to get the demo consultants. With no consultant to take it, a new
+organization stays without one. When the assignment itself fails, the listener tries four times; after the last failure
+it logs an error and the event publication stays incomplete, which nothing retries yet (see docs/events.md).
 
 ## Self-registration and the provisioner (ADR 0004)
 
@@ -113,6 +122,21 @@ and [`docs/rbac.md`](../../docs/rbac.md).
 - `tenants` — multivalued user attribute, list of UUID strings, for `consultant`
 
 The BFF forwards `X-Alinha-Tenant` unchanged for consultants. The secret in the export is dev-only.
+
+## Logout
+
+- **Back-channel logout** (#218): when a Keycloak session ends (a member removed, which calls the user logout; an
+  admin logout; an account disabled), Keycloak posts a logout token to the `bff` client's *Backchannel logout URL*,
+  and the BFF deletes that session at once (`bff/README.md`). Dev: `http://host.docker.internal:8081/...` (the BFF
+  runs on the host; `docker-compose.dev.yml` maps the name on Linux). Production: `http://bff:8081/...`, inside the
+  network (`scripts/gen-prod-realm.mjs`). *Backchannel logout session required* is on, so the token names the
+  session (`sid`). A realm imported before this needs both set on the `bff` client by hand (Client → Settings →
+  Logout settings), or recreated (command above).
+- **Keep *Revoke Refresh Token* off** (Realm settings → Tokens; `revokeRefreshToken: false` in the export). The BFF
+  does not serialize the refreshes of one session, so with rotation on, two requests at once (two tabs) would use the
+  same refresh token, the second would get `invalid_grant`, and the person would be logged out.
+- **RP-initiated logout** (`POST /auth/logout`) sends the browser to Keycloak with `client_id`, not the ID token, so
+  Keycloak asks the person to confirm the logout before it returns to the shell.
 
 ## Email
 
