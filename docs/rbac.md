@@ -121,7 +121,9 @@ Served by the BFF or public, so not in the generated table:
 |---|---|---|---|---|---|---|
 | `assessment:answer` | no | yes | yes | no | 1 | none |
 | `assessment:read` | yes | yes | yes | no | 2 | none |
+| `assessment:review` | yes | no | no | no | 1 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
+| `assessment:submit` | no | yes | no | no | 1 | none |
 | `asset:create` | no | yes | yes | no | 1 | none |
 | `asset:delete` | no | yes | no | no | 1 | none |
 | `asset:edit` | no | yes | yes | no | 1 | none |
@@ -165,6 +167,8 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/assessment/assessments` | `assessment:start` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | yes | no |
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | yes | no |
+| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
+| `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
 | `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
