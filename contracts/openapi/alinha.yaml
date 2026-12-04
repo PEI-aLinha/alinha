@@ -40,6 +40,8 @@ tags:
     description: Daily outside checks of the organization's public domain (TLS, web headers, email DNS) and their evidence (external-surface provider).
   - name: audit
     description: Who did what and when in the current organization (core audit trail).
+  - name: users
+    description: People's names for the ids the platform stores (core).
   - name: internal
     description: Walking-skeleton endpoints. Temporary; remove when the real endpoint exists.
 
@@ -161,7 +163,9 @@ paths:
       tags: [organization]
       operationId: getOrganizationProfile
       summary: The current organization's data
-      description: Permission `organization:read` (Designated Officer, consultant, analyst).
+      description: |
+        Permission `organization:read` (Designated Officer, consultant). An analyst reads only the name, through
+        `GET /api/organization/summary` (alinha#223).
       responses:
         '200':
           description: The organization's data.
@@ -218,6 +222,33 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/organization/summary:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [organization]
+      operationId: getOrganizationSummary
+      summary: The current organization's id and name
+      description: |
+        What every member may know of their organization, e.g. its name in the session (the BFF's `/api/me`).
+        `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the organization registers. Permission
+        `organization-summary:read` (Designated Officer, consultant, analyst).
+      responses:
+        '200':
+          description: The organization's id and name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/organization/members:
     parameters:
@@ -330,9 +361,12 @@ paths:
         `token` **once**: the link is `/onboarding/invitation#<token>` (in the fragment, so it never reaches a server
         log). Until the invitation email exists (notifications#3) the page shows the link to copy.
 
-        An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); an invalid
-        one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited. Permission `member:manage` (Designated
-        Officer).
+        An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); one whose
+        account belongs to another organization, or to a consultant, can never accept and is a `409` too (`code` =
+        `INVITEE_HAS_ORGANIZATION`); an invalid one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited,
+        the `INVITEE_HAS_ORGANIZATION` refusal included (without the email). Each organization may try at most 20
+        invitations an hour, refused ones included (`429`).
+        Permission `member:manage` (Designated Officer).
       requestBody:
         required: true
         content:
@@ -353,13 +387,26 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: This email already has an account in the organization (`code` = `ALREADY_MEMBER`).
+          description: |
+            This email already has an account in the organization (`code` = `ALREADY_MEMBER`), or in another
+            organization or as a consultant, so it could never accept (`code` = `INVITEE_HAS_ORGANIZATION`).
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          description: |
+            Too many invitations from this organization in the last hour (`code` = `TOO_MANY_INVITATIONS`); no
+            invitation was created.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           description: |
             The identity provider did not answer while checking the team (`code` = `IDENTITY_UNAVAILABLE`); no
@@ -511,7 +558,7 @@ paths:
         applicability rules (`docs/applicability.md`), so a later change to the number of employees or the
         turnover shows at once; `rulesVersion` says which rules produced it (NFR05). The result is indicative:
         once registered, the CNCS qualification is the one that counts (`nis2`). Permission `organization:read`
-        (Designated Officer, consultant, analyst). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
+        (Designated Officer, consultant). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
         organization registers.
       responses:
         '200':
@@ -954,7 +1001,8 @@ paths:
         deprecated and ignored.
 
         At most one open (not `validated`) assessment per framework: a second one is a `409`
-        (`code` = `ASSESSMENT_ALREADY_OPEN`, with `assessmentId` of the open one). Permission
+        (`code` = `ASSESSMENT_ALREADY_OPEN`, with `assessmentId` of the open one). A framework whose
+        catalogue is not released yet is a `404` (`code` = `FRAMEWORK_NOT_RELEASED`). Permission
         `assessment:start` (Designated Officer).
       requestBody:
         required: true
@@ -975,6 +1023,13 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `code` = `FRAMEWORK_NOT_RELEASED`: the framework has a catalogue, but no released version yet.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '409':
           description: |
             `code` is one of:
@@ -1067,13 +1122,25 @@ paths:
       summary: Save the answer to one question
       description: |
         Saves one answer (autosave). Idempotent: sending the value already saved changes nothing, keeps
-        `answeredAt` and writes no audit entry. Every real change is audited with the previous and the
-        new value (NFR04).
+        `answeredAt` and the version, and writes no audit entry, also when the `version` sent is older.
+        Every real change is audited with the previous and the new value (NFR04).
 
         Answers can only change while the assessment is `draft`; otherwise `409`
-        (`code` = `ASSESSMENT_NOT_EDITABLE`). A value the question does not offer is a `422`
-        (`code` = `VALIDATION_FAILED`, field `answer`). Permission `assessment:answer`
-        (Designated Officer, analyst).
+        (`code` = `ASSESSMENT_NOT_EDITABLE`).
+
+        Stale saves: clients send `version`, the version of the answer they are replacing (`0` when the
+        question had no answer). If the saved answer has another version (older or newer than the one sent)
+        and another value, the save is refused with `409` (`code` = `ANSWER_CHANGED`) and the body carries
+        the saved answer. A request without `version` is not checked, so the last save wins: it stays
+        optional so that clients built before it keep working.
+
+        A `200` carries the current `version` of the answer, also when nothing changed: clients adopt it and
+        send it with their next save. Both `409` cases share the status; `code` tells them apart.
+
+        A value the question does not offer is a `422` (`code` = `VALIDATION_FAILED`, field `answer`).
+        Permission `assessment:answer`
+        (Designated Officer). An analyst answers only the questions delegated to them, through
+        `PUT .../assigned-questions/{questionId}/answer`.
       requestBody:
         required: true
         content:
@@ -1097,6 +1164,97 @@ paths:
           description: |
             `code` is `ASSESSMENT_NOT_FOUND` (no such assessment in this organization) or
             `QUESTION_NOT_IN_ASSESSMENT` (the question exists but is not part of this assessment).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: |
+            The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`), or the answer changed
+            since the `version` sent (`code` = `ANSWER_CHANGED`, an `AnswerChangedProblem` with the saved
+            answer).
+          content:
+            application/problem+json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/AnswerChangedProblem'
+                  - $ref: '#/components/schemas/AssessmentNotEditableProblem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+      - $ref: '#/components/parameters/QuestionId'
+    get:
+      tags: [assessment]
+      operationId: getAssignedQuestion
+      summary: One question delegated to the caller
+      description: |
+        The question with its saved answer, its control and what the assessment is, and nothing else of the
+        assessment (an analyst never reads the whole assessment, assessment#37). The caller needs an open task of
+        the organization plugin of type `assessment-question`, reference `<assessmentId>/<questionId>`, assigned
+        to their token's `sub`; otherwise `404` (`code` = `QUESTION_NOT_ASSIGNED`), also for an assessment or
+        question that does not exist. Permission `assessment:answer-assigned` (analyst).
+      responses:
+        '200':
+          description: The delegated question.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignedQuestion'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `code` is `QUESTION_NOT_ASSIGNED` (no open task gives the caller this question),
+            `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+      - $ref: '#/components/parameters/QuestionId'
+    put:
+      tags: [assessment]
+      operationId: saveAssignedAnswer
+      summary: Save the answer to a question delegated to the caller
+      description: |
+        Same rules, response and audit entry as `PUT .../answers/{questionId}`, for a question delegated to the
+        caller (an open `assessment-question` task, as in `GET .../assigned-questions/{questionId}`); otherwise
+        `404` (`code` = `QUESTION_NOT_ASSIGNED`) and nothing is saved. Permission `assessment:answer-assigned`
+        (analyst).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveAnswerRequest'
+      responses:
+        '200':
+          description: The saved answer and the new progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedAnswer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `code` is `QUESTION_NOT_ASSIGNED`, `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`.
           content:
             application/problem+json:
               schema:
@@ -1217,7 +1375,8 @@ paths:
         (`code` = `CATALOGUE_VERSION_MISSING`) rather than statuses shown against another version's controls.
 
         A framework with no catalogue, malformed ids included (the server does not check `framework` against its
-        pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`). Permission `traceability:read`
+        pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`); one with only unreleased versions and no
+        evaluation yet is a `404` with `code` = `FRAMEWORK_NOT_RELEASED`. Permission `traceability:read`
         (consultant): the view shows results before the consultant validates them, so the client's people never
         get it.
       parameters:
@@ -1334,6 +1493,43 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/risk-assets/risk-owners:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [risk-assets]
+      operationId: listRiskOwners
+      summary: The people who may be responsible for a risk
+      description: |
+        Everyone with an account in the current organization (Designated Officer and analysts), the Designated Officer first and then by name, to
+        choose a risk's `ownerId` and to show who is responsible. Consultants are not members: they are assigned.
+        Only the id and a display name: no email or role (least privilege). Permission `risk:read`
+        (consultant, Designated Officer).
+      responses:
+        '200':
+          description: The organization's members.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RiskOwner'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/risk-assets/risks:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -1368,7 +1564,8 @@ paths:
         Adds a risk to the register (ISO/IEC 27005). `level` and `score` are computed by the server from
         `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
         values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
-        `errors`: `threat`, `vulnerability`, `likelihood`, `impact` or `treatment`). Audited and published as
+        `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
+        `acceptanceJustification` or `plainLanguage`). Audited and published as
         `RiskRegistered`. Permission `risk:edit` (consultant).
       requestBody:
         required: true
@@ -1391,6 +1588,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          description: The identity provider did not answer while checking `ownerId` (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/risk-assets/risks/{riskId}:
     parameters:
@@ -1459,6 +1665,15 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          description: The identity provider did not answer while checking `ownerId` (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/code-repository/connection:
     parameters:
@@ -1996,6 +2211,59 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/users/names:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      tags: [users]
+      operationId: resolveUserNames
+      summary: People's names for the subjects a screen shows
+      description: |
+        Names for Keycloak `sub`s stored by the platform (audit actors, risk owners, task assignees, consultants),
+        so no screen shows an id (#204). A POST so a page of subjects fits in the body; it only reads.
+        Permission `user:read` (consultant, Designated Officer, analyst).
+
+        Every distinct subject asked for gets one entry. `system` is "Sistema" (`kind` = `system`). Only people
+        related to the current organization are named: its members, its consultants and whoever is recorded in its
+        data (audit trail, owner, invitations). A deleted account, and any other subject, is "Utilizador removido"
+        (`kind` = `removed`), so nothing is learned about other organizations. Names are cached for a short time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserNamesRequest'
+      responses:
+        '200':
+          description: One name per distinct subject asked for.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserNames'
+        '400':
+          description: |
+            No `subjects`, more than 100, or a blank subject or one longer than 255 characters
+            (`code` = `VALIDATION_FAILED`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: |
+            The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. Show a
+            generic label instead of the names; never the ids.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/{plugin}/ping:
     parameters:
       - name: plugin
@@ -2082,6 +2350,15 @@ components:
       schema:
         type: string
         format: uuid
+    QuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: Question id from the catalogue, e.g. `GV.OC-01-Q1`.
+      schema:
+        type: string
+        maxLength: 100
+        pattern: '^[A-Z0-9]+([.-][A-Za-z0-9]+)*$'
     AssetId:
       name: assetId
       in: path
@@ -2117,13 +2394,27 @@ components:
   schemas:
     Problem:
       type: object
-      description: RFC 9457 Problem Details with two aLinha extensions.
+      description: |
+        RFC 9457 Problem Details with two aLinha extensions.
+
+        Every problem is `type: about:blank` with `title` set to the HTTP reason phrase: the meaning is in `code`,
+        and `detail` is the sentence to show the user, in Portuguese. Besides each operation's own codes, any
+        request can get these from the platform:
+
+        - `UNAUTHENTICATED` (401): no session, or it has ended.
+        - `FORBIDDEN` (403): the user lacks the permission for this operation.
+        - `TENANT_FORBIDDEN` (403): the token may not act on the requested organization.
+        - `INVALID_TENANT_HEADER` (400): `X-Alinha-Tenant` is malformed, or a consultant did not send it.
+        - `CSRF_INVALID` (403): the BFF's CSRF check failed; reloading the page fixes it.
+        - `TOO_MANY_REQUESTS` (429): the BFF rate limit; `Retry-After` gives the seconds to wait.
+
+        An error without a code of its own gets the name of its HTTP status (`NOT_FOUND`, `CONFLICT`, ...).
       required: [type, title, status]
       properties:
         type:
           type: string
           format: uri
-          description: Problem type URI, or `about:blank`.
+          description: Problem type URI, or `about:blank`. Currently always `about:blank`.
         title:
           type: string
           description: Short, stable summary of the problem.
@@ -2462,6 +2753,16 @@ components:
           type: [string, 'null']
           format: date-time
 
+    OrganizationSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+
     OrganizationProfile:
       type: object
       required: [id, version, name, nif, cae, sector, subsector, sectorAnnex, services, employees, turnover,
@@ -2669,6 +2970,15 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the latest assessment was evaluated; null if none.
+        unavailable:
+          type: array
+          items:
+            type: string
+            enum: [coverage, openGaps, pendingValidations, overdueActions]
+          description: |
+            Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
+            (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
+            models through no event yet (ADR 0010). Absent or empty when every figure is known.
 
     StartAssessmentRequest:
       type: object
@@ -3240,6 +3550,10 @@ components:
         answeredAt:
           type: [string, 'null']
           format: date-time
+        version:
+          type: integer
+          minimum: 0
+          description: Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered.
 
     SaveAnswerRequest:
       type: object
@@ -3247,6 +3561,12 @@ components:
       properties:
         answer:
           $ref: '#/components/schemas/AnswerValue'
+        version:
+          type: integer
+          minimum: 0
+          description: |
+            The version of the answer being replaced, as last received; `0` when the question had no answer.
+            Without it the save is not checked against changes made elsewhere.
 
     SavedAnswer:
       type: object
@@ -3260,8 +3580,39 @@ components:
           type: string
           format: date-time
           description: Unchanged when the same value is sent again.
+        version:
+          type: integer
+          minimum: 1
+          description: Version of the saved answer; unchanged when the same value is sent again.
         progress:
           $ref: '#/components/schemas/Progress'
+
+    AssignedQuestion:
+      type: object
+      description: A question delegated to the caller, without the rest of the assessment.
+      required: [assessmentId, framework, catalogueTitle, status, control, question]
+      properties:
+        assessmentId:
+          type: string
+          format: uuid
+        framework:
+          type: string
+        catalogueTitle:
+          type: string
+        status:
+          $ref: '#/components/schemas/AssessmentStatus'
+        control:
+          type: object
+          required: [id, title, technical]
+          properties:
+            id:
+              type: string
+            title:
+              type: string
+            technical:
+              type: boolean
+        question:
+          $ref: '#/components/schemas/QuestionnaireQuestion'
 
     AssessmentPage:
       allOf:
@@ -3273,6 +3624,37 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/AssessmentSummary'
+
+    AnswerChangedProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [code, questionId, answer, answeredAt, version]
+          properties:
+            code:
+              type: string
+              enum: [ANSWER_CHANGED]
+            questionId:
+              type: string
+            answer:
+              $ref: '#/components/schemas/AnswerValue'
+            answeredAt:
+              type: string
+              format: date-time
+            version:
+              type: integer
+              minimum: 1
+              description: Version of the saved answer, to send back when replacing it.
+
+    AssessmentNotEditableProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [code]
+          properties:
+            code:
+              type: string
+              enum: [ASSESSMENT_NOT_EDITABLE]
 
     AssessmentAlreadyOpenProblem:
       allOf:
@@ -3611,8 +3993,22 @@ components:
           type: [string, 'null']
           format: uuid
           description: |
-            Account responsible for the risk (the token's `sub`), or null. Not checked against the organization's
-            members until they exist (organization#6).
+            Account responsible for the risk (the token's `sub`, an `id` of `listRiskOwners`), or null. Must be a
+            member of the organization (`422` field `ownerId`), except on `updateRisk` when it is sent back
+            unchanged (the person may have left since).
+        acceptanceJustification:
+          type: [string, 'null']
+          maxLength: 1000
+          description: |
+            Why the organization accepts the risk (ISO/IEC 27005 records an acceptance decision with its reason).
+            Required when `treatment` is `accept` (`422` field `acceptanceJustification`); ignored and stored as null
+            with any other treatment.
+        plainLanguage:
+          type: [string, 'null']
+          maxLength: 300
+          description: |
+            The risk in plain words for the Designated Officer (e.g. `Um vírus pode parar a produção durante
+            dias.`). Optional; the client's pages show it instead of `threat` when it is set.
 
     RiskUpdate:
       allOf:
@@ -3628,7 +4024,7 @@ components:
     Risk:
       type: object
       required: [id, version, assetId, threat, vulnerability, likelihood, impact, score, level, treatment, ownerId,
-                 createdAt, updatedAt]
+                 acceptanceJustification, plainLanguage, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -3663,6 +4059,11 @@ components:
         ownerId:
           type: [string, 'null']
           format: uuid
+        acceptanceJustification:
+          type: [string, 'null']
+          description: Set only when `treatment` is `accept`.
+        plainLanguage:
+          type: [string, 'null']
         createdAt:
           type: string
           format: date-time
@@ -3680,6 +4081,18 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/Risk'
+
+    RiskOwner:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The account's token `sub`, as `RiskInput.ownerId`.
+        name:
+          type: string
+          description: Name to show; `Sem nome` when the account has no name (never the e-mail).
 
     AuditEvent:
       type: object
@@ -3712,6 +4125,43 @@ components:
         occurredAt:
           type: string
           format: date-time
+
+    UserNamesRequest:
+      type: object
+      required: [subjects]
+      properties:
+        subjects:
+          type: array
+          maxItems: 100
+          description: Keycloak `sub`s or `system`; repeated ones are answered once.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 255
+
+    UserName:
+      type: object
+      required: [name, kind]
+      properties:
+        name:
+          type: string
+          description: In Portuguese, ready to show. Never an id.
+        kind:
+          type: string
+          enum: [person, system, removed]
+          description: |
+            `person`: the person's name ("Utilizador sem nome" when the account has none); `system`: "Sistema";
+            `removed`: "Utilizador removido" (deleted, or not related to the organization).
+
+    UserNames:
+      type: object
+      required: [names]
+      properties:
+        names:
+          type: object
+          description: Subject → name, one entry per distinct subject asked for.
+          additionalProperties:
+            $ref: '#/components/schemas/UserName'
 
     AiProvenance:
       type: object

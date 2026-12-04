@@ -60,6 +60,9 @@ Show `errorMessage(error)`, never `error.message`. `error.message` is technical 
   next to its input.
 - Backend developers: when an error is meant for the user, send a `code` and a `detail` that follows the rules
   below. Without a `code`, the frontend ignores `detail`.
+- Backend errors without a message of their own use the sentences of the table above. A 4xx
+  `ResponseStatusException` raised by the application keeps its reason as `detail`, so in a plugin write that
+  reason for the user, in Portuguese.
 
 ## Dates and numbers
 
@@ -135,6 +138,12 @@ explanation next to it the first time.
 | risk | risco | |
 | threat | ameaça | |
 | vulnerability | fragilidade | "Vulnerabilidade" only on pages for specialists. |
+| likelihood | probabilidade | Values come from the risk matrix (`Baixa`, `Média`, `Alta`). |
+| impact | impacto | Values come from the risk matrix (`Baixo`, `Médio`, `Alto`). |
+| risk level | nível de risco | The band of probabilidade × impacto in the server's risk matrix. The new-risk form previews it; a saved risk shows the server's value. Never "score" in the UI. |
+| risk matrix, heat map | matriz de risco | |
+| risk treatment | tratamento | Options: mitigar (mitigate), aceitar (accept), evitar (avoid), partilhar (transfer). Accepting needs a "justificação". |
+| risk owner | responsável pelo risco | Always with "pelo risco", so it is not confused with the Designated Officer. |
 | roadmap | plano de ação | |
 | recommendation | recomendação | |
 | maturity level (SOC-CMM) | nível de maturidade | |
