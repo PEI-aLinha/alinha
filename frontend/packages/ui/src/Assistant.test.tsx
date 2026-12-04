@@ -34,6 +34,14 @@ describe('LegalAssistant', () => {
     expect(within(sources).getByText(OTHER_SOURCE)).toBeInTheDocument()
   })
 
+  it('warns not to type personal data before the question is sent', () => {
+    // ADR 0011 accepts that names typed in the question are not redacted; the warning is the mitigation, so pin it.
+    render(<LegalAssistant onAsk={vi.fn(async () => ANSWER)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Perguntar ao assistente' }))
+
+    expect(screen.getByText('Não escreva dados pessoais (nomes, contactos, números de identificação).')).toBeInTheDocument()
+  })
+
   it('offers the consultant action when the answer is not answered', async () => {
     ask(async () => ({
       ...ANSWER,
