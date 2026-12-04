@@ -11,6 +11,7 @@ import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.tenant.TenantContext
 import tools.jackson.databind.json.JsonMapper
+import java.util.UUID
 
 /**
  * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
@@ -27,6 +28,8 @@ class DefaultAiGateway(
     private val client: AiServiceClient,
     private val checks: AiOutputChecks,
     private val audit: AuditTrail,
+    private val requests: AiRequestRepository,
+    private val properties: AiServiceProperties,
 ) : AiGateway {
     private val json = JsonMapper.builder().build()
 
@@ -37,6 +40,50 @@ class DefaultAiGateway(
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
             "call AiGateway.draft() outside a transaction: it holds the database connection while the LLM runs"
         }
+        val draft = send(prepare(request))
+        markIssued(draft)
+        return draft
+    }
+
+    /**
+     * MANDATORY: queued only if the caller's write commits. Only the redacted body is stored (RNF13); the retrier
+     * sends it later through [send], so the AI Service is still only called from here (RNF11).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    override fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID {
+        require(PLUGIN_ID.matches(requestedBy)) { "requestedBy must be a plugin id" }
+        require(entityType.isNotBlank() && entityId.isNotBlank()) { "entityType and entityId must not be blank" }
+        val body = prepare(request)
+        val tenant = tenants.current().value
+        val task = request.task.wireName
+        val id = requests.insert(
+            NewAiRequest(
+                id = UUID.randomUUID(),
+                tenantId = tenant,
+                task = task,
+                requestedBy = requestedBy,
+                entityType = entityType,
+                entityId = entityId,
+                body = json.writeValueAsString(body),
+                maxAttempts = properties.retry.maxAttempts,
+            ),
+        ) ?: return checkNotNull(requests.findOpenId(tenant, requestedBy, entityType, entityId, task)) {
+            "an open AI request conflicted but was not found"
+        }
+        audit.record(
+            DRAFT_REQUESTED,
+            AI_REQUEST,
+            id.toString(),
+            mapOf("task" to task, "requestedBy" to requestedBy, "entityType" to entityType, "entityId" to entityId),
+        )
+        return id
+    }
+
+    /**
+     * Context for the current tenant only, the contract's limits, redaction (RNF13) and the request schema: the body
+     * that may leave the core. No HTTP call.
+     */
+    internal fun prepare(request: AiRequest): Map<String, Any?> {
         val context = contextBuilder.build(request)
         require((context["gaps"] as List<*>).isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
 
@@ -45,9 +92,15 @@ class DefaultAiGateway(
         val body = mapOf("task" to request.task.wireName, "context" to redactor.redact(context, request.personalData))
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
+        return body
+    }
 
-        val tenant = tenants.current()
-        return checks.check(client.createDraft(body)).also { issued.add(it, tenant) }
+    /** Sends a body made by [prepare] and checks the answer. Never in a transaction. */
+    internal fun send(body: Map<String, Any?>): AiDraft = checks.check(client.createDraft(body))
+
+    /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */
+    internal fun markIssued(draft: AiDraft) {
+        issued.add(draft, tenants.current())
     }
 
     private fun requireWithinLimits(body: Map<String, Any?>) {
@@ -67,6 +120,10 @@ class DefaultAiGateway(
 
     companion object {
         const val DRAFT_CREATED = "ai.draft.created"
+        const val DRAFT_REQUESTED = "ai.draft.requested"
+        const val DRAFT_FAILED = "ai.draft.failed"
+        const val AI_REQUEST = "ai-request"
+        private val PLUGIN_ID = Regex("^[a-z][a-z0-9-]*$")
         /** contracts/ai/ai-service.v1.yaml: `context` nests at most 20 objects/arrays (the AI Service answers 422). */
         const val MAX_CONTEXT_DEPTH = 20
         /** The AI Service's MAX_REQUEST_BYTES default, 256 KiB (it answers 413). */

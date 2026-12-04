@@ -33,12 +33,13 @@ import pt.alinha.core.audit.internal.JpaAuditTrail
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.core.tenant.internal.HibernateTenantResolver
 import pt.alinha.core.tenant.internal.JwtTenantContext
+import pt.alinha.core.tenant.internal.ScopedCorrelationContext
 import pt.alinha.pluginapi.TenantId
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.UUID
 
-/** The gateway's beans, with the stub instead of the HTTP client, on the audit tests' PostgreSQL. */
+/** The gateway's beans (queue and retrier included), with the stub instead of the HTTP client, on the audit tests' PostgreSQL. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @EntityScan(basePackageClasses = [AuditEventEntity::class]) // this class lives in aigateway.internal; audit rows are JPA
@@ -54,6 +55,10 @@ import java.util.UUID
     AiOutputChecks::class,
     StubAiService::class,
     DefaultAiGateway::class,
+    AiRequestRepository::class,
+    DbAiDrafts::class,
+    AiRequestRetrier::class,
+    ScopedCorrelationContext::class,
 )
 class AiProvenanceTestApplication
 
