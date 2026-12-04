@@ -13,6 +13,9 @@ import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 import org.springframework.mock.web.MockHttpServletRequest
+import jakarta.persistence.EntityManagerFactory
+import org.springframework.orm.jpa.EntityManagerHolder
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import pt.alinha.core.audit.internal.AuditDatabase
 import pt.alinha.core.audit.internal.AuditTestApplication
 import pt.alinha.core.tenant.TenantContext
@@ -34,6 +37,7 @@ class TenantJobRunnerIntegrationTest {
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var tx: TransactionTemplate
     @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var emf: EntityManagerFactory
 
     private fun newTenant(): TenantId {
         val tenant = TenantId(UUID.randomUUID())
@@ -90,11 +94,74 @@ class TenantJobRunnerIntegrationTest {
     }
 
     @Test
-    fun `an Error is not caught, so it ends the run, and no tenant is left bound`() {
-        newTenant()
+    fun `an Error is not caught, so it ends the run before the next organization, and no tenant is left bound`() {
+        // Arrange: two organizations of this test; whichever comes first throws
+        val mine = setOf(newTenant(), newTenant())
+        val seen = mutableListOf<TenantId>()
 
-        assertThrows<OutOfMemoryError> { jobs.forEachTenant { throw OutOfMemoryError("test") } }
+        // Act
+        assertThrows<OutOfMemoryError> {
+            jobs.forEachTenant { tenant ->
+                if (tenant in mine) {
+                    seen += tenant
+                    throw OutOfMemoryError("test")
+                }
+            }
+        }
+
+        // Assert: the other one never started
+        assertThat(seen).hasSize(1)
         assertThrows<IllegalStateException> { tenants.current() }
+    }
+
+    @Test
+    fun `an interruption ends the run before the next organization and keeps the interrupt flag`() {
+        val mine = setOf(newTenant(), newTenant())
+        val seen = mutableListOf<TenantId>()
+
+        try {
+            assertThrows<InterruptedException> {
+                jobs.forEachTenant { tenant ->
+                    if (tenant in mine) {
+                        seen += tenant
+                        throw InterruptedException("shutdown")
+                    }
+                }
+            }
+
+            assertThat(Thread.currentThread().isInterrupted).isTrue()
+            assertThat(seen).hasSize(1)
+            assertThrows<IllegalStateException> { tenants.current() }
+        } finally {
+            Thread.interrupted() // clears the flag for the next tests on this thread
+        }
+    }
+
+    @Test
+    fun `each organization gets a correlation id of its own, even inside a caller's`() {
+        val mine = setOf(newTenant(), newTenant())
+        val caller = UUID.randomUUID()
+        val ids = mutableMapOf<TenantId, UUID?>()
+
+        CorrelationScope.runWith(caller) {
+            jobs.forEachTenant { tenant -> if (tenant in mine) ids[tenant] = CorrelationScope.currentOrNull() }
+        }
+
+        assertThat(ids.keys).containsExactlyInAnyOrderElementsOf(mine)
+        assertThat(ids.values).doesNotContainNull().doesNotContain(caller).doesNotHaveDuplicates()
+    }
+
+    @Test
+    fun `is refused with an open JPA session, once and not per organization`() {
+        newTenant()
+        val holder = EntityManagerHolder(emf.createEntityManager())
+        TransactionSynchronizationManager.bindResource(emf, holder)
+        try {
+            assertThrows<IllegalStateException> { jobs.forEachTenant { } }
+        } finally {
+            TransactionSynchronizationManager.unbindResource(emf)
+            holder.entityManager.close()
+        }
     }
 
     @Test

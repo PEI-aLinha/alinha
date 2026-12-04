@@ -1,6 +1,7 @@
 package pt.alinha.core.tenant.internal
 
 import org.slf4j.LoggerFactory
+import org.springframework.orm.jpa.EntityManagerHolder
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -26,16 +27,28 @@ class TenantJobRunner(
         // Checked once here, so a misuse fails the call instead of being logged as every tenant's failure.
         check(RequestContextHolder.getRequestAttributes() == null) { "forEachTenant is for scheduled work, not a request" }
         check(!TransactionSynchronizationManager.isActualTransactionActive()) { "forEachTenant must start outside a transaction" }
-        return organizations().filterTo(linkedSetOf()) { tenant ->
-            try {
-                tenants.runAs(tenant) { block(tenant) }
-                false
-            } catch (e: Exception) {
-                // Exception, not RuntimeException: Kotlin code may throw a checked one (an IOException) too.
-                log.error("Scheduled work failed for tenant {}; the other tenants go on", tenant.value, e)
-                true
-            }
+        check(TransactionSynchronizationManager.getResourceMap().values.none { it is EntityManagerHolder }) {
+            "forEachTenant must start without an open JPA session"
         }
+        return organizations().filterTo(linkedSetOf()) { tenant ->
+            // A shutdown interrupts the scheduler: stop here rather than start the next organization.
+            if (Thread.currentThread().isInterrupted) throw InterruptedException("Interrupted before tenant ${tenant.value}")
+            !runOne(tenant, block)
+        }
+    }
+
+    /** False when [block] failed for [tenant]. Each organization gets a correlation id of its own. */
+    private fun runOne(tenant: TenantId, block: (TenantId) -> Unit): Boolean = try {
+        CorrelationScope.runWith(UUID.randomUUID()) { tenants.runAs(tenant) { block(tenant) } }
+        true
+    } catch (e: InterruptedException) {
+        // Not one organization's failure: keep the flag for the scheduler and end the run.
+        Thread.currentThread().interrupt()
+        throw e
+    } catch (e: Exception) {
+        // Exception, not RuntimeException: Kotlin code may throw a checked one (an IOException) too.
+        log.error("Scheduled work failed for tenant {}; the other tenants go on", tenant.value, e)
+        false
     }
 
     private fun organizations(): List<TenantId> =
