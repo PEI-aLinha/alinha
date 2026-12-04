@@ -57,6 +57,11 @@ export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelec
       <div className="min-w-0 flex-1">
         <table className="w-full table-fixed border-separate border-spacing-1.5">
           <caption className="sr-only">Matriz de risco: probabilidade por impacto, com o número de riscos em cada quadrado</caption>
+          {/* table-fixed takes column widths from here: the sr-only thead leaves the first row without any. */}
+          <colgroup>
+            <col className="w-16" />
+            {impact.map((i) => <col key={i.value} />)}
+          </colgroup>
           <thead className="sr-only">
             <tr>
               <th scope="col">Probabilidade</th>
@@ -66,7 +71,7 @@ export function RiskMatrix({ likelihood, impact, bands, count, selected, onSelec
           <tbody>
             {rows.map((l) => (
               <tr key={l.value}>
-                <th scope="row" className="w-16 pr-1 text-right text-[0.75rem] font-semibold text-ink-soft">{l.label}</th>
+                <th scope="row" className="pr-1 text-right text-[0.75rem] font-semibold text-ink-soft">{l.label}</th>
                 {impact.map((i) => (
                   <td key={i.value} className="p-0">
                     <MatrixCellView
@@ -110,13 +115,13 @@ function MatrixCellView({ likelihood, impact, level, n, isSelected, onSelect }: 
   const label = `Probabilidade ${likelihood.label}, impacto ${impact.label}: nível ${levelText}, ${n} ${n === 1 ? 'risco' : 'riscos'}`
   const className = cn(
     'relative flex h-[72px] w-full flex-col items-center justify-center rounded-[10px]',
-    level ? levelClass(level) : NEUTRAL_CELL,
-    n === 0 && 'opacity-55',
+    // An empty cell loses its level colour. Text is never faded: that would take it under the AA contrast ratio.
+    level && n > 0 ? levelClass(level) : NEUTRAL_CELL,
   )
   const content = (
     <>
       <span className="text-[1.125rem] font-extrabold leading-none">{n}</span>
-      {level && <span className="mt-1 text-[0.6875rem] font-bold opacity-80">{LEVEL_LABEL[level]}</span>}
+      {level && <span className="mt-1 text-[0.6875rem] font-bold">{LEVEL_LABEL[level]}</span>}
     </>
   )
   // A read-only cell is not a disabled button: its count and level are the content, so a screen reader must read them.

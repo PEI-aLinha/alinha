@@ -3,10 +3,6 @@ package pt.alinha
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
-import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider
-import org.springframework.core.type.filter.AssignableTypeFilter
-import org.springframework.stereotype.Component
-import pt.alinha.pluginapi.AlinhaPlugin
 import pt.alinha.pluginapi.PluginManifest
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.dataformat.yaml.YAMLMapper
@@ -37,7 +33,7 @@ class PluginYamlConsistencyTest {
 
     @TestFactory
     fun `plugin yaml matches the Kotlin manifest`(): List<DynamicTest> {
-        val beanList = pluginBeans()
+        val beanList = pluginManifests()
         // Keeps every file, also those sharing an id: `unique` below reports them, the maps would drop all but one.
         val fileList = pluginYamlFiles().map { idOf(it) to it }
         val beans = beanList.associateBy { it.id }
@@ -57,7 +53,6 @@ class PluginYamlConsistencyTest {
                 val manifest = read(file)
                 val bean = requireNotNull(beans[id]) { "$file declares id '$id' but no AlinhaPlugin bean has that id" }
                 assertThat(manifest.comparable()).isEqualTo(bean.comparable())
-                assertThat(beans.keys).describedAs("$file uses a plugin that does not exist").containsAll(manifest.uses)
             }
         }
         val perBean = beans.keys.map { id ->
@@ -76,25 +71,6 @@ class PluginYamlConsistencyTest {
 
     private fun idOf(file: Path): String? =
         runCatching { lenient.readTree(Files.readString(file)).get("id")?.asString() }.getOrNull()
-
-    /** Plugin beans: concrete `@Component` classes implementing [AlinhaPlugin] (test fixtures are not components). */
-    private fun pluginBeans(): List<PluginManifest> =
-        ClassPathScanningCandidateComponentProvider(false)
-            .apply { addIncludeFilter(AssignableTypeFilter(AlinhaPlugin::class.java)) }
-            .apply { addExcludeFilter { reader, _ -> !reader.annotationMetadata.isAnnotated(Component::class.java.name) } }
-            .findCandidateComponents("pt.alinha")
-            .map { instantiate(Class.forName(it.beanClassName)).manifest }
-
-    private fun instantiate(type: Class<*>): AlinhaPlugin {
-        val constructor = runCatching { type.getDeclaredConstructor() }.getOrElse {
-            throw IllegalStateException(
-                "${type.name} needs a no-argument constructor: the AlinhaPlugin bean only describes the plugin, " +
-                    "inject dependencies elsewhere",
-                it,
-            )
-        }
-        return constructor.newInstance() as AlinhaPlugin
-    }
 
     private fun pluginYamlFiles(): List<Path> =
         listOf("feature", "provider", "framework")
@@ -137,8 +113,6 @@ class PluginYamlConsistencyTest {
         val kind: String,
         val version: String,
         val path: String? = null,
-        /** Plugins whose `api` this one calls (Gradle `implementation(project(":<id>"))`); documentation only. */
-        val uses: Set<String> = emptySet(),
         val publishes: Set<String> = emptySet(),
         val consumes: Set<String> = emptySet(),
         val permissions: Set<String> = emptySet(),

@@ -2,7 +2,11 @@ package pt.alinha.core.access.internal
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.security.authentication.TestingAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
 import pt.alinha.core.registry.PluginRegistry
 import pt.alinha.pluginapi.AlinhaPlugin
 import pt.alinha.pluginapi.PluginKind
@@ -53,6 +57,16 @@ class RolePermissionRegistryTest {
     }
 
     @Test
+    fun `every role of an organization may read people's names, a registrant may not`() {
+        val registry = registry()
+
+        listOf("consultant", "responsible", "analyst").forEach {
+            assertThat(registry.permissionsFor(setOf(it))).contains("user:read")
+        }
+        assertThat(registry.permissionsFor(setOf("registrant"))).doesNotContain("user:read")
+    }
+
+    @Test
     fun `registrant gets only what plugins map to it, never audit history`() {
         val registry = registry(
             plugin("org", setOf("org:register", "org:read"), mapOf("registrant" to setOf("org:register"), "responsible" to setOf("org:read"))),
@@ -81,4 +95,30 @@ class RolePermissionRegistryTest {
             .hasMessageContaining("a:edit")
     }
 
+    @AfterEach
+    fun clearCaller() = SecurityContextHolder.clearContext()
+
+    private fun callerWithRole(role: String) {
+        SecurityContextHolder.getContext().authentication = TestingAuthenticationToken("user", "", "ROLE_$role")
+    }
+
+    @Test
+    fun `checks a permission of the current caller`() {
+        val registry = registry(plugin("a", setOf("a:read", "a:edit"), mapOf("analyst" to setOf("a:read"), "consultant" to setOf("a:edit"))))
+        callerWithRole("analyst")
+
+        assertThat(registry.has("a", "read")).isTrue()
+        assertThat(registry.has("a", "edit")).isFalse()
+    }
+
+    @Test
+    fun `require refuses a caller without the permission`() {
+        val registry = registry(plugin("a", setOf("a:read", "a:edit"), mapOf("analyst" to setOf("a:read"), "consultant" to setOf("a:edit"))))
+        callerWithRole("analyst")
+
+        registry.require("a", "read")
+        assertThatThrownBy { registry.require("a", "edit") }
+            .isInstanceOf(AccessDeniedException::class.java)
+            .hasMessageContaining("a:edit")
+    }
 }

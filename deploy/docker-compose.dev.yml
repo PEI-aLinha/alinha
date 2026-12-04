@@ -50,6 +50,9 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
     ports: ["127.0.0.1:8180:8080"]
+    # Back-channel logout: Keycloak posts logout tokens to the BFF running on the host (:8081). Docker Desktop knows
+    # host.docker.internal already; Linux needs this mapping.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
       # aLinha login theme (frontend/keycloak-theme): `pnpm --filter @alinha/keycloak-theme build-keycloak-theme`.

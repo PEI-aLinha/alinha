@@ -69,6 +69,28 @@ describe('RiskMatrix', () => {
     expect(cell('Média', 'Médio')).toHaveTextContent('Probabilidade Média, impacto Médio: nível sem nível, 1 risco')
   })
 
+  it('dims an empty cell through its background, never through the opacity of its text', () => {
+    render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={(l, i) => (l === 3 && i === 3 ? 1 : 0)} />)
+    const empty = readOnlyCell(/^Probabilidade Baixa, impacto Baixo:/)
+    expect(empty).toHaveClass('bg-paper-deep', 'text-ink-soft')
+    expect(empty).not.toHaveClass('bg-risk-low')
+    expect(empty.innerHTML).not.toContain('opacity-')
+    expect(empty).not.toHaveClass('opacity-55')
+    expect(readOnlyCell(/^Probabilidade Alta, impacto Alto:/)).toHaveClass('bg-risk-high')
+  })
+
+  it('keeps the level word on a coloured cell at full opacity', () => {
+    render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 1} />)
+    expect(readOnlyCells().filter((c) => c.innerHTML.includes('opacity-'))).toEqual([])
+  })
+
+  it('sets the likelihood column width on a colgroup, which fixed table layout reads', () => {
+    const { container } = render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 0} />)
+    const cols = container.querySelectorAll('colgroup col')
+    expect(cols).toHaveLength(1 + impact3.length)
+    expect(cols[0]).toHaveClass('w-16')
+  })
+
   it('shows the count and the level word', () => {
     render(<RiskMatrix likelihood={three} impact={impact3} bands={bands3} count={() => 3} />)
     expect(within(readOnlyCells()[0]).getByText('Médio')).toBeInTheDocument()
