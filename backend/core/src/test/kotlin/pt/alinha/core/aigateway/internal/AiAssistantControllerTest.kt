@@ -253,6 +253,18 @@ class AiAssistantControllerTest {
     }
 
     @Test
+    fun `a request the gateway refuses to build is a 503, not a raw 500`() {
+        // The context exceeded the AI Service's size limit: nothing useful for the person, and no audit event.
+        gateway.answer = { throw IllegalArgumentException("AI request is 300000 bytes, over the AI Service's limit") }
+
+        ask("Que medidas técnicas tenho de tomar?").andExpect {
+            status { isServiceUnavailable() }
+            jsonPath("$.code") { value("ASSISTANT_UNAVAILABLE") }
+        }
+        assertThat(audit.records).isEmpty()
+    }
+
+    @Test
     fun `a rejected answer is the not answered answer, not an outage`() {
         // An uncited or unsourced answer is FR21's "not in the reference legislation": tell the user, do not tell
         // them to try again later.
