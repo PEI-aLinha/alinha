@@ -124,6 +124,12 @@ enum class AiDraftRejection {
 /** The AI Service's answer failed a check. The message never contains the draft. */
 class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
 
-/** The AI Service could not be reached or answered with an error. The message never contains the response body. */
+/**
+ * The AI Service could not be reached or answered with an error. The message never contains the response body.
+ *
+ * [code] is the AI Service's own (contract `Error.code`) or one of the gateway's: `not_configured` (no service token),
+ * `circuit_open` (not called, after repeated failures), `unreachable` and `invalid_body`. A caller that lists the
+ * reasons it falls back on must expect all of them.
+ */
 class AiServiceUnavailableException(val status: Int?, val code: String?) :
     RuntimeException("AI Service unavailable (status=$status, code=$code)")
