@@ -32,6 +32,12 @@ export type AuditEventDto = components['schemas']['AuditEvent']
 /** GET /api/audit/events: one page of history, newest first. */
 export type AuditEventPageDto = components['schemas']['AuditEventPage']
 
+/** POST /api/users/names: a person's name to show (`kind` person, system or removed); never an id. */
+export type UserNameDto = components['schemas']['UserName']
+
+/** POST /api/users/names: subject → name, one entry per distinct subject asked for. */
+export type UserNamesDto = components['schemas']['UserNames']
+
 /** GET /api/dashboard-reports/portfolio: one client's numbers in the consultant's portfolio dashboard. */
 export type PortfolioClientSummaryDto = components['schemas']['PortfolioClientSummary']
 

@@ -3,12 +3,16 @@ package pt.alinha.core.compliance
 import jakarta.annotation.PostConstruct
 import java.nio.file.Path
 import java.time.Instant
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.event.EventListener
+import org.springframework.http.HttpStatus
+import org.springframework.http.ProblemDetail
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionOperations
+import org.springframework.web.ErrorResponseException
 
 /**
  * Announces that a catalogue version is available. Not tenant-specific: a catalogue applies to every
@@ -22,20 +26,38 @@ data class CatalogueVersionPublished(
 )
 
 /**
+ * New work asked for a framework whose catalogue is in the folder but has no released version yet (#233). Answered as
+ * a `404` of its own, so the user can tell "not out yet" from a framework that does not exist.
+ */
+class FrameworkNotReleasedException(val framework: String) : ErrorResponseException(
+    HttpStatus.NOT_FOUND,
+    ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Este regulamento ainda não está disponível.")
+        .apply { setProperty("code", "FRAMEWORK_NOT_RELEASED") },
+    null,
+)
+
+/**
  * Keeps the loaded catalogues in memory. A loaded version never changes (RNF18):
  * assessments store (framework, version) and read their questions with [get].
  * Catalogues are read once, at start-up: a new version is picked up by restarting the application.
+ *
+ * With released-only (#233), new work is offered only the versions in `frameworks/RELEASES` ([latest], [all],
+ * [frameworksWithControl], [CatalogueVersionPublished]). [get] still resolves every version in the folder, so an
+ * assessment pinned to a version keeps working even if that version is no longer listed. When the property is unset,
+ * released-only is on whenever the folder has a RELEASES file.
  */
 @Component
 class CatalogueRegistry(
     @Value("\${alinha.frameworks.dir}") frameworksDir: String,
     private val events: ApplicationEventPublisher,
     private val transactions: TransactionOperations,
+    // Unset (null) follows the folder: plugin test fixtures have no RELEASES file and are offered everything.
+    @Value("\${alinha.frameworks.released-only:#{null}}") private val releasedOnly: Boolean? = null,
 ) {
     private val loader = CatalogueLoader(Path.of(frameworksDir))
 
     @Volatile
-    private var catalogues: Map<CatalogueKey, Catalogue> = emptyMap()
+    private var catalogues = Catalogues()
 
     /**
      * Loads and validates catalogues during bean initialisation so a bad catalogue aborts
@@ -44,7 +66,12 @@ class CatalogueRegistry(
      */
     @PostConstruct
     fun onStartup() {
-        catalogues = loader.loadAll().associateBy { CatalogueKey(it.framework, it.version) }
+        val loaded = loader.loadAll()
+        val offered = if (releasedOnly ?: loader.hasReleasesFile()) loader.released(loaded) else loaded
+        (loaded - offered.toSet()).forEach {
+            log.info("Catalogue {}/v{} is not in RELEASES: not offered to new assessments", it.framework, it.version)
+        }
+        catalogues = Catalogues(loaded.associateBy { CatalogueKey(it.framework, it.version) }, offered)
     }
 
     /**
@@ -60,21 +87,34 @@ class CatalogueRegistry(
         }
     }
 
-    /** A specific version — what an existing assessment uses. */
-    fun get(framework: String, version: Int): Catalogue? = catalogues[CatalogueKey(framework, version)]
+    /**
+     * A specific version, offered or not: for what an existing assessment already pinned. New work takes its version
+     * from [latest] or [all], never from the client through this, or a draft could be started (#233).
+     */
+    fun get(framework: String, version: Int): Catalogue? = catalogues.byKey[CatalogueKey(framework, version)]
 
-    /** The newest version of a framework — what a new assessment starts with. */
-    fun latest(framework: String): Catalogue? =
-        catalogues.values.filter { it.framework == framework }.maxByOrNull { it.version }
+    /**
+     * The newest offered version of a framework: what a new assessment starts with. Null for a framework with no
+     * catalogue; [FrameworkNotReleasedException] for one that only has unreleased versions.
+     */
+    fun latest(framework: String): Catalogue? {
+        val loaded = catalogues
+        val offered = loaded.offered.filter { it.framework == framework }.maxByOrNull { it.version }
+        if (offered == null && loaded.byKey.keys.any { it.framework == framework }) {
+            throw FrameworkNotReleasedException(framework)
+        }
+        return offered
+    }
 
-    fun all(): List<Catalogue> = catalogues.values.sortedWith(compareBy({ it.framework }, { it.version }))
+    /** Every offered version. */
+    fun all(): List<Catalogue> = catalogues.offered.sortedWith(compareBy({ it.framework }, { it.version }))
 
     /**
      * Canonical controls: the same control id in several frameworks is the same measure, so one answer
      * counts for all of them. Returns the frameworks (latest versions) that use the control.
      */
     fun frameworksWithControl(controlId: String): List<String> =
-        catalogues.values
+        catalogues.offered
             .groupBy { it.framework }
             .mapValues { (_, versions) -> versions.maxBy { it.version } }
             .filterValues { catalogue -> catalogue.controls.any { it.id == controlId } }
@@ -82,4 +122,14 @@ class CatalogueRegistry(
             .sorted()
 
     private data class CatalogueKey(val framework: String, val version: Int)
+
+    /** Replaced as a whole, so a reader never sees half of a load. */
+    private data class Catalogues(
+        val byKey: Map<CatalogueKey, Catalogue> = emptyMap(),
+        val offered: List<Catalogue> = emptyList(),
+    )
+
+    private companion object {
+        val log = LoggerFactory.getLogger(CatalogueRegistry::class.java)
+    }
 }

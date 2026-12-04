@@ -31,6 +31,8 @@ dependencies {
 
     testImplementation(libs.spring.boot.starter.test)
     testImplementation(libs.spring.modulith.starter.test)
+    testImplementation(libs.spring.boot.starter.webmvc.test) // UnreleasedFrameworkStartTest
+    testImplementation(libs.spring.boot.starter.security.oauth2.resource.server) // its fake JwtDecoder
     testImplementation(libs.archunit.junit5) // TenantFilterBypassTest
     testImplementation(libs.spring.boot.starter.data.jpa) // TenantFilterBypassTest fixtures
     testImplementation(libs.testcontainers.junit.jupiter) // ApplicationContextTest
@@ -40,9 +42,16 @@ dependencies {
 
 // Tests (ModularityTest, CI) run without OpenBao: no secrets are needed to verify the modules.
 tasks.test {
+    // DemoSeedIntegrationTest reads these outside the module: a change to them alone must run the tests again.
+    inputs.file(rootProject.file("deploy/keycloak/alinha-realm.json"))
+        .withPropertyName("demoRealm").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file("scripts/reset-demo.sh"))
+        .withPropertyName("demoResetScript").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("spring.cloud.vault.enabled", "false")
     // With Vault off, db.* is not resolved. Take it from the environment (no credentials in code);
     // context tests should use Testcontainers (@ServiceConnection / @DynamicPropertySource), which overrides these.
     systemProperty("db.username", System.getenv("DB_USER") ?: "")
     systemProperty("db.password", System.getenv("DB_PASSWORD") ?: "")
+    // RbacDocTest compares docs/rbac.md with the code: a doc edit alone must rerun it.
+    inputs.file(rootProject.file("docs/rbac.md")).withPathSensitivity(PathSensitivity.RELATIVE)
 }

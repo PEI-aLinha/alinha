@@ -21,7 +21,7 @@ export const HomeLink = () => <Link to="/" className={linkClass}>Voltar ao iníc
 export function LoadingPage({ label = 'A carregar…' }: { label?: string }) {
   return (
     <div className="mx-auto flex w-full max-w-[1152px] flex-col gap-4 px-5 py-11">
-      <p role="status" aria-live="polite" className="text-[0.875rem] text-ink-soft">{label}</p>
+      <p role="status" aria-live="polite" className="text-[0.9375rem] text-ink-soft">{label}</p>
       <Skeleton className="h-8 w-2/5" />
       <Skeleton className="h-4 w-3/5" />
       <Skeleton className="mt-4 h-32 w-full" />
