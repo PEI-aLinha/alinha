@@ -40,8 +40,8 @@ re-imports the realm and wipes every enrolled TOTP, so each user must scan the Q
 |---|---|---|---|
 | Rui Santos | `rui.santos@compagueda.pt` | `responsible` | `tenant_id` = Componentes Águeda |
 | Pedro Almeida | `pedro.almeida@tiagueda.pt` | `analyst` | `tenant_id` = Componentes Águeda |
-| Marta Ferreira | `marta.ferreira@alinha.pt` | `consultant` | `tenants` = all twelve demo organisations (below) |
-| João Pereira | `joao.pereira@alinha.pt` | `consultant` | `tenants` = Metalúrgica de Aveiro |
+| Marta Ferreira | `marta.ferreira@alinha.pt` | `consultant` (group `consultants`) | `tenants` = all twelve demo organisations (below) |
+| João Pereira | `joao.pereira@alinha.pt` | `consultant` (group `consultants`) | `tenants` = Metalúrgica de Aveiro |
 
 Pedro's `@tiagueda.pt` address is intentional: he is the external IT analyst working for
 Componentes Águeda, per the prototype personas.
@@ -69,6 +69,20 @@ To put the demo organisations back to the seed state, run `./scripts/reset-demo.
 Marta can act on all twelve organisations; João only on Metalúrgica de Aveiro, so "organization not
 assigned to this consultant" (403) can be exercised locally.
 
+## Consultants
+
+A consultant is a member of the `consultants` group, which grants the `consultant` realm role. To add one, create
+the account, remove `default-roles-alinha` from it (see below) and add it to the group; do not map the role directly.
+The group is also the pool for automatic assignment (organization#5): when an organization registers, the app
+reads the group's members through `alinha-provisioner` and adds the organization to one consultant's `tenants`. A
+group and not the role, because listing a role's users needs `view-realm`, which the provisioner does not have.
+Remove a consultant from the group, or disable the account, to stop new assignments; the organizations already in
+their `tenants` stay until an admin removes them.
+An existing dev realm with no `consultants` group gets it from the app, in the background (`deploy/DEPLOYMENT.md`), but
+empty: recreate the realm (command at the top) to get the demo consultants. With no consultant to take it, a new
+organization stays without one. When the assignment itself fails, the listener tries four times; after the last failure
+it logs an error and the event publication stays incomplete, which nothing retries yet (see docs/events.md).
+
 ## Self-registration and the provisioner (ADR 0004)
 
 - The login page has **Registar** (email as username, verified email through Mailpit, TOTP on first login).
@@ -85,7 +99,8 @@ assigned to this consultant" (403) can be exercised locally.
   `view-users`). When an organization is registered, the app sets `tenant_id`, maps `responsible`, maps the other
   roles of `default-roles-alinha` (`offline_access`, `uma_authorization`) directly and then removes the composite, so
   only `registrant` goes away. It cannot create roles or read clients, but `manage-users`
-  can map **any** realm role (`consultant` included) to any user: treat its secret like an admin credential.
+  can map **any** realm role (`consultant` included) to any user, and add any user to `consultants`: treat its secret
+  like an admin credential.
 - `tenant_id` and `tenants` are admin-only in the user profile (view and edit `admin`), and unmanaged attributes are
   off, so a user cannot set them in the registration form (or an account console, if one is ever enabled). Keep it that way: a user who could
   write `tenant_id` could enter another organization.
@@ -107,6 +122,21 @@ and [`docs/rbac.md`](../../docs/rbac.md).
 - `tenants` — multivalued user attribute, list of UUID strings, for `consultant`
 
 The BFF forwards `X-Alinha-Tenant` unchanged for consultants. The secret in the export is dev-only.
+
+## Logout
+
+- **Back-channel logout** (#218): when a Keycloak session ends (a member removed, which calls the user logout; an
+  admin logout; an account disabled), Keycloak posts a logout token to the `bff` client's *Backchannel logout URL*,
+  and the BFF deletes that session at once (`bff/README.md`). Dev: `http://host.docker.internal:8081/...` (the BFF
+  runs on the host; `docker-compose.dev.yml` maps the name on Linux). Production: `http://bff:8081/...`, inside the
+  network (`scripts/gen-prod-realm.mjs`). *Backchannel logout session required* is on, so the token names the
+  session (`sid`). A realm imported before this needs both set on the `bff` client by hand (Client → Settings →
+  Logout settings), or recreated (command above).
+- **Keep *Revoke Refresh Token* off** (Realm settings → Tokens; `revokeRefreshToken: false` in the export). The BFF
+  does not serialize the refreshes of one session, so with rotation on, two requests at once (two tabs) would use the
+  same refresh token, the second would get `invalid_grant`, and the person would be logged out.
+- **RP-initiated logout** (`POST /auth/logout`) sends the browser to Keycloak with `client_id`, not the ID token, so
+  Keycloak asks the person to confirm the logout before it returns to the shell.
 
 ## Email
 

@@ -6,6 +6,7 @@ import { ApiError, NetworkError, PluginHostContext, type HostOrganization, type 
 import { API_REQUEST, isUnauthenticatedResponse, NotJsonError, readJson, withCsrf } from './http'
 import { isSafeReturnPath, login, reauthentication } from './session/login'
 import { ME_QUERY_KEY, useSession } from './session/SessionGate'
+import { createSessionRefresh, isTenantForbidden } from './session/refresh'
 import { needsOnboarding } from './session/permissions'
 
 /**
@@ -18,6 +19,11 @@ interface ApiOptions {
   tenantId: string | null
   /** Called on a 401. The shell re-checks the session instead of redirecting, so a broken endpoint cannot loop. */
   onUnauthenticated: () => void
+  /**
+   * Called when the app refuses the organization (403 `TENANT_FORBIDDEN`): the token may be out of date (#218). The
+   * call fails once it settles, so the page keeps loading meanwhile instead of flashing a failure.
+   */
+  onTenantForbidden?: () => Promise<void> | void
   fetchFn?: typeof fetch
 }
 
@@ -25,7 +31,7 @@ interface ApiOptions {
  * `host.api`: fetch to /api with the session cookie and the current organization. The shell always decides
  * `credentials` (the session cookie), `redirect` and the tenant header; a plugin's values for them are ignored.
  */
-export function createApi({ tenantId, onUnauthenticated, fetchFn = fetch }: ApiOptions): PluginHost['api'] {
+export function createApi({ tenantId, onUnauthenticated, onTenantForbidden, fetchFn = fetch }: ApiOptions): PluginHost['api'] {
   return async <T,>(path: string, init?: RequestInit): Promise<T> => {
     const normalized = path.startsWith('/') ? path : `/${path}`
     const headers = new Headers(init?.headers)
@@ -42,7 +48,13 @@ export function createApi({ tenantId, onUnauthenticated, fetchFn = fetch }: ApiO
       throw new NetworkError(normalized, { cause: error })
     }
     if (isUnauthenticatedResponse(res)) onUnauthenticated()
-    return readJson<T>(res, normalized)
+    try {
+      return await readJson<T>(res, normalized)
+    } catch (error) {
+      // The refresh's own failure must not replace the refusal the page is waiting for.
+      if (tenantId && isTenantForbidden(error)) await Promise.resolve(onTenantForbidden?.()).catch(() => {})
+      throw error
+    }
   }
 }
 
@@ -63,6 +75,15 @@ interface ReauthenticateOptions {
   fetchFn?: typeof fetch
 }
 
+/** `POST /auth/refresh`, with the session cookie and the CSRF token. */
+export async function postRefresh(fetchFn: typeof fetch = fetch): Promise<Response> {
+  try {
+    return await fetchFn(REFRESH_PATH, { ...API_REQUEST, method: 'POST', headers: withCsrf(new Headers()) })
+  } catch (error) {
+    throw new NetworkError(REFRESH_PATH, { cause: error })
+  }
+}
+
 /**
  * `host.reauthenticate`: asks the BFF for a fresh token (new roles, new organizations) without leaving the page,
  * then reloads `/api/me` so the layouts re-route on their own. Only when the BFF answers 401 (the refresh token or
@@ -70,12 +91,7 @@ interface ReauthenticateOptions {
  */
 export function createReauthenticate({ reloadSession, navigate, fetchFn = fetch }: ReauthenticateOptions): PluginHost['reauthenticate'] {
   return async (returnTo?: string) => {
-    let res: Response
-    try {
-      res = await fetchFn(REFRESH_PATH, { ...API_REQUEST, method: 'POST', headers: withCsrf(new Headers()) })
-    } catch (error) {
-      throw new NetworkError(REFRESH_PATH, { cause: error })
-    }
+    const res = await postRefresh(fetchFn)
     if (isUnauthenticatedResponse(res)) {
       reauthentication.started()
       login.go(returnTo)
@@ -102,6 +118,11 @@ export function HostProvider({ organization, children }: { organization: HostOrg
   const tenantId = organization?.id ?? null
   // One client per mount: the layouts key HostProvider by organization, so another organization gets a new one.
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: retryUnlessClientError } } }))
+  // One per organization page: the refusals of one burst share a refresh (see createSessionRefresh).
+  const [refreshSession] = useState(() => createSessionRefresh({
+    refresh: () => postRefresh(),
+    reloadSession: () => sessionClient.invalidateQueries({ queryKey: ME_QUERY_KEY }),
+  }))
   const host = useMemo<PluginHost>(() => ({
     tenantId,
     organization,
@@ -110,7 +131,12 @@ export function HostProvider({ organization, children }: { organization: HostOrg
     can,
     // A 401 from a plugin call: ask /api/me again. If the session expired, SessionGate sends the person to
     // the login (with its loop guard); if it is still valid, the call just fails and the page shows the error.
-    api: createApi({ tenantId, onUnauthenticated: () => void sessionClient.invalidateQueries({ queryKey: ME_QUERY_KEY }) }),
+    api: createApi({
+      tenantId,
+      onUnauthenticated: () => void sessionClient.invalidateQueries({ queryKey: ME_QUERY_KEY }),
+      // The token may predate a change (a client removed, #218): refresh it and reload the organization list.
+      onTenantForbidden: refreshSession,
+    }),
     reauthenticate: createReauthenticate({
       reloadSession: async () => {
         await sessionClient.invalidateQueries({ queryKey: ME_QUERY_KEY })
@@ -118,7 +144,7 @@ export function HostProvider({ organization, children }: { organization: HostOrg
       },
       navigate,
     }),
-  }), [tenantId, organization, me, can, sessionClient, navigate])
+  }), [tenantId, organization, me, can, sessionClient, navigate, refreshSession])
 
   return (
     <QueryClientProvider client={queryClient}>

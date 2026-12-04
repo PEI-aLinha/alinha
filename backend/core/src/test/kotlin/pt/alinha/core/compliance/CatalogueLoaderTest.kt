@@ -6,8 +6,12 @@ import kotlin.io.path.writeText
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 
+@ExtendWith(OutputCaptureExtension::class)
 class CatalogueLoaderTest {
 
     @TempDir
@@ -19,6 +23,71 @@ class CatalogueLoaderTest {
         val catalogues = CatalogueLoader(Path.of("../../frameworks")).loadAll()
 
         assertThat(catalogues).anyMatch { it.framework == "nis2-qnrcs" && it.version == 1 }
+    }
+
+    @Test
+    fun `releases only the versions listed in RELEASES`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        // v2 is a draft, so it declares its level scale (ADR 0007).
+        write(
+            "nis2-qnrcs",
+            "v2",
+            validCatalogue().replace("version: 1", "version: 2")
+                .replace("sources:", "levels: [{id: basic, label: \"Básico\"}]\nsources:"),
+        )
+        frameworksDir.resolve("RELEASES").writeText("# comment\n\nnis2-qnrcs/v1\n")
+        val loader = CatalogueLoader(frameworksDir)
+
+        val loaded = loader.loadAll()
+
+        assertThat(loaded.map { it.version }).containsExactly(1, 2)
+        assertThat(loader.released(loaded).map { it.version }).containsExactly(1)
+    }
+
+    @Test
+    fun `an unreleased version is still validated, so a broken draft fails before it is released`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        write(
+            "nis2-qnrcs",
+            "v2",
+            validCatalogue().replace("version: 1", "version: 2").replace("controls: [CTRL-MFA]", "controls: [CTRL-MISSING]")
+                .replace("sources:", "levels: [{id: basic, label: \"Básico\"}]\nsources:"),
+        )
+        frameworksDir.resolve("RELEASES").writeText("nis2-qnrcs/v1\n")
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("CTRL-MISSING")
+    }
+
+    @Test
+    fun `releasing without a RELEASES file stops the load`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        frameworksDir.resolve(CatalogueLoader.RELEASES_FILE).toFile().delete()
+        val loader = CatalogueLoader(frameworksDir)
+
+        assertThatThrownBy { loader.released(loader.loadAll()) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("RELEASES")
+    }
+
+    @Test
+    fun `a RELEASES line that names no catalogue stops the load`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+        frameworksDir.resolve("RELEASES").writeText("nis2-qnrcs/v1\nnis2-qnrcs/v01\nsoc-cmm\n")
+        val loader = CatalogueLoader(frameworksDir)
+
+        assertThatThrownBy { loader.released(loader.loadAll()) }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("'nis2-qnrcs/v01'")
+            .hasMessageContaining("'soc-cmm'")
+    }
+
+    @Test
+    fun `the repo's RELEASES file matches the repo's catalogues`() {
+        val loader = CatalogueLoader(Path.of("../../frameworks"))
+
+        assertThat(loader.released(loader.loadAll())).anyMatch { it.framework == "nis2-qnrcs" && it.version == 1 }
     }
 
     @Test
@@ -228,11 +297,15 @@ class CatalogueLoaderTest {
 
     @Test
     fun `rejects duplicate, malformed or unlabelled levels`() {
-        write("soc-cmm", "v1", v2Catalogue().replace("id: \"3\", label: \"Definido\"", "id: \"1\", label: \" \""))
+        val catalogue = v2Catalogue()
+            .replace("id: \"3\", label: \"Definido\"", "id: \"1\", label: \" \"")
+            .replace("id: \"2\", label: \"Gerido\"", "id: \"Level 2\", label: \"Gerido\"")
+        write("soc-cmm", "v1", catalogue)
 
         assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
             .isInstanceOf(InvalidCatalogueException::class.java)
             .hasMessageContaining("duplicate level '1'")
+            .hasMessageContaining("level id 'Level 2' does not match level id pattern")
             .hasMessageContaining("level '1' label must not be blank")
     }
 
@@ -278,6 +351,46 @@ class CatalogueLoaderTest {
     private fun write(framework: String, version: String, content: String) {
         val dir = frameworksDir.resolve(framework).resolve(version).createDirectories()
         dir.resolve(CatalogueLoader.CATALOGUE_FILE).writeText(content)
+        // The repo's released versions: a catalogue without `levels` is only accepted for one of them.
+        val releases = frameworksDir.resolve(CatalogueLoader.RELEASES_FILE)
+        if (!releases.toFile().exists()) releases.writeText("nis2-qnrcs/v1\n")
+    }
+
+    @Test
+    fun `rejects a catalogue that omits its level scale when it is not released`() {
+        write("soc-cmm", "v1", validCatalogue().replace("framework: nis2-qnrcs", "framework: soc-cmm"))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("has no 'levels'")
+    }
+
+    @Test
+    fun `a bare levels key does not fall back to the QNRCS scale`() {
+        // `levels:` with no value is the key present and null: it must not read as "declared" nor as "absent".
+        write("soc-cmm", "v1", validCatalogue().replace("framework: nis2-qnrcs", "framework: soc-cmm").replace("sources:", "levels:\nsources:"))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("levels must not be empty")
+    }
+
+    @Test
+    fun `a folder without RELEASES does not enforce the released-versions gate`(output: CapturedOutput) {
+        // Test fixtures and volumes that carry only the catalogues: a missing file must not become an outage, but it
+        // must not be silent either — a catalogue without `levels` then reads with the QNRCS scale.
+        write("gdpr", "v1", validCatalogue().replace("framework: nis2-qnrcs", "framework: gdpr"))
+        frameworksDir.resolve(CatalogueLoader.RELEASES_FILE).toFile().delete()
+
+        assertThat(CatalogueLoader(frameworksDir).loadAll().single().levels).isEqualTo(QNRCS_LEVELS)
+        assertThat(output).contains("has no RELEASES", "fall back to the QNRCS scale")
+    }
+
+    @Test
+    fun `a released v1 catalogue may rely on the QNRCS scale`() {
+        write("nis2-qnrcs", "v1", validCatalogue())
+
+        assertThat(CatalogueLoader(frameworksDir).loadAll().single().levels).isEqualTo(QNRCS_LEVELS)
     }
 
     private fun validCatalogue() = """

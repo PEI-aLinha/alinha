@@ -25,4 +25,11 @@ the Compliance Engine reads them at runtime (folder mounted into the container, 
 and this folder is the versioned source that gets published. A new version of a regulation = a new `vN/` folder;
 a published version is never edited (older assessments keep pointing at the version they were made with — RNF05).
 
+**Released versions.** `RELEASES` lists the published versions (`framework/vN`, one per line). New assessments are
+offered only those (`alinha.frameworks.released-only`, on by default, off in the demo profile), so a draft version can
+sit here without anyone starting an assessment on it. A line that names no catalogue folder stops the start-up.
+An assessment already made with a version keeps reading it from its folder, even if the version leaves `RELEASES`:
+unlisting stops new starts only, and the folder must stay. `scripts/check-immutable-frameworks.sh` refuses, in CI,
+any change to a version that `RELEASES` on `main` lists or ever listed.
+
 They live in the main repo (not in submodules) because they have no frontend or backend of their own.

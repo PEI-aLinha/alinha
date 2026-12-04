@@ -1,5 +1,6 @@
-import { Navigate, useParams, type RouteObject } from 'react-router'
-import type { FrontendPlugin, NavArea } from '@alinha/plugin-sdk'
+import { useEffect, useState } from 'react'
+import { Navigate, useLocation, useParams, type RouteObject } from 'react-router'
+import { forgetReturnPath, peekReturnPath, type FrontendPlugin, type NavArea } from '@alinha/plugin-sdk'
 import { ClientLayout } from '../layouts/ClientLayout'
 import { ConsultantLayout, PortfolioPage } from '../layouts/ConsultantLayout'
 import { OnboardingLayout } from '../layouts/OnboardingLayout'
@@ -65,15 +66,28 @@ export function firstOnboardingPath(plugins: readonly FrontendPlugin[]): string 
   return firstStaticPath(plugins.flatMap((p) => p.routes.onboarding ?? []))
 }
 
+/** A page path like `organization/scope`; anything else (a slash first, `..`, a scheme) is ignored. */
+const PAGE_PATH = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/
+
+/** `?to=<page>` on "/": the page to open inside the user's organization, for a plugin that cannot know its slug yet. */
+function pageParam(search: string): string | null {
+  const page = new URLSearchParams(search).get('to')
+  return page && PAGE_PATH.test(page) ? page : null
+}
+
 /**
- * "/": the consultant goes to the portfolio, a client user to their organization, and a new account that has
- * not registered its organization yet to the onboarding.
+ * "/": the consultant goes to the portfolio, a client user to their organization (to the page in `?to=`, if any), and a
+ * new account that has not registered its organization yet to the onboarding.
  */
 export function HomeRedirect({ plugins }: { plugins: readonly FrontendPlugin[] }) {
   const { me, isConsultant } = useSession()
+  const { search } = useLocation()
   if (isConsultant) return <Navigate to="/portfolio" replace />
   const [own] = me.organizations
-  if (isClientUser(me.roles) && own) return <Navigate to={`/org/${encodeURIComponent(own.slug)}`} replace />
+  if (isClientUser(me.roles) && own) {
+    const page = pageParam(search)
+    return <Navigate to={`/org/${encodeURIComponent(own.slug)}${page ? `/${page}` : ''}`} replace />
+  }
   const onboarding = firstOnboardingPath(plugins)
   if (needsOnboarding(me.roles, me.organizations) && onboarding) return <Navigate to={`${AREA_BASE.onboarding}/${onboarding}`} replace />
   return (
@@ -81,6 +95,18 @@ export function HomeRedirect({ plugins }: { plugins: readonly FrontendPlugin[] }
       A sua conta ainda não está associada a nenhuma organização. Fale com o responsável da sua organização ou com o suporte.
     </ForbiddenPage>
   )
+}
+
+/**
+ * `/resume`: back from an outside page that can only return to one fixed address (a GitHub App's Callback URL), to the
+ * page the plugin remembered with `rememberReturnPath`, keeping the query string. Nothing remembered: home.
+ */
+export function ResumeRedirect() {
+  const { search } = useLocation()
+  // Read while rendering (pure), forget after the commit: React may render more than once, or drop a render.
+  const [path] = useState(() => peekReturnPath())
+  useEffect(() => forgetReturnPath(), [])
+  return <Navigate to={path ? `${path}${search}` : '/'} replace />
 }
 
 /**
@@ -111,6 +137,7 @@ const areaChildren = (plugins: readonly FrontendPlugin[], area: NavArea): RouteO
  *   /portfolio/<path>       consultant pages across all clients (plugins' `portfolio` routes; fixed first segment)
  *   /portfolio/:org/<path>  consultant area for one client (plugins' `consultant` routes)
  *   /onboarding/<path>      new account registering its organization (plugins' `onboarding` routes)
+ *   /resume                 back from an outside page to the page a plugin remembered (ResumeRedirect)
  */
 export function createRoutes(plugins: readonly FrontendPlugin[]): RouteObject[] {
   checkPortfolioRoutes(plugins)
@@ -151,6 +178,7 @@ export function createRoutes(plugins: readonly FrontendPlugin[]): RouteObject[] 
             { path: '*', element: <NotFoundPage /> },
           ],
         },
+        { path: 'resume', element: <ResumeRedirect /> },
         { path: '*', element: <NotFoundPage /> },
       ],
     },

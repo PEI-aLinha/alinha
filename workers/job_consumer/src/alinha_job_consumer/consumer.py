@@ -15,7 +15,7 @@ from typing import Any, Callable
 import jsonschema
 from redis.exceptions import RedisError, ResponseError
 
-from . import collectors, contracts, results
+from . import collectors, contracts, credentials, results
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +75,9 @@ class Config:
         if config.collector_timeout_s * 1000 >= config.claim_idle_ms:
             # A run longer than the claim idle time gets claimed and run again by another worker.
             raise ValueError("WORKER_COLLECTOR_TIMEOUT_S must be below WORKER_CLAIM_IDLE_MS")
+        if config.block_ms <= 0:
+            # 0 makes XREADGROUP block forever, longer than any socket timeout.
+            raise ValueError("WORKER_BLOCK_MS must be positive")
         return config
 
     @property
@@ -238,7 +241,15 @@ class Consumer:
             return results.failed(
                 envelope, type_, version, attempt, "transient_error", SAFE_COLLECTOR_MESSAGE, retryable=True
             )
-        except Exception:  # collector bugs and bad credentials are not retryable
+        except collectors.CollectorError as error:
+            log.warning("collector for %s failed: %s", envelope["provider"], error.code)
+            # The message comes from provider code: drop it if it carries a credential (the code is kept).
+            message = error.message
+            if credentials.mentions_a_credential(message):
+                log.warning("collector for %s put a credential in its error message: dropped", envelope["provider"])
+                message = SAFE_COLLECTOR_MESSAGE
+            return results.failed(envelope, type_, version, attempt, error.code, message)
+        except Exception:  # collector bugs are not retryable
             log.exception("collector for %s failed", envelope["provider"])
             return results.failed(envelope, type_, version, attempt, "collector_error", SAFE_COLLECTOR_MESSAGE)
         return results.completed(envelope, type_, version, attempt, output)
@@ -248,7 +259,7 @@ class Consumer:
         # subprocess if those leaks matter.
         executor = ThreadPoolExecutor(max_workers=1)
         try:
-            return executor.submit(collector, envelope).result(timeout=self.config.collector_timeout_s)
+            return executor.submit(_scoped, collector, envelope).result(timeout=self.config.collector_timeout_s)
         except FutureTimeout:
             raise collectors.TransientError(f"no answer within {self.config.collector_timeout_s}s") from None
         finally:
@@ -271,6 +282,12 @@ class Consumer:
 
     def _ack(self, stream: str, entry_id: str) -> None:
         self.redis.xack(stream, self.config.group, entry_id)
+
+
+def _scoped(collector: collectors.Collector, envelope: dict[str, Any]) -> dict[str, Any]:
+    """Run `collector` where it can read its own job's credentials only (credentials.job_scope)."""
+    with credentials.job_scope(envelope):
+        return collector(envelope)
 
 
 def _json(text: str | None) -> Any:

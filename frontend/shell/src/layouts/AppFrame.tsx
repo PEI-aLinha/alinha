@@ -1,11 +1,14 @@
 import { Suspense, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
+import { LogOut } from 'lucide-react'
 import { Avatar, Logo, cn, initialsOf } from '@alinha/ui'
 import { AppearanceMenu } from '../appearance/AppearanceMenu'
 import { LoadingPage } from '../pages/StatusPages'
 import { useSession } from '../session/SessionGate'
 import { isLinkActive, type FrameLink, type FrameSection } from './frameLinks'
 import { MobileTabBar } from './MobileTabBar'
+import { plugins } from '../plugins.generated'
+import { signOut } from '../session/signOut'
 
 export type { FrameLink, FrameSection } from './frameLinks'
 
@@ -44,7 +47,7 @@ export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps)
         <nav aria-label="Navegação principal" className="mt-9 flex flex-1 flex-col gap-5 overflow-y-auto">
           {sections.map((section, i) => (
             <div key={section.heading ?? i} className="flex flex-col gap-1">
-              {section.heading && <p className="eyebrow mb-1 truncate px-3 text-[0.6563rem] text-muted">{section.heading}</p>}
+              {section.heading && <p className="eyebrow mb-1 truncate px-3 text-[0.75rem] text-muted">{section.heading}</p>}
               <ul className="flex flex-col gap-1">
                 {section.links.map((link) => <li key={link.to}><SideLink link={link} active={isLinkActive(link, pathname)} /></li>)}
               </ul>
@@ -53,18 +56,21 @@ export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps)
         </nav>
         <div className="flex items-center gap-2.5 border-t border-line-soft pt-4">
           <Avatar initials={initials} size={36} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-[0.8125rem] font-bold">{me.user.name}</p>
             <p className="truncate text-[0.75rem] text-muted">{subtitle}</p>
           </div>
+          <button type="button" onClick={() => signOut(plugins)} aria-label="Terminar sessão" title="Terminar sessão"
+            className="grid size-11 shrink-0 place-items-center rounded-[10px] text-ink-soft hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+            <LogOut className="size-4" aria-hidden />
+          </button>
         </div>
       </aside>
 
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line-soft bg-paper/95 px-5 backdrop-blur md:hidden">
         <Link to="/" aria-label="aLinha, página inicial"><Logo className="h-7" /></Link>
         <div className="flex items-center gap-1">
-          <AppearanceMenu compact />
-          <Avatar initials={initials} size={28} label={me.user.name} />
+          <AppearanceMenu account={{ initials, name: me.user.name, subtitle }} onSignOut={() => signOut(plugins)} />
         </div>
       </header>
 
@@ -86,7 +92,7 @@ function SideLink({ link, active }: { link: FrameLink; active: boolean }) {
       to={link.to}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-10 items-center gap-2.5 rounded-[10px] px-3 text-[0.875rem] transition-colors duration-150',
+        'flex h-10 items-center gap-2.5 rounded-[10px] px-3 text-[0.9375rem] transition-colors duration-150',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
         active ? 'bg-brand-soft font-bold text-brand' : 'font-semibold text-ink-soft hover:bg-paper-deep/60 hover:text-ink',
       )}

@@ -23,6 +23,28 @@ describe('toProdRealm', () => {
     assert.equal(bff.rootUrl, PUBLIC_URL)
   })
 
+  // #218: a removed member's BFF session ends within seconds. Keycloak calls the BFF inside the network; Nginx never
+  // routes /logout/**, so the endpoint is not public.
+  it('sends back-channel logout to the BFF inside the network, with the session id', () => {
+    const bff = client('bff')
+    assert.equal(bff.attributes['backchannel.logout.url'], 'http://bff:8081/logout/connect/back-channel/keycloak')
+    assert.equal(bff.attributes['backchannel.logout.session.required'], 'true')
+    assert.equal(bff.frontchannelLogout, false)
+  })
+
+  it('the dev realm sends back-channel logout to the BFF on the host', () => {
+    const bff = devRealm.clients.find((c) => c.clientId === 'bff')
+    assert.equal(bff.attributes['backchannel.logout.url'], 'http://host.docker.internal:8081/logout/connect/back-channel/keycloak')
+    assert.equal(bff.attributes['backchannel.logout.session.required'], 'true')
+  })
+
+  // #218: the BFF does not serialize the refreshes of one session (two tabs, /api/me next to an /api call). With
+  // rotation on, the second use of a refresh token is `invalid_grant`, which ends the session.
+  it('keeps refresh tokens reusable, in dev and in production', () => {
+    assert.equal(devRealm.revokeRefreshToken, false)
+    assert.equal(prod.revokeRefreshToken, false)
+  })
+
   it('keeps the bff protocol mappers', () => {
     assert.deepEqual(client('bff').protocolMappers, devRealm.clients.find((c) => c.clientId === 'bff').protocolMappers)
   })
@@ -37,6 +59,11 @@ describe('toProdRealm', () => {
     for (const leaked of ['localhost', 'dev-bff-secret', 'dev-provisioner-secret', 'alinha-dev-1']) {
       assert.ok(!json.includes(leaked), `${leaked} is still in the production realm`)
     }
+  })
+
+  it('keeps the consultants group, which grants the consultant role and is the assignment pool (FR04)', () => {
+    const consultants = prod.groups.find((g) => g.name === 'consultants')
+    assert.deepEqual(consultants?.realmRoles, ['consultant'])
   })
 
   it('drops the test users but keeps service accounts', () => {

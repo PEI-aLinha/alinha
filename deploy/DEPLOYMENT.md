@@ -39,9 +39,12 @@ browser ─► reverse proxy (TLS, PROXY_NETWORK) ─► web (alias alinha-web)
 
 1. Merge to `main` with CI green.
 2. `gh release create vX.Y.Z --generate-notes` (the tag triggers `publish.yml`; wait for the 5 images).
-3. Actions → **Deploy to Production VM** → Run workflow on `main`. Empty `image_tag` = latest release. A reviewer approves
+3. If the release changes a policy (`deploy/openbao/*.hcl`) or adds an OpenBao token (e.g. `BAO_WORKER_TOKEN`),
+   run `bootstrap.sh` on the VM first (**OpenBao**, "Changing a policy file"). Until then `openbao-seed` is refused
+   (403) and the deploy fails, and the job consumer's collectors fail with `secrets_unavailable`.
+4. Actions → **Deploy to Production VM** → Run workflow on `main`. Empty `image_tag` = latest release. A reviewer approves
    the `production` environment, then the runner pulls the images and runs `up -d --wait`.
-4. If it fails, the job prints the last logs. **Get Production Logs** dumps the logs of every container at any time.
+5. If it fails, the job prints the last logs. **Get Production Logs** dumps the logs of every container at any time.
 
 Only one of **Deploy**, **Get Production Logs** and **Clean** runs on the VM at a time (`concurrency: prod-vm`);
 a second run waits for the first instead of starting halfway through its `up`.
@@ -63,7 +66,9 @@ Generate each secret with `openssl rand -hex 24` and set it with `gh secret set 
 | `BFF_CLIENT_SECRET` | client `bff` in the realm and the BFF |
 | `KEYCLOAK_PROVISIONER_SECRET` | client `alinha-provisioner` in the realm and the app (through OpenBao) |
 | `BAO_APP_TOKEN` | the app's OpenBao token |
-| `BAO_SEED_TOKEN` | the `openbao-seed` job's token: can only write `secret/alinha/{app,ai-service}` |
+| `BAO_SEED_TOKEN` | the `openbao-seed` job's token: can only write `secret/alinha/{app,ai-service}` and `secret/providers/+` |
+| `BAO_WORKER_TOKEN` | the job consumer's OpenBao token: can only read `secret/tenants/+/providers/+` (provider credentials) and `secret/providers/+` |
+| `ALINHA_GITHUB_APP_CLIENT_SECRET`, `ALINHA_GITHUB_APP_PRIVATE_KEY` | optional, the aLinha GitHub App (see "GitHub App" below) |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | the SMTP relay's login (from the mail provider, not generated) |
 
 The OpenBao **root token is not a secret here**: it stays with the operator (see OpenBao below).
@@ -74,18 +79,51 @@ Variables: `ALINHA_PUBLIC_URL=https://pei-alinha.duckdns.org`, `PROXY_NETWORK` (
 authenticate and require STARTTLS.
 
 Compose refuses to start when any of them is missing (`${VAR:?}`), so an empty secret can never become a
-placeholder in the imported realm.
+placeholder in the imported realm. The GitHub App ones are the exception: optional, see below.
+
+### GitHub App (code-repository, optional)
+
+Clients can connect their GitHub organisation by installing the aLinha GitHub App instead of pasting a token. Without
+the values below the page only offers the token. To enable it, a GitHub organisation owner of the team registers the
+App once (Settings, Developer settings, GitHub Apps, New GitHub App):
+
+- **Homepage URL**: `ALINHA_PUBLIC_URL`. **Callback URL**: `<ALINHA_PUBLIC_URL>/resume`.
+- **Request user authorization (OAuth) during installation**: on (the app checks with it that the person who returns
+  can see the installation). With it on, GitHub greys out the **Setup URL** and sends the person back to the
+  Callback URL instead, with `installation_id`, `setup_action`, `state` and `code`: leave the Setup URL empty.
+  **Expire user authorization tokens**: on. **Webhook**: off.
+- **Repository permissions**, all **Read-only**: Administration, Metadata, Dependabot alerts, Secret scanning alerts.
+  Nothing else, and no account permissions. **Where can this App be installed**: Any account.
+
+Then set the variables `ALINHA_GITHUB_APP_SLUG` (from the App's URL), `ALINHA_GITHUB_APP_CLIENT_ID` and
+`ALINHA_GITHUB_APP_ID`, and the secrets `ALINHA_GITHUB_APP_CLIENT_SECRET` (generate one on the App page) and
+`ALINHA_GITHUB_APP_PRIVATE_KEY` (generate a private key and paste the whole `.pem`). GitHub refuses secret and
+variable names that start with `GITHUB_`, hence the prefix; inside the containers they are still `GITHUB_APP_*`. `openbao-seed` writes the client secret to `secret/alinha/app` (read by the app) and
+the App id and key to `secret/providers/code-repository` (read only by the job consumer, which asks GitHub for
+read-only installation tokens). After changing `alinha-seed.hcl` or `alinha-worker.hcl`, run `bootstrap.sh` once as
+described under OpenBao.
+
+A deploy without `ALINHA_GITHUB_APP_ID` leaves the stored App key as it is (a missing variable must not break the
+existing App connections). To remove the key with all its versions (for example after a leak), deploy once with the
+variable `ALINHA_GITHUB_APP_REMOVE=true` and without `ALINHA_GITHUB_APP_ID`, then delete `ALINHA_GITHUB_APP_REMOVE`.
+App connections then fail with `provider_not_configured` until a new key is set.
 
 ## Things to know
 
 - **Realm:** `deploy/Dockerfile.keycloak` builds the production realm from `deploy/keycloak/alinha-realm.json` with
   `scripts/gen-prod-realm.mjs`. `--import-realm` only imports a realm that does not exist yet: after the first
-  deploy, realm changes must be made in the admin console (or the `keycloak` database reset).
+  deploy, realm changes must be made in the admin console (or the `keycloak` database reset). A realm imported
+  before back-channel logout (#218) needs it set by hand on the `bff` client: *Backchannel logout URL*
+  `http://bff:8081/logout/connect/back-channel/keycloak`, *Backchannel logout session required* on, *Front channel
+  logout* off. Without it a removed member's session lasts until the BFF next refreshes their token.
 - **OpenBao** is a real server with its data on the `openbao-data` volume (`deploy/openbao/server.hcl`). It is
   healthy only when unsealed. The secrets engine, policies and tokens are set up by hand with the root token
   (`deploy/openbao/bootstrap.sh`). On every deploy the `openbao-seed` job only writes the platform secrets
   (`deploy/openbao/secrets.sh`) with the narrow `BAO_SEED_TOKEN`, and the app waits for it. Staging keeps dev mode
   but seeds with the same narrow token; `deploy/openbao/test-seed.sh` (CI) runs the real server path. See **OpenBao** below.
+- **Framework catalogues:** `frameworks/` is mounted read-only into the app, which offers new assessments only the
+  versions listed in `frameworks/RELEASES`. The app does not start if that file is missing or one of its lines names
+  no catalogue folder.
 - **Emails** (Keycloak's verification and password reset, the notifications plugin) go through the SMTP relay in
   `SMTP_*`. Staging sends them to Mailpit instead (http://localhost:8026). Registration and password reset are
   open to anyone, so `web` rate limits `/kc/realms/alinha/login-actions/` per client address (10 a minute, burst
@@ -97,11 +135,40 @@ placeholder in the imported realm.
   `plugins/*/frontend`, and CI and the `web`/`keycloak` images install with `--frozen-lockfile`. A pointer update
   that changes a plugin's `package.json` must commit a regenerated `pnpm-lock.yaml` with it (see `CLAUDE.md`), or
   the release cannot build.
-- **Memory:** limits add up to about 3 GB (`mem_limit` in the compose file); the VM has about 4.8 GB free.
+- **Redis** runs with AOF and `appendfsync always` (prod and staging, as in dev) on the `redis` volume. Once a job
+  is published it exists only in Redis, so without AOF a restart loses it (`docs/jobs.md`). Do not drop the
+  `command:` line. A Redis started with it over a volume that only has `dump.rdb` comes up **empty**, so `deploy.yml`
+  first runs `deploy/redis/enable-aof.sh alinha-prod`, which enables AOF on the running server. Run the same script
+  (with that stack's compose project name) before recreating any other stack that still runs without AOF.
+- **Rolling back past the AOF switch:** a release without the `command:` line starts Redis from `dump.rdb` only. The
+  recreate keeps the data as long as the running Redis stops cleanly, because it writes `dump.rdb` on shutdown (the
+  image's default save points). A Redis that crashed or was killed leaves `dump.rdb` stale, and the jobs published
+  since its last snapshot would be lost: before rolling back, start it with the current release and let it be stopped
+  by the rollback. Rolling forward again is covered by the script above.
+- **Memory:** limits add up to about 3.2 GB (`mem_limit` in the compose file); the VM has about 4.8 GB free.
+
+## Realm changes made by hand
+
+`--import-realm` never updates an existing realm (see **Realm** above). When a release changes
+`deploy/keycloak/alinha-realm.json`, make the same change in the admin console on staging (unless its volumes are
+recreated) and on production **before** deploying that release. Recreating the realm there would delete its users.
+
+- **`consultants` group (organization#5, automatic consultant assignment).** The app takes the pool of consultants
+  from this group. In the background, after start-up and then every 5 minutes, it creates the group (top level) when
+  the realm lacks it and grants it the realm role `consultant` when it lacks that. A failed check is logged as an
+  error, `Could not check the 'consultants' group`; assigning a consultant never changes the realm. While the group is
+  missing and cannot be created, the app's `/actuator/health` answers `DOWN` (503); an unreachable identity provider
+  does not. The container healthcheck reads `/actuator/health/runtime`, which leaves this check out, so the app is not
+  restarted for it: whoever monitors the realm reads `/actuator/health`.
+  What stays manual, and until it is done new organizations get no consultant (the log warns that the group has no
+  enabled members): each consultant must be **in** the group. For an existing consultant: Users → the user → Groups →
+  Join group `consultants`, then Role mapping → unassign the direct `consultant` role (it now comes from the group).
+  An account with the role but not in the group gets no new assignments.
 
 ## One-time setup of the VM
 
-1. Runner: repo → Settings → Actions → Runners → New self-hosted runner (Linux x64). On the VM:
+1. Runner: repo → Settings → Actions → Runners → New self-hosted runner (Linux, **ARM64**: the VM is aarch64, see
+   `publish.yml`). On the VM:
    ```sh
    mkdir ~/actions-runner-alinha && cd ~/actions-runner-alinha
    # download and extract the runner as GitHub shows, then:
@@ -166,28 +233,29 @@ docker exec alinha-prod-openbao-1 bao operator init -key-shares=3 -key-threshold
 
 It prints 3 unseal keys and the root token, once. Give one unseal key to each of three team members and keep them
 out of the VM and out of the repo. Then unseal and set OpenBao up. `read -s` keeps the tokens out of the shell
-history: paste the root token, then the values of the `BAO_APP_TOKEN` and `BAO_SEED_TOKEN` secrets.
+history: paste the root token, then the values of the `BAO_APP_TOKEN`, `BAO_SEED_TOKEN` and `BAO_WORKER_TOKEN` secrets.
 
 ```sh
 docker exec -it alinha-prod-openbao-1 bao operator unseal   # asks for a key; repeat with a second key
-read -rs ROOT; read -rs APP; read -rs SEED
+read -rs ROOT; read -rs APP; read -rs SEED; read -rs WORKER
 docker exec -e BAO_TOKEN="$ROOT" -e ALINHA_BAO_APP_TOKEN="$APP" -e ALINHA_BAO_SEED_TOKEN="$SEED" \
-  alinha-prod-openbao-1 sh /init/bootstrap.sh
+  -e ALINHA_BAO_WORKER_TOKEN="$WORKER" alinha-prod-openbao-1 sh /init/bootstrap.sh
 docker exec -e BAO_TOKEN="$ROOT" alinha-prod-openbao-1 bao token revoke -self   # the root token is no longer needed
-unset ROOT APP SEED
+unset ROOT APP SEED WORKER
 ```
 
 Run **Deploy to Production VM** again. `openbao-seed` writes the secrets.
 
 **Changing a policy file** (`deploy/openbao/*.hcl`) or a token: create a root token for the occasion with
-`bao operator generate-root` (two key holders), run `bootstrap.sh` as above, then revoke it.
+`bao operator generate-root` (two key holders), run `bootstrap.sh` as above, then revoke it. Do it **before** the
+deploy that ships the change (Release and deploy, step 3).
 
 **After a VM reboot or an OpenBao restart:** run `bao operator unseal` twice (two key holders). Until then the app
 cannot read its secrets: `restart: always` keeps restarting it, and it comes up by itself once OpenBao is unsealed.
 A deploy before the unseal fails waiting for `openbao`: if a deploy times out, check
 `docker exec alinha-prod-openbao-1 bao status` (`Sealed true`) first.
 
-**Token expiry:** `BAO_APP_TOKEN` and `BAO_SEED_TOKEN` are periodic tokens (768h, 32 days), renewed by the OpenBao
+**Token expiry:** `BAO_APP_TOKEN`, `BAO_SEED_TOKEN` and `BAO_WORKER_TOKEN` are periodic tokens (768h, 32 days), renewed by the OpenBao
 healthcheck and by every seed while the stack runs. If the stack is down for more than 32 days they expire: run
 `bootstrap.sh` again as above (it recreates them with the same values).
 
@@ -212,6 +280,6 @@ first, then the GitHub secret, then deploy**:
 | `SMTP_*` | Keycloak, realm `alinha` → Realm settings → Email (the app reads the new values on deploy) |
 | `KEYCLOAK_ADMIN_PASSWORD` | Keycloak, realm `master` → the admin user (the env value is only used on the very first start) |
 | `POSTGRES_PASSWORD`, `ALINHA_APP_DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD` | `docker exec -it alinha-prod-postgres-1 psql -U alinha -c '\password <role>'` with role `alinha`, `alinha_app` or `keycloak` |
-| `BAO_APP_TOKEN`, `BAO_SEED_TOKEN` | OpenBao: revoke the old token and run `bootstrap.sh` with the new one (see OpenBao) |
+| `BAO_APP_TOKEN`, `BAO_SEED_TOKEN`, `BAO_WORKER_TOKEN` | OpenBao: revoke the old token and run `bootstrap.sh` with the new one (see OpenBao) |
 
 `\password` asks for the new value, so it never appears in the shell history or the process list.

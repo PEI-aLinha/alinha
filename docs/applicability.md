@@ -6,12 +6,13 @@ store the version with every result. Tests: `ApplicabilityRulesTest`. Once a fra
 evaluated by the Compliance Engine: see `docs/compliance-engine.md`.
 
 The organization plugin stores the answers and serves the current result through `core.compliance.ApplicabilityQuery`
-(`current(tenant)`, null until the scope is answered), with the official CNCS qualification in
+(`current()` for the current tenant, null until the scope is answered), with the official CNCS qualification in
 `officialNis2Classification` when registered: it overrides the indicative classification. The assessment plugin
 reads it when an assessment starts (`409 SCOPE_NOT_ANSWERED` while it is null).
 
-The result is **indicative**. The official NIS2 qualification is made by the CNCS (RJC art. 8.º), and findings
-marked `review` must be confirmed by a consultant. Every finding carries its legal basis and a plain-language
+The result is **indicative** until the CNCS registers its act: that qualification overrides
+`nis2Classification` (through `officialNis2Classification`) and sets the assessment's level. Findings marked
+`review` must still be confirmed by a consultant. Every finding carries its legal basis and a plain-language
 explanation in Portuguese for the user.
 
 Sources:
