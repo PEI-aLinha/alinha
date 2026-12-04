@@ -875,6 +875,7 @@ export interface paths {
          *
          *     Permission `roadmap:read` (consultant). The Designated Officer gets it once the consultant can validate the
          *     roadmap (assessment#8), as an additive change. No roadmap yet: `404` (`code` = `ROADMAP_NOT_FOUND`).
+         *     An assessment evaluated before roadmaps existed gets none, since submit does not run again for it.
          */
         get: operations["getRoadmap"];
         put?: never;
