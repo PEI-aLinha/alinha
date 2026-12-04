@@ -45,6 +45,15 @@ while read -r _ path; do
     continue
   fi
   old=$(git ls-tree "$base" -- "$path" | awk '{print $3}')
+  # The comparisons below need the base pointer's commit, which a shallow or partial clone may not have.
+  if [[ -n "$old" ]] && ! git -C "$path" cat-file -e "$old^{commit}" 2>/dev/null; then
+    git -C "$path" fetch -q origin "$old" 2>/dev/null || true
+    if ! git -C "$path" cat-file -e "$old^{commit}" 2>/dev/null; then
+      echo "ERROR  $path: ${old:0:8}, the pointer on the base branch, cannot be fetched from the plugin repo"
+      fail=1
+      continue
+    fi
+  fi
   if [[ -n "$old" ]] && ! git -C "$path" merge-base --is-ancestor "$old" "$sha" &&
     ! grep -qxF "pointer $path $sha" "$exceptions" 2>/dev/null; then
     echo "ERROR  $path @ ${sha:0:8} does not contain ${old:0:8}, the pointer on the base branch"

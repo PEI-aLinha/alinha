@@ -64,6 +64,12 @@ function repositories(t) {
       git(root, 'add', PLUGIN)
       git(root, 'commit', '-q', '--allow-empty', '-m', 'pointer')
     },
+    // Moves only the base branch's pointer; the submodule checkout stays where it is.
+    baseAt: (sha) => {
+      git(root, 'update-index', '--cacheinfo', `160000,${sha},${PLUGIN}`)
+      git(root, 'commit', '-q', '-m', 'base pointer')
+      git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    },
     check: (env = {}) =>
       spawnSync('bash', [join(root, 'scripts/check-submodules.sh')], {
         cwd: root,
@@ -204,6 +210,29 @@ test('compares with POINTER_BASE when it is set', (t) => {
   const result = repo.check({ POINTER_BASE: 'HEAD' })
 
   assert.equal(result.status, 0, result.stdout + result.stderr)
+})
+
+test('fetches the base pointer commit when the clone does not have it', (t) => {
+  const repo = repositories(t)
+  repo.pluginGit('switch', '-q', '-c', 'feat/side')
+  const side = repo.pluginCommit({ 'side.txt': 'side\n' })
+  repo.pluginGit('switch', '-q', 'main')
+  repo.baseAt(side)
+
+  const result = repo.check()
+
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /does not contain/)
+})
+
+test('says so when the base pointer commit cannot be fetched', (t) => {
+  const repo = repositories(t)
+  repo.baseAt('deadbeef'.repeat(5))
+
+  const result = repo.check()
+
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /deadbeef, the pointer on the base branch, cannot be fetched/)
 })
 
 test('fails when the base revision is missing', (t) => {
