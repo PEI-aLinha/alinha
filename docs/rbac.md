@@ -121,17 +121,22 @@ Served by the BFF or public, so not in the generated table:
 |---|---|---|---|---|---|---|
 | `assessment:answer` | no | yes | yes | no | 1 | none |
 | `assessment:read` | yes | yes | yes | no | 2 | none |
-| `assessment:review` | yes | no | no | no | 1 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
-| `assessment:submit` | no | yes | no | no | 1 | none |
-| `assistant:ask` | yes | yes | yes | no | 1 | none |
+| `asset:create` | no | yes | yes | no | 1 | none |
+| `asset:delete` | no | yes | no | no | 1 | none |
+| `asset:edit` | no | yes | yes | no | 1 | none |
+| `asset:read` | yes | yes | yes | no | 2 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
 | `code-repository:read` | yes | yes | yes | no | 3 | none |
+| `critical-service:create` | no | yes | no | no | 1 | none |
+| `critical-service:delete` | no | yes | no | no | 1 | none |
+| `critical-service:edit` | no | yes | no | no | 1 | none |
+| `critical-service:read` | yes | yes | yes | no | 2 | none |
 | `external-surface:activate` | no | yes | no | no | 1 | none |
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
-| `external-surface:read` | yes | yes | yes | no | 2 | none |
+| `external-surface:read` | yes | yes | no | no | 2 | none |
 | `invitation:accept` | no | no | no | yes | 1 | 1 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
@@ -141,7 +146,7 @@ Served by the BFF or public, so not in the generated table:
 | `plugins:read` | yes | yes | yes | yes | 6 | 1 |
 | `portfolio:read` | yes | no | no | no | none | none |
 | `risk:edit` | yes | no | no | no | 2 | none |
-| `risk:read` | yes | yes | no | no | 3 | none |
+| `risk:read` | yes | yes | no | no | 4 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
@@ -154,13 +159,10 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 
 | Endpoint | Permission | Consultant | Designated Officer | Analyst | Registrant |
 |---|---|---|---|---|---|
-| `POST /api/ai/assistant/ask` | `assistant:ask` | yes | yes | yes | no |
 | `GET /api/assessment/assessments` | `assessment:read` | yes | yes | yes | no |
 | `POST /api/assessment/assessments` | `assessment:start` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | yes | no |
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | yes | no |
-| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
-| `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
 | `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
@@ -177,9 +179,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | yes | no |
+| `GET /api/external-surface/evidence` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/hosts` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | yes | no |
+| `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
 | `GET /api/notifications/ping` | `plugins:read` | yes | yes | yes | no |
@@ -198,12 +200,23 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
 | `GET /api/organization/tasks/mine` | `task:read` | no | yes | yes | no |
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
+| `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
+| `POST /api/risk-assets/assets` | `asset:create` | no | yes | yes | no |
+| `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
+| `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
+| `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
 | `GET /api/risk-assets/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
+| `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risks` | `risk:read` | yes | yes | no | no |
 | `POST /api/risk-assets/risks` | `risk:edit` | yes | no | no | no |
 | `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
 | `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
+| `GET /api/risk-assets/services` | `critical-service:read` | yes | yes | yes | no |
+| `POST /api/risk-assets/services` | `critical-service:create` | no | yes | no | no |
+| `GET /api/risk-assets/services/{serviceId}` | `critical-service:read` | yes | yes | yes | no |
+| `PUT /api/risk-assets/services/{serviceId}` | `critical-service:edit` | no | yes | no | no |
+| `DELETE /api/risk-assets/services/{serviceId}` | `critical-service:delete` | no | yes | no | no |
 | `POST /api/users/names` | `user:read` | yes | yes | yes | no |
 | `GET /internal/me` (BFF only) | `session:read` | yes | yes | yes | yes |
 <!-- rbac:generated:end -->
