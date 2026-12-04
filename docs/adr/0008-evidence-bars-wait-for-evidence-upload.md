@@ -18,8 +18,11 @@ are not stored or shown yet, and the roadmap would turn those gaps into actions 
 - The mechanism stays: catalogue schema v2 `levels[].requiredStrength` / `requiredStrengthTechnical`, the strength on
   every `ControlEvaluation`, and failing technical evidence from a provider still makes a gap.
 - **The bars come with a new catalogue version** shipped together with evidence upload, with the stored and visible
-  reason and strength (option B). Existing assessments keep the version they were made with (RNF18), so results
-  never change under them.
+  reason and strength (option B). Existing assessments keep the catalogue version they were made with (RNF18).
+- **The catalogue version alone does not fix a v1 result.** `nis2-qnrcs/v1` declares no `levels`, so its scale is
+  `QNRCS_LEVELS` in the code. Removing the bar therefore changes what a new evaluation of a v1 assessment gives.
+  Stored results are not recomputed on read, and `ControlRules.VERSION` (`engineVersion`, now
+  `controls-2026.12-v3`) tells which rules produced each one (RNF05).
 
 ## Considered options
 - **B now: ship the bars with stored and visible `reason`/`strength` and evidence upload.** The right end state, but
