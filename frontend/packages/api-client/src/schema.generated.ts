@@ -983,7 +983,12 @@ export interface paths {
          *     - The header row is `"Tipo de registo";"Nome";"Categoria";"Descrição";"Responsável";"Criticidade";"Serviços
          *       críticos suportados"`.
          *     - Critical services come first, then assets, each ordered by `name` then `id`. Values are in Portuguese
-         *       (`Serviço crítico`, `Ativo`, `Servidor`, `Alta`, ...); an asset's critical services are joined with `, `.
+         *       (`Serviço crítico`, `Ativo`, `Servidor`, `Alta`, ...); an asset's critical services are joined with `, `,
+         *       in the same order as the critical-service rows.
+         *     - On a critical-service row, `Categoria` and `Serviços críticos suportados` are empty: only assets have a
+         *       type and support services. An empty description is an empty cell too.
+         *     - The media type is `text/csv; charset=utf-8`, so a client that checks the type should match on `text/csv`
+         *       and ignore the parameter.
          *     - A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'` inside its quotes, so a
          *       spreadsheet never runs it as a formula (CSV injection).
          *
