@@ -34,7 +34,8 @@ Overall: the highest level L, up to the target, such that every evaluated contro
 A level with no controls at all is skipped: never reached on its own, never blocking the levels above. Per domain the
 same, over the levels that domain has controls at: a domain never reports a level it was not evaluated on (#235). A
 domain with no controls at the target level stops at its own highest level, so the overall level can be above a
-domain's. When the lowest level is not compliant the current level is `null` (QNRCS: not even
+domain's. So a client-facing "below the target" comes from the domain's gaps, never from comparing its level with
+the target. When the lowest level is not compliant the current level is `null` (QNRCS: not even
 basic).
 
 A compliance level (QNRCS) and a maturity level (SOC-CMM) are different scales and are never compared (ADR 0007).
