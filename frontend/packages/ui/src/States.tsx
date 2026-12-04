@@ -1,5 +1,5 @@
 import { useContext, type ReactNode } from 'react'
-import { CloudOff } from 'lucide-react'
+import { CloudOff, Lock } from 'lucide-react'
 import { Button } from './Button'
 import { cn } from './cn'
 import { ErrorDescriberContext } from './ErrorDescriber'
@@ -41,10 +41,11 @@ export function EmptyState({ icon, title, children, action, className, headingLe
  * `ErrorDescriberProvider` around it (the shell's), so pages only pass the error.
  */
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const { title, message, canRetry, action, technicalDetail } = useContext(ErrorDescriberContext)(error)
+  const { title, message, isRefusal, canRetry, action, technicalDetail } = useContext(ErrorDescriberContext)(error)
   const retry = canRetry ? onRetry : undefined
+  const Icon = isRefusal ? Lock : CloudOff
   return (
-    <EmptyState icon={<CloudOff className="size-5" aria-hidden />} title={title}
+    <EmptyState icon={<Icon className="size-5" aria-hidden />} title={title}
       action={(action || retry) && (
         <div className="flex flex-wrap justify-center gap-2">
           {action && <Button variant="secondary" size="sm" onClick={action.run}>{action.label}</Button>}

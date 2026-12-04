@@ -4,6 +4,8 @@ import { createContext, type ReactNode } from 'react'
 export interface ErrorDescription {
   title: string
   message: string
+  /** The person is not allowed to see this: shown with a lock instead of the "could not load" icon. */
+  isRefusal?: boolean
   /** Whether asking again can work: without it, the page's retry is not offered. */
   canRetry: boolean
   /** What to do instead of, or besides, retrying (e.g. reload the page). */

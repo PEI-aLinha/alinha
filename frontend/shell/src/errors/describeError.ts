@@ -20,6 +20,7 @@ export function describeError(error: unknown): ErrorDescription {
   return {
     title: forbidden ? NOT_ALLOWED : LOAD_FAILED,
     message: errorMessage(error),
+    isRefusal: forbidden,
     canRetry: !forbidden && !needsReload && !signedOut,
     action: needsReload ? { label: 'Atualizar a página', run: () => window.location.reload() }
       : signedOut ? { label: 'Entrar novamente', run: () => login.go() }

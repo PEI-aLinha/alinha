@@ -66,6 +66,8 @@ describe('ErrorState inside the app providers', () => {
   it('uses the shell\'s description', () => {
     show(new ApiError(403, '/risks'))
     expect(screen.getByRole('heading', { name: 'Não tem permissão para ver estes dados' })).toBeInTheDocument()
+    expect(document.querySelector('.lucide-lock')).toBeInTheDocument()
+    expect(document.querySelector('.lucide-cloud-off')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument()
   })
 
