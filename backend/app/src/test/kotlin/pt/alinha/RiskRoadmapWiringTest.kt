@@ -29,6 +29,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import org.testcontainers.junit.jupiter.Container
@@ -125,6 +126,45 @@ class RiskRoadmapWiringTest {
                 "actionIds": [${actionIds.joinToString { "\"$it\"" }}],
                 "proposedActions": [${proposedActions.joinToString { "\"$it\"" }}]}"""
         }
+
+    /** A risk of [tenant] saved through the API and linked to a planned action of its current roadmap. */
+    private fun savedRisk(): String {
+        val current = jdbc.queryForObject(
+            "select id from assessment.roadmap where tenant_id = ?", UUID::class.java, tenant,
+        )!!
+        val saved = saveRisk(actionIds = listOf(plannedAction(tenant, current)))
+            .andExpect { status { isCreated() } }.andReturn().response.contentAsString
+        return JsonPath.read(saved, "$.id")
+    }
+
+    private fun updateRisk(
+        id: String,
+        actionIds: List<UUID> = emptyList(),
+        proposedActions: List<String> = emptyList(),
+    ): ResultActionsDsl =
+        mvc.put("/api/risk-assets/risks/$id") {
+            header("Authorization", "Bearer token")
+            header("X-Alinha-Tenant", tenant.toString())
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"version": 0, "threat": "Ransomware cifra o servidor", "likelihood": 3, "impact": 3,
+                "treatment": "mitigate", "actionIds": [${actionIds.joinToString { "\"$it\"" }}],
+                "proposedActions": [${proposedActions.joinToString { "\"$it\"" }}]}"""
+        }
+
+    /** Everything a refused update must leave as it was. */
+    private fun stored(): List<Any> = listOf(
+        jdbc.queryForList("select * from riskassets.risk where tenant_id = ?", tenant),
+        count("assessment.roadmap_action"),
+        count("audit.audit_event"),
+    )
+
+    private fun linkedActions(id: String): List<String> {
+        val body = mvc.get("/api/risk-assets/risks/$id") {
+            header("Authorization", "Bearer token")
+            header("X-Alinha-Tenant", tenant.toString())
+        }.andExpect { status { isOk() } }.andReturn().response.contentAsString
+        return JsonPath.read(body, "$.actionIds")
+    }
 
     private fun count(table: String, tenant: UUID = this.tenant): Long =
         jdbc.queryForObject("select count(*) from $table where tenant_id = ?", Long::class.java, tenant)!!
@@ -226,6 +266,39 @@ class RiskRoadmapWiringTest {
         }
 
         assertThat(count("riskassets.risk")).isZero()
+    }
+
+    @Test
+    fun `an update cannot propose actions without roadmap edit, and the stored risk stays as it was`() {
+        signInAsConsultant()
+        val risk = savedRisk()
+        val linked = linkedActions(risk)
+        val before = stored()
+        doReturn(false).`when`(permissions).has("roadmap", "edit")
+
+        updateRisk(risk, proposedActions = listOf("Isolar as cópias de segurança"))
+            .andExpect { status { isForbidden() } }
+
+        assertThat(stored()).isEqualTo(before)
+        assertThat(linkedActions(risk)).isEqualTo(linked)
+    }
+
+    @Test
+    fun `an update cannot link another organization's action, and the stored risk stays as it was`() {
+        signInAsConsultant()
+        val risk = savedRisk()
+        val linked = linkedActions(risk)
+        val before = stored()
+        val other = UUID.randomUUID()
+        val theirs = plannedAction(other, roadmapOf(other, daysAgo = 0))
+
+        updateRisk(risk, actionIds = listOf(theirs)).andExpect {
+            status { isUnprocessableContent() }
+            jsonPath("$.errors[0].field") { value("actionIds") }
+        }
+
+        assertThat(stored()).isEqualTo(before)
+        assertThat(linkedActions(risk)).isEqualTo(linked)
     }
 
     private fun signInAsConsultant() {
