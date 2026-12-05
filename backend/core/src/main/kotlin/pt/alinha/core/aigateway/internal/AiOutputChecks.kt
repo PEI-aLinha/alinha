@@ -71,11 +71,12 @@ private val MARKDOWN_LINK = Regex("\\[([^\\[\\]]*)]\\([^()\\s]*\\)")
 /**
  * An act number after the kind of act (`DL 125/2025`, `Regulamento (UE) 2016/679`, `Lei n.º 46/2018`), or an article
  * or annex: what every legal reference has and a placeholder has not. The kind of act is required so that a date such
- * as `06/2026` is not taken for an act number.
+ * as `06/2026` is not taken for an act number. Every repetition is bounded, so matching stays linear in the length of
+ * a citation (LLM output): a long bracket cannot make it backtrack polynomially.
  */
 private val REFERENCE_SHAPE = Regex(
     "(?<!\\p{L})(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|resolução|portaria|despacho|n\\.º)(?!\\p{L})" +
-        "[^/]*?\\d+/\\d+" +
+        "[^/\\d]{0,40}\\d{1,6}/\\d{2,4}" +
         "|(?<!\\p{L})(?:art\\.|artigos?(?!\\p{L})|anexos?(?!\\p{L}))",
 )
 

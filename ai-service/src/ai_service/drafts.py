@@ -54,10 +54,11 @@ _CITATION = re.compile(r"\[([^\[\]]+)\]")
 _MARKDOWN_LINK = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
 # An act number after the kind of act ("DL 125/2025", "Lei n.º 46/2018"), or an article or annex: what every legal
 # reference has and a placeholder has not. The kind of act is required so that a date such as "06/2026" is not taken
-# for an act number. Same as REFERENCE_SHAPE in the core's AiOutputChecks ([^\W\d_] is a letter).
+# for an act number. Every repetition is bounded, so a long bracket (LLM output) cannot make it backtrack
+# polynomially. Same as REFERENCE_SHAPE in the core's AiOutputChecks ([^\W\d_] is a letter).
 _REFERENCE_SHAPE = re.compile(
     r"(?<![^\W\d_])(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|resolução|portaria|despacho|n\.º)(?![^\W\d_])"
-    r"[^/]*?\d+/\d+"
+    r"[^/\d]{0,40}\d{1,6}/\d{2,4}"
     r"|(?<![^\W\d_])(?:art\.|artigos?(?![^\W\d_])|anexos?(?![^\W\d_]))"
 )
 

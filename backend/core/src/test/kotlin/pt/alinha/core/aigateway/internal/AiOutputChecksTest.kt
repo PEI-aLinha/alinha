@@ -1,11 +1,13 @@
 package pt.alinha.core.aigateway.internal
 
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
 import java.time.Instant
 
 class AiOutputChecksTest {
@@ -124,6 +126,16 @@ class AiOutputChecksTest {
             "até 06/2026", "prazo: 03/2027", "12/2026", "concluir em 1/2027", "revisão 2025/2026",
         ).forEach {
             assertThat(looksLikeReference(it)).isFalse()
+        }
+    }
+
+    @Test
+    fun `a very long bracket is checked in linear time`() {
+        val long = "lei " + "1 ".repeat(50_000) + "x"
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2)) {
+            assertThat(looksLikeReference(long)).isFalse()
+            assertThat(looksLikeReference("lei " + "a".repeat(50_000) + " 46/2018")).isFalse()
         }
     }
 

@@ -1,5 +1,6 @@
 import hashlib
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -478,6 +479,14 @@ def test_only_citations_shaped_like_references_count_as_invented():
         "revisão 2025/2026",
     )
     assert not any(looks_like_reference(c) for c in not_references)
+
+
+def test_a_very_long_bracket_is_checked_in_linear_time():
+    started = time.perf_counter()
+
+    assert not looks_like_reference("lei " + "1 " * 50_000 + "x")
+    assert not looks_like_reference("lei " + "a" * 50_000 + " 46/2018")
+    assert time.perf_counter() - started < 2
 
 
 def test_a_bracketed_date_is_not_an_invented_citation():
