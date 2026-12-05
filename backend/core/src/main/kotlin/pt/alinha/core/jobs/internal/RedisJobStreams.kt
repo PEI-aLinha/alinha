@@ -13,6 +13,7 @@ import org.springframework.data.redis.connection.stream.StreamReadOptions
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Component
 import java.time.Duration
+import java.time.Instant
 
 typealias ResultRecord = MapRecord<String, String, String>
 
@@ -92,6 +93,17 @@ class RedisJobStreams(private val redis: StringRedisTemplate) {
     fun deadLetter(record: ResultRecord, reason: String, dropResult: Boolean = false) {
         val fields = if (dropResult) record.value - RESULT else record.value
         streams.add(RESULTS_DLQ, fields + mapOf(SOURCE_ID to record.id.value, REASON to reason.take(MAX_REASON)))
+    }
+
+    /**
+     * Deletes entries of the results dead-letter stream added before [cutoff] (alinha#87). Stream ids start with the
+     * time in milliseconds, so the cutoff is a range, not a MAXLEN: nothing newer is touched.
+     * @return entries deleted.
+     */
+    fun trimDeadLetters(cutoff: Instant): Long {
+        val old = streams.range(RESULTS_DLQ, Range.closed("0-0", "${cutoff.toEpochMilli() - 1}-${Long.MAX_VALUE}")).orEmpty()
+        if (old.isEmpty()) return 0
+        return streams.delete(RESULTS_DLQ, *old.map { it.id }.toTypedArray()) ?: 0
     }
 
     companion object {

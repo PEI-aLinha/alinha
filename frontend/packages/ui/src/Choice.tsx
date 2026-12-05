@@ -55,7 +55,7 @@ export function RadioGroup<T extends string>({ name, value, onChange, options, l
   return (
     <fieldset className="flex min-w-0 flex-col gap-1.5" aria-describedby={errorId} aria-invalid={error ? true : undefined}>
       <legend className="mb-1.5 text-[0.8125rem] font-semibold text-ink-soft">{legend}</legend>
-      <div className={cn('grid gap-2.5', columns === 2 && 'sm:grid-cols-2', columns === 3 && 'sm:grid-cols-3')}>
+      <div className={cn('grid gap-2.5', columns === 2 && 'md:grid-cols-2', columns === 3 && 'md:grid-cols-3')}>
         {options.map((o) => {
           const selected = value === o.value
           return (

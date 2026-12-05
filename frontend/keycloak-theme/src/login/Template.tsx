@@ -205,7 +205,7 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
               {auth?.showTryAnotherWayLink && (
                 <form id="kc-select-try-another-way-form" action={url.loginAction} method="post">
                   <input type="hidden" name="tryAnotherWay" value="on" />
-                  <button type="submit" className="text-[0.875rem] font-semibold text-brand hover:underline">
+                  <button type="submit" className="text-[0.8125rem] font-semibold text-brand hover:underline">
                     {msg('doTryAnotherWay')}
                   </button>
                 </form>

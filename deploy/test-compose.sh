@@ -36,3 +36,21 @@ if not re.fullmatch(regex, ip):
 ' || exit 1
 done
 echo "ok   ALINHA_TRUSTED_PROXIES matches BFF_IP"
+
+# The AI Service takes client context and is paid per call: only the app may reach it. No published port, and not on
+# the proxy network that the VM's reverse proxy joins.
+for files in "-f docker-compose.prod.yml" "-f docker-compose.prod.yml -f docker-compose.staging.yml"; do
+  # shellcheck disable=SC2086
+  docker compose $files config --format json | python3 -c '
+import json, sys
+c = json.load(sys.stdin)["services"]
+ai = c["ai-service"]
+if ai.get("ports"):
+    sys.exit("FAIL ai-service publishes ports")
+if set(ai["networks"]) != {"alinha"}:
+    sys.exit("FAIL ai-service must be on the internal network only")
+if c["app"]["environment"].get("ALINHA_AI_BASE_URL") != "http://ai-service:8000":
+    sys.exit("FAIL the app does not reach the AI Service inside the network")
+' || exit 1
+done
+echo "ok   ai-service is reachable from the internal network only"

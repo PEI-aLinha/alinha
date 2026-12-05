@@ -18,7 +18,9 @@ fun rename(id: UUID, name: String) {
 
 - `record` outside a transaction throws `IllegalTransactionStateException`.
 - Never pass the tenant or the user: the tenant comes from `TenantContext`, the actor from the token
-  (`sub`, or `system` for jobs and event listeners running under `TenantContext.runAs`).
+  (`sub`, or `system` for jobs and event listeners running under `TenantContext.runAs`). `system` is reserved: the
+  core refuses (401) a token whose `sub` is `system`, in any letter case, so no person can act under that name
+  (`KeycloakJwtAuthenticationConverter`). The job's name is not in the actor: put it in `details` if it matters.
 - `action` is `<entity>.<verb>` (`assessment.answer`, `roadmap.validate`).
 - `details` holds ids and the names of changed fields. **Never** secrets, tokens, document content or
   personal data beyond ids. It is returned as-is by `GET /api/audit/events` to everyone with `audit:read`,
@@ -50,10 +52,31 @@ The model, prompt version, sources and generation date are stored in their own c
 
 - The app connects as `alinha_app`, which has only `SELECT, INSERT` on `audit.audit_event`.
   Flyway runs as the schema owner (`db.migration-username` in OpenBao).
-- A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` for any role, the owner included. It is a guard against
-  mistakes, not against the owner or a superuser: they can still `ALTER TABLE ... DISABLE TRIGGER`. Keep the
-  owner credentials out of the app (they are only `db.migration-username`/`-password` in OpenBao).
-- Anonymising personal data after one year (NFR15) will run under its own role, never `alinha_app`.
+- Triggers reject `DELETE` and `TRUNCATE` for any role, the owner included, and `UPDATE` for every role except
+  `alinha_audit_admin` (below). It is a guard against mistakes, not against the owner or a superuser: they can still
+  `ALTER TABLE ... DISABLE TRIGGER`. Keep the owner credentials out of the app (they are only
+  `db.migration-username`/`-password` in OpenBao).
+
+## Anonymisation after one year (RNF15, alinha#74)
+
+- **What is personal data:** only `actor` (the Keycloak `sub`). `details` holds ids and field names, never a person,
+  so it is never rewritten. **Plugin authors: never put a person's `sub`, name or e-mail in `details`**: it would
+  outlive the anonymisation. If an entry is about a person, that person is the `actor`, or an id of a record that can be
+  deleted.
+- **How:** the app role still cannot `UPDATE`. A daily job (`AuditAnonymiser`) calls `audit.anonymise_actors()`, a
+  `SECURITY DEFINER` function owned by `alinha_audit_admin` (a role that cannot log in). That role may update the
+  column `actor` only (a column grant, and the `audit_event_guard_update` trigger fails the statement if any other
+  column changed); it has no `DELETE` or `TRUNCATE`. The function refuses entries younger than one year whatever
+  argument it gets, so the app cannot shorten the retention.
+- **The pseudonym** is `anon-` and the first 32 hex digits of `SHA-256(pepper || ':' || actor)`: the same person always
+  gets the same one, so the history still shows "the same user did this", but it cannot be turned back into a `sub`
+  without the pepper. `system` is not a person and is kept.
+- **Configuration** (`alinha.audit.anonymisation.*`): `pepper` is a secret of at least 16 characters kept outside the
+  database (`AUDIT_ANONYMISATION_PEPPER`, or `secret/alinha/app` in OpenBao). **Without it nothing is anonymised** and
+  the app logs a warning once. `after` (default `365d`, never less), `batch-size` (`1000`), `poll-interval-ms` (daily),
+  `enabled`. Changing the pepper later gives new pseudonyms to entries not yet anonymised, never to those already done.
+- `GET /api/audit/events` shows an anonymised actor like any other `sub`: the name lookup finds nobody and answers
+  "Utilizador removido".
 
 Dev: the `alinha_app` role is created with `LOGIN` by `deploy/postgres/init/` only on a **fresh** volume.
 On an older volume the core migration creates it instead, as a fallback without `LOGIN`, and the app then

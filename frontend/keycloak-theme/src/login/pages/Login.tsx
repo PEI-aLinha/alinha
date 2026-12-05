@@ -69,7 +69,7 @@ export default function Login({ kcContext, i18n, doUseDefaultCss, Template, clas
           )}
 
           {realm.resetPasswordAllowed && (
-            <TextLink href={url.loginResetCredentialsUrl} className="w-fit text-[0.875rem]">
+            <TextLink href={url.loginResetCredentialsUrl} className="w-fit text-[0.8125rem]">
               {msg('doForgotPassword')}
             </TextLink>
           )}

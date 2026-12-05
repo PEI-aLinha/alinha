@@ -43,7 +43,9 @@ services:
       ALINHA_BAO_APP_TOKEN: ${BAO_APP_TOKEN:?}
       ALINHA_BAO_SEED_TOKEN: ${BAO_SEED_TOKEN:?}
       ALINHA_BAO_WORKER_TOKEN: ${BAO_WORKER_TOKEN:?}
-      ALINHA_BAO_AI_TOKEN: "" # no AI Service, like production
+      ALINHA_BAO_BFF_TOKEN: ${BAO_BFF_TOKEN:?}
+      ALINHA_BAO_AI_TOKEN: ${BAO_AI_TOKEN:?}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?}
 
   keycloak:
     build:
@@ -57,6 +59,15 @@ services:
     depends_on:
       mailpit:
         condition: service_started
+
+  # Staging never calls a real LLM: the fake provider serves placeholder drafts (ALLOW_FAKE_LLM is a dev and staging opt-in).
+  ai-service:
+    build:
+      context: ../ai-service
+    environment:
+      LLM_PROVIDER: fake
+      ALLOW_FAKE_LLM: "true"
+      LLM_MODEL: fake
 
   job-consumer:
     build:

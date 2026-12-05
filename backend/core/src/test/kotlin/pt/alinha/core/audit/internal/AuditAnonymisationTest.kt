@@ -1,0 +1,196 @@
+package pt.alinha.core.audit.internal
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.dao.DataAccessException
+import org.springframework.context.annotation.Import
+import org.springframework.jdbc.core.ConnectionCallback
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import java.sql.DriverManager
+import java.sql.SQLException
+import java.util.UUID
+
+/**
+ * alinha#74 (RNF15): `actor` is anonymised after one year, without breaking append-only (RNF04) for the application.
+ * The application calls `audit.anonymise_actors`, a SECURITY DEFINER function owned by the role `alinha_audit_admin`;
+ * that role may change nothing but `actor`, and the function refuses entries younger than a year.
+ */
+@SpringBootTest(
+    classes = [AuditTestApplication::class],
+    properties = ["alinha.audit.anonymisation.pepper=0123456789abcdef-test-pepper", "alinha.audit.anonymisation.batch-size=2"],
+)
+@Import(AuditAnonymiser::class)
+class AuditAnonymisationTest {
+    companion object {
+        private val APP_PASSWORD = UUID.randomUUID().toString()
+        private const val PEPPER = "0123456789abcdef-test-pepper"
+
+        @DynamicPropertySource
+        @JvmStatic
+        fun datasource(registry: DynamicPropertyRegistry) = AuditDatabase.register(registry)
+    }
+
+    @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var anonymiser: AuditAnonymiser
+
+    private val tenant = UUID.randomUUID()
+
+    @BeforeEach
+    fun clean() {
+        // The trigger refuses DELETE for everyone: start from a tenant of our own instead of an empty table.
+    }
+
+    private fun insert(actor: String, yearsAgo: Double, action: String = "x"): UUID {
+        val id = UUID.randomUUID()
+        jdbc.update(
+            "insert into audit.audit_event (id, tenant_id, actor, action, entity_type, entity_id, occurred_at) " +
+                "values (?, ?, ?, ?, 'fixture', 'e', now() - ? * interval '1 day')",
+            id, tenant, actor, action, yearsAgo * 365,
+        )
+        return id
+    }
+
+    private fun actorOf(id: UUID) = jdbc.queryForObject("select actor from audit.audit_event where id = ?", String::class.java, id)!!
+
+    /** Runs [sql] as the audit admin role: SET ROLE on the owner's own connection, as only that role may. */
+    private fun asAuditAdmin(sql: String) = jdbc.execute(
+        ConnectionCallback { c ->
+            c.createStatement().use { it.execute("set role alinha_audit_admin") }
+            try {
+                c.createStatement().use { it.execute(sql) }
+            } finally {
+                c.createStatement().use { it.execute("reset role") }
+            }
+        },
+    )
+
+    private fun asRuntimeRole(block: (java.sql.Connection) -> Unit) {
+        jdbc.execute("alter role alinha_app login password '$APP_PASSWORD'")
+        DriverManager.getConnection(AuditDatabase.postgres.jdbcUrl, "alinha_app", APP_PASSWORD).use(block)
+    }
+
+    // --- the role ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `the audit admin role may rewrite actor and nothing else`() {
+        val id = insert("user-1", 2.0)
+        asAuditAdmin("update audit.audit_event set actor = 'anon-x' where id = '$id'")
+        assertThat(actorOf(id)).isEqualTo("anon-x")
+
+        listOf(
+            "action = 'tampered'", "entity_type = 'other'", "entity_id = 'other'", "details = '{\"a\":1}'::jsonb",
+            "occurred_at = now()", "tenant_id = gen_random_uuid()", "id = gen_random_uuid()",
+        ).forEach { set ->
+            val e = assertThrows<DataAccessException>(set) { asAuditAdmin("update audit.audit_event set $set where id = '$id'") }
+            assertThat(e.mostSpecificCause.message).describedAs(set).containsAnyOf("append-only", "permission denied")
+        }
+    }
+
+    @Test
+    fun `the audit admin role cannot delete or truncate`() {
+        insert("user-1", 2.0)
+        listOf("delete from audit.audit_event", "truncate audit.audit_event").forEach { sql ->
+            val e = assertThrows<DataAccessException>(sql) { asAuditAdmin(sql) }
+            assertThat(e.mostSpecificCause.message).describedAs(sql).containsAnyOf("append-only", "permission denied")
+        }
+    }
+
+    @Test
+    fun `nobody else may update actor, not even the owner or the runtime role`() {
+        val id = insert("user-1", 2.0)
+
+        val owner = assertThrows<DataAccessException> { jdbc.update("update audit.audit_event set actor = 'anon-x' where id = ?", id) }
+        assertThat(owner.mostSpecificCause.message).contains("append-only")
+        asRuntimeRole { c ->
+            val e = assertThrows<SQLException> { c.createStatement().use { it.execute("update audit.audit_event set actor = 'anon-x' where id = '$id'") } }
+            assertThat(e.sqlState).isEqualTo("42501")
+        }
+        assertThat(actorOf(id)).isEqualTo("user-1")
+    }
+
+    // --- the function the application calls -------------------------------------------------------------------
+
+    private fun anonymiseAsApp(olderThan: String = "now() - interval '1 year'", pepper: String = PEPPER): Int {
+        var count = 0
+        asRuntimeRole { c ->
+            c.createStatement().use { s ->
+                s.executeQuery("select audit.anonymise_actors($olderThan, '$pepper', 100)").use { rs ->
+                    rs.next()
+                    count = rs.getInt(1)
+                }
+            }
+        }
+        return count
+    }
+
+    @Test
+    fun `the runtime role can anonymise old entries through the function, and only those`() {
+        val old = insert("user-old-1", 2.0)
+        val recent = insert("user-recent", 0.5)
+        val system = insert("system", 3.0)
+
+        assertThat(anonymiseAsApp()).isGreaterThanOrEqualTo(1)
+
+        assertThat(actorOf(old)).startsWith("anon-").doesNotContain("user-old-1")
+        assertThat(actorOf(recent)).isEqualTo("user-recent")
+        assertThat(actorOf(system)).isEqualTo("system")
+    }
+
+    @Test
+    fun `the pseudonym is stable for a person, differs between people and depends on the pepper`() {
+        val a1 = insert("user-stable-a", 2.0)
+        val a2 = insert("user-stable-a", 3.0)
+        val b = insert("user-stable-b", 2.0)
+
+        anonymiseAsApp()
+
+        assertThat(actorOf(a1)).isEqualTo(actorOf(a2))
+        assertThat(actorOf(a1)).isNotEqualTo(actorOf(b))
+        val other = insert("user-stable-a", 2.0)
+        // A different pepper gives a different pseudonym for the same sub: the pepper is what keeps it from being reversed.
+        anonymiseAsApp(pepper = "another-pepper-0123456789")
+        assertThat(actorOf(other)).isNotEqualTo(actorOf(a1))
+    }
+
+    @Test
+    fun `an entry is anonymised once, and its action and details are untouched`() {
+        val id = insert("user-once", 2.0, action = "assessment.answer")
+
+        anonymiseAsApp()
+        val first = actorOf(id)
+        anonymiseAsApp()
+
+        assertThat(actorOf(id)).isEqualTo(first)
+        assertThat(jdbc.queryForObject("select action from audit.audit_event where id = ?", String::class.java, id)).isEqualTo("assessment.answer")
+    }
+
+    @Test
+    fun `the function refuses to touch entries younger than a year, or to run without a real pepper`() {
+        val recent = insert("user-recent-2", 0.9)
+
+        assertThrows<SQLException> { anonymiseAsApp(olderThan = "now()") }
+        assertThrows<SQLException> { anonymiseAsApp(olderThan = "now() - interval '364 days'") }
+        assertThrows<SQLException> { anonymiseAsApp(pepper = "short") }
+
+        assertThat(actorOf(recent)).isEqualTo("user-recent-2")
+    }
+
+    // --- the job ----------------------------------------------------------------------------------------------
+
+    @Test
+    fun `the job anonymises everything older than its age, in batches`() {
+        val ids = (1..5).map { insert("user-job-$it", 2.0) }
+        val recent = insert("user-job-recent", 0.1)
+
+        assertThat(anonymiser.anonymiseOnce()).isGreaterThanOrEqualTo(5)
+
+        assertThat(ids.map(::actorOf)).allMatch { it.startsWith("anon-") }
+        assertThat(actorOf(recent)).isEqualTo("user-job-recent")
+    }
+}

@@ -203,7 +203,9 @@ describe('client area (/org/:org)', () => {
     expect(await screen.findByRole('heading', { name: 'Página de ativos' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/org/acme/assets')
     expect(screen.getByText('Rui Santos')).toBeInTheDocument()
-    expect(screen.getByText('Responsável')).toBeInTheDocument()
+    // Under the user's name the Designated Officer sees the organization, not the role (alinha#215).
+    expect(screen.queryByText('Responsável')).not.toBeInTheDocument()
+    expect(screen.getAllByText(ACME.name)).toHaveLength(2)
   })
 
   it('opens the page named in ?to= inside the user organization', async () => {

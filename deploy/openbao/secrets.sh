@@ -23,11 +23,19 @@ bao kv put secret/alinha/app \
   ai-service.token="${AI_SERVICE_TOKEN:?}" \
   "$@"
 
+# The BFF's Keycloak client secret (spring.cloud.vault, context alinha/bff): the property it becomes in the BFF.
+bao kv put secret/alinha/bff \
+  spring.security.oauth2.client.registration.keycloak.client-secret="${BFF_CLIENT_SECRET:?}"
+
 # Secrets read by the AI Service (see ai-service/README.md). service.token must equal ai-service.token above: the AI
 # Gateway sends it and the AI Service checks it. Kept in both paths so neither policy can read the other's secrets.
+# The Google service account of the Vertex AI adapters is optional, like the GitHub App's secret: written only when set.
+set --
+[ -z "${GCP_SERVICE_ACCOUNT:-}" ] || set -- "gcp.service-account=$GCP_SERVICE_ACCOUNT"
 bao kv put secret/alinha/ai-service \
   llm.api-key="${LLM_API_KEY:?}" \
-  service.token="${AI_SERVICE_TOKEN:?}"
+  service.token="${AI_SERVICE_TOKEN:?}" \
+  "$@"
 
 # The aLinha GitHub App's id and private key, read only by the job consumer to mint read-only installation tokens
 # (code-repository provider). Optional: without them the App is not offered and clients connect with a token.
@@ -46,4 +54,4 @@ else
   app="secret/providers/code-repository left as it was"
 fi
 
-echo "OpenBao seeded: secret/alinha/app, secret/alinha/ai-service; $app"
+echo "OpenBao seeded: secret/alinha/app, secret/alinha/bff, secret/alinha/ai-service; $app"

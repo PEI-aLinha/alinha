@@ -31,10 +31,10 @@ fun create(...) = ...
 
 The application refuses to start if a controller endpoint has no `@RequiresPermission`, or if an annotation names a permission no role is granted (no plugin declares it, or it is declared but missing from every `rolePermissions`), so a forgotten annotation, a typo such as `"assesment"` or a forgotten role mapping fails at startup instead of answering 403 to everyone. Spring's own `BasicErrorController` is the only exemption, and the interceptor lets only Spring's internal error dispatches through: a direct request to `/error` is checked like any endpoint and denied. At request time the interceptor still denies any endpoint without a permission, as a backstop. The startup check only sees annotated controllers (`@RequestMapping` and friends); functional routes are not checked at startup and are always denied at request time, so plugins must use annotated controllers.
 
-The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`), and every
+The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`, and the plugins' open endpoints such as `ping`), and every
 role of an organization (consultant, Designated Officer, analyst) `user:read` (people's names, `POST /api/users/names`).
 
-A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`. An endpoint for every role that has an organization (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`, and answers a registrant with `403`. Whether the pings should be open without an organization is not decided (alinha#222).
+A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`. An endpoint for every role that has an organization (such as a plugin's `ping`) uses `@RequiresPermission("session")`, the core's `session:read` ("holds a known role", alinha#127), and answers a registrant with `403`. `plugins:read` is only for reading the plugin registry. Whether the pings should be open without an organization is not decided (alinha#222).
 
 ## Tenant scope
 
@@ -145,11 +145,11 @@ Served by the BFF or public, so not in the generated table:
 | `organization:edit` | yes | yes | no | no | 3 | none |
 | `organization:read` | yes | yes | yes | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
-| `plugins:read` | yes | yes | yes | yes | 6 | 1 |
+| `plugins:read` | yes | yes | yes | yes | 1 | 1 |
 | `portfolio:read` | yes | no | no | no | none | none |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
-| `session:read` | yes | yes | yes | yes | 1 | 1 |
+| `session:read` | yes | yes | yes | yes | 6 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
 | `user:read` | yes | yes | yes | no | 1 | none |
@@ -167,7 +167,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | yes | no |
 | `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
-| `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/assessment/ping` | `session:read` | yes | yes | yes | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
 | `DELETE /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
@@ -179,7 +179,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/code-repository/github-app/installation` | `code-repository:connect` | yes | yes | yes | no |
 | `POST /api/code-repository/github-app/installations` | `code-repository:connect` | yes | yes | yes | no |
 | `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
-| `GET /api/dashboard-reports/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/ping` | `session:read` | yes | yes | yes | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
@@ -188,14 +188,14 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/notifications/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/notifications/ping` | `session:read` | yes | yes | yes | no |
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
 | `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
-| `GET /api/organization/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/organization/ping` | `session:read` | yes | yes | yes | no |
 | `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
@@ -209,7 +209,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
-| `GET /api/risk-assets/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/risk-assets/ping` | `session:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risks` | `risk:read` | yes | yes | no | no |

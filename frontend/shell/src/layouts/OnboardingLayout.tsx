@@ -4,6 +4,7 @@ import { errorMessage, useHost } from '@alinha/plugin-sdk'
 import { Avatar, buttonClass, initialsOf, Logo } from '@alinha/ui'
 import { AppearanceMenu } from '../appearance/AppearanceMenu'
 import { HostProvider } from '../host'
+import { RouteAnnouncer } from './RouteAnnouncer'
 import { LoadingPage, StatusPage } from '../pages/StatusPages'
 import { reauthentication } from '../session/login'
 import { useSession } from '../session/SessionGate'
@@ -59,6 +60,7 @@ export function OnboardingLayout() {
   return (
     <HostProvider organization={null}>
       <div className="flex min-h-dvh flex-col bg-paper-soft">
+        <RouteAnnouncer />
         <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[10px] focus:bg-brand focus:px-4 focus:py-2 focus:text-white">
           Saltar para o conteúdo
         </a>

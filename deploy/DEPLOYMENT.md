@@ -38,12 +38,16 @@ browser ─► reverse proxy (TLS, PROXY_NETWORK) ─► web (alias alinha-web)
 ## Release and deploy
 
 1. Merge to `main` with CI green.
-2. `gh release create vX.Y.Z --generate-notes` (the tag triggers `publish.yml`; wait for the 5 images).
+2. `gh release create vX.Y.Z --generate-notes` (the tag triggers `publish.yml`; wait for the 5 images). Before building,
+   `publish.yml` runs `scripts/check-submodules.sh --release`: it fails and lists the missing commits when a plugin
+   pointer is behind that plugin's `main`. Update the pointers first (`plugins: update <id>`), then tag again.
 3. If the release changes a policy (`deploy/openbao/*.hcl`) or adds an OpenBao token (e.g. `BAO_WORKER_TOKEN`),
    run `bootstrap.sh` on the VM first (**OpenBao**, "Changing a policy file"). Until then `openbao-seed` is refused
    (403) and the deploy fails, and the job consumer's collectors fail with `secrets_unavailable`.
 4. Actions → **Deploy to Production VM** → Run workflow on `main`. Empty `image_tag` = latest release. A reviewer approves
    the `production` environment, then the runner pulls the images and runs `up -d --wait`.
+   After `up --wait`, `scripts/smoke-test.sh` opens `ALINHA_PUBLIC_URL`: `/` must be the shell, `/api/me` must answer
+   401 and `/kc/realms/alinha` 200. A BFF that cannot reach the app (502) fails the deploy there.
 5. If it fails, the job prints the last logs. **Get Production Logs** dumps the logs of every container at any time.
 
 Only one of **Deploy**, **Get Production Logs** and **Clean** runs on the VM at a time (`concurrency: prod-vm`);
@@ -60,13 +64,19 @@ Generate each secret with `openssl rand -hex 24` and set it with `gh secret set 
 | Secret | Used by |
 |---|---|
 | `POSTGRES_PASSWORD` | Postgres owner `alinha` (Flyway migrations) |
-| `ALINHA_APP_DB_PASSWORD` | runtime role `alinha_app` |
+| `ALINHA_APP_DB_PASSWORD` | runtime role `alinha_app`: no superuser, owns nothing, cannot change `audit.audit_event`; the app reads it from OpenBao (`db.password`). `sh deploy/postgres/test-roles.sh` checks it (CI). The owner `alinha` is the image's bootstrap role, a superuser: only Flyway uses it |
 | `KEYCLOAK_DB_PASSWORD` | Keycloak's database `keycloak` |
 | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak bootstrap admin (console not public: `ssh -L 8180:...`, see below) |
 | `BFF_CLIENT_SECRET` | client `bff` in the realm and the BFF |
 | `KEYCLOAK_PROVISIONER_SECRET` | client `alinha-provisioner` in the realm and the app (through OpenBao) |
 | `BAO_APP_TOKEN` | the app's OpenBao token |
 | `BAO_SEED_TOKEN` | the `openbao-seed` job's token: can only write `secret/alinha/{app,ai-service}` and `secret/providers/+` |
+| `BAO_AI_TOKEN` | the AI Service's OpenBao token: can only read `secret/alinha/ai-service` |
+| `AI_SERVICE_TOKEN` | shared secret the AI Gateway sends to the AI Service; the seed job writes it to `secret/alinha/app` (`ai-service.token`) and `secret/alinha/ai-service` (`service.token`) |
+| `ALINHA_LLM_PROVIDER`, `ALINHA_LLM_MODEL` (variables) | the AI Service's adapter (`openai_compat`, `anthropic_vertex`, `gemini_vertex`) and model; see "AI Service" |
+| `ALINHA_LLM_BASE_URL`, `ALINHA_LLM_GCP_PROJECT`, `ALINHA_LLM_REGION` (variables) | with `openai_compat`: the base URL (an `EU_LLM_HOSTS` host); with Vertex: the Google project and an `EU_LLM_REGIONS` region |
+| `ALINHA_LLM_API_KEY`, `ALINHA_GCP_SERVICE_ACCOUNT` (secrets) | the provider's API key (`openai_compat`) or the Google service account JSON (Vertex), written to OpenBao, never to the VM |
+| `BAO_BFF_TOKEN` | the BFF's OpenBao token: can only read `secret/alinha/bff` (the Keycloak client secret `BFF_CLIENT_SECRET`, which `openbao-seed` writes there) |
 | `BAO_WORKER_TOKEN` | the job consumer's OpenBao token: can only read `secret/tenants/+/providers/+` (provider credentials) and `secret/providers/+` |
 | `ALINHA_GITHUB_APP_CLIENT_SECRET`, `ALINHA_GITHUB_APP_PRIVATE_KEY` | optional, the aLinha GitHub App (see "GitHub App" below) |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | the SMTP relay's login (from the mail provider, not generated) |
@@ -217,15 +227,15 @@ docker exec alinha-prod-openbao-1 bao operator init -key-shares=3 -key-threshold
 
 It prints 3 unseal keys and the root token, once. Give one unseal key to each of three team members and keep them
 out of the VM and out of the repo. Then unseal and set OpenBao up. `read -s` keeps the tokens out of the shell
-history: paste the root token, then the values of the `BAO_APP_TOKEN`, `BAO_SEED_TOKEN` and `BAO_WORKER_TOKEN` secrets.
+history: paste the root token, then the values of the `BAO_APP_TOKEN`, `BAO_SEED_TOKEN`, `BAO_WORKER_TOKEN`, `BAO_BFF_TOKEN` and `BAO_AI_TOKEN` secrets.
 
 ```sh
 docker exec -it alinha-prod-openbao-1 bao operator unseal   # asks for a key; repeat with a second key
-read -rs ROOT; read -rs APP; read -rs SEED; read -rs WORKER
+read -rs ROOT; read -rs APP; read -rs SEED; read -rs WORKER; read -rs BFF; read -rs AI
 docker exec -e BAO_TOKEN="$ROOT" -e ALINHA_BAO_APP_TOKEN="$APP" -e ALINHA_BAO_SEED_TOKEN="$SEED" \
-  -e ALINHA_BAO_WORKER_TOKEN="$WORKER" alinha-prod-openbao-1 sh /init/bootstrap.sh
+  -e ALINHA_BAO_WORKER_TOKEN="$WORKER" -e ALINHA_BAO_BFF_TOKEN="$BFF" -e ALINHA_BAO_AI_TOKEN="$AI" alinha-prod-openbao-1 sh /init/bootstrap.sh
 docker exec -e BAO_TOKEN="$ROOT" alinha-prod-openbao-1 bao token revoke -self   # the root token is no longer needed
-unset ROOT APP SEED WORKER
+unset ROOT APP SEED WORKER BFF AI
 ```
 
 Run **Deploy to Production VM** again. `openbao-seed` writes the secrets.
@@ -239,7 +249,7 @@ cannot read its secrets: `restart: always` keeps restarting it, and it comes up 
 A deploy before the unseal fails waiting for `openbao`: if a deploy times out, check
 `docker exec alinha-prod-openbao-1 bao status` (`Sealed true`) first.
 
-**Token expiry:** `BAO_APP_TOKEN`, `BAO_SEED_TOKEN` and `BAO_WORKER_TOKEN` are periodic tokens (768h, 32 days), renewed by the OpenBao
+**Token expiry:** `BAO_APP_TOKEN`, `BAO_SEED_TOKEN`, `BAO_WORKER_TOKEN`, `BAO_BFF_TOKEN` and `BAO_AI_TOKEN` are periodic tokens (768h, 32 days), renewed by the OpenBao
 healthcheck and by every seed while the stack runs. If the stack is down for more than 32 days they expire: run
 `bootstrap.sh` again as above (it recreates them with the same values).
 
@@ -264,6 +274,29 @@ first, then the GitHub secret, then deploy**:
 | `SMTP_*` | Keycloak, realm `alinha` → Realm settings → Email (the app reads the new values on deploy) |
 | `KEYCLOAK_ADMIN_PASSWORD` | Keycloak, realm `master` → the admin user (the env value is only used on the very first start) |
 | `POSTGRES_PASSWORD`, `ALINHA_APP_DB_PASSWORD`, `KEYCLOAK_DB_PASSWORD` | `docker exec -it alinha-prod-postgres-1 psql -U alinha -c '\password <role>'` with role `alinha`, `alinha_app` or `keycloak` |
-| `BAO_APP_TOKEN`, `BAO_SEED_TOKEN`, `BAO_WORKER_TOKEN` | OpenBao: revoke the old token and run `bootstrap.sh` with the new one (see OpenBao) |
+| `BAO_APP_TOKEN`, `BAO_SEED_TOKEN`, `BAO_WORKER_TOKEN`, `BAO_BFF_TOKEN`, `BAO_AI_TOKEN` | OpenBao: revoke the old token and run `bootstrap.sh` with the new one (see OpenBao) |
 
 `\password` asks for the new value, so it never appears in the shell history or the process list.
+
+
+## AI Service
+
+`ai-service` (image `ghcr.io/pei-alinha/alinha/ai-service`, built for arm64 by `publish.yml`, scanned by Trivy in CI) drafts
+the AI texts of the roadmap for the app's AI Gateway. It is on the internal network only: no published port, not on the
+proxy network, so `POST /v1/drafts` cannot be reached from outside and needs the shared `AI_SERVICE_TOKEN` even
+inside (`deploy/test-compose.sh` checks the network part).
+
+**Before the first deploy that includes it**, in the `production` environment:
+
+1. Create the secrets `BAO_AI_TOKEN` and `AI_SERVICE_TOKEN` (random), and run `bootstrap.sh` with `ALINHA_BAO_AI_TOKEN`
+   as in "OpenBao" (it creates the token and the `alinha-ai-service` policy).
+2. Choose the LLM (team decision, #146): set the variables `ALINHA_LLM_PROVIDER` and `ALINHA_LLM_MODEL`, and
+   - `openai_compat` (Mistral, Scaleway): `ALINHA_LLM_BASE_URL` and the secret `ALINHA_LLM_API_KEY`;
+   - `anthropic_vertex` or `gemini_vertex`: `ALINHA_LLM_GCP_PROJECT`, `ALINHA_LLM_REGION` (an `EU_LLM_REGIONS` region)
+     and the secret `ALINHA_GCP_SERVICE_ACCOUNT` (the service account JSON).
+
+   The service refuses to start with a host or region outside the allowlists in `ai-service/src/ai_service/config.py`.
+
+The seed job writes the key and the service token to OpenBao; the service reads them at startup. **Without a working
+LLM the platform still runs:** the roadmap and every other page work, and the gateway answers "unavailable" for the AI
+draft. A draft is only shown to the client after the consultant validates the roadmap, labelled as AI generated.

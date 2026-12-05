@@ -32,6 +32,13 @@ export interface NavItem {
   action?: string
   /** Menu order (lower first). */
   order?: number
+  /** Shorter text for the mobile tab bar, where the full label would wrap (e.g. «Tarefas» for «As minhas tarefas»). */
+  shortLabel?: string
+  /**
+   * Position in the mobile tab bar (lower first). The bar keeps four entries and puts the rest under «Mais», so the
+   * entries a person uses most should have one; the others follow in menu order.
+   */
+  mobileOrder?: number
 }
 
 /**
@@ -46,12 +53,32 @@ export interface RouteHandle {
   action?: string
 }
 
+/** One result a plugin adds to the shell's search (⌘K), for content the person can open: an asset, a risk, a question. */
+export interface SearchEntry {
+  /** Unique inside the plugin. */
+  id: string
+  /** Visible text, in Portuguese: what the person types to find it. */
+  label: string
+  /** Secondary text (the kind of thing, or where it belongs). Also searched. */
+  hint?: string
+  /** The heading it is listed under (e.g. «Ativos»). */
+  group: string
+  /** Path relative to the organization's area, like `NavItem.path` (e.g. `risks?risk=<id>`). */
+  to: string
+}
+
 export interface FrontendPlugin {
   /** Same as the id in plugin.yaml and in the backend. */
   id: string
   name: string
   routes: Partial<Record<Area, RouteObject[]>>
   nav?: NavItem[]
+  /**
+   * Content for the search (⌘K): a React hook, run inside the host only while the search is open and an organization's
+   * page is on screen, so it may call `useHost()` and load data. Return what the person may open (check `can`); entries
+   * only show once something is typed. Return an empty list while loading.
+   */
+  useSearchEntries?: () => SearchEntry[]
   /**
    * Runs when the person signs out, before the session ends: forget whatever the plugin keeps in this browser
    * (drafts with personal data, caches). Must be quick and synchronous; an error is logged and ignored.

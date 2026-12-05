@@ -11,17 +11,18 @@
 ```bash
 docker compose -f deploy/docker-compose.dev.yml up -d   # Redis + Keycloak
 BAO_TOKEN=dev-app-token ./gradlew :app:bootRun          # app on :8080
-SPRING_PROFILES_ACTIVE=dev ./gradlew :bff:bootRun       # BFF on :8081
+BAO_TOKEN=dev-bff-token SPRING_PROFILES_ACTIVE=dev ./gradlew :bff:bootRun   # BFF on :8081
 ```
 
 Vite proxies `/api`, `/oauth2` and `/auth` to `:8081`. The Keycloak client is `bff`, callback
-`http://localhost:8081/login/oauth2/code/keycloak`. The `dev` profile (`application-dev.yml`) supplies the dev client
-secret (`dev-bff-secret`) and a non-`Secure` cookie for plain http; without it the BFF needs `BFF_CLIENT_SECRET` and
-sets `Secure` cookies.
+`http://localhost:8081/login/oauth2/code/keycloak`. The `dev` profile (`application-dev.yml`) supplies a non-`Secure` cookie for plain
+http; without it the BFF sets `Secure` cookies.
 
-**Known exception to NFR09:** the Keycloak client secret comes from the `BFF_CLIENT_SECRET` environment variable, not
-from OpenBao like the app's secrets. Moving it to `secret/alinha/bff` is
-[#119](https://github.com/PEI-aLinha/alinha/issues/119).
+**Secrets (NFR09):** the Keycloak client secret is read from OpenBao at startup (Spring Cloud Vault, `secret/alinha/bff`,
+key `spring.security.oauth2.client.registration.keycloak.client-secret`), with the BFF's own token (`BAO_TOKEN`, policy
+`deploy/openbao/alinha-bff.hcl`: read that path only). It fails fast: without a reachable OpenBao and a valid token the
+BFF does not start. The dev seed (`deploy/openbao/init.sh`) writes `dev-bff-secret`, the secret of the dev realm's `bff`
+client. Tests run with `spring.cloud.vault.enabled=false` and a test secret.
 
 ### Behind Nginx
 
@@ -36,7 +37,8 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
 |---|---|---|
 | `ALINHA_APP_URL` | `http://localhost:8080` | the application behind the gateway |
 | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | session store and rate limiter |
-| `BFF_CLIENT_ID` / `BFF_CLIENT_SECRET` | `bff` / none (`dev-bff-secret` in `dev`) | Keycloak client; required outside `dev` |
+| `BFF_CLIENT_ID` | `bff` | Keycloak client id (the secret is in OpenBao) |
+| `BAO_ADDR` / `BAO_TOKEN` | `http://localhost:8200` / none | OpenBao and the BFF's token (required) |
 | `BFF_REDIRECT_URI` | `http://localhost:8081/login/oauth2/code/keycloak` | OIDC callback |
 | `BFF_AFTER_LOGIN_URI` / `BFF_POST_LOGOUT_URI` | `http://localhost:5173/` | where the browser returns |
 | `KEYCLOAK_ISSUER_URI` | `http://localhost:8180/realms/alinha` | issuer the tokens carry (public URL); back-channel logout tokens must name it |
