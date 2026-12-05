@@ -21,11 +21,15 @@ interface RoadmapActions {
     fun find(ids: Collection<UUID>): List<RoadmapActionRef>
 
     /**
-     * Adds a proposed action titled [title] (already validated by the caller) at the end of the current tenant's
-     * latest roadmap, in the caller's transaction, audited by the implementation. So a record that links it and the
-     * new action are saved, or rolled back, together. Null only when the tenant has no roadmap yet, so a caller can
-     * answer that as a validation error. An implementation that only reads (the default) throws
-     * [UnsupportedOperationException]: a wiring fault, never a user error.
+     * Adds a proposed action titled [title] at the end of the current tenant's latest roadmap, in the caller's
+     * transaction, audited by the implementation. So a record that links it and the new action are saved, or rolled
+     * back, together. Null only when the tenant has no roadmap yet, so a caller can answer that as a validation error.
+     * An implementation that only reads (the default) throws [UnsupportedOperationException]: a wiring fault, never a
+     * user error.
+     *
+     * The caller validates [title] for its user (field errors), and the implementation validates it again, trimmed:
+     * not blank, 5 to 1000 characters, as `POST /roadmap/actions`. Out of bounds it throws [IllegalArgumentException]
+     * and writes nothing, so a caller that skips its own check cannot store an empty or oversized action.
      *
      * It writes to the roadmap, so the caller of the current request needs `roadmap:edit` on top of the caller's own
      * endpoint permission: require it with [pt.alinha.core.access.Permissions] before writing anything. An
