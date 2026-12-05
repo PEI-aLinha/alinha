@@ -219,7 +219,7 @@ class AiRequestQueueIntegrationTest {
         assertThat(ready.tenantId).isEqualTo(tenantA)
         assertThat(ready.requestedBy).isEqualTo("assessment")
 
-        val found = tenants.runAs(tenantA) { drafts.find(id) }!!
+        val found = tenants.runAs(tenantA) { drafts.find(id, "assessment") }!!
         assertThat(found.status).isEqualTo(AiDraftStatus.COMPLETED)
         assertThat(found.draft!!.sources).containsExactly(StubAiService.SOURCE)
         assertThat(found.draft!!.aiGenerated).isTrue()
@@ -233,7 +233,16 @@ class AiRequestQueueIntegrationTest {
     fun `another tenant cannot read the request`() {
         val id = queue()
 
-        assertThat(tenants.runAs(tenantB) { drafts.find(id) }).isNull()
+        assertThat(tenants.runAs(tenantB) { drafts.find(id, "assessment") }).isNull()
+    }
+
+    @Test
+    fun `another plugin of the same tenant cannot read the request`() {
+        val id = queue()
+        retrier.runOnce()
+
+        assertThat(tenants.runAs(tenantA) { drafts.find(id, "risk-assets") }).isNull()
+        assertThat(tenants.runAs(tenantA) { drafts.find(id, "assessment") }).isNotNull()
     }
 
     @Test
@@ -303,7 +312,7 @@ class AiRequestQueueIntegrationTest {
         retrier.runOnce()
 
         assertThat(row(id)).containsEntry("status", "failed").containsEntry("failure", "NOT_CONFIGURED")
-        val found = tenants.runAs(tenantA) { drafts.find(id) }!!
+        val found = tenants.runAs(tenantA) { drafts.find(id, "assessment") }!!
         assertThat(found.failure).isEqualTo(AiDraftFailure.NOT_CONFIGURED)
         assertThat(found.draft).isNull()
     }

@@ -8,10 +8,13 @@ import java.util.UUID
 /** Reads a draft queued with [AiGateway.requestDraft] in the current tenant (#35). */
 interface AiDrafts {
     /**
-     * @return null when the request does not exist in the current tenant (TenantContext). A [AiDraftRequest.draft]
-     * read here was checked by the gateway, so [AiGateway.recordProvenance] accepts it in this tenant.
+     * @param requestedBy the calling plugin's id, the same it passed to [AiGateway.requestDraft]. Never take it from
+     * a request: a plugin reads only its own drafts, even though any plugin can see the request ids in the events.
+     * @return null when the request does not exist in the current tenant (TenantContext) or another plugin queued it.
+     * A [AiDraftRequest.draft] read here was checked by the gateway, so [AiGateway.recordProvenance] accepts it in this
+     * tenant.
      */
-    fun find(requestId: UUID): AiDraftRequest?
+    fun find(requestId: UUID, requestedBy: String): AiDraftRequest?
 }
 
 enum class AiDraftStatus { PENDING, RUNNING, COMPLETED, FAILED }

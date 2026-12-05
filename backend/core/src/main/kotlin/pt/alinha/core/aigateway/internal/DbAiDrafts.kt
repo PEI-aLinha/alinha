@@ -21,8 +21,8 @@ class DbAiDrafts(
     private val json: JsonMapper,
 ) : AiDrafts {
 
-    override fun find(requestId: UUID): AiDraftRequest? {
-        val state = requests.findState(requestId, tenants.current().value) ?: return null
+    override fun find(requestId: UUID, requestedBy: String): AiDraftRequest? {
+        val state = requests.findState(requestId, tenants.current().value, requestedBy) ?: return null
         val draft = state.draft?.let { draftFrom(json.readValue(it)) }?.also(gateway::markIssued)
         return AiDraftRequest(
             id = state.id,

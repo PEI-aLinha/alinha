@@ -196,16 +196,18 @@ class AiRequestRepository(private val jdbc: JdbcClient) {
             .param("delay", delayMillis)
             .update() == 1
 
-    fun findState(id: UUID, tenantId: UUID): AiRequestState? =
+    /** Only a request [requestedBy] queued: a plugin never reads another plugin's draft. */
+    fun findState(id: UUID, tenantId: UUID, requestedBy: String): AiRequestState? =
         jdbc.sql(
             """
               select id, task, requested_by, entity_type, entity_id, status, failures, draft::text as draft, failure,
                      finished_at
-              from core.ai_request where id = :id and tenant_id = :tenant
+              from core.ai_request where id = :id and tenant_id = :tenant and requested_by = :requestedBy
               """.trimIndent(),
         )
             .param("id", id)
             .param("tenant", tenantId)
+            .param("requestedBy", requestedBy)
             .query { rs, _ ->
                 AiRequestState(
                     id = rs.getObject("id", UUID::class.java),
