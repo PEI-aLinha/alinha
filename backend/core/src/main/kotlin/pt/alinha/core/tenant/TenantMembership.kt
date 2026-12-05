@@ -10,6 +10,9 @@ data class IssuedInvitation(val id: UUID, val email: String, val token: String, 
 /** An invitation that was neither accepted nor revoked. [expired] ones stay listed so they can be sent again. */
 data class PendingInvitation(val id: UUID, val email: String, val createdAt: Instant, val expiresAt: Instant, val expired: Boolean)
 
+/** An invitation as its invitee sees it before accepting (organization#38): who invited them, and until when. */
+data class InvitationPreview(val invitedBy: String, val expiresAt: Instant)
+
 /** A person with an account in the organization. [role] is `responsible` or `analyst`. */
 data class TenantMember(val subject: String, val email: String?, val name: String?, val role: String)
 
@@ -55,6 +58,15 @@ interface TenantMembership {
      * @throws org.springframework.security.access.AccessDeniedException when the caller is not a `registrant`.
      */
     fun acceptForCurrentUser(token: String): TenantId
+
+    /**
+     * The invitation of [token], before the calling account accepts it (organization#38): runs [read] as the
+     * invitation's tenant, in a read-only transaction, so the calling plugin can name the organization and who invited.
+     * Changes nothing. The same caller checks and refusals as [acceptForCurrentUser], in the same order, so whoever
+     * holds a forwarded link learns nothing (403 `INVITATION_FOR_ANOTHER_EMAIL` before any state). Call it from a
+     * [TenantAgnostic] endpoint, outside any transaction; [read] must only read, and only its own plugin's data.
+     */
+    fun <T> previewForCurrentUser(token: String, read: (InvitationPreview) -> T): T
 
     /** Everyone with an account in the current tenant. Consultants are not members: they are assigned. */
     fun members(): List<TenantMember>

@@ -32,6 +32,10 @@ unauthenticated writes: that would be the public registration endpoint ADR 0004 
   This is a second internal tenant switch inside a request (`runAsInvitedTenant`), next to `runAsNewTenant`. It is
   safe because the tenant comes from an invitation the caller holds the secret of, and the block only marks that
   invitation as used.
+- **Previewing before accepting** (organization#38): `TenantMembership.previewForCurrentUser(token) { ... }` runs the
+  same caller and invitation checks as accepting, in the same order (the email first), then the plugin's block as the
+  invitation's tenant through `runAsInvitedTenant`, in a **read-only** transaction, so the page can name the
+  organization and who invited. It changes nothing, and the token still travels only in a request body.
 - **One organization per account, checked in the database**, not only in the token, which stays stale (still
   `registrant`) until it is refreshed: provisioning refuses an account that accepted an invitation, and accepting
   refuses an account that owns a tenant or already accepted one. Inviting refuses up front (409
