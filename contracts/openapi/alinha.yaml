@@ -2161,7 +2161,9 @@ paths:
       description: |
         Notices the platform's events left for the caller (notifications#4): a task given to them, a submitted
         assessment, a validated plan of action. Only the caller's own, never another person's, newest first.
-        Permission `notification:read` (Designated Officer, analyst, consultant).
+        Every notice is reachable: `total` counts them all (as the unread count does), and the client asks for the
+        next `page` until it has them ("Carregar mais"). `pageSize` is clamped to 1–100 and `page` to 0–10000; a page
+        past the last one is empty. Permission `notification:read` (Designated Officer, analyst, consultant).
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
@@ -2240,7 +2242,9 @@ paths:
       tags: [notifications]
       operationId: markAllNotificationsRead
       summary: Mark every notice of the caller in the current organization as read
-      description: Permission `notification:edit`.
+      description: |
+        Only the current organization's: a consultant's notices in their other clients stay unread. Permission
+        `notification:edit`.
       responses:
         '204':
           description: Every notice is read.
@@ -2257,9 +2261,13 @@ paths:
       operationId: listMyPortfolioNotifications
       summary: A consultant's newest notices across their clients
       description: |
-        The caller's newest notices (at most 100) across the organizations in the token's `tenants` claim, newest
-        first; each names its `organizationId`. **No `X-Alinha-Tenant`** (ADR 0006): each organization is read as
-        itself, and anyone without assigned organizations gets an empty list. Permission `notification:read`.
+        The caller's newest notices across the organizations in the token's `tenants` claim, newest first; each names
+        its `organizationId`. **Capped at the newest 100, with no paging**, while `portfolio/unread-count` counts every
+        unread notice: older ones are listed, opened and marked read in their client's own list
+        (`GET /api/notifications` with that client in `X-Alinha-Tenant`), and the client says so when the list is full.
+        Tenant-agnostic (ADR 0006): each organization is read as itself, and an `X-Alinha-Tenant` header (the shell
+        sends one on a client's pages) is ignored. Anyone without assigned organizations gets an empty list.
+        Permission `notification:read`.
       responses:
         '200':
           description: The notices.
@@ -2279,7 +2287,10 @@ paths:
       tags: [notifications]
       operationId: countMyPortfolioUnreadNotifications
       summary: How many of a consultant's notices are unread, across their clients
-      description: For the bell's badge in the consultant area. No `X-Alinha-Tenant` (ADR 0006). Permission `notification:read`.
+      description: |
+        For the bell's badge in the consultant area: every unread notice across the token's clients, also those past
+        the portfolio list's 100. Tenant-agnostic (ADR 0006): an `X-Alinha-Tenant` header is ignored. Permission
+        `notification:read`.
       responses:
         '200':
           description: The count.
@@ -2864,7 +2875,13 @@ components:
           maxLength: 500
         link:
           type: [string, 'null']
-          description: The page to open, from the app's root (e.g. `/org/<org>/risks`); null when there is none.
+          description: |
+            The page to open, a path of the app from its root (e.g. `/org/<org>/risks`); null when there is none. Never
+            a URL, `//host` or `/\host`: the server stores no other link, and the client opens it only through its
+            router, never as a raw `href`. `title` and `body` may quote user data (task or organization names) and are
+            plain text, never HTML.
+          pattern: '^/(?![/\\])[^\s\\]*$'
+          maxLength: 500
         emailed:
           type: boolean
           description: Whether the same notice was also sent by e-mail.

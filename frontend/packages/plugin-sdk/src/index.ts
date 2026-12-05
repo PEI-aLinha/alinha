@@ -43,11 +43,27 @@ export interface NavItem {
    */
   placement?: 'menu' | 'header'
   /**
-   * Header entries only: a hook the shell calls while the button is shown, returning a count to show on it (e.g.
-   * unread notifications), or `undefined`/0 for none. It runs inside the area's host, so it may call `useApiQuery`.
-   * The count also goes into the button's accessible name ("Notificações: 3 por ler").
+   * Header entries only: a hook returning the count to show on the button (e.g. unread notifications). It runs
+   * inside the area's host, so it may call `useApiQuery`. The count also goes into the button's accessible name
+   * ("Notificações: 3 por ler"), and a polite live region announces when it changes.
+   *
+   * Contract:
+   * - The shell calls it **once per page** (not once per desktop/mobile copy of the header) and passes the result to
+   *   every copy, so it may hold its own query without relying on deduplication.
+   * - Freshness is the plugin's job: the shell never refetches. Poll (`refetchInterval`) for changes made elsewhere,
+   *   and invalidate the hook's query key after every write that changes the count (e.g. marking notices read).
+   * - Return `{ isError: true }` when the count cannot be read: the shell then shows no number (never a misleading 0)
+   *   and says the count is unavailable. `count` undefined (still loading) or 0 shows no badge.
    */
-  useBadge?: () => number | undefined
+  useBadge?: () => HeaderBadge
+}
+
+/** What a header entry's `useBadge` returns. */
+export interface HeaderBadge {
+  /** How many; undefined while unknown (first load). */
+  count?: number
+  /** The count could not be read. */
+  isError?: boolean
 }
 
 /**
