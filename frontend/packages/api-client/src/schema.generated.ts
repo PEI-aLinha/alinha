@@ -1469,7 +1469,8 @@ export interface paths {
          *
          *     With `audit:read` alone (Designated Officer) only the history of one record can be read: both `entityType`
          *     and `entityId` are required, otherwise `403`. Listing the whole trail, or every record of a type, also needs
-         *     `audit:read-all` (consultant), so a client never reads entries of records not yet visible to them (#222).
+         *     `audit:read-all` (consultant), so a Designated Officer cannot list the whole trail, or every record of a
+         *     type. Whether the caller may see the record whose id they send is not checked (#222).
          *
          *     `actor` is the Keycloak `sub` of the user, or `system` for jobs and event listeners. Names are not
          *     stored in the audit trail (#75).
