@@ -1105,7 +1105,7 @@ export interface paths {
         /**
          * The current organization's risk register
          * @description Highest `score` first, then most recently changed (risk-assets#4, FR36). Permission `risk:read`
-         *     (consultant, Designated Officer).
+         *     (consultant, Designated Officer). The Designated Officer reads it once the roadmap is validated (PRODUCT.md).
          */
         get: operations["listRisks"];
         put?: never;
@@ -2347,6 +2347,10 @@ export interface components {
              * @description The open assessment of this framework.
              */
             assessmentId: string;
+        };
+        RoadmapNotValidatedProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ROADMAP_NOT_VALIDATED";
         };
         /**
          * @description How much the organization depends on the service or asset.
@@ -4668,6 +4672,18 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /**
+             * @description The caller may read the register only after the consultant validates the roadmap (`code` =
+             *     `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:read-draft` (the consultant) is never refused.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RoadmapNotValidatedProblem"];
+                };
+            };
         };
     };
     registerRisk: {
@@ -4746,6 +4762,18 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description The caller may read the register only after the consultant validates the roadmap (`code` =
+             *     `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:read-draft` (the consultant) is never refused.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RoadmapNotValidatedProblem"];
+                };
+            };
         };
     };
     updateRisk: {

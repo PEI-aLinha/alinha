@@ -34,6 +34,16 @@ interface RoadmapActions {
      */
     fun addProposed(title: String): RoadmapActionRef? =
         throw UnsupportedOperationException("${javaClass.name} cannot add roadmap actions")
+
+    /**
+     * Whether the consultant has validated the current tenant's latest roadmap (`RoadmapValidated`). Until then the
+     * client sees neither the roadmap nor the risk register built on it (alinha#240). False with no roadmap, and in
+     * the default implementation.
+     *
+     * The answer is for the tenant of the call, as [find]: read it from [pt.alinha.core.tenant.TenantContext] every
+     * time. Never cache it across requests or tenants, and use `runAs` on another thread (RNF03).
+     */
+    fun isValidated(): Boolean = false
 }
 
 /**
