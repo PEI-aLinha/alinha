@@ -92,6 +92,14 @@ jobs:
             docker pull "$REGISTRY/pei-alinha/alinha/$image:$IMAGE_TAG"
           done
 
+      # Redis ignores its RDB when it first starts with AOF on, so AOF is enabled live before `up` recreates it.
+      # Releases older than the script (a rollback) have no AOF to enable.
+      - name: Keep Redis data across the switch to AOF
+        run: |
+          if [ -f deploy/redis/enable-aof.sh ]; then
+            sh deploy/redis/enable-aof.sh alinha-prod
+          fi
+
       # The secrets only reach this step, not the third-party actions above (checkout).
       - name: Deploy
         env:
@@ -127,6 +135,12 @@ jobs:
           PROXY_NETWORK: ${{ vars.PROXY_NETWORK }}
           TRUSTED_PROXY_CIDR: ${{ vars.TRUSTED_PROXY_CIDR }}
         run: ${{ env.PROD_COMPOSE }} up -d --remove-orphans --wait --wait-timeout 600
+
+      # `up --wait` only proves each container is healthy. This opens the public URL (alinha#203).
+      - name: Smoke test the public URL
+        env:
+          ALINHA_PUBLIC_URL: ${{ vars.ALINHA_PUBLIC_URL }}
+        run: sh -c 'bash deploy/smoke-test.sh "$ALINHA_PUBLIC_URL"'
 
       - name: Clean old images
         run: |

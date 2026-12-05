@@ -34,7 +34,16 @@ unauthenticated writes: that would be the public registration endpoint ADR 0004 
   invitation as used.
 - **One organization per account, checked in the database**, not only in the token, which stays stale (still
   `registrant`) until it is refreshed: provisioning refuses an account that accepted an invitation, and accepting
-  refuses an account that owns a tenant or already accepted one.
+  refuses an account that owns a tenant or already accepted one. Inviting refuses up front (409
+  `INVITEE_HAS_ORGANIZATION`) an email whose Keycloak account already has a `tenant_id` or is in the consultants
+  group, since it could never accept (organization#45); an account already in this organization is 409
+  `ALREADY_MEMBER`. The accept-time check stays the guarantee.
+- **Account enumeration is an accepted trade-off.** `INVITEE_HAS_ORGANIZATION` tells whoever holds `member:manage`
+  (every Designated Officer, self-registered ones included) that an email has an account in another organization or is
+  a consultant. We accept that leak on purpose, rather than send a link that can never work, and bound it: each
+  refusal is audited (`tenant.invitation-refused`, without the email) and an organization may try at most 20
+  invitations an hour (`alinha.invitations.max-per-hour`, 429 `TOO_MANY_INVITATIONS`). The limit is in memory, per
+  instance, like registration's (ADR 0004), and slows probing down rather than preventing it.
 - **Members come from the identity provider**: the accounts whose `tenant_id` is the tenant, with their realm role.
   Removing an analyst undoes the join (the account gets `registrant` back, as a new account of its own), marks the
   invitation it joined with as left (`left_at`), so the one-organization check no longer counts it, and ends the
@@ -47,8 +56,12 @@ unauthenticated writes: that would be the public registration endpoint ADR 0004 
 - (+) No unauthenticated endpoint and no second account system. MFA comes from the realm for analysts too.
 - (+) A leaked database dump does not leak usable invitation links.
 - (−) Two steps for the invitee: create the account, then accept. The shell keeps the return path across the login
-  (`frontend/shell/src/session/login.ts`), so the link usually survives the registration. When the email
-  verification opens another tab or browser, that path is lost, and opening the link again works.
+  (`frontend/shell/src/session/login.ts`) in `localStorage` for 30 minutes, so the link survives a registration that
+  ends in another tab (the email verification). When it ends in another browser, opening the link again works.
+- (−) Accepted: the saved path can hold the invitation secret, readable by scripts on the origin until a session
+  becomes active or another login replaces it (after 30 minutes it is ignored, not necessarily deleted), and whoever
+  starts a session in that browser within the window is sent to it. The secret alone cannot be used: accepting needs
+  the invited, verified email, and works once.
 - (−) Same distributed write as ADR 0004: a crash between the Keycloak call and the commit can leave an account in a
   tenant without an accepted invitation. It is logged as ERROR.
 - (−) Until the access token expires (minutes), a removed analyst's current token still names the tenant. Ending

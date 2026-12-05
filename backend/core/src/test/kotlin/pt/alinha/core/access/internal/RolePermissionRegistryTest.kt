@@ -53,6 +53,26 @@ class RolePermissionRegistryTest {
     }
 
     @Test
+    fun `only the consultant may read the whole audit trail`() {
+        val registry = registry()
+
+        assertThat(registry.permissionsFor(setOf("consultant"))).contains("audit:read-all")
+        listOf("responsible", "analyst", "registrant").forEach {
+            assertThat(registry.permissionsFor(setOf(it))).doesNotContain("audit:read-all")
+        }
+    }
+
+    @Test
+    fun `every role of an organization may read people's names, a registrant may not`() {
+        val registry = registry()
+
+        listOf("consultant", "responsible", "analyst").forEach {
+            assertThat(registry.permissionsFor(setOf(it))).contains("user:read")
+        }
+        assertThat(registry.permissionsFor(setOf("registrant"))).doesNotContain("user:read")
+    }
+
+    @Test
     fun `registrant gets only what plugins map to it, never audit history`() {
         val registry = registry(
             plugin("org", setOf("org:register", "org:read"), mapOf("registrant" to setOf("org:register"), "responsible" to setOf("org:read"))),

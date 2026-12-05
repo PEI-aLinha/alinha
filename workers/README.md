@@ -28,6 +28,7 @@ the consumer.
 | `WORKER_BATCH` | `10` | Entries per read and per claim |
 | `WORKER_CLAIM_IDLE_MS` | `60000` | Claim entries a crashed worker left pending; must be larger than the longest collector run (below) |
 | `WORKER_COLLECTOR_TIMEOUT_S` | `50` | Deadline for one collector run; a run past it publishes a retryable `transient_error`. Must be below `WORKER_CLAIM_IDLE_MS` (checked at startup) |
+| `WORKER_COLLECTOR_THREADS` | `4` | Threads for collectors, in one pool. A collector past its deadline keeps its thread until it returns; when all threads are held that way, new jobs get a retryable `transient_error` without running (#125) |
 | `WORKER_DEDUPE_TTL_S` | `86400` | TTL of the `(jobId, attempt)` dedupe key |
 | `WORKER_MAX_DELIVERIES` | `3` | Deliveries of one entry that may fail unexpectedly; the next one publishes a non-retryable `too_many_deliveries` result |
 | `BAO_ADDR`, `BAO_TOKEN` | unset | OpenBao address and the worker's read-only token, for collectors that need credentials |
@@ -42,6 +43,22 @@ twice, the core applies only the first result for a `(jobId, attempt)` and ignor
 "Results consumer").
 
 Image: `docker build -f workers/job_consumer/Dockerfile .` from the repo root.
+
+## Python dependencies
+
+Each Python part pins its dependencies in its own way:
+
+| Part | Declared in | Pinned in | CI check that the pins are current |
+|---|---|---|---|
+| Job consumer (image and tests) | `workers/job_consumer/pyproject.toml` | `uv.lock`, exported to the hashed `requirements.txt` and `requirements-test.txt` | `scripts/check-worker-requirements.sh` |
+| Provider workers in the image | `plugins/provider/<id>/worker/pyproject.toml` | hashed `workers/job_consumer/requirements-providers.txt` | the same script |
+| Provider workers' tests (plugin CI) | `worker/requirements-test.in` in the plugin, plus `.github/plugin-ci/worker-requirements-test.in` | hashed `requirements-test.txt` next to each (`uv pip compile`, command in the file) | none |
+| AI Service | `ai-service/pyproject.toml` | `ai-service/uv.lock` | `uv sync --locked` |
+
+A `uv.lock` inside a provider's worker is not read by CI or by the image.
+
+After changing a consumer or provider worker dependency, or moving a provider pointer that changes one, run
+`./scripts/check-worker-requirements.sh --write` (needs `uv`) and commit the files with the change.
 
 ## Installing a provider collector
 

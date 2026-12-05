@@ -82,7 +82,8 @@ export interface paths {
         };
         /**
          * The current organization's data
-         * @description Permission `organization:read` (Designated Officer, consultant, analyst).
+         * @description Permission `organization:read` (Designated Officer, consultant). An analyst reads only the name, through
+         *     `GET /api/organization/summary` (alinha#223).
          */
         get: operations["getOrganizationProfile"];
         /**
@@ -95,6 +96,35 @@ export interface paths {
          *     (Designated Officer, consultant).
          */
         put: operations["updateOrganizationProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organization/summary": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current organization's id and name
+         * @description What every member may know of their organization, e.g. its name in the session (the BFF's `/api/me`).
+         *     `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the organization registers. Permission
+         *     `organization-summary:read` (Designated Officer, consultant, analyst).
+         */
+        get: operations["getOrganizationSummary"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -192,9 +222,12 @@ export interface paths {
          *     `token` **once**: the link is `/onboarding/invitation#<token>` (in the fragment, so it never reaches a server
          *     log). Until the invitation email exists (notifications#3) the page shows the link to copy.
          *
-         *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); an invalid
-         *     one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited. Permission `member:manage` (Designated
-         *     Officer).
+         *     An email that already has an account in this organization is a `409` (`code` = `ALREADY_MEMBER`); one whose
+         *     account belongs to another organization, or to a consultant, can never accept and is a `409` too (`code` =
+         *     `INVITEE_HAS_ORGANIZATION`); an invalid one is a `422` (`code` = `INVALID_EMAIL`, field `email`). Audited,
+         *     the `INVITEE_HAS_ORGANIZATION` refusal included (without the email). Each organization may try at most 20
+         *     invitations an hour, refused ones included (`429`).
+         *     Permission `member:manage` (Designated Officer).
          */
         post: operations["inviteAnalyst"];
         delete?: never;
@@ -313,7 +346,7 @@ export interface paths {
          *     applicability rules (`docs/applicability.md`), so a later change to the number of employees or the
          *     turnover shows at once; `rulesVersion` says which rules produced it (NFR05). The result is indicative:
          *     once registered, the CNCS qualification is the one that counts (`nis2`). Permission `organization:read`
-         *     (Designated Officer, consultant, analyst). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
+         *     (Designated Officer, consultant). `404` (`code` = `ORGANIZATION_NOT_REGISTERED`) before the
          *     organization registers.
          */
         get: operations["getOrganizationScope"];
@@ -576,13 +609,16 @@ export interface paths {
          *     The catalogue version and the highest compliance level asked are fixed when the assessment starts:
          *     a newer catalogue never changes the questions of an existing assessment (NFR05, NFR18).
          *
-         *     The questions are cut to the scope computed from `scope` with the core applicability rules. For
-         *     `nis2-qnrcs`, the NIS2 classification sets `maxLevel`; other frameworks get every level.
-         *     The submitted `scope` is stored with the assessment, together with `rulesVersion`, so it can be
-         *     checked later. The classification is indicative and self-declared: the consultant confirms it.
+         *     The questions are cut to the organization's regulatory scope, answered in the organization plugin
+         *     (`PUT /api/organization/scope/answers`) and read through the core `ApplicabilityQuery` (core#25). For
+         *     `nis2-qnrcs`, the NIS2 classification sets `maxScaleLevel`: the official CNCS qualification when registered,
+         *     otherwise the indicative one. Other frameworks get every level. The applicability result is stored with
+         *     the assessment, together with `rulesVersion`, so it can be checked later. A `scope` in the body is
+         *     deprecated and ignored.
          *
          *     At most one open (not `validated`) assessment per framework: a second one is a `409`
-         *     (`code` = `ASSESSMENT_ALREADY_OPEN`, with `assessmentId` of the open one). Permission
+         *     (`code` = `ASSESSMENT_ALREADY_OPEN`, with `assessmentId` of the open one). A framework whose
+         *     catalogue is not released yet is a `404` (`code` = `FRAMEWORK_NOT_RELEASED`). Permission
          *     `assessment:start` (Designated Officer).
          */
         post: operations["startAssessment"];
@@ -645,15 +681,96 @@ export interface paths {
         /**
          * Save the answer to one question
          * @description Saves one answer (autosave). Idempotent: sending the value already saved changes nothing, keeps
-         *     `answeredAt` and writes no audit entry. Every real change is audited with the previous and the
-         *     new value (NFR04).
+         *     `answeredAt` and the version, and writes no audit entry, also when the `version` sent is older.
+         *     Every real change is audited with the previous and the new value (NFR04).
          *
          *     Answers can only change while the assessment is `draft`; otherwise `409`
-         *     (`code` = `ASSESSMENT_NOT_EDITABLE`). A value the question does not offer is a `422`
-         *     (`code` = `VALIDATION_FAILED`, field `answer`). Permission `assessment:answer`
-         *     (Designated Officer, analyst).
+         *     (`code` = `ASSESSMENT_NOT_EDITABLE`).
+         *
+         *     Stale saves: clients send `version`, the version of the answer they are replacing (`0` when the
+         *     question had no answer). If the saved answer has another version (older or newer than the one sent)
+         *     and another value, the save is refused with `409` (`code` = `ANSWER_CHANGED`) and the body carries
+         *     the saved answer. A request without `version` is not checked, so the last save wins: it stays
+         *     optional so that clients built before it keep working.
+         *
+         *     A `200` carries the current `version` of the answer, also when nothing changed: clients adopt it and
+         *     send it with their next save. Both `409` cases share the status; `code` tells them apart.
+         *
+         *     A value the question does not offer is a `422` (`code` = `VALIDATION_FAILED`, field `answer`).
+         *     Permission `assessment:answer`
+         *     (Designated Officer). An analyst answers only the questions delegated to them, through
+         *     `PUT .../assigned-questions/{questionId}/answer`.
          */
         put: operations["saveAnswer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One question delegated to the caller
+         * @description The question with its saved answer, its control and what the assessment is, and nothing else of the
+         *     assessment (an analyst never reads the whole assessment, assessment#37). The caller needs an open task of
+         *     the organization plugin of type `assessment-question`, reference `<assessmentId>/<questionId>`, assigned
+         *     to their token's `sub`; otherwise `404` (`code` = `QUESTION_NOT_ASSIGNED`), also for an assessment or
+         *     question that does not exist. Permission `assessment:answer-assigned` (analyst).
+         */
+        get: operations["getAssignedQuestion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the answer to a question delegated to the caller
+         * @description Same rules, response and audit entry as `PUT .../answers/{questionId}`, for a question delegated to the
+         *     caller (an open `assessment-question` task, as in `GET .../assigned-questions/{questionId}`); otherwise
+         *     `404` (`code` = `QUESTION_NOT_ASSIGNED`) and nothing is saved. Permission `assessment:answer-assigned`
+         *     (analyst).
+         */
+        put: operations["saveAssignedAnswer"];
         post?: never;
         delete?: never;
         options?: never;
@@ -765,7 +882,8 @@ export interface paths {
          *     (`code` = `CATALOGUE_VERSION_MISSING`) rather than statuses shown against another version's controls.
          *
          *     A framework with no catalogue, malformed ids included (the server does not check `framework` against its
-         *     pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`). Permission `traceability:read`
+         *     pattern), is a `404` (`code` = `FRAMEWORK_NOT_FOUND`); one with only unreleased versions and no
+         *     evaluation yet is a `404` with `code` = `FRAMEWORK_NOT_RELEASED`. Permission `traceability:read`
          *     (consultant): the view shows results before the consultant validates them, so the client's people never
          *     get it.
          */
@@ -872,6 +990,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/risk-assets/risk-owners": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people who may be responsible for a risk
+         * @description Everyone with an account in the current organization (Designated Officer and analysts), the Designated Officer first and then by name, to
+         *     choose a risk's `ownerId` and to show who is responsible. Consultants are not members: they are assigned.
+         *     Only the id and a display name: no email or role (least privilege). Permission `risk:read`
+         *     (consultant, Designated Officer).
+         */
+        get: operations["listRiskOwners"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/risk-assets/risks": {
         parameters: {
             query?: never;
@@ -898,7 +1046,8 @@ export interface paths {
          * @description Adds a risk to the register (ISO/IEC 27005). `level` and `score` are computed by the server from
          *     `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
          *     values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
-         *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact` or `treatment`). Audited and published as
+         *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
+         *     `acceptanceJustification` or `plainLanguage`). Audited and published as
          *     `RiskRegistered`. Permission `risk:edit` (consultant).
          */
         post: operations["registerRisk"];
@@ -1315,8 +1464,13 @@ export interface paths {
         };
         /**
          * History of changes in the current organization
-         * @description Every recorded write of the current organization, newest first (US09, NFR04). Read-only: the audit
+         * @description Recorded writes of the current organization, newest first (US09, NFR04). Read-only: the audit
          *     trail is append-only. Permission `audit:read` (consultant, Designated Officer).
+         *
+         *     With `audit:read` alone (Designated Officer) only the history of one record can be read: both `entityType`
+         *     and `entityId` are required, otherwise `403`. Listing the whole trail, or every record of a type, also needs
+         *     `audit:read-all` (consultant), so a Designated Officer cannot list the whole trail, or every record of a
+         *     type. Whether the caller may see the record whose id they send is not checked (#222).
          *
          *     `actor` is the Keycloak `sub` of the user, or `system` for jobs and event listeners. Names are not
          *     stored in the audit trail (#75).
@@ -1330,7 +1484,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/{plugin}/ping": {
+    "/api/users/names": {
         parameters: {
             query?: never;
             header?: {
@@ -1341,21 +1495,23 @@ export interface paths {
                  */
                 "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
             };
-            path: {
-                /** @description Plugin id exactly as declared in `plugin.yaml`. */
-                plugin: "assessment" | "dashboard-reports" | "notifications" | "organization" | "risk-assets" | "code-repository";
-            };
+            path?: never;
             cookie?: never;
         };
-        /**
-         * Walking-skeleton health check (temporary)
-         * @description Proves that a plugin is wired end to end. It does not read or write tenant data; the shell
-         *     still sends the tenant header because it is inside an organization. Remove this path when
-         *     the plugin exposes its first real endpoint.
-         */
-        get: operations["pingPlugin"];
+        get?: never;
         put?: never;
-        post?: never;
+        /**
+         * People's names for the subjects a screen shows
+         * @description Names for Keycloak `sub`s stored by the platform (audit actors, risk owners, task assignees, consultants),
+         *     so no screen shows an id (#204). A POST so a page of subjects fits in the body; it only reads.
+         *     Permission `user:read` (consultant, Designated Officer, analyst).
+         *
+         *     Every distinct subject asked for gets one entry. `system` is "Sistema" (`kind` = `system`). Only people
+         *     related to the current organization are named: its members, its consultants and whoever is recorded in its
+         *     data (audit trail, owner, invitations). A deleted account, and any other subject, is "Utilizador removido"
+         *     (`kind` = `removed`), so nothing is learned about other organizations. Names are cached for a short time.
+         */
+        post: operations["resolveUserNames"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1366,11 +1522,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description RFC 9457 Problem Details with two aLinha extensions. */
+        /**
+         * @description RFC 9457 Problem Details with two aLinha extensions.
+         *
+         *     Every problem is `type: about:blank` with `title` set to the HTTP reason phrase: the meaning is in `code`,
+         *     and `detail` is the sentence to show the user, in Portuguese. Besides each operation's own codes, any
+         *     request can get these from the platform:
+         *
+         *     - `UNAUTHENTICATED` (401): no session, or it has ended.
+         *     - `FORBIDDEN` (403): the user lacks the permission for this operation.
+         *     - `TENANT_FORBIDDEN` (403): the token may not act on the requested organization.
+         *     - `INVALID_TENANT_HEADER` (400): `X-Alinha-Tenant` is malformed, or a consultant did not send it.
+         *     - `CSRF_INVALID` (403): the BFF's CSRF check failed; reloading the page fixes it.
+         *     - `TOO_MANY_REQUESTS` (429): the BFF rate limit; `Retry-After` gives the seconds to wait.
+         *
+         *     An error without a code of its own gets the name of its HTTP status (`NOT_FOUND`, `CONFLICT`, ...).
+         */
         Problem: {
             /**
              * Format: uri
-             * @description Problem type URI, or `about:blank`.
+             * @description Problem type URI, or `about:blank`. Currently always `about:blank`.
              */
             type: string;
             /** @description Short, stable summary of the problem. */
@@ -1460,7 +1631,7 @@ export interface components {
             /** @description Path relative to the area root, kebab-case segments, e.g. `organization`. */
             path: string;
             /** @enum {string} */
-            area: "client" | "consultant" | "onboarding";
+            area: "client" | "consultant" | "onboarding" | "portfolio";
             /** @description RBAC resource needed to see the entry, checked as `resource:action`; absent when anyone in the area may. */
             resource?: string;
             /** @description Action checked with `resource`. Defaults to `read`. */
@@ -1557,6 +1728,11 @@ export interface components {
             assignedAt: string;
             /** Format: date-time */
             completedAt: string | null;
+        };
+        OrganizationSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         OrganizationProfile: {
             /** Format: uuid */
@@ -1678,18 +1854,27 @@ export interface components {
              * @description When the latest assessment was evaluated; null if none.
              */
             lastAssessedAt: string | null;
+            /**
+             * @description Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
+             *     (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
+             *     models through no event yet (ADR 0010). Absent or empty when every figure is known.
+             */
+            unavailable?: ("coverage" | "openGaps" | "pendingValidations" | "overdueActions")[];
         };
         StartAssessmentRequest: {
             /** @description Framework id, as in `frameworks/<id>/`, e.g. `nis2-qnrcs`, `gdpr`, `ai-act`. */
             framework: string;
-            scope: components["schemas"]["ApplicabilityInput"];
+            /**
+             * @deprecated
+             * @description Ignored since core#25 (the scope comes from the organization plugin). Kept until clients stop sending it.
+             */
+            scope?: components["schemas"]["ApplicabilityInput"];
         };
         /**
-         * @description **Temporary.** The facts the core applicability rules need (`docs/applicability.md`). Sent on start
-         *     until the core stores each organization's applicability (core#25); then this field is deprecated.
+         * @description **Deprecated** (core#25): the facts the core applicability rules need (`docs/applicability.md`), once sent
+         *     on start. The server now ignores it and reads the organization's stored scope instead.
          *     Mirrors `pt.alinha.core.compliance.ApplicabilityInput`.
          *     Omitted booleans mean `false`; an omitted `entityTypes` means none.
-         *     Self-declared by the organization and stored as sent with the assessment (see `startAssessment`).
          */
         ApplicabilityInput: {
             size: {
@@ -1863,8 +2048,16 @@ export interface components {
             nis2Classification: components["schemas"]["Nis2Classification"];
             /** @description The CNCS may still cover the organization or raise its classification. */
             cncsMayQualify: boolean;
-            /** @description Always true; the official qualification is the CNCS's. */
+            /**
+             * @deprecated
+             * @description Always true; the official qualification is the CNCS's. Deprecated: kept, and still sent, so v1 clients keep working (never remove a required field from a response); new code should not read it.
+             */
             indicative: boolean;
+            /**
+             * @description The official CNCS qualification, when registered. It overrides `nis2Classification`, which stays the
+             *     indicative one. Null when the CNCS has not qualified the organization yet.
+             */
+            officialNis2Classification?: components["schemas"]["Nis2Classification"] | null;
             /** @description NIS2 (`nis2-qnrcs`), GDPR (`gdpr`) and the AI Act (`ai-act`), in that order. */
             frameworks: components["schemas"]["FrameworkApplicability"][];
         };
@@ -1924,8 +2117,23 @@ export interface components {
          * @enum {string}
          */
         AssessmentStatus: "draft" | "submitted" | "evaluated" | "validated";
-        /** @enum {string} */
-        ComplianceLevel: "basic" | "substantial" | "high";
+        /**
+         * @deprecated
+         * @description **Deprecated** (ADR 0007): the id of a level of the catalogue's own scale, e.g. `basic`, `substantial`,
+         *     `high` for `nis2-qnrcs` (unchanged) or `1` to `5` for `soc-cmm`. Use the `Level` fields
+         *     (`maxScaleLevel`, `scaleLevel`), which carry the label too. Kept until every client has moved.
+         */
+        ComplianceLevel: string;
+        /**
+         * @description One level of a catalogue's level scale (ADR 0007), e.g. `{id: substantial, label: Substancial}` (QNRCS
+         *     compliance level) or `{id: "3", label: Definido}` (SOC-CMM maturity level). Levels of different
+         *     frameworks are never compared.
+         */
+        Level: {
+            id: string;
+            /** @description Name shown to the user, in Portuguese. */
+            label: string;
+        };
         /** @enum {string} */
         AnswerValue: "yes" | "partial" | "no" | "unknown";
         Progress: {
@@ -1951,20 +2159,25 @@ export interface components {
         AssessmentDetail: components["schemas"]["AssessmentSummary"] & {
             catalogueTitle: string;
             /**
-             * @description Indicative, from the applicability rules at start. The official one is the CNCS's.
+             * @description Fixed at start: the official CNCS qualification when the organization had registered it
+             *     (`nis2ClassificationOfficial` true), otherwise the indicative one from the applicability rules.
              * @enum {string}
              */
             nis2Classification: "essential" | "important" | "not-covered" | "to-be-assessed";
+            /** @description True when `nis2Classification` is the official CNCS qualification, not the indicative one. */
+            nis2ClassificationOfficial: boolean;
             maxLevel: components["schemas"]["ComplianceLevel"];
+            maxScaleLevel: components["schemas"]["Level"];
             /** @description Version of the applicability rules used at start (NFR05). */
             rulesVersion: string;
-            /** @description Controls up to `maxLevel`, in catalogue order. */
+            /** @description Controls up to `maxScaleLevel`, in catalogue order. */
             controls: components["schemas"]["QuestionnaireControl"][];
         };
         QuestionnaireControl: {
             id: string;
             title: string;
             level: components["schemas"]["ComplianceLevel"];
+            scaleLevel: components["schemas"]["Level"];
             /** @description Questions an analyst usually answers. */
             technical: boolean;
             questions: components["schemas"]["QuestionnaireQuestion"][];
@@ -1979,9 +2192,16 @@ export interface components {
             answer: components["schemas"]["AnswerValue"] | null;
             /** Format: date-time */
             answeredAt: string | null;
+            /** @description Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered. */
+            version?: number;
         };
         SaveAnswerRequest: {
             answer: components["schemas"]["AnswerValue"];
+            /**
+             * @description The version of the answer being replaced, as last received; `0` when the question had no answer.
+             *     Without it the save is not checked against changes made elsewhere.
+             */
+            version?: number;
         };
         SavedAnswer: {
             questionId: string;
@@ -1991,10 +2211,40 @@ export interface components {
              * @description Unchanged when the same value is sent again.
              */
             answeredAt: string;
+            /** @description Version of the saved answer; unchanged when the same value is sent again. */
+            version?: number;
             progress: components["schemas"]["Progress"];
+        };
+        /** @description A question delegated to the caller, without the rest of the assessment. */
+        AssignedQuestion: {
+            /** Format: uuid */
+            assessmentId: string;
+            framework: string;
+            catalogueTitle: string;
+            status: components["schemas"]["AssessmentStatus"];
+            control: {
+                id: string;
+                title: string;
+                technical: boolean;
+            };
+            question: components["schemas"]["QuestionnaireQuestion"];
         };
         AssessmentPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AssessmentSummary"][];
+        };
+        AnswerChangedProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ANSWER_CHANGED";
+            questionId: string;
+            answer: components["schemas"]["AnswerValue"];
+            /** Format: date-time */
+            answeredAt: string;
+            /** @description Version of the saved answer, to send back when replacing it. */
+            version: number;
+        };
+        AssessmentNotEditableProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ASSESSMENT_NOT_EDITABLE";
         };
         AssessmentAlreadyOpenProblem: components["schemas"]["Problem"] & {
             /**
@@ -2167,10 +2417,22 @@ export interface components {
             treatment?: components["schemas"]["RiskTreatment"] | null;
             /**
              * Format: uuid
-             * @description Account responsible for the risk (the token's `sub`), or null. Not checked against the organization's
-             *     members until they exist (organization#6).
+             * @description Account responsible for the risk (the token's `sub`, an `id` of `listRiskOwners`), or null. Must be a
+             *     member of the organization (`422` field `ownerId`), except on `updateRisk` when it is sent back
+             *     unchanged (the person may have left since).
              */
             ownerId?: string | null;
+            /**
+             * @description Why the organization accepts the risk (ISO/IEC 27005 records an acceptance decision with its reason).
+             *     Required when `treatment` is `accept` (`422` field `acceptanceJustification`); ignored and stored as null
+             *     with any other treatment.
+             */
+            acceptanceJustification?: string | null;
+            /**
+             * @description The risk in plain words for the Designated Officer (e.g. `Um vírus pode parar a produção durante
+             *     dias.`). Optional; the client's pages show it instead of `threat` when it is set.
+             */
+            plainLanguage?: string | null;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -2193,6 +2455,9 @@ export interface components {
             treatment: components["schemas"]["RiskTreatment"] | null;
             /** Format: uuid */
             ownerId: string | null;
+            /** @description Set only when `treatment` is `accept`. */
+            acceptanceJustification: string | null;
+            plainLanguage: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -2200,6 +2465,15 @@ export interface components {
         };
         RiskPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["Risk"][];
+        };
+        RiskOwner: {
+            /**
+             * Format: uuid
+             * @description The account's token `sub`, as `RiskInput.ownerId`.
+             */
+            id: string;
+            /** @description Name to show; `Sem nome` when the account has no name (never the e-mail). */
+            name: string;
         };
         AuditEvent: {
             /** Format: uuid */
@@ -2222,6 +2496,26 @@ export interface components {
             /** Format: date-time */
             occurredAt: string;
         };
+        UserNamesRequest: {
+            /** @description Keycloak `sub`s or `system`; repeated ones are answered once. */
+            subjects: string[];
+        };
+        UserName: {
+            /** @description In Portuguese, ready to show. Never an id. */
+            name: string;
+            /**
+             * @description `person`: the person's name ("Utilizador sem nome" when the account has none); `system`: "Sistema";
+             *     `removed`: "Utilizador removido" (deleted, or not related to the organization).
+             * @enum {string}
+             */
+            kind: "person" | "system" | "removed";
+        };
+        UserNames: {
+            /** @description Subject → name, one entry per distinct subject asked for. */
+            names: {
+                [key: string]: components["schemas"]["UserName"];
+            };
+        };
         /** @description Where AI-generated content came from (NFR14). */
         AiProvenance: {
             model: string;
@@ -2232,11 +2526,6 @@ export interface components {
         };
         AuditEventPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AuditEvent"][];
-        };
-        Ping: {
-            plugin: string;
-            /** @enum {string} */
-            status: "ok";
         };
         CodeRepositoryConnection: {
             /** @enum {string} */
@@ -2477,6 +2766,8 @@ export interface components {
         /** @description Items per page. */
         PageSize: number;
         AssessmentId: string;
+        /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+        QuestionId: string;
         AssetId: string;
         ServiceId: string;
         RiskId: string;
@@ -2582,7 +2873,8 @@ export interface operations {
                 };
             };
             /**
-             * @description Too many registration attempts from this client (`code` = `TOO_MANY_REGISTRATIONS`): at most 5 per hour.
+             * @description Too many registration attempts (`code` = `TOO_MANY_REGISTRATIONS`). Per hour: 5 per account and IP; refused
+             *     data (409, 422) does not use those, but counts toward 10 per account and 20 per IP (defaults, ADR 0004).
              *     Nothing was created. A second submit while this account's registration is still running is a `503`
              *     `REGISTRATION_BUSY` instead, and does not count as an attempt.
              */
@@ -2685,6 +2977,37 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getOrganizationSummary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's id and name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listMembers: {
@@ -2831,7 +3154,10 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description This email already has an account in the organization (`code` = `ALREADY_MEMBER`). */
+            /**
+             * @description This email already has an account in the organization (`code` = `ALREADY_MEMBER`), or in another
+             *     organization or as a consultant, so it could never accept (`code` = `INVITEE_HAS_ORGANIZATION`).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2841,6 +3167,19 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+            /**
+             * @description Too many invitations from this organization in the last hour (`code` = `TOO_MANY_INVITATIONS`); no
+             *     invitation was created.
+             */
+            429: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /**
              * @description The identity provider did not answer while checking the team (`code` = `IDENTITY_UNAVAILABLE`); no
              *     invitation was created.
@@ -2935,7 +3274,10 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
-            /** @description Too many attempts from this client (`code` = `TOO_MANY_REGISTRATIONS`). */
+            /**
+             * @description Too many attempts (`code` = `TOO_MANY_REGISTRATIONS`). Per hour: 5 per account; refused invitations (409)
+             *     do not use those, but count toward 10 per account and 100 per IP (defaults, ADR 0004).
+             */
             429: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -3555,22 +3897,33 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description `code` = `FRAMEWORK_NOT_RELEASED`: the framework has a catalogue, but no released version yet. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /**
-             * @description An assessment of this framework is already open (`code` = `ASSESSMENT_ALREADY_OPEN`).
-             *     `assessmentId` is the open one: continue it.
+             * @description `code` is one of:
+             *     - `ASSESSMENT_ALREADY_OPEN`: an assessment of this framework is already open. `assessmentId` is the
+             *       open one: continue it.
+             *     - `SCOPE_NOT_ANSWERED`: the organization has not answered the scope questions yet.
              */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["AssessmentAlreadyOpenProblem"];
+                    "application/problem+json": components["schemas"]["AssessmentAlreadyOpenProblem"] | components["schemas"]["Problem"];
                 };
             };
             /**
              * @description `code` is one of:
-             *     - `VALIDATION_FAILED`: invalid or contradictory `scope` answers, or unknown `framework` format.
-             *     - `FRAMEWORK_NOT_IN_SCOPE`: by the `scope` answers, the framework does not apply.
+             *     - `VALIDATION_FAILED`: unknown `framework` format, or an unreadable body.
+             *     - `FRAMEWORK_NOT_IN_SCOPE`: by the organization's scope answers, the framework does not apply.
              *     - `CATALOGUE_NOT_FOUND`: there is no catalogue for this framework yet.
              */
             422: {
@@ -3656,6 +4009,113 @@ export interface operations {
              * @description `code` is `ASSESSMENT_NOT_FOUND` (no such assessment in this organization) or
              *     `QUESTION_NOT_IN_ASSESSMENT` (the question exists but is not part of this assessment).
              */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /**
+             * @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`), or the answer changed
+             *     since the `version` sent (`code` = `ANSWER_CHANGED`, an `AnswerChangedProblem` with the saved
+             *     answer).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AnswerChangedProblem"] | components["schemas"]["AssessmentNotEditableProblem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getAssignedQuestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The delegated question. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignedQuestion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description `code` is `QUESTION_NOT_ASSIGNED` (no open task gives the caller this question),
+             *     `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveAssignedAnswer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved answer and the new progress. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedAnswer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `code` is `QUESTION_NOT_ASSIGNED`, `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3894,6 +4354,46 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    listRiskOwners: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The organization's members. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskOwner"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listRisks: {
         parameters: {
             query?: {
@@ -3962,6 +4462,16 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["UnprocessableEntity"];
+            /** @description The identity provider did not answer while checking `ownerId` (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getRisk: {
@@ -4042,6 +4552,16 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+            /** @description The identity provider did not answer while checking `ownerId` (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getCodeRepositoryConnection: {
@@ -4618,9 +5138,9 @@ export interface operations {
     listAuditEvents: {
         parameters: {
             query?: {
-                /** @description Only entries about this kind of entity, e.g. `organization`. */
+                /** @description Only entries about this kind of entity, e.g. `organization`. Required, with `entityId`, without `audit:read-all`. */
                 entityType?: string;
-                /** @description Only entries about this entity (requires knowing its id). */
+                /** @description Only entries about this entity (requires knowing its id). Required, with `entityType`, without `audit:read-all`. */
                 entityId?: string;
                 /** @description Only entries by this actor (`sub` or `system`). */
                 actor?: string;
@@ -4660,7 +5180,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
-    pingPlugin: {
+    resolveUserNames: {
         parameters: {
             query?: never;
             header?: {
@@ -4671,26 +5191,51 @@ export interface operations {
                  */
                 "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
             };
-            path: {
-                /** @description Plugin id exactly as declared in `plugin.yaml`. */
-                plugin: "assessment" | "dashboard-reports" | "notifications" | "organization" | "risk-assets" | "code-repository";
-            };
+            path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserNamesRequest"];
+            };
+        };
         responses: {
-            /** @description The plugin answered. */
+            /** @description One name per distinct subject asked for. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Ping"];
+                    "application/json": components["schemas"]["UserNames"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /**
+             * @description No `subjects`, more than 100, or a blank subject or one longer than 255 characters
+             *     (`code` = `VALIDATION_FAILED`).
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /**
+             * @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. Show a
+             *     generic label instead of the names; never the ids.
+             */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
 }

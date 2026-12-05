@@ -40,26 +40,41 @@ export function AssetsPage() {
 Show `errorMessage(error)`, never `error.message`. `error.message` is technical and in English.
 
 - If the backend sent an aLinha Problem Details body (it has a `code`), its `detail` is shown. The backend writes
-  that text for the user, in Portuguese.
+  that text for the user, in Portuguese. With `Retry-After`, a 429 or 503 whose code is the plain one
+  (`TOO_MANY_REQUESTS`, `SERVICE_UNAVAILABLE`) shows the wait instead (rows below), and the core's limits and outages
+  (`TOO_MANY_INVITATIONS`, `TOO_MANY_REGISTRATIONS`, `IDENTITY_UNAVAILABLE`, `REGISTRATION_BUSY`) show their `detail`
+  followed by "Pode tentar de novo dentro de N segundos." (same units).
 - Otherwise the message comes from the HTTP status:
 
   | Status | Message |
   |---|---|
   | 400, 422 | Alguns dados não estão corretos. Reveja-os e tente de novo. |
   | 401 | A sua sessão terminou. Entre novamente para continuar. |
-  | 403 | Não tem permissão para fazer isto. |
+  | 403 (Problem Details without its own message, or no body) | Não tem permissão para fazer isto. |
+  | 403 with `CSRF_INVALID` (the page is stale) | A página está desatualizada. Recarregue a página e tente de novo. |
+  | 403 with any other body | O pedido foi recusado. Recarregue a página e tente de novo. |
   | 404, 410 | Não encontrámos o que procura. Pode ter sido apagado. |
   | 409, 412 | Estes dados foram alterados entretanto. Atualize a página e tente de novo. |
   | 413 | O ficheiro é demasiado grande. |
-  | 429 | Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo. |
+  | 429 with `Retry-After`, no code or `TOO_MANY_REQUESTS` | Fez muitos pedidos seguidos. Tente de novo dentro de N segundos. (from 2 minutes on, "N minutos"; 0, "instantes") |
+  | 429 without it | Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo. |
+  | 503 with `Retry-After`, no code or `SERVICE_UNAVAILABLE` | O serviço está com dificuldades. Tente de novo dentro de N segundos. (same units as 429) |
   | 5xx | O serviço está com dificuldades. Tente de novo dentro de alguns minutos. |
   | no connection (`NetworkError`) | Não foi possível ligar ao serviço. Verifique a sua ligação à internet. |
   | anything else | Ocorreu um erro inesperado. Tente de novo. |
 
+- A page or section that could not load shows `<ErrorState error={…} />`: the same message, under "Não conseguimos
+  carregar estes dados", or under "Não tem permissão para ver estes dados" (with no retry) for a permission refusal
+  (`isPermissionRefusal`: a 403 with Problem Details or no body, other than `CSRF_INVALID`). Any other 403
+  (a stale page, `CSRF_INVALID`, or a body that is not Problem Details) gets "Atualizar a página" instead of the
+  retry, which would fail again. An ended session (401) gets "Entrar novamente" instead.
 - For forms, `fieldErrors(error)` returns `{ field: message }` from the Problem `errors` list. Show each message
   next to its input.
 - Backend developers: when an error is meant for the user, send a `code` and a `detail` that follows the rules
   below. Without a `code`, the frontend ignores `detail`.
+- Backend errors without a message of their own use the sentences of the table above. A 4xx
+  `ResponseStatusException` raised by the application keeps its reason as `detail`, so in a plugin write that
+  reason for the user, in Portuguese.
 
 ## Dates and numbers
 
@@ -135,6 +150,12 @@ explanation next to it the first time.
 | risk | risco | |
 | threat | ameaça | |
 | vulnerability | fragilidade | "Vulnerabilidade" only on pages for specialists. |
+| likelihood | probabilidade | Values come from the risk matrix (`Baixa`, `Média`, `Alta`). |
+| impact | impacto | Values come from the risk matrix (`Baixo`, `Médio`, `Alto`). |
+| risk level | nível de risco | The band of probabilidade × impacto in the server's risk matrix. The new-risk form previews it; a saved risk shows the server's value. Never "score" in the UI. |
+| risk matrix, heat map | matriz de risco | |
+| risk treatment | tratamento | Options: mitigar (mitigate), aceitar (accept), evitar (avoid), partilhar (transfer). Accepting needs a "justificação". |
+| risk owner | responsável pelo risco | Always with "pelo risco", so it is not confused with the Designated Officer. |
 | roadmap | plano de ação | |
 | recommendation | recomendação | |
 | maturity level (SOC-CMM) | nível de maturidade | |

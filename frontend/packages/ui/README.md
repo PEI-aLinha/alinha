@@ -19,7 +19,10 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 - **Text the user sees is European Portuguese, plain and non-technical.** Components that have their own text
   (`Fechar`, `Escolher…`, `A carregar…`, `Tentar de novo`) already use it.
 - **One `h1` per page:** `PageHeader`. Use `h2` for sections, and give `EmptyState` the right `headingLevel`.
-- The shell imports `@alinha/ui/theme.css` and mounts `ToastProvider`. Plugins import neither.
+- The shell imports `@alinha/ui/theme.css` and mounts `ToastProvider` and `ErrorDescriberProvider`. Plugins use
+  none of them.
+- This package does not depend on `@alinha/plugin-sdk`: pages pass the error to `ErrorState`, and the shell's
+  describer turns it into words.
 
 ## Components
 
@@ -32,6 +35,7 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | One of a few options | `RadioGroup` |
 | A box of content, a number with a caption, a notice | `Card`, `StatCard`, `Note` |
 | A status or category | `Badge`; risk and criticality: `RiskBadge`, `CriticalityBadge` |
+| Likelihood × impact heat map | `RiskMatrix` (scales and bands from `GET /risk-matrix`); the level of a score: `levelForScore` |
 | Content drafted by AI | `AIBadge` (mandatory, AI Act) |
 | A list of records | `DataTable` (sorting, row click, selection, cards on small screens) |
 | Sections on one page | `Tabs` |

@@ -1,18 +1,20 @@
 import { Suspense, useState, useSyncExternalStore } from 'react'
 import { Navigate, Outlet } from 'react-router'
 import { errorMessage, useHost } from '@alinha/plugin-sdk'
-import { Avatar, buttonClass, initialsOf, Logo } from '@alinha/ui'
+import { buttonClass, initialsOf, Logo } from '@alinha/ui'
 import { AppearanceMenu } from '../appearance/AppearanceMenu'
 import { HostProvider } from '../host'
+import { plugins } from '../plugins.generated'
 import { LoadingPage, StatusPage } from '../pages/StatusPages'
 import { reauthentication } from '../session/login'
 import { useSession } from '../session/SessionGate'
 import { needsOnboarding } from '../session/permissions'
+import { signOut } from '../session/signOut'
 
 /**
  * Shown instead of the onboarding page when the account signed in again (after registering) but the token still has
  * no organization, e.g. the identity provider had not caught up yet. Showing the form again would only lead to a
- * second registration being refused.
+ * second registration being refused. Signing out is offered here too, so nobody is stuck waiting (#191).
  */
 function SessionNotUpdatedPage() {
   const { reauthenticate } = useHost()
@@ -33,9 +35,14 @@ function SessionNotUpdatedPage() {
     <StatusPage
       title="Quase pronto"
       actions={(
-        <button type="button" className={buttonClass({ variant: 'secondary' })} disabled={pending} onClick={() => void retry()}>
-          {pending ? 'A verificar…' : 'Verificar novamente'}
-        </button>
+        <>
+          <button type="button" className={buttonClass({ variant: 'secondary' })} disabled={pending} onClick={() => void retry()}>
+            {pending ? 'A verificar…' : 'Verificar novamente'}
+          </button>
+          <button type="button" className={buttonClass({ variant: 'ghost' })} onClick={() => signOut(plugins)}>
+            Terminar sessão
+          </button>
+        </>
       )}
     >
       O registo da sua organização foi enviado, mas a sua sessão ainda não o mostra. Aguarde alguns segundos e verifique novamente.
@@ -64,13 +71,13 @@ export function OnboardingLayout() {
         </a>
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-line-soft bg-paper/95 px-8 backdrop-blur max-md:h-14 max-md:px-5">
           <Logo className="h-8 max-md:h-7" />
-          <div className="flex items-center gap-3">
-            <AppearanceMenu compact />
+          <div className="flex items-center gap-2">
             <span className="text-[0.8125rem] font-bold max-sm:hidden">{me.user.name}</span>
-            <Avatar initials={initialsOf(me.user.name)} size={28} />
+            {/* The avatar opens the account menu, as on mobile in the app frame: appearance and sign-out (#191). */}
+            <AppearanceMenu account={{ initials: initialsOf(me.user.name), name: me.user.name }} onSignOut={() => signOut(plugins)} />
           </div>
         </header>
-        <main id="conteudo" tabIndex={-1} className="mx-auto w-full max-w-3xl flex-1 px-5 pb-16 pt-10 outline-none sm:px-8">
+        <main id="conteudo" tabIndex={-1} className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-7 px-5 pb-16 pt-10 outline-none sm:px-8">
           {notUpdated ? <SessionNotUpdatedPage /> : <Suspense fallback={<LoadingPage />}><Outlet /></Suspense>}
         </main>
       </div>

@@ -9,6 +9,7 @@ import org.mockito.Mockito.verify
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate
 import org.springframework.data.redis.core.script.RedisScript
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import org.springframework.mock.web.server.MockServerWebExchange
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -18,6 +19,8 @@ import pt.alinha.bff.BffProperties
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import reactor.test.StepVerifier
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.readValue
 
 class RedisRateLimitFilterTest {
 
@@ -64,6 +67,22 @@ class RedisRateLimitFilterTest {
         assertThat(exchange.response.statusCode).isEqualTo(HttpStatus.TOO_MANY_REQUESTS)
         assertThat(exchange.response.headers.getFirst("Retry-After")).isEqualTo("13")
         verify(chain, never()).filter(Mockito.any())
+    }
+
+    @Test
+    fun `the 429 is TOO_MANY_REQUESTS problem details`() {
+        redisAnswers(12_300)
+        val exchange = exchange()
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        assertThat(exchange.response.headers.contentType).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON)
+        val body: Map<String, Any?> = JsonMapper.builder().build().readValue(exchange.response.bodyAsString.block()!!)
+        assertThat(body).containsEntry("type", "about:blank")
+            .containsEntry("title", "Too Many Requests")
+            .containsEntry("status", 429)
+            .containsEntry("code", "TOO_MANY_REQUESTS")
+            .containsEntry("detail", "Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo.")
     }
 
     /** Rounding down would send 0 and the client would retry in a tight loop. */

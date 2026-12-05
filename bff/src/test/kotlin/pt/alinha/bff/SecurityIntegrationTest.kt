@@ -32,7 +32,18 @@ class SecurityIntegrationTest {
             .expectStatus().isUnauthorized
             .expectHeader().contentType(MediaType.APPLICATION_PROBLEM_JSON)
             .expectBody()
+            .jsonPath("$.type").isEqualTo("about:blank")
+            .jsonPath("$.title").isEqualTo("Unauthorized")
             .jsonPath("$.status").isEqualTo(401)
+            .jsonPath("$.code").isEqualTo("UNAUTHENTICATED")
+            .jsonPath("$.detail").isEqualTo("A sua sessão terminou. Entre novamente para continuar.")
+    }
+
+    /** After signing out, Back must not show personal data from the browser cache (#191). */
+    @Test
+    fun `api answers are never stored by the browser`() {
+        client.get().uri("/api/me").exchange()
+            .expectHeader().value("Cache-Control") { assertThat(it).contains("no-store") }
     }
 
     @Test

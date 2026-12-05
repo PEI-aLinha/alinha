@@ -39,6 +39,7 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
 | `BFF_CLIENT_ID` / `BFF_CLIENT_SECRET` | `bff` / none (`dev-bff-secret` in `dev`) | Keycloak client; required outside `dev` |
 | `BFF_REDIRECT_URI` | `http://localhost:8081/login/oauth2/code/keycloak` | OIDC callback |
 | `BFF_AFTER_LOGIN_URI` / `BFF_POST_LOGOUT_URI` | `http://localhost:5173/` | where the browser returns |
+| `KEYCLOAK_ISSUER_URI` | `http://localhost:8180/realms/alinha` | issuer the tokens carry (public URL); back-channel logout tokens must name it |
 | `BFF_COOKIE_SECURE` | `true` (`false` in `dev`) | `false` only for local http |
 | `BFF_RATE_LIMIT_ENABLED` / `BFF_RATE_LIMIT_REQUESTS` / `BFF_RATE_LIMIT_WINDOW` | `true` / `120` / `1m` | fixed-window limit per user, and per address on the login |
 | `BFF_RATE_LIMIT_IP_API_REQUESTS` | `1200` | per-address limit on `/api/**` + `/auth/**` (one office NAT shares it) |
@@ -46,13 +47,31 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
 ## Sessions and tokens
 
 - Cookie `ALINHA_SESSION` (`HttpOnly`, `SameSite=Lax`, 8 h) holds only the session id; the tokens live in Redis.
-- CSRF is Spring's double-submit cookie: the BFF sets `XSRF-TOKEN` (readable), the shell echoes it in
-  `X-XSRF-TOKEN` on writes. The shell does this in `withCsrf` (`frontend/shell/src/http.ts`).
+- The CSRF token is bound to the session (`SessionCsrfTokenRepository`, #222): it is kept in the Redis session and
+  checked only against it. The BFF also writes it to a readable `XSRF-TOKEN` cookie, which the shell echoes in
+  `X-XSRF-TOKEN` on writes (`withCsrf` in `frontend/shell/src/http.ts`). A token from another session, or a
+  cookie/header pair the BFF never issued, gets 403 `CSRF_INVALID`. The token is created on the first signed-in
+  request (`/api/me`); anonymous calls such as health probes start no session. If the cookie goes missing, the next
+  request writes it again.
 - `POST /auth/logout` (CSRF-protected) clears the session and ends the Keycloak SSO session (RP-initiated logout).
+  The redirect names the client with `client_id` and never carries the ID token (`id_token_hint`), so no token ends
+  up in the address bar, the history or proxy logs; Keycloak asks the person to confirm the logout instead.
   The answer is a redirect to Keycloak, so the shell must submit a **full-page form POST** (with the
   `X-XSRF-TOKEN` value as a hidden `_csrf` field), not `fetch`: fetch would follow the redirect to Keycloak and fail
   CORS instead of navigating the browser.
-- `POST /auth/refresh` forces a new access token from the stored refresh token (used after registration, #102).
+- `POST /auth/refresh` forces a new access token from the stored refresh token (used after registration, #102, and
+  by the shell when the app refuses an organization, #218).
+- When Keycloak refuses the refresh token (`invalid_grant`: the SSO session ended, the account was removed or
+  disabled), on `/auth/refresh`, `/api/me` or a relayed `/api` call, the BFF session is deleted and the call answers
+  401. Other token endpoint errors (Keycloak unreachable) keep the session.
+- **Back-channel logout** (#218): when a Keycloak session ends (a member removed, which calls Keycloak's user
+  logout; an admin logout; a session revoked in the console), Keycloak posts a signed logout token to
+  `/logout/connect/back-channel/keycloak` and the BFF deletes the matching sessions from Redis at once, so the
+  person's next call answers 401. Spring Security checks the token (signature from the JWK set, `iss` =
+  `KEYCLOAK_ISSUER_URI`, `aud` = the client, the logout event). The `sid` → session links live in Redis
+  (`alinha:bff:oidc:*`, `RedisOidcSessionRegistry`) so any instance can answer. The endpoint needs no session or
+  CSRF token and is only for Keycloak: Nginx does not route `/logout/**`, so it is reachable only inside the network.
+  The `bff` client's *Backchannel logout URL* points at it (`deploy/keycloak/README.md`).
 - Rate limiting, all before authentication except the per-user limit; it fails open when Redis is unavailable:
   - `/oauth2/**` + `/login/**`: per address (`BFF_RATE_LIMIT_REQUESTS`).
   - `/api/**` + `/auth/**`: per address in a separate, higher bucket (`BFF_RATE_LIMIT_IP_API_REQUESTS`, since a
@@ -65,8 +84,9 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
   `<resource>:<action>` permissions and organizations (`id` = tenant UUID, `slug`, `name`).
   `401` when there is no session — **not a 302 to the login** (Spring Security's default for browsers): `/api/**`
   must answer 401 to XHR/fetch, and no `/api/**` route ever answers 3xx. The shell does not follow redirects and treats one as "no session" too, but a 401
-  is the contract. Organizations come from `/internal/me`, which the app derives from the access token; after
-  `/auth/refresh` a changed organization list is visible without a new login.
+  is the contract. Organizations come from `/internal/me`, which the app derives from the access token. `/api/me`
+  first renews an access token older than 10 s (`alinha.bff.me-token-max-age`), so a reload shows a client assigned
+  or removed since the login (#218); after `/auth/refresh` the change is visible without a reload.
 - Login at `/oauth2/authorization/keycloak` (`LOGIN_PATH` in `frontend/shell/src/session/login.ts`).
   After the login, send the browser to `/`; the shell returns to the page the person was opening.
 - Forward the `X-Alinha-Tenant` header to the app unchanged. The shell sends it on every call made inside an
@@ -75,3 +95,7 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
   unassigned organization or a client user's other organization. Decision: `docs/adr/0002-tenant-selection-header.md`.
 - A `401` from any other `/api` call makes the shell re-check `/api/me`; it only goes to the login when `/api/me`
   also answers `401`.
+- A `403` for the organization (`TENANT_FORBIDDEN`, or an empty `403`) makes the shell call `POST /auth/refresh` and
+  then `/api/me` again, once per burst and at most every 30 s (`frontend/shell/src/session/refresh.ts`, #218). A
+  client removed from a consultant leaves the switcher and its pages show "no access"; a refused refresh ends the
+  session, so `/api/me` answers `401` and the shell goes to the login.

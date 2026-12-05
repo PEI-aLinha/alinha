@@ -52,6 +52,11 @@ export interface FrontendPlugin {
   name: string
   routes: Partial<Record<Area, RouteObject[]>>
   nav?: NavItem[]
+  /**
+   * Runs when the person signs out, before the session ends: forget whatever the plugin keeps in this browser
+   * (drafts with personal data, caches). Must be quick and synchronous; an error is logged and ignored.
+   */
+  onSignOut?: () => void
 }
 
 /** Lets TypeScript validate the object each plugin exports. */
@@ -87,22 +92,35 @@ export interface Problem {
   errors?: FieldProblem[]
 }
 
+/** What else the error response said, beyond its status and Problem Details body. */
+export interface ApiErrorResponse {
+  /** `Retry-After` in seconds. */
+  retryAfter?: number
+  /** It had a body that is not Problem Details (a gateway or framework page): the status alone explains nothing. */
+  hasForeignBody?: boolean
+}
+
 /**
  * A failed call to /api. `status` is the HTTP status (403: no permission, 404: not found, ...).
  * `problem` is the response's Problem Details body, when it had one; read `problem.detail` to show the server's
- * message. `message` is always `HTTP <status> on <path>`, for logs, never for the user.
+ * message. `message` is always `HTTP <status> on <path>`, for logs, never for the user. `retryAfter` is the
+ * response's `Retry-After` in seconds, when it had one; `errorMessage` says it for a plain 429 or 503.
  */
 export class ApiError extends Error {
   readonly status: number
   readonly path: string
   readonly problem?: Problem
+  readonly retryAfter?: number
+  readonly hasForeignBody?: boolean
 
-  constructor(status: number, path: string, message?: string, problem?: Problem) {
+  constructor(status: number, path: string, message?: string, problem?: Problem, response: ApiErrorResponse = {}) {
     super(message ?? `HTTP ${status} on ${path}`)
     this.name = 'ApiError'
     this.status = status
     this.path = path
     this.problem = problem
+    this.retryAfter = response.retryAfter
+    this.hasForeignBody = response.hasForeignBody
   }
 }
 
@@ -130,7 +148,9 @@ export interface PluginHost {
    * Gets the session a fresh token, without leaving the page. Use it when the backend changed the account's roles or
    * organization (e.g. right after registering an organization, ADR 0004): until then `/api/me` still shows the old
    * session. Once it resolves the shell has the new session, re-routes where needed (an account that now has an
-   * organization leaves the onboarding) and, when given, goes to `returnTo` (a same-origin path).
+   * organization leaves the onboarding) and, when given, goes to `returnTo` (a same-origin path). A plugin that does not
+   * know the new organization's address yet passes `'/?to=<page>'` (e.g. `'/?to=organization/scope'`): the shell opens
+   * that page inside the person's organization.
    * Rejects with [ApiError] or [NetworkError] when the refresh fails; show it with `errorMessage`. Only when the
    * session can no longer be refreshed (expired) does the person sign in again, which leaves the page.
    */
@@ -146,7 +166,18 @@ export function useHost(): PluginHost {
 }
 
 export { useApiQuery, useApiMutation, type ApiMethod, type UseApiMutationOptions } from './query'
-export { errorMessage, fieldErrors, ERROR_MESSAGES, NetworkError } from './errors'
+export {
+  useUserNames,
+  SYSTEM_SUBJECT,
+  SYSTEM_NAME,
+  REMOVED_USER_NAME,
+  UNKNOWN_USER_NAME,
+  MAX_SUBJECTS_PER_CALL,
+  type UseUserNames,
+  type UserName,
+  type UserNameKind,
+} from './userNames'
+export { errorMessage, fieldErrors, isPermissionRefusal, isStalePage, ERROR_MESSAGES, NetworkError } from './errors'
 export { rememberReturnPath, takeReturnPath, peekReturnPath, forgetReturnPath, RESUME_PATH, RESUME_MAX_AGE_MS } from './resume'
 export {
   formatDate,

@@ -26,6 +26,10 @@ internal fun requireAudiences(properties: OAuth2ResourceServerProperties) {
 @Configuration
 @EnableWebSecurity
 class SecurityConfig {
+    /** Boot adds every `OAuth2TokenValidator<Jwt>` bean to its decoder, next to the issuer, expiry and audience. */
+    @Bean
+    fun reservedSubjectValidator(): ReservedSubjectValidator = ReservedSubjectValidator()
+
     @Bean
     fun securityFilterChain(http: HttpSecurity, properties: OAuth2ResourceServerProperties): SecurityFilterChain {
         requireAudiences(properties)
@@ -39,8 +43,15 @@ class SecurityConfig {
                 it.requestMatchers("/actuator/**").denyAll()
                 it.anyRequest().authenticated()
             }
+            // Problem Details for 401 and 403 (#219): the shell tells "no access" from a failure by the code.
+            .exceptionHandling {
+                it.authenticationEntryPoint(ProblemAuthenticationEntryPoint())
+                it.accessDeniedHandler(ProblemAccessDeniedHandler())
+            }
             .oauth2ResourceServer { server ->
                 server.jwt { it.jwtAuthenticationConverter(KeycloakJwtAuthenticationConverter()) }
+                server.authenticationEntryPoint(ProblemAuthenticationEntryPoint())
+                server.accessDeniedHandler(ProblemAccessDeniedHandler())
             }
             .build()
     }
