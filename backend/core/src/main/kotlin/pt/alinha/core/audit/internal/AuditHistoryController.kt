@@ -19,10 +19,12 @@ import java.time.Instant
 data class AuditPage(val items: List<AuditEntry>, val page: Int, val pageSize: Int, val total: Long)
 
 /**
- * `audit:read` reads the history of one record (`entityType` + `entityId`): that is all the client's Designated
- * Officer gets, on a record the owning plugin already shows them. Listing the whole trail, or every record of a type,
- * needs `audit:read-all` (consultant only), so a client cannot read entries of records that are not visible to them
- * yet, such as risks before the roadmap is validated (#222).
+ * `audit:read` reads the history of one record whose id the caller knows (`entityType` + `entityId`): that is all
+ * the client's Designated Officer gets. Listing the whole trail, or every record of a type, needs `audit:read-all`
+ * (consultant only). Whether the caller may see that record is **not** checked (#222, known gap in `docs/audit.md`).
+ *
+ * The permission check runs first, so without `audit:read-all` a request missing either parameter is a 403 even if
+ * its dates are also invalid.
  */
 @RestController
 class AuditHistoryController(
@@ -41,7 +43,7 @@ class AuditHistoryController(
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "20") pageSize: Int,
     ): AuditPage {
-        if (!isOneRecord(entityType, entityId) && READ_ALL !in permissions.permissionsOfCurrentUser()) {
+        if (!hasBothRecordParams(entityType, entityId) && READ_ALL !in permissions.permissionsOfCurrentUser()) {
             throw ResponseStatusException(HttpStatus.FORBIDDEN, "Só pode consultar o histórico de um registo de cada vez.")
         }
         if (from != null && to != null && from.isAfter(to)) {
@@ -57,7 +59,7 @@ class AuditHistoryController(
         return AuditPage(result.content, result.number, result.size, result.totalElements)
     }
 
-    private fun isOneRecord(entityType: String?, entityId: String?): Boolean =
+    private fun hasBothRecordParams(entityType: String?, entityId: String?): Boolean =
         !entityType.isNullOrBlank() && !entityId.isNullOrBlank()
 
     private companion object {
