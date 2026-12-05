@@ -25,8 +25,9 @@ class ConsultantNotEligibleException(subject: String) : RuntimeException("Not an
 
 /**
  * A consultant: the token's `sub`, the organizations in their `tenants` claim and their e-mail (null when the account
- * has none). The e-mail is personal data: only [ConsultantContactsService] hands it out, to send an e-mail, and
- * [toString] masks it so a log line, exception message or assertion diff never carries it.
+ * has none). The e-mail is personal data: only [ConsultantContactsService] hands it out, to send an e-mail or to show
+ * the client its consultant's contact on the compliance dashboard, and [toString] masks it so a log line, exception
+ * message or assertion diff never carries it.
  */
 data class Consultant(val subject: String, val tenants: Set<TenantId>, val email: String? = null) {
     override fun toString(): String = "Consultant(subject=$subject, tenants=$tenants, email=${email?.let { "***" }})"
