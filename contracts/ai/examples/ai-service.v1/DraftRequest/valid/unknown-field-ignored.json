@@ -1,5 +1,13 @@
 {
   "task": "roadmap",
-  "context": {},
+  "context": {
+    "actions": [
+      {
+        "id": "ID.GA-1-B",
+        "title": "Inventário de equipamentos",
+        "status": "gap"
+      }
+    ]
+  },
   "correlationId": "ignored-by-v1"
 }

@@ -34,13 +34,14 @@ data class Level(
 )
 
 /**
- * Compliance levels of Regulation 756/2026: the scale of every v1 catalogue. High needs a verified document, or a
- * technical check for a technical control (#26, decision D2).
+ * Compliance levels of Regulation 756/2026: the scale of every v1 catalogue. Every level accepts the answers: an
+ * organization cannot attach evidence yet, so a bar at high would cap every essential entity at substantial
+ * (ADR 0008). The catalogue that comes with evidence upload declares the bars for high (#26).
  */
 val QNRCS_LEVELS = listOf(
     Level("basic", "Básico"),
     Level("substantial", "Substancial"),
-    Level("high", "Elevado", EvidenceStrength.DOCUMENT_VERIFIED, EvidenceStrength.TECHNICALLY_VERIFIED),
+    Level("high", "Elevado"),
 )
 
 /** What the law asks for, pointing to the canonical controls that satisfy it. */
