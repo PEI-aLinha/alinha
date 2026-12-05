@@ -55,13 +55,12 @@ The model, prompt version, sources and generation date are stored in their own c
   so the consultant and, in the client area, the Designated Officer. Show the tab only when
   `useHost().can('audit', 'read')`; the analyst never sees it. Query one record
   (`?entityType=<type>&entityId=<id>`), and only for a record the page already got from its own plugin endpoint, so
-  the plugin's visibility rules still apply (a risk's history only once the register is released to the client).
+  the UI follows the plugin's visibility rules (a risk's history only once the register is released to the client).
 - **The full "Histórico" page** (every change in the organization, filters by person and date; US09) is
   **consultant-only**: a consultant menu entry, never in the client area.
-- The endpoint itself does not tell the two apart yet: it checks `audit:read` and the tenant, not the entity type.
-  A Designated Officer calling it directly can list every entry of the organization, including entity types a
-  plugin still hides from them (risks before the roadmap is validated). Field names and levels only, never values,
-  but still a known gap (#222).
+- The backend enforces the split between the two: listing needs `audit:read-all` (consultant only), and `audit:read`
+  alone must name one record. It does not check that the caller may see that record, so the visibility rule above is
+  the UI's only: a Designated Officer who knows or guesses an id can still read its history (known gap, #319).
 
 ## Append-only guarantees
 
