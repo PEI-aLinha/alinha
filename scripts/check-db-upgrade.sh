@@ -16,8 +16,9 @@ readonly LOCKFILE=backend/app/gradle.lockfile
 readonly PROD_COMPOSE=deploy/docker-compose.prod.yml
 readonly ROLE_INIT=deploy/postgres/init/01-app-role.sh
 readonly MIGRATIONS='/src/main/resources/db/migration/.+\.sql$'
-# Throwaway database of a throwaway container: not a secret.
-readonly PG_PASSWORD=upgrade-check
+# Password of the throwaway database, random per run so none sits in the code.
+PG_PASSWORD=$(openssl rand -hex 16)
+readonly PG_PASSWORD
 
 TO=HEAD
 if [[ "${1:-}" == "--to" ]]; then
