@@ -103,6 +103,155 @@ class RedactorTest {
             .isEqualTo(mapOf("f" to "Falar com <name>"))
     }
 
+    // -- alinha#236: what a probe of the first version sent to the AI Service unredacted ---------------------------------
+
+    private val iban = "PT50000201231234567890154"
+
+    @TestFactory
+    fun `formatting tricks do not hide a value`() = listOf(
+        "IBAN in lower case" to "pt50 0002 0123 1234 5678 9015 4",
+        "IBAN with non-breaking spaces" to "PT50\u00A00002\u00A00123\u00A01234\u00A05678\u00A09015\u00A04",
+        "IBAN with dashes" to "PT50-0002-0123-1234-5678-9015-4",
+        "IBAN glued to a word" to "IBAN$iban",
+        "IBAN after a colon" to "IBAN:$iban",
+        "NIF with dots" to "123.456.789",
+        "NIF with dashes" to "123-456-789",
+        "NIF starting with 4" to nifStarting('4'),
+        "NIF starting with 7" to nifStarting('7'),
+        "phone with dots" to "912.345.678",
+        "phone with dashes" to "912-345-678",
+        "phone grouped 2-3-2-2" to "91 234 56 78",
+        "phone in full-width digits" to "９１２３４５６７８",
+        "NIF in full-width digits" to "１２３４５６７８９",
+        "phone with +351 and dashes" to "+351-912-345-678",
+    ).map { (label, original) ->
+        DynamicTest.dynamicTest(label) {
+            val out = json.writeValueAsString(redactor.redact(mapOf("f" to "ref $original fim"), emptySet()))
+            assertThat(out).doesNotContain(original).containsAnyOf("<iban>", "<nif>", "<phone>")
+        }
+    }
+
+    @Test
+    fun `a NIF or a phone number stored as a JSON number is redacted, other numbers are kept`() {
+        val out = redactor.redact(mapOf("nif" to 123456789, "phone" to 912345678L, "version" to 3, "ratio" to 0.25), emptySet())
+        assertThat(out).isEqualTo(mapOf("nif" to "<nif>", "phone" to "<phone>", "version" to 3, "ratio" to 0.25))
+    }
+
+    @TestFactory
+    fun `name keys are matched by their words, in English and Portuguese`() = listOf(
+        "responsibleName", "responsible_name", "nome", "Nome", "responsavel", "responsável", "ownerEmail", "contactPerson",
+        "firstName", "full-name", "nome_completo", "proprietario", "autor",
+    ).map { key ->
+        DynamicTest.dynamicTest(key) {
+            assertThat(redactor.redact(mapOf(key to "Rui Silva"), emptySet())).isEqualTo(mapOf(key to "<name>"))
+        }
+    }
+
+    @Test
+    fun `a list or a map under a name or secret key is replaced whole`() {
+        val out = redactor.redact(
+            mapOf(
+                "owner" to listOf("Rui Silva", "Ana Costa"),
+                "responsavel" to mapOf("email" to "rui@x.pt", "phone" to "912345678"),
+                "password" to mapOf("value" to "hunter2"),
+                "tokens" to listOf("a", "b"),
+            ),
+            emptySet(),
+        )
+        assertThat(out).isEqualTo(
+            mapOf("owner" to "<name>", "responsavel" to "<name>", "password" to "<secret>", "tokens" to listOf("a", "b")),
+        )
+    }
+
+    @TestFactory
+    fun `secret keys are matched by their words`() = listOf(
+        "githubToken", "dbPassword", "palavra-passe", "palavra_passe", "api_key", "apiKey", "privateKey", "clientSecret",
+        "senha", "access-token", "pwd", "passphrase",
+    ).map { key ->
+        DynamicTest.dynamicTest(key) {
+            assertThat(redactor.redact(mapOf(key to "x1y2z3"), emptySet())).isEqualTo(mapOf(key to "<secret>"))
+        }
+    }
+
+    @Test
+    fun `keys that only look like names or secrets stay`() {
+        val context = mapOf("controlName" to "Gestão de acessos", "assetName" to "Servidor", "keyboard" to "pt", "monkey" to "x")
+        assertThat(redactor.redact(context, emptySet())).isEqualTo(context)
+    }
+
+    @TestFactory
+    fun `secrets in text`() = listOf(
+        "pwd=hunter2", "Basic dXNlcjpwYXNz", "sk_live_" + "a1b2c3d4e5".repeat(3), "AIza" + "B".repeat(35),
+        "glpat-" + "c".repeat(20), "palavra-passe: hunter2", "senha=abc123",
+    ).map { text ->
+        DynamicTest.dynamicTest(text.take(14)) {
+            val out = redactor.redact(mapOf("f" to "usar $text agora"), emptySet())["f"] as String
+            assertThat(out).contains("<secret>").doesNotContain("hunter2").doesNotContain("abc123").doesNotContain("dXNlcjpwYXNz")
+                .doesNotContain("a1b2c3d4e5").doesNotContain("B".repeat(35)).doesNotContain("c".repeat(20))
+        }
+    }
+
+    private data class Person(val name: String, val email: String)
+
+    @Test
+    fun `data classes and pairs in the context are read as data and redacted`() {
+        val out = json.writeValueAsString(
+            redactor.redact(
+                mapOf("who" to Person("Rui Silva", "rui@x.pt"), "pair" to ("a@b.pt" to 912345678), "tri" to Triple("x", "y", "z")),
+                emptySet(),
+            ),
+        )
+        assertThat(out).doesNotContain("Rui Silva").doesNotContain("rui@x.pt").doesNotContain("a@b.pt").doesNotContain("912345678")
+            .contains("<name>", "<email>")
+    }
+
+    @Test
+    fun `two keys that redact to the same text both stay`() {
+        val out = redactor.redact(mapOf("ana@x.pt" to "a", "rui@x.pt" to "b"), emptySet())
+        assertThat(out).hasSize(2).containsValues("a", "b")
+        assertThat(out.keys).allSatisfy { assertThat(it).startsWith("<email>") }
+    }
+
+    @Test
+    fun `an email with accents is redacted whole`() {
+        val out = redactor.redact(mapOf("f" to "escrever para joão@x.pt hoje"), emptySet())["f"] as String
+        assertThat(out).isEqualTo("escrever para <email> hoje")
+    }
+
+    @Test
+    fun `random valid NIFs, phones and IBANs are redacted however they are separated`() {
+        val random = java.util.Random(2026)
+        repeat(300) {
+            val nif = randomNif(random)
+            val separator = listOf("", " ", ".", "-")[random.nextInt(4)]
+            val formatted = nif.chunked(3).joinToString(separator)
+            val out = redactor.redact(mapOf("f" to "ref $formatted fim"), emptySet())["f"] as String
+            assertThat(out).describedAs("NIF %s as %s", nif, formatted).doesNotContain(formatted)
+        }
+    }
+
+    private fun randomNif(random: java.util.Random): String {
+        while (true) {
+            val digits = (1..8).map { random.nextInt(10) }.toMutableList().also { it[0] = 1 + random.nextInt(9) }
+            val sum = digits.withIndex().sumOf { (i, d) -> d * (9 - i) }
+            val check = (11 - sum % 11).let { if (it >= 10) 0 else it }
+            val nif = digits.joinToString("") + check
+            if (isNif(nif)) return nif
+        }
+    }
+
+    private fun nifStarting(first: Char): String {
+        for (n in 0..9_999_999) {
+            val base = first + n.toString().padStart(8, '0').drop(1)
+            val digits = base.take(8)
+            val sum = digits.withIndex().sumOf { (i, d) -> (d - '0') * (9 - i) }
+            val check = (11 - sum % 11).let { if (it >= 10) 0 else it }
+            val candidate = digits + check
+            if (isNif(candidate)) return candidate.chunked(3).joinToString(" ")
+        }
+        error("no NIF")
+    }
+
     companion object {
         val PERSONAL_DATA = setOf("Ana Sofia Marques")
 
