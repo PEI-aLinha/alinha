@@ -28,6 +28,7 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | Page title, subtitle and actions | `PageHeader` |
 | An action | `Button` (`primary`, `secondary`, `ghost`, `link`, `danger`); a link that looks like a button: `buttonClass()` |
 | A form field with label, hint and error | `Field` + `TextInput` / `TextArea` / `Select` |
+| A titled group of fields (a fieldset), and two fields side by side | `Section` and the `twoColumns` class |
 | Yes/no | `Checkbox` |
 | One of a few options | `RadioGroup` |
 | A box of content, a number with a caption, a notice | `Card`, `StatCard`, `Note` |
