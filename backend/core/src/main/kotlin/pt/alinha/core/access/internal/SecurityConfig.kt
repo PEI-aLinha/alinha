@@ -26,6 +26,10 @@ internal fun requireAudiences(properties: OAuth2ResourceServerProperties) {
 @Configuration
 @EnableWebSecurity
 class SecurityConfig {
+    /** Boot adds every `OAuth2TokenValidator<Jwt>` bean to its decoder, next to the issuer, expiry and audience. */
+    @Bean
+    fun reservedSubjectValidator(): ReservedSubjectValidator = ReservedSubjectValidator()
+
     @Bean
     fun securityFilterChain(http: HttpSecurity, properties: OAuth2ResourceServerProperties): SecurityFilterChain {
         requireAudiences(properties)

@@ -56,6 +56,23 @@ async def test_sends_chat_completion_and_returns_text(provider, mock):
     ]
 
 
+async def test_text_drafts_do_not_ask_for_json(provider, mock):
+    route = mock.post(ENDPOINT).respond(200, json=completion())
+
+    await provider.complete(system="s", user="u")
+
+    assert "response_format" not in json.loads(route.calls.last.request.content)
+
+
+async def test_structured_drafts_ask_for_a_json_object(provider, mock):
+    route = mock.post(ENDPOINT).respond(200, json=completion('{"items": []}'))
+
+    result = await provider.complete(system="s", user="u", json_output=True)
+
+    assert json.loads(route.calls.last.request.content)["response_format"] == {"type": "json_object"}
+    assert result.text == '{"items": []}'
+
+
 async def test_trailing_slash_in_base_url(mock):
     route = mock.post(ENDPOINT).respond(200, json=completion())
     p = OpenAiCompatProvider(

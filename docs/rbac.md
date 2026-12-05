@@ -34,7 +34,7 @@ The application refuses to start if a controller endpoint has no `@RequiresPermi
 The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`), and every
 role of an organization (consultant, Designated Officer, analyst) `user:read` (people's names, `POST /api/users/names`).
 
-A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`. An endpoint for every role that has an organization (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`, and answers a registrant with `403`. Whether the pings should be open without an organization is not decided (alinha#222).
+A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`. The plugins' temporary `ping` endpoints, which used `plugins:read` inside an organization, were removed instead of being opened to registrants (alinha#222).
 
 ## Tenant scope
 
