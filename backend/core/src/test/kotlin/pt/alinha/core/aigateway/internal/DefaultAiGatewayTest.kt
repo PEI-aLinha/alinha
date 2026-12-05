@@ -3,6 +3,7 @@ package pt.alinha.core.aigateway.internal
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import pt.alinha.core.aigateway.AiServiceUnavailableException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -77,6 +78,24 @@ class DefaultAiGatewayTest {
 
     private fun data(kind: ClientDataKind, content: Map<String, Any?>, tenant: TenantId = tenantA) =
         ClientData(tenant, kind, content)
+
+    @Test
+    fun `a 429 pauses only that organization, for the time the AI Service asked (#318)`() {
+        stub.response = { throw AiServiceUnavailableException(429, "rate_limited", java.time.Duration.ofSeconds(40)) }
+        val first = assertThrows<AiServiceUnavailableException> { gateway.draft(request()) }
+        assertThat(first.retryAfter).isEqualTo(java.time.Duration.ofSeconds(40))
+        stub.response = { body -> StubAiService.validDraft(actionIds = StubAiService.actionIds(body)) }
+        val calls = stub.requests.size
+
+        val paused = assertThrows<AiServiceUnavailableException> { gateway.draft(request()) }
+        assertThat(paused.code).isEqualTo(AiServiceUnavailableException.TENANT_RATE_LIMITED)
+        assertThat(paused.retryAfter).isPositive()
+        assertThat(stub.requests).hasSize(calls)
+
+        currentTenant = tenantB
+        assertThat(gateway.draft(request()).text).isNotBlank()
+        assertThat(stub.requests).hasSize(calls + 1)
+    }
 
     @Test
     fun `provenance is refused for a draft the gateway did not return (alinha#237)`() {

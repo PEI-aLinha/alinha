@@ -121,6 +121,26 @@ class HttpAiServiceClientTest {
     }
 
     @Test
+    fun `a 429 keeps the Retry-After the AI Service asked for, in seconds or as a date (#318)`() {
+        val clock = MutableClock()
+        val paced = HttpAiServiceClient(AiServiceProperties(baseUrl = "http://ai.test", token = "t0k"), builder, clock)
+        val inTwoMinutes = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+            .format(clock.instant().plusSeconds(120).atZone(java.time.ZoneOffset.UTC))
+        server.expect(requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "45"))
+        server.expect(requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", inTwoMinutes))
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS))
+
+        assertThat(assertThrows<AiServiceUnavailableException> { paced.createDraft(request) }.retryAfter)
+            .isEqualTo(java.time.Duration.ofSeconds(45))
+        assertThat(assertThrows<AiServiceUnavailableException> { paced.createDraft(request) }.retryAfter)
+            .isEqualTo(java.time.Duration.ofSeconds(120))
+        assertThat(assertThrows<AiServiceUnavailableException> { paced.createDraft(request) }.retryAfter).isNull()
+        server.verify()
+    }
+
+    @Test
     fun `a probe that fails unexpectedly reopens the circuit instead of leaving it stuck`() {
         val clock = MutableClock()
         val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
