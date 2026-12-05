@@ -980,8 +980,8 @@ export interface paths {
          *     - UTF-8 with a byte order mark (so spreadsheets keep the accents), CRLF between rows.
          *     - Every cell, the header row's included, is in double quotes, and a double quote inside a cell is doubled
          *       (`Diz "olá"` is written `"Diz ""olá"""`).
-         *     - The header row is `"Tipo de registo";"Nome";"Categoria";"Descrição";"Responsável";"Criticidade";"Serviços
-         *       críticos suportados"`.
+         *     - The header row, on one line:
+         *       `"Tipo de registo";"Nome";"Categoria";"Descrição";"Responsável";"Criticidade";"Serviços críticos suportados"`
          *     - Critical services come first, then assets, each ordered by `name` then `id`. Values are in Portuguese
          *       (`Serviço crítico`, `Ativo`, `Servidor`, `Alta`, ...); an asset's critical services are joined with `, `,
          *       in the same order as the critical-service rows.
