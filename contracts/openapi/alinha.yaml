@@ -4201,6 +4201,11 @@ components:
         rankingVersion:
           type: string
           description: Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`).
+        rankingApplied:
+          type: boolean
+          description: |
+            False when the risk register could not be read, so `rank` is the planned order (`rankingVersion` is then
+            `planned-order/1`). Optional for compatibility: absent means it was not reported.
         actions:
           type: array
           description: In `rank` order.

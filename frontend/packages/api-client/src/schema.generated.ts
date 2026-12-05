@@ -2597,6 +2597,11 @@ export interface components {
             generatedAt: string;
             /** @description Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`). */
             rankingVersion: string;
+            /**
+             * @description False when the risk register could not be read, so `rank` is the planned order (`rankingVersion` is then
+             *     `planned-order/1`). Optional for compatibility: absent means it was not reported.
+             */
+            rankingApplied?: boolean;
             /** @description In `rank` order. */
             actions: components["schemas"]["RoadmapAction"][];
         };
