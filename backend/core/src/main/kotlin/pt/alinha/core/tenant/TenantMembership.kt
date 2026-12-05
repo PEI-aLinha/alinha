@@ -65,8 +65,11 @@ interface TenantMembership {
      * Changes nothing. The same caller checks and refusals as [acceptForCurrentUser], in the same order, so whoever
      * holds a forwarded link learns nothing (403 `INVITATION_FOR_ANOTHER_EMAIL` before any state). Call it from a
      * [TenantAgnostic] endpoint, outside any transaction; [read] must only read, and only its own plugin's data.
+     *
+     * The default refuses, so test doubles that plugins wrote before this method keep compiling; the core implements it.
      */
-    fun <T> previewForCurrentUser(token: String, read: (InvitationPreview) -> T): T
+    fun <T> previewForCurrentUser(token: String, read: (InvitationPreview) -> T): T =
+        throw UnsupportedOperationException("previewForCurrentUser is not implemented by ${this::class.simpleName}")
 
     /** Everyone with an account in the current tenant. Consultants are not members: they are assigned. */
     fun members(): List<TenantMember>
