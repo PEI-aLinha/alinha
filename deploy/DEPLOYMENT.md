@@ -215,6 +215,10 @@ make demo-reset      # demo organizations back to their seed state (scripts/rese
 make demo-down
 ```
 
+`make demo-reset RESET_ARGS=--keycloak` also re-imports the realm. The demo's Keycloak keeps it in the `keycloak`
+database, which the script drops and creates again: accounts created during the demo are lost, and every persona
+enrols TOTP again.
+
 `deploy/docker-compose.demo.yml` sets `alinha.demo.allow-in-deployment=true`, the only way `DemoProfileGuard` lets
 the `demo` profile start on a database that is not on localhost. Never layer it on production.
 

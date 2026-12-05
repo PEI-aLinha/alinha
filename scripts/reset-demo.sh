@@ -3,7 +3,8 @@
 # plugin and core tables, then makes Flyway run db/demo again on the next start of the app with the `demo` profile.
 #
 #   ./scripts/reset-demo.sh              # database only; then restart the app (SPRING_PROFILES_ACTIVE=demo)
-#   ./scripts/reset-demo.sh --keycloak   # also re-import the realm (every user must set up TOTP again)
+#   ./scripts/reset-demo.sh --keycloak   # also re-import the realm: every Keycloak account created since the first
+#                                        # import is lost, and every seed user must set up TOTP again
 #
 # Only for local development and the demo server. Organizations registered through the wizard during the demo keep
 # their data: only the tenant ids below are touched. audit.audit_event is append-only (RNF04) and is never deleted,
@@ -45,6 +46,9 @@ demo_tenants="'11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-2
   '99999999-9999-4999-8999-999999999999', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'"
 
+# core.consultant_assignment is emptied with the rest and not seeded: Marta's and João's portfolios come from the
+# `tenants` claim in Keycloak. The table only has rows for organizations assigned through the platform.
+#
 # Runs as the database owner (POSTGRES_USER), a superuser in the dev compose: session_replication_role = replica
 # skips foreign-key checks, so the tables can be emptied in any order. Every table with a tenant_id column is
 # included, so a plugin that adds one is reset too. A table that references one of them (or core.tenant) but has no
@@ -98,8 +102,20 @@ end
 commit;
 SQL
 
+# --import-realm only imports a realm that does not exist yet, so the old one has to go first. The dev stack keeps it
+# in H2 inside the container, which recreating removes. The demo stack (docker-compose.prod.yml) keeps it in the
+# `keycloak` database on postgres (deploy/postgres/prod/02-keycloak-db.sh), which is dropped and created again.
 if $keycloak; then
-  "${compose[@]}" up -d --force-recreate keycloak
+  keycloak_db=$("${compose[@]}" exec -T "$service" sh -c 'psql -v ON_ERROR_STOP=1 -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+    <<< "select 1 from pg_database where datname = 'keycloak';")
+  if [ "$keycloak_db" = "1" ]; then
+    "${compose[@]}" stop keycloak
+    "${compose[@]}" exec -T "$service" sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<SQL
+drop database keycloak with (force);
+create database keycloak owner keycloak;
+SQL
+  fi
+  "${compose[@]}" up -d --force-recreate --wait --wait-timeout 600 keycloak
   echo "Keycloak realm re-imported: every demo user sets up TOTP again on the next login."
 fi
 echo "Demo data deleted. Restart the app with SPRING_PROFILES_ACTIVE=demo to seed it again."

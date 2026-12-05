@@ -24,7 +24,7 @@ help:
 	@echo "  make demo-env      - Create deploy/.env.demo with random secrets"
 	@echo "  make demo-build    - Build the images"
 	@echo "  make demo          - Start the stack"
-	@echo "  make demo-reset    - Put the demo organizations back to their seed state"
+	@echo "  make demo-reset    - Put the demo organizations back to their seed state (RESET_ARGS=--keycloak: realm too)"
 	@echo "  make demo-down     - Stop the stack"
 
 ## --- Staging
@@ -91,9 +91,10 @@ demo: demo-env
 	$(DEMO_COMPOSE) up -d --remove-orphans --wait --wait-timeout 600
 
 # Empties the demo tenants, then restarts app so Flyway seeds db/demo again (scripts/reset-demo.sh).
+# RESET_ARGS=--keycloak also re-imports the Keycloak realm.
 demo-reset: demo-env
 	COMPOSE_FILE=deploy/docker-compose.prod.yml:deploy/docker-compose.staging.yml:deploy/docker-compose.demo.yml \
-	  COMPOSE_PROJECT_NAME=alinha-demo COMPOSE_ENV_FILES=deploy/.env.demo ALINHA_DEMO_RESET=yes ./scripts/reset-demo.sh
+	  COMPOSE_PROJECT_NAME=alinha-demo COMPOSE_ENV_FILES=deploy/.env.demo ALINHA_DEMO_RESET=yes ./scripts/reset-demo.sh $(RESET_ARGS)
 	$(DEMO_COMPOSE) restart app
 
 demo-down:
