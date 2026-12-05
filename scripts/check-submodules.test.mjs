@@ -70,8 +70,8 @@ function repositories(t) {
       git(root, 'commit', '-q', '-m', 'base pointer')
       git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
     },
-    check: (env = {}) =>
-      spawnSync('bash', [join(root, 'scripts/check-submodules.sh')], {
+    check: (env = {}, ...args) =>
+      spawnSync('bash', [join(root, 'scripts/check-submodules.sh'), ...args], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, ...env },
@@ -261,4 +261,39 @@ test('reports an error when the migration diff fails', (t) => {
 
   assert.equal(result.status, 1)
   assert.match(result.stdout, /ERROR {2}plugins\/feature\/demo: cannot compare the migrations of \w+ and \w+ \(git diff failed\)/)
+})
+
+test('a pointer behind the plugin main is only a warning on a pull request', (t) => {
+  const repo = repositories(t)
+  repo.pluginCommit({ 'README.md': 'newer\n' })
+
+  const result = repo.check()
+
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /WARN .*behind the plugin's main \(1 commit/)
+})
+
+test('--release refuses a pointer behind the plugin main and lists the missing commits', (t) => {
+  const repo = repositories(t)
+  repo.pluginCommit({ 'README.md': 'newer\n' })
+
+  const result = repo.check({}, '--release')
+
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /is behind the plugin's main; the release would miss:\n\s+[0-9a-f]+ change/)
+})
+
+test('--release accepts a pointer that is the plugin main', (t) => {
+  const repo = repositories(t)
+
+  const result = repo.check({}, '--release')
+
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  assert.match(result.stdout, /^ok /m)
+})
+
+test('refuses an unknown argument', (t) => {
+  const result = repositories(t).check({}, '--bogus')
+
+  assert.equal(result.status, 2)
 })

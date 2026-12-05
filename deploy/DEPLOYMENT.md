@@ -59,6 +59,14 @@ refuses pointers that go backwards. In the same PR, add `pointer <submodule path
 takes migrations out, it lists them next: add those paths only after confirming that no database worth keeping has
 applied them (otherwise roll forward). Delete the lines once the pointer has moved forward again.
 
+Two checks guard a release (alinha#203):
+- `publish.yml` runs `scripts/check-submodules.sh --release` before building: it fails, listing the commits, when a
+  plugin pointer is behind its plugin's `main`. On pull requests the same condition is only a warning.
+- `deploy.yml` runs `deploy/smoke-test.sh` against `ALINHA_PUBLIC_URL` after `up --wait`: `/` serves the shell,
+  `/api/me` answers 401 (the BFF reaches the app) and `/kc/realms/alinha` answers 200. A failing smoke test fails the
+  deploy job; roll back by running the workflow with the previous tag. A Playwright login with a demo account is not
+  part of it.
+
 ## Secrets and variables (environment `production`)
 
 Generate each secret with `openssl rand -hex 24` and set it with `gh secret set <NAME> --env production`.
