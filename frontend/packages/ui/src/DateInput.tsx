@@ -88,6 +88,11 @@ export function DateInput({ id, value, onChange, invalid, describedBy, required,
     if (iso) onChange(iso)
     else if (value !== '') onChange('')
   }
+  // A parent may refuse what it was given (keep its old date instead of `''`): once left, show what the form holds.
+  const leave = () => {
+    setTouched(true)
+    if ((read(text) ?? '') !== value) setText(formatPtDate(value))
+  }
   const pick = (iso: string) => {
     setText(formatPtDate(iso))
     onChange(iso)
@@ -104,7 +109,7 @@ export function DateInput({ id, value, onChange, invalid, describedBy, required,
   return (
     <div className={cn('relative', className)}>
       <input id={id} type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/aaaa" maxLength={10}
-        value={text} onChange={(e) => type(e.target.value)} onBlur={() => setTouched(true)}
+        value={text} onChange={(e) => type(e.target.value)} onBlur={leave}
         aria-label={ariaLabel} aria-describedby={describedBy} aria-required={required || undefined}
         aria-invalid={invalid || unreadable || undefined} disabled={disabled}
         className={cn(controlClass(invalid || unreadable), 'pr-12 tabular-nums')} />

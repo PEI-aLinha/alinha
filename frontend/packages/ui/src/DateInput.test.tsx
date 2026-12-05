@@ -7,17 +7,19 @@ import { Field } from './Field'
 interface ControlledProps {
   initial?: string
   onChange?: (v: string) => void
+  /** Whether the parent stores what it is given (a form may refuse `''` and keep its old date). */
+  accept?: (v: string) => boolean
   min?: string
   max?: string
 }
 
-function Controlled({ initial = '', onChange = () => {}, min, max }: ControlledProps) {
+function Controlled({ initial = '', onChange = () => {}, accept = () => true, min, max }: ControlledProps) {
   const [value, setValue] = useState(initial)
   return (
     <>
       <Field label="Desde" optional>
         {(p) => <DateInput id={p.id} describedBy={p.describedBy} value={value} min={min} max={max}
-          onChange={(v) => { setValue(v); onChange(v) }} />}
+          onChange={(v) => { if (accept(v)) setValue(v); onChange(v) }} />}
       </Field>
       <button type="button" onClick={() => setValue('')}>Limpar</button>
       <output>{value}</output>
@@ -152,5 +154,17 @@ describe('DateInput', () => {
     fireEvent.change(field(), { target: { value: '31/12/2026' } })
     expect(onChange).toHaveBeenLastCalledWith('2026-12-31')
     expect(field()).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('shows the date the form kept, once left, when the parent refuses the change', () => {
+    render(<Controlled initial="2026-12-05" accept={(v) => v !== ''} />)
+
+    fireEvent.change(field(), { target: { value: '05/12' } })
+    expect(field()).toHaveValue('05/12')
+
+    fireEvent.blur(field())
+    expect(field()).toHaveValue('05/12/2026')
+    expect(field()).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByRole('status')).toHaveTextContent('2026-12-05')
   })
 })
