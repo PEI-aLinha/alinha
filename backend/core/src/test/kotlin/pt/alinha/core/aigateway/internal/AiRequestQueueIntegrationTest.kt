@@ -283,6 +283,19 @@ class AiRequestQueueIntegrationTest {
     }
 
     @Test
+    fun `a circuit kept open past the deadline fails the request as unavailable`() {
+        unavailable("circuit_open", status = null)
+        val id = queue()
+        jdbc.update("update core.ai_request set created_at = now() - interval '2 hours' where id = ?", id)
+
+        retrier.runOnce()
+
+        assertThat(row(id)).containsEntry("status", "failed").containsEntry("failure", "UNAVAILABLE")
+            .containsEntry("failures", 0).containsEntry("last_error", "circuit_open")
+        assertThat(events.stream(AiDraftFailed::class.java).toList().single().failure).isEqualTo(AiDraftFailure.UNAVAILABLE)
+    }
+
+    @Test
     fun `without an AI Service the request fails at once`() {
         unavailable("not_configured", status = null)
         val id = queue()
@@ -307,15 +320,27 @@ class AiRequestQueueIntegrationTest {
     }
 
     @Test
-    fun `a run whose lease ended is taken again, and the old run cannot finish it`() {
+    fun `a run whose lease ended is taken again as a failure, and the old run cannot finish it`() {
         val id = queue()
-        val repository = AiRequestRepository(org.springframework.jdbc.core.simple.JdbcClient.create(jdbc))
         val stale = tx.execute { repository.claimDue(0) }!! // lease over at once, as if its instance died
 
         assertThat(retrier.runOnce()).isEqualTo(1)
 
-        assertThat(row(id)["status"]).isEqualTo("completed")
+        assertThat(row(id)).containsEntry("status", "completed").containsEntry("failures", 1)
         assertThat(repository.complete(id, stale.claim, "{}")).isFalse()
+    }
+
+    @Test
+    fun `a request whose runs keep being lost fails at max-attempts without another call`() {
+        val id = queue()
+        repeat(2) { tx.execute { repository.claimDue(0) } } // two lost runs: the second take-back is one failure
+
+        assertThat(retrier.runOnce()).isEqualTo(1) // the third take-back reaches max-attempts (2)
+
+        assertThat(row(id)).containsEntry("status", "failed").containsEntry("failure", "UNAVAILABLE")
+            .containsEntry("failures", 2).containsEntry("last_error", "lease_expired")
+        assertThat(stub.requests).isEmpty()
+        assertThat(audit(id, DefaultAiGateway.DRAFT_FAILED)).isEqualTo(1)
     }
 
     @Test

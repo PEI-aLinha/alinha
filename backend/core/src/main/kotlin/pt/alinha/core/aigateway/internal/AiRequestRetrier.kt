@@ -12,6 +12,8 @@ import pt.alinha.core.aigateway.AiDraftFailure
 import pt.alinha.core.aigateway.AiDraftReady
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.CIRCUIT_OPEN
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.NOT_CONFIGURED
 import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.tenant.CorrelationContext
@@ -72,20 +74,27 @@ class AiRequestRetrier(
         var handled = 0
         repeat(properties.retry.batchSize) {
             val claimed = tx.execute { requests.claimDue(properties.retry.lease.toMillis()) } ?: return handled
-            if (handle(claimed)) handled++
+            val done = if (claimed.failures >= claimed.maxAttempts) exhausted(claimed) else handle(claimed)
+            if (done) handled++
         }
         return handled
     }
 
-    private fun handle(request: ClaimedAiRequest): Boolean {
-        val outcome = send(request)
-        return try {
-            tenants.runAs(TenantId(request.tenantId)) { tx.execute { finish(request, outcome) } == true }
-        } catch (e: RuntimeException) {
-            // The claim's lease ends and another round takes it again.
-            log.error("Could not store the outcome of AI request {}, retrying after its lease", request.id, e)
-            false
-        }
+    private fun handle(request: ClaimedAiRequest): Boolean = store(request, send(request))
+
+    /**
+     * A run of [request] was lost (its instance died, or it could not store its outcome) until it used up its
+     * attempts: it fails without another call to the AI Service.
+     */
+    private fun exhausted(request: ClaimedAiRequest): Boolean =
+        store(request, Outcome.Failed(AiDraftFailure.UNAVAILABLE, LEASE_EXPIRED))
+
+    private fun store(request: ClaimedAiRequest, outcome: Outcome): Boolean = try {
+        tenants.runAs(TenantId(request.tenantId)) { tx.execute { finish(request, outcome) } == true }
+    } catch (e: RuntimeException) {
+        // The claim's lease ends and another round takes it again, counting it as a failure (claimDue).
+        log.error("Could not store the outcome of AI request {}, retrying after its lease", request.id, e)
+        false
     }
 
     private fun send(request: ClaimedAiRequest): Outcome = try {
@@ -104,12 +113,17 @@ class AiRequestRetrier(
         is Outcome.Drafted -> completed(request, outcome.draft)
         is Outcome.Rejected -> failed(request, AiDraftFailure.REJECTED, "rejected:${outcome.reason}", counted = true)
         is Outcome.Unavailable -> unavailable(request, outcome.code)
+        is Outcome.Failed -> failed(request, outcome.failure, outcome.error, counted = false)
     }
 
     private fun unavailable(request: ClaimedAiRequest, code: String): Boolean = when {
         code == NOT_CONFIGURED -> failed(request, AiDraftFailure.NOT_CONFIGURED, code, counted = false)
-        // The circuit is open because of other calls: wait for it without counting it against this request.
-        code == CIRCUIT_OPEN -> requests.retryLater(request.id, request.claim, code, properties.openFor.toMillis(), counted = false)
+        // The circuit is open because of other calls: wait for it without counting it against this request, but not
+        // for ever, or a circuit kept open by other traffic would leave this one pending with no event.
+        code == CIRCUIT_OPEN && request.ageMillis >= properties.retry.circuitOpenDeadline.toMillis() ->
+            failed(request, AiDraftFailure.UNAVAILABLE, code, counted = false)
+        code == CIRCUIT_OPEN ->
+            requests.retryLater(request.id, request.claim, code, properties.openFor.toMillis(), counted = false)
         request.failures + 1 >= request.maxAttempts -> failed(request, AiDraftFailure.UNAVAILABLE, code, counted = true)
         else -> {
             val delay = backoff(request.failures + 1, properties.retry.backoffBase, properties.retry.backoffMax)
@@ -171,11 +185,12 @@ class AiRequestRetrier(
         data class Drafted(val draft: AiDraft) : Outcome
         data class Rejected(val reason: String) : Outcome
         data class Unavailable(val code: String) : Outcome
+        data class Failed(val failure: AiDraftFailure, val error: String) : Outcome
     }
 
     private companion object {
-        const val NOT_CONFIGURED = "not_configured"
-        const val CIRCUIT_OPEN = "circuit_open"
+        /** last_error of a request whose runs kept being lost until it used up its attempts. */
+        const val LEASE_EXPIRED = "lease_expired"
     }
 }
 

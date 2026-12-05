@@ -39,8 +39,9 @@ data class AiServiceProperties(
     /**
      * Drafts queued with `AiGateway.requestDraft` (#35). poll-interval-ms is read by @Scheduled directly. A request
      * whose call failed (unreachable, 5xx, timeout) waits [backoffBase] doubled per failure, up to [backoffMax], and
-     * fails for good after [maxAttempts] such failures. While the circuit is open it waits [openFor] without counting.
-     * A request claimed by an instance that died is claimed again after [lease].
+     * fails for good after [maxAttempts] such failures. While the circuit is open it waits [openFor] without counting,
+     * until [circuitOpenDeadline] after it was queued: then it fails as unavailable. A request whose run was lost (its
+     * instance died, or storing the outcome failed) is claimed again after [lease], and that counts as a failure.
      */
     data class Retry(
         val enabled: Boolean = true,
@@ -50,9 +51,11 @@ data class AiServiceProperties(
         val backoffBase: Duration = Duration.ofSeconds(30),
         val backoffMax: Duration = Duration.ofMinutes(15),
         val lease: Duration = Duration.ofMinutes(2),
+        val circuitOpenDeadline: Duration = Duration.ofHours(1),
     ) {
         init {
             require(pollIntervalMs > 0 && batchSize > 0 && maxAttempts >= 1) { "Invalid alinha.ai.retry settings" }
+            require(circuitOpenDeadline.isPositive) { "alinha.ai.retry.circuit-open-deadline must be positive" }
             require(backoffBase.isPositive) { "alinha.ai.retry.backoff-base must be positive" }
             require(backoffMax >= backoffBase) { "alinha.ai.retry.backoff-max must be >= backoff-base" }
         }

@@ -30,6 +30,8 @@ data class ClaimedAiRequest(
     val failures: Int,
     val maxAttempts: Int,
     val claim: UUID,
+    /** How long ago the request was queued, by the database clock. */
+    val ageMillis: Long,
 )
 
 /** A request as its tenant sees it. Never the body. */
@@ -130,7 +132,8 @@ class AiRequestRepository(private val jdbc: JdbcClient) {
         return jdbc.sql(
             """
               update core.ai_request
-              set status = 'running', claim = :claim, next_attempt_at = now() + :lease * interval '1 millisecond'
+              set status = 'running', claim = :claim, next_attempt_at = now() + :lease * interval '1 millisecond',
+                  failures = failures + (status = 'running')::int
               where id = (
                   select id from core.ai_request
                   where status in ('pending', 'running') and next_attempt_at <= now()
@@ -139,7 +142,7 @@ class AiRequestRepository(private val jdbc: JdbcClient) {
                   for update skip locked
               )
               returning id, tenant_id, task, requested_by, entity_type, entity_id, body::text as body, failures,
-                        max_attempts, claim
+                        max_attempts, claim, (extract(epoch from now() - created_at) * 1000)::bigint as age_ms
               """.trimIndent(),
         )
             .param("claim", claim)
@@ -231,5 +234,6 @@ class AiRequestRepository(private val jdbc: JdbcClient) {
         failures = rs.getInt("failures"),
         maxAttempts = rs.getInt("max_attempts"),
         claim = rs.getObject("claim", UUID::class.java),
+        ageMillis = rs.getLong("age_ms"),
     )
 }
