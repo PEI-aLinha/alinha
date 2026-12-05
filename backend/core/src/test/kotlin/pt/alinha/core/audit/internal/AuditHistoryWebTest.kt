@@ -89,6 +89,14 @@ class AuditHistoryWebTest {
     }
 
     @Test
+    fun `responsible cannot pass a record id without its type`() {
+        mockMvc.get(PATH) {
+            header("Authorization", "Bearer responsible")
+            param("entityId", "risk-1")
+        }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
     fun `consultant reads the whole trail of an assigned organization`() {
         mockMvc.get(PATH) {
             header("Authorization", "Bearer consultant")
