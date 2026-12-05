@@ -53,6 +53,7 @@ function SessionNotUpdatedPage() {
 
 /** The registration steps, as the Keycloak theme names them (#216): account and security are done by now. */
 const FLOW_LABEL = 'Passos do registo'
+// Always the last step: /onboarding is only reachable after Keycloak's account and security steps are done.
 const CURRENT_STEP = 2
 /** Someone invited joins a team that already exists: their last step is the team, not registering an organization. */
 const stepsFor = (pathname: string) =>
