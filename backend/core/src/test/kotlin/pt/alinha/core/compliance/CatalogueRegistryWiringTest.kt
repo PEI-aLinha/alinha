@@ -29,7 +29,7 @@ class CatalogueRegistryWiringTest {
         // Tests run from backend/core, so the repo's frameworks folder is two levels up.
         SpringApplicationBuilder(TestApplication::class.java)
             .web(WebApplicationType.NONE)
-            .properties("alinha.frameworks.dir=../../frameworks")
+            .properties("alinha.frameworks.dir=${RepoFrameworks.dir}")
             .run()
             .use { context ->
                 val loaded = context.getBean(CatalogueRegistry::class.java).all().map { it.framework to it.version }
@@ -47,7 +47,7 @@ class CatalogueRegistryWiringTest {
     @Test
     fun `the released-only property reaches the registry`(@TempDir dir: Path) {
         val version = dir.resolve("nis2-qnrcs/v1").createDirectories()
-        Path.of("../../frameworks/nis2-qnrcs/v1", CatalogueLoader.CATALOGUE_FILE)
+        RepoFrameworks.dir.resolve("nis2-qnrcs/v1").resolve(CatalogueLoader.CATALOGUE_FILE)
             .copyTo(version.resolve(CatalogueLoader.CATALOGUE_FILE))
         // Nothing is listed below, and an unlisted catalogue must declare its level scale (ADR 0007).
         version.resolve(CatalogueLoader.CATALOGUE_FILE).toFile().appendText(

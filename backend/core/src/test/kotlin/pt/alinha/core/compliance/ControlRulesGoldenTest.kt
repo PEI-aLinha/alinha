@@ -29,7 +29,7 @@ class ControlRulesGoldenTest {
         JsonMapper.builder().addModule(kotlinModule()).enable(SerializationFeature.INDENT_OUTPUT).build()
 
     // Tests run from backend/core, so the repo's frameworks folder is two levels up.
-    private val catalogues = CatalogueLoader(Path.of("../../frameworks")).loadAll()
+    private val catalogues = CatalogueLoader(RepoFrameworks.dir).loadAll()
 
     @ParameterizedTest
     @CsvSource(
