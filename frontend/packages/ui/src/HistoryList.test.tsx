@@ -5,7 +5,7 @@ import { HistoryList, type HistoryItem } from './HistoryList'
 const item = (over: Partial<HistoryItem>): HistoryItem => ({
   id: 'e1',
   actor: { name: 'Marta Costa', kind: 'person' },
-  summary: 'alterou o nível do risco',
+  summary: 'Alterou um risco',
   at: '2026-12-05T14:03:00Z',
   when: '5 dez 2026, 14:03',
   ...over,
@@ -13,14 +13,17 @@ const item = (over: Partial<HistoryItem>): HistoryItem => ({
 
 describe('HistoryList', () => {
   it('lists who did what and when, in the order given', () => {
-    render(<HistoryList items={[item({}), item({ id: 'e2', actor: { name: 'Sistema', kind: 'system' }, summary: 'recolheu evidências', context: 'GitHub' })]} />)
+    render(<HistoryList items={[item({ details: 'Nível: Médio → Alto' }), item({ id: 'e2', actor: { name: 'Sistema', kind: 'system' }, summary: 'A avaliação foi analisada', context: 'Avaliação' })]} />)
 
     const [first, second] = within(screen.getByRole('list', { name: 'Histórico de alterações' })).getAllByRole('listitem')
-    expect(first).toHaveTextContent('Marta Costa alterou o nível do risco')
+    expect(within(first).getByText('Alterou um risco')).toBeInTheDocument()
+    expect(within(first).getByText('Nível: Médio → Alto')).toBeInTheDocument()
+    expect(within(first).getByText('Marta Costa')).toBeInTheDocument()
     expect(within(first).getByText('5 dez 2026, 14:03')).toHaveAttribute('datetime', '2026-12-05T14:03:00Z')
     expect(within(first).getByText('MC')).toBeInTheDocument()
-    expect(second).toHaveTextContent('Sistema recolheu evidências')
-    expect(second).toHaveTextContent('GitHub')
+    expect(within(second).getByText('A avaliação foi analisada')).toBeInTheDocument()
+    expect(within(second).getByText('Sistema')).toBeInTheDocument()
+    expect(second).toHaveTextContent('Avaliação')
     expect(within(second).queryByText('S')).not.toBeInTheDocument()
   })
 

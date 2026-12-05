@@ -10,8 +10,10 @@ export interface HistoryItem {
   id: string
   /** Who did it: a person's name (already resolved, never an id) or the label of the system or AI. */
   actor: { name: string; kind: HistoryActorKind }
-  /** What was done, starting with a verb: "alterou o nível do risco". */
+  /** What was done, as a sentence of its own ("Alterou um risco", "A avaliação foi analisada"). */
   summary: ReactNode
+  /** More about it, under the summary ("Nível: Médio → Alto"). */
+  details?: ReactNode
   /** When, as ISO 8601: goes to `<time dateTime>`. */
   at: string
   /** When, as the page shows it (e.g. "5 dez 2026, 14:03"): the list does not format dates. */
@@ -51,10 +53,11 @@ export function HistoryList({ items, label = 'Histórico de alterações', empty
         <li key={item.id} className="relative flex gap-3">
           <Marker actor={item.actor} />
           <div className="min-w-0 flex-1 pt-0.5">
-            <p className="text-[0.8125rem] leading-snug">
-              <span className="font-bold text-ink">{item.actor.name}</span> <span className="text-ink-soft">{item.summary}</span>
-            </p>
+            <p className="text-[0.9375rem] font-semibold leading-snug text-ink">{item.summary}</p>
+            {item.details && <p className="mt-0.5 text-[0.8125rem] text-ink-soft">{item.details}</p>}
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.75rem] text-muted">
+              <span className="font-bold text-ink-soft">{item.actor.name}</span>
+              <span aria-hidden>·</span>
               <time dateTime={item.at}>{item.when}</time>
               {item.context && <><span aria-hidden>·</span>{item.context}</>}
               {item.aiGenerated && <Badge tone="outline" icon={<span aria-hidden>✦</span>}>Gerado por IA</Badge>}
