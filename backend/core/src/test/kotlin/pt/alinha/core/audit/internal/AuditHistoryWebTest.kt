@@ -54,10 +54,55 @@ class AuditHistoryWebTest {
     private lateinit var mockMvc: MockMvc
 
     @Test
-    fun `responsible reads the history of its organization`() {
-        mockMvc.get(PATH) { header("Authorization", "Bearer responsible") }.andExpect {
+    fun `responsible reads the history of one record of its organization`() {
+        mockMvc.get(PATH) {
+            header("Authorization", "Bearer responsible")
+            param("entityType", "asset")
+            param("entityId", "asset-1")
+        }.andExpect {
             status { isOk() }
             jsonPath("$.items[0].entityId") { value(ORG.toString()) } // fake echoes the tenant it ran as
+            jsonPath("$.total") { value(1) }
+        }
+    }
+
+    @Test
+    fun `responsible cannot read the whole trail of its organization`() {
+        mockMvc.get(PATH) { header("Authorization", "Bearer responsible") }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `responsible cannot list every record of a type`() {
+        mockMvc.get(PATH) {
+            header("Authorization", "Bearer responsible")
+            param("entityType", "risk")
+        }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `responsible cannot pass a blank record id`() {
+        mockMvc.get(PATH) {
+            header("Authorization", "Bearer responsible")
+            param("entityType", "risk")
+            param("entityId", " ")
+        }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `responsible cannot pass a record id without its type`() {
+        mockMvc.get(PATH) {
+            header("Authorization", "Bearer responsible")
+            param("entityId", "risk-1")
+        }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `consultant reads the whole trail of an assigned organization`() {
+        mockMvc.get(PATH) {
+            header("Authorization", "Bearer consultant")
+            header(TENANT_HEADER, ORG.toString())
+        }.andExpect {
+            status { isOk() }
             jsonPath("$.total") { value(1) }
         }
     }
@@ -73,7 +118,8 @@ class AuditHistoryWebTest {
     @Test
     fun `filters reach the history unchanged`() {
         mockMvc.get(PATH) {
-            header("Authorization", "Bearer responsible")
+            header("Authorization", "Bearer consultant")
+            header(TENANT_HEADER, ORG.toString())
             param("entityType", "asset")
             param("actor", "user-9")
         }.andExpect {
@@ -85,13 +131,13 @@ class AuditHistoryWebTest {
 
     @Test
     fun `pageSize defaults to 20`() {
-        mockMvc.get(PATH) { header("Authorization", "Bearer responsible") }.andExpect { jsonPath("$.pageSize") { value(20) } }
+        mockMvc.get(PATH) { asConsultant() }.andExpect { jsonPath("$.pageSize") { value(20) } }
     }
 
     @Test
     fun `pageSize is capped at 100`() {
         mockMvc.get(PATH) {
-            header("Authorization", "Bearer responsible")
+            asConsultant()
             param("pageSize", "1000")
         }.andExpect { jsonPath("$.pageSize") { value(100) } }
     }
@@ -99,7 +145,7 @@ class AuditHistoryWebTest {
     @Test
     fun `zero or negative pageSize and page fall back to the smallest valid values`() {
         mockMvc.get(PATH) {
-            header("Authorization", "Bearer responsible")
+            asConsultant()
             param("pageSize", "0")
             param("page", "-3")
         }.andExpect {
@@ -112,10 +158,15 @@ class AuditHistoryWebTest {
     @Test
     fun `from after to is a bad request`() {
         mockMvc.get(PATH) {
-            header("Authorization", "Bearer responsible")
+            asConsultant()
             param("from", "2026-11-16T10:00:00Z")
             param("to", "2026-11-15T10:00:00Z")
         }.andExpect { status { isBadRequest() } }
+    }
+
+    private fun org.springframework.test.web.servlet.MockHttpServletRequestDsl.asConsultant() {
+        header("Authorization", "Bearer consultant")
+        header(TENANT_HEADER, ORG.toString())
     }
 
     @Test

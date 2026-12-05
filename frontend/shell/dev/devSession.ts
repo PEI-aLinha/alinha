@@ -42,7 +42,7 @@ export const DEV_PERMISSIONS: Record<DevPersona, readonly string[]> = {
     'plugins:read', 'scope:read', 'framing:read', 'asset:read', 'critical-service:read',
     'asset-comment:read', 'asset-comment:comment', 'asset-export:read',
     'risk:read', 'risk:create', 'risk:edit', 'risk:link', 'roadmap:read', 'roadmap:edit', 'roadmap:validate', 'roadmap:create',
-    'history:read', 'portfolio:read', 'audit:read', 'traceability:read', 'user:read',
+    'history:read', 'portfolio:read', 'audit:read', 'audit:read-all', 'traceability:read', 'user:read',
   ],
   registrant: ['plugins:read', 'organization:register', 'invitation:accept'],
 }

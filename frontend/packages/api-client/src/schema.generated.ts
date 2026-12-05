@@ -1568,8 +1568,13 @@ export interface paths {
         };
         /**
          * History of changes in the current organization
-         * @description Every recorded write of the current organization, newest first (US09, NFR04). Read-only: the audit
+         * @description Recorded writes of the current organization, newest first (US09, NFR04). Read-only: the audit
          *     trail is append-only. Permission `audit:read` (consultant, Designated Officer).
+         *
+         *     With `audit:read` alone (Designated Officer) only the history of one record can be read: both `entityType`
+         *     and `entityId` are required, otherwise `403`. Listing the whole trail, or every record of a type, also needs
+         *     `audit:read-all` (consultant), so a Designated Officer cannot list the whole trail, or every record of a
+         *     type. Whether the caller may see the record whose id they send is not checked (#222).
          *
          *     `actor` is the Keycloak `sub` of the user, or `system` for jobs and event listeners. Names are not
          *     stored in the audit trail (#75).
@@ -5448,9 +5453,9 @@ export interface operations {
     listAuditEvents: {
         parameters: {
             query?: {
-                /** @description Only entries about this kind of entity, e.g. `organization`. */
+                /** @description Only entries about this kind of entity, e.g. `organization`. Required, with `entityId`, without `audit:read-all`. */
                 entityType?: string;
-                /** @description Only entries about this entity (requires knowing its id). */
+                /** @description Only entries about this entity (requires knowing its id). Required, with `entityType`, without `audit:read-all`. */
                 entityId?: string;
                 /** @description Only entries by this actor (`sub` or `system`). */
                 actor?: string;
