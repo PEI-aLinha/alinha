@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AIBadge, Badge, CriticalityBadge, RiskBadge, levelClass } from './Badge'
 import { Card, Note, StatCard } from './Card'
 import { PageHeader } from './PageHeader'
+import { ErrorDescriberProvider, type ErrorDescription } from './ErrorDescriber'
 import { EmptyState, ErrorState, SkeletonRows } from './States'
 
 describe('badges', () => {
@@ -71,13 +72,37 @@ describe('states', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Ainda não há ativos' })).toBeInTheDocument()
   })
 
-  it('the error state explains in plain words and offers a retry', () => {
+  it('the error state without a describer says only that it could not load, and offers a retry', () => {
     const onRetry = vi.fn()
     render(<ErrorState error={new Error('HTTP 503')} onRetry={onRetry} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Pode ser uma falha de ligação')
-    expect(screen.getByText('HTTP 503')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Não conseguimos carregar estes dados' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Tente de novo dentro de instantes.')
+    expect(screen.queryByText(/HTTP 503/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
     expect(onRetry).toHaveBeenCalledOnce()
+  })
+
+  const described = (description: ErrorDescription, onRetry?: () => void) =>
+    render(
+      <ErrorDescriberProvider describe={() => description}>
+        <ErrorState error={new Error('x')} onRetry={onRetry} />
+      </ErrorDescriberProvider>,
+    )
+
+  it('shows what the describer says, with the technical detail folded', () => {
+    described({ title: 'Título', message: 'Mensagem.', canRetry: true, technicalDetail: 'x is undefined' })
+    expect(screen.getByRole('heading', { name: 'Título' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Mensagem.')
+    expect(screen.getByText('x is undefined')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('offers no retry when asking again cannot work, only the describer\'s action', () => {
+    const run = vi.fn()
+    described({ title: 'Título', message: 'Mensagem.', canRetry: false, action: { label: 'Atualizar a página', run } }, () => {})
+    expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar a página' }))
+    expect(run).toHaveBeenCalledOnce()
   })
 
   it('loading rows are announced once, as a status', () => {

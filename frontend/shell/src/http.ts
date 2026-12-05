@@ -61,6 +61,25 @@ export async function readProblem(res: Response): Promise<Problem | undefined> {
   return isProblemType || hasKnownField ? problem : undefined
 }
 
+/** `Retry-After` in whole seconds (delay or HTTP date), or undefined when absent or unreadable. */
+export function retryAfterSeconds(res: Response, now = Date.now()): number | undefined {
+  const value = res.headers.get('Retry-After')?.trim()
+  if (!value) return undefined
+  if (/^\d+$/.test(value)) return Number(value)
+  const at = Date.parse(value)
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - now) / 1000))
+}
+
+/** The ApiError of a response that is not 2xx. */
+async function toApiError(res: Response, path: string): Promise<ApiError> {
+  // Only a 403 needs to know about a body that is not Problem Details: it tells a refusal from anything else.
+  const copy = res.status === 403 ? res.clone() : undefined
+  const problem = await readProblem(res)
+  // A body that cannot even be read counts as foreign: better a generic message than a wrong "no permission".
+  const hasForeignBody = !problem && copy !== undefined && (await copy.text().catch(() => 'unreadable')).trim() !== ''
+  return new ApiError(res.status, path, undefined, problem, { retryAfter: retryAfterSeconds(res), hasForeignBody })
+}
+
 /**
  * Reads a /api response: ApiError for anything that is not 2xx (401 for a redirect, with the Problem Details body
  * when there is one), undefined for an empty body (204, Content-Length 0 or chunked), parsed JSON otherwise, and a
@@ -68,7 +87,7 @@ export async function readProblem(res: Response): Promise<Problem | undefined> {
  */
 export async function readJson<T>(res: Response, path: string): Promise<T> {
   if (isUnauthenticatedResponse(res)) throw new ApiError(401, path)
-  if (!res.ok) throw new ApiError(res.status, path, undefined, await readProblem(res))
+  if (!res.ok) throw await toApiError(res, path)
   const text = await res.text()
   if (!text) return undefined as T
   try {
