@@ -994,8 +994,8 @@ export interface paths {
          *       only for the first assignment, so it is never taken as the current one. **Null when `ConsultantContacts`
          *       lists nobody**: nobody holds the organization, or its consultant was disabled or has no e-mail. A former
          *       consultant is never shown as the client's urgent contact. Read from the core on each call, never stored:
-         *       the name through `UserDirectory` (alinha#270), which answers "Utilizador removido" for a removed account
-         *       and "Utilizador sem nome" for an account without one; the work e-mail through `ConsultantContacts`, shown
+         *       the name through `UserDirectory` (alinha#270), which answers "Utilizador sem nome" for an account without
+         *       one (a "Utilizador removido" answer gives a null `name`); the work e-mail through `ConsultantContacts`, shown
          *       to the client as the contact for urgent matters.
          *
          *       When the identity provider does not answer, the endpoint still returns the dashboard, but who is assigned
@@ -1966,8 +1966,9 @@ export interface components {
         };
         ClientDashboardConsultant: {
             /**
-             * @description From the core's `UserDirectory`: the name, "Utilizador sem nome" for an account without one, or
-             *     "Utilizador removido" for a removed account. Null only when the identity provider did not answer.
+             * @description From the core's `UserDirectory`: the name, or "Utilizador sem nome" for an account without one. Null when
+             *     the identity provider did not answer, or when the directory answers "Utilizador removido" (the account went
+             *     away between the two reads): that placeholder is never shown as the client's contact.
              */
             name: string | null;
             /**
