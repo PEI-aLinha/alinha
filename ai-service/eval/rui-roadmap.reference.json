@@ -1,0 +1,145 @@
+{
+  "_note": "Hand-written reference answer in the shape roadmap.v3 asks for: it is not model output. tests/test_eval_rui.py checks that the service accepts it and that it passes eval/rui-roadmap.expectations.yaml, so the checks themselves are tested.",
+  "items": [
+    {
+      "actionId": "ID.GA-1-B",
+      "rank": 1,
+      "rationale": "Sem saber que computadores, máquinas e equipamentos de rede a fábrica tem, nenhuma outra medida consegue protegê-los. É a base de quase todo o plano [Regulamento 756/2026, anexos I e III, ID.GA-1]."
+    },
+    {
+      "actionId": "ID.GA-2-B",
+      "rank": 2,
+      "rationale": "A lista dos programas instalados diz o que é preciso atualizar e proteger. Vem logo a seguir ao inventário dos equipamentos [Regulamento 756/2026, anexos I e III, ID.GA-2]."
+    },
+    {
+      "actionId": "GR.PP-1-B",
+      "rank": 3,
+      "rationale": "Uma política escrita e aprovada pela gerência define as regras para toda a empresa. As outras medidas passam a ter um enquadramento claro."
+    },
+    {
+      "actionId": "GR.FR-1-B",
+      "rank": 4,
+      "rationale": "A gerência precisa de reservar tempo e orçamento para este plano. Sem isso, as ações seguintes ficam paradas."
+    },
+    {
+      "actionId": "PR.SD-5-B",
+      "rank": 5,
+      "rationale": "Se um ataque cifrar os dados, só as cópias de segurança permitem retomar a produção. Hoje existem em parte, por isso é rápido completá-las [Regulamento 756/2026, anexos I e III, PR.SD-5]."
+    },
+    {
+      "actionId": "PR.GA-3-B",
+      "rank": 6,
+      "rationale": "O acesso remoto é uma das portas de entrada mais usadas pelos atacantes. Pedir um segundo fator, como um código no telemóvel, fecha essa porta a baixo custo."
+    },
+    {
+      "actionId": "ID.GA-7-B",
+      "rank": 7,
+      "rationale": "Programas desatualizados têm falhas conhecidas que os atacantes exploram. Com o inventário feito, passa a ser possível mantê-los em dia."
+    },
+    {
+      "actionId": "GR.PP-2-B",
+      "rank": 8,
+      "rationale": "O plano de resposta a incidentes diz quem faz o quê quando algo corre mal. Já existe em parte e falta completá-lo [Regulamento 756/2026, anexos I e III, GR.PP-2]."
+    },
+    {
+      "actionId": "RS.GI-1-B",
+      "rank": 9,
+      "rationale": "Depois de ter o plano, é preciso pô-lo em prática e treiná-lo. Assim a equipa de produção sabe reagir sem perder dias."
+    },
+    {
+      "actionId": "RS.NC-1-B",
+      "rank": 10,
+      "rationale": "A lei exige comunicar os incidentes graves às autoridades dentro de prazos curtos. Convém saber já a quem e como comunicar."
+    },
+    {
+      "actionId": "GR.CO-5-B",
+      "rank": 11,
+      "rationale": "Saber o que é preciso para os serviços críticos continuarem ajuda a decidir onde investir primeiro. Liga-se às cópias de segurança e ao plano de incidentes."
+    },
+    {
+      "actionId": "PR.GA-1-B",
+      "rank": 12,
+      "rationale": "Contas partilhadas ou de pessoas que já saíram são um risco fácil de evitar. Basta rever as contas e as regras das palavras-passe."
+    },
+    {
+      "actionId": "PR.GA-5-B",
+      "rank": 13,
+      "rationale": "Cada pessoa deve ter só os acessos de que precisa para o seu trabalho. Um erro ou um ataque fica assim limitado a menos sistemas."
+    },
+    {
+      "actionId": "PR.RI-1-B",
+      "rank": 14,
+      "rationale": "Separar a rede da fábrica da rede dos escritórios evita que um ataque se espalhe às máquinas [Regulamento 756/2026, anexos I e III, PR.RI-1]. A rede sem fios também precisa de regras."
+    },
+    {
+      "actionId": "DE.MC-4-B",
+      "rank": 15,
+      "rationale": "É preciso confirmar que todos os computadores têm um antivírus ativo e atualizado. É uma proteção simples contra programas maliciosos."
+    },
+    {
+      "actionId": "ID.AR-1-B",
+      "rank": 16,
+      "rationale": "Procurar as falhas de segurança conhecidas mostra onde a empresa está mais exposta. Só faz sentido depois de saber o que tem."
+    },
+    {
+      "actionId": "GR.FR-4-B",
+      "rank": 17,
+      "rationale": "Regras claras sobre o uso dos computadores e do email evitam muitos erros do dia a dia. São rápidas de escrever com base na política."
+    },
+    {
+      "actionId": "PR.FC-1-B",
+      "rank": 18,
+      "rationale": "A maioria dos ataques começa com um email enganador. Sensibilizar todos os trabalhadores reduz muito esse risco."
+    },
+    {
+      "actionId": "DE.AE-2-B",
+      "rank": 19,
+      "rationale": "Guardar os eventos de segurança permite perceber o que aconteceu depois de um incidente. Depende de ter os registos de atividade ligados."
+    },
+    {
+      "actionId": "PR.SP-2-B",
+      "rank": 20,
+      "rationale": "Os registos de atividade (logs) já existem em parte. Completá-los ajuda a detetar e a investigar incidentes."
+    },
+    {
+      "actionId": "RC.PR-1-B",
+      "rank": 21,
+      "rationale": "Os procedimentos de recuperação dizem como repor os sistemas a partir das cópias de segurança. Vêm depois de as cópias estarem garantidas."
+    },
+    {
+      "actionId": "DE.MC-5-B",
+      "rank": 22,
+      "rationale": "Definir que aplicações são aprovadas e como se usam equipamentos pessoais fecha uma porta de entrada menos óbvia."
+    },
+    {
+      "actionId": "ID.GA-4-B",
+      "rank": 23,
+      "rationale": "Os serviços dos fornecedores também devem entrar no inventário. Assim a empresa sabe de quem depende quando algo falha."
+    },
+    {
+      "actionId": "GR.CO-6-B",
+      "rank": 24,
+      "rationale": "A lista dos serviços externos já existe em parte e falta completá-la. Ajuda a preparar a conversa com os fornecedores."
+    },
+    {
+      "actionId": "GR.CO-4-B",
+      "rank": 25,
+      "rationale": "Saber de que serviços os clientes dependem mostra o impacto de uma paragem no negócio. Já está feito em parte."
+    },
+    {
+      "actionId": "GR.GR-2-B",
+      "rank": 26,
+      "rationale": "O processo de gestão de riscos já existe em parte. Fica mais útil depois de o inventário estar completo."
+    },
+    {
+      "actionId": "ID.GA-5-B",
+      "rank": 27,
+      "rationale": "Classificar os equipamentos pela importância diz o que proteger primeiro. Precisa do inventário completo."
+    },
+    {
+      "actionId": "ID.MC-3-B",
+      "rank": 28,
+      "rationale": "Tirar lições de cada incidente melhora o plano com o tempo. Faz-se depois de o plano estar a funcionar."
+    }
+  ]
+}

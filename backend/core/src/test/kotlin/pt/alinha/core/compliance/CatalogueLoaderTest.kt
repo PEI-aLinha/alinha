@@ -268,9 +268,9 @@ class CatalogueLoaderTest {
 
         val catalogue = CatalogueLoader(frameworksDir).loadAll().single()
 
+        // No evidence bar until evidence can be attached (ADR 0008).
         assertThat(catalogue.levels).containsExactly(
-            Level("basic", "Básico"), Level("substantial", "Substancial"),
-            Level("high", "Elevado", EvidenceStrength.DOCUMENT_VERIFIED, EvidenceStrength.TECHNICALLY_VERIFIED),
+            Level("basic", "Básico"), Level("substantial", "Substancial"), Level("high", "Elevado"),
         )
     }
 
@@ -355,16 +355,12 @@ class CatalogueLoaderTest {
     }
 
     @Test
-    fun `the real soc-cmm catalogue asks for verified evidence at maturity 4 and 5`() {
+    fun `the real soc-cmm catalogue accepts the answers at every maturity until evidence can be attached`() {
         val socCmm = CatalogueLoader(RepoFrameworks.dir).loadAll().single { it.framework == "soc-cmm" }
 
-        assertThat(socCmm.levels.map { it.id to it.requiredStrength }).containsExactly(
-            "0" to EvidenceStrength.SELF_REPORTED, "1" to EvidenceStrength.SELF_REPORTED,
-            "2" to EvidenceStrength.SELF_REPORTED,
-            "3" to EvidenceStrength.SELF_REPORTED, "4" to EvidenceStrength.DOCUMENT_VERIFIED,
-            "5" to EvidenceStrength.DOCUMENT_VERIFIED,
-        )
-        assertThat(socCmm.levels.last().requiredStrengthTechnical).isEqualTo(EvidenceStrength.TECHNICALLY_VERIFIED)
+        // ADR 0008: the bars for 4 and 5 come with the version that has evidence upload.
+        assertThat(socCmm.levels.map { it.requiredStrength to it.requiredStrengthTechnical }.toSet())
+            .containsExactly(EvidenceStrength.SELF_REPORTED to EvidenceStrength.SELF_REPORTED)
     }
 
     private fun v2Catalogue() = """
