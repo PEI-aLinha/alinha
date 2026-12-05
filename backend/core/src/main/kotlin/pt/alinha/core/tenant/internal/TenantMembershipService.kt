@@ -21,6 +21,7 @@ import pt.alinha.pluginapi.TenantId
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.sql.Timestamp
+import java.time.Clock
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
@@ -71,6 +72,9 @@ class TenantMembershipService(
     private val slots = Semaphore(MAX_CONCURRENT_PROVISIONING)
     private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val invitations = InvitationRateLimiter(properties.maxPerHour)
+
+    /** Spares the identity provider a call per member on every listing (#286); evicted on every change made here. */
+    private val memberLists = TenantMembersCache(Clock.systemUTC())
 
     override fun invite(email: String): IssuedInvitation {
         val normalized = email.trim().lowercase()
@@ -223,13 +227,16 @@ class TenantMembershipService(
 
         // Registered before the call: a partial join that throws is undone as well.
         TransactionSynchronizationManager.registerSynchronization(LeaveOnRollback(subject, tenantId))
+        memberLists.evict(tenantId) // also after the commit or the undo, whichever comes
         identity("joining tenant ${tenantId.value}") { directory.joinTenant(subject, tenantId, ANALYST_ROLE) }
         return tenantId
     }
 
     override fun members(): List<TenantMember> {
         val tenant = tenants.current()
-        val found = identity("listing the members of tenant ${tenant.value}") { directory.members(tenant) }
+        val found = memberLists.members(tenant) {
+            identity("listing the members of tenant ${tenant.value}") { directory.members(tenant) }
+        }
         return found.mapNotNull { member ->
             val role = when {
                 RESPONSIBLE_MEMBER_ROLE in member.roles -> RESPONSIBLE_MEMBER_ROLE
@@ -242,6 +249,7 @@ class TenantMembershipService(
 
     override fun removeAnalyst(subject: String) {
         val tenant = tenants.current()
+        // Not from the cache: whether the analyst is still a member decides a write.
         val member = identity("listing the members of tenant ${tenant.value}") { directory.members(tenant) }
             .firstOrNull { it.subject == subject }
         if (member == null || ANALYST_ROLE !in member.roles || RESPONSIBLE_MEMBER_ROLE in member.roles) {
@@ -255,6 +263,7 @@ class TenantMembershipService(
             // Last, so a failure rolls the audit entry back. Registered before the call: if the commit fails after the
             // identity provider let the account go, the analyst is put back, matching the database again.
             TransactionSynchronizationManager.registerSynchronization(RejoinOnRollback(subject, tenant))
+            memberLists.evict(tenant) // after RejoinOnRollback, so a rolled back removal is evicted once undone
             identity("removing a member of tenant ${tenant.value}") { directory.leaveTenant(subject, tenant, ANALYST_ROLE) }
         }
         runCatching { directory.endSessions(subject) }.onFailure {
