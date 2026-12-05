@@ -132,6 +132,13 @@ class RedactorTest {
     }
 
     @Test
+    fun `an IBAN after a short token shaped like the start of one is still redacted`() {
+        val out = redactor.redact(mapOf("f" to "Fatura FT12 $iban paga"), emptySet())["f"] as String
+
+        assertThat(out).doesNotContain(iban).contains("<iban>")
+    }
+
+    @Test
     fun `a NIF or a phone number stored as a JSON number is redacted, other numbers are kept`() {
         val out = redactor.redact(mapOf("nif" to 123456789, "phone" to 912345678L, "version" to 3, "ratio" to 0.25), emptySet())
         assertThat(out).isEqualTo(mapOf("nif" to "<nif>", "phone" to "<phone>", "version" to 3, "ratio" to 0.25))
@@ -140,7 +147,7 @@ class RedactorTest {
     @TestFactory
     fun `name keys are matched by their words, in English and Portuguese`() = listOf(
         "responsibleName", "responsible_name", "nome", "Nome", "responsavel", "responsável", "ownerEmail", "contactPerson",
-        "firstName", "full-name", "nome_completo", "proprietario", "autor",
+        "firstName", "full-name", "nome_completo", "proprietario", "proprietária", "autor", "manager", "employee", "funcionario",
     ).map { key ->
         DynamicTest.dynamicTest(key) {
             assertThat(redactor.redact(mapOf(key to "Rui Silva"), emptySet())).isEqualTo(mapOf(key to "<name>"))
@@ -148,7 +155,7 @@ class RedactorTest {
     }
 
     @Test
-    fun `a list or a map under a name or secret key is replaced whole`() {
+    fun `every value in a list or a map under a name or secret key is replaced`() {
         val out = redactor.redact(
             mapOf(
                 "owner" to listOf("Rui Silva", "Ana Costa"),
@@ -159,14 +166,19 @@ class RedactorTest {
             emptySet(),
         )
         assertThat(out).isEqualTo(
-            mapOf("owner" to "<name>", "responsavel" to "<name>", "password" to "<secret>", "tokens" to listOf("a", "b")),
+            mapOf(
+                "owner" to listOf("<name>", "<name>"),
+                "responsavel" to mapOf("email" to "<name>", "phone" to "<name>"),
+                "password" to mapOf("value" to "<secret>"),
+                "tokens" to listOf("<secret>", "<secret>"),
+            ),
         )
     }
 
     @TestFactory
     fun `secret keys are matched by their words`() = listOf(
         "githubToken", "dbPassword", "palavra-passe", "palavra_passe", "api_key", "apiKey", "privateKey", "clientSecret",
-        "senha", "access-token", "pwd", "passphrase",
+        "senha", "access-token", "pwd", "passphrase", "pin", "chavePrivada", "signingKey", "encryption_key", "clientKey",
     ).map { key ->
         DynamicTest.dynamicTest(key) {
             assertThat(redactor.redact(mapOf(key to "x1y2z3"), emptySet())).isEqualTo(mapOf(key to "<secret>"))
@@ -175,7 +187,10 @@ class RedactorTest {
 
     @Test
     fun `keys that only look like names or secrets stay`() {
-        val context = mapOf("controlName" to "Gestão de acessos", "assetName" to "Servidor", "keyboard" to "pt", "monkey" to "x")
+        val context = mapOf(
+            "controlName" to "Gestão de acessos", "assetName" to "Servidor", "keyboard" to "pt", "monkey" to "x",
+            "packageManager" to "pnpm", "primaryKey" to "id",
+        )
         assertThat(redactor.redact(context, emptySet())).isEqualTo(context)
     }
 

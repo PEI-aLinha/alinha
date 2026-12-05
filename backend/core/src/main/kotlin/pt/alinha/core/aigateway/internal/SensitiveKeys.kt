@@ -21,11 +21,14 @@ internal object SensitiveKeys {
         "fullname", "firstname", "lastname", "surname", "username", "apelido", "apelidos", "responsible",
         "responsavel", "responsaveis", "owner", "dono", "person", "people", "pessoa", "titular", "author", "autor",
         "autores", "assignee", "gestor", "gestores", "colaborador", "colaboradores", "contact", "contacto",
-        "morada", "address", "addresses", "birth", "birthday", "birthdate", "nascimento",
+        "morada", "address", "addresses", "birth", "birthday", "birthdate", "nascimento", "proprietario",
+        "proprietaria", "manager", "employee", "funcionario", "funcionaria",
     )
     /** An `ipAddress` or a `mac_address` is a machine's, not a person's. */
     private val MACHINE_WORDS = setOf("ip", "ips", "mac")
     private val ADDRESS_WORDS = setOf("address", "addresses")
+    /** A `packageManager` is a tool, not a person. */
+    private val MANAGER_WORDS = setOf("manager", "managers")
     /** The name of something: a person's, unless the key has one of [THING_WORDS] and none of [CONTACT_WORDS]. */
     private val NAME_WORDS = setOf("name", "names", "nome", "nomes")
     private val CONTACT_WORDS = setOf("contact", "contacto", "user", "utilizador")
@@ -36,10 +39,13 @@ internal object SensitiveKeys {
     )
     private val SECRET_WORDS = setOf(
         "password", "passwd", "pwd", "passphrase", "passe", "senha", "secret", "secrets", "segredo", "token",
-        "credential", "credentials", "credencial", "credenciais", "apikey",
+        "credential", "credentials", "credencial", "credenciais", "apikey", "pin",
     )
     /** Two words that are a secret together, though neither is alone (`api key`, `private key`). */
-    private val SECRET_PAIRS = setOf("api" to "key", "private" to "key", "access" to "key", "secret" to "key", "chave" to "api")
+    private val SECRET_PAIRS = setOf(
+        "api" to "key", "private" to "key", "access" to "key", "secret" to "key", "signing" to "key",
+        "encryption" to "key", "client" to "key", "chave" to "api", "chave" to "privada",
+    )
 
     fun kind(key: String): KeyKind {
         val words = words(key)
@@ -61,6 +67,7 @@ internal object SensitiveKeys {
     /** A word about a person, in the singular or the plural (`contactos`, `moradas`). */
     private fun isAboutAPerson(word: String, words: List<String>): Boolean = when {
         word in ADDRESS_WORDS && words.any { it in MACHINE_WORDS } -> false
+        word in MANAGER_WORDS && words.any { it in THING_WORDS } -> false
         else -> word in PERSON_WORDS || word.removeSuffix("s") in PERSON_WORDS
     }
 
