@@ -10,13 +10,14 @@ import java.time.Instant
 
 /**
  * Checks the AI Service's answer before it is trusted (#33): it is a separate process, and its text comes from an LLM.
- * In order: the AI-generated label, the contract, then the sources — there is at least one, each is a known legislation
- * reference, each is cited in the text in brackets, and every bracketed citation shaped like a legal reference (see
- * [looksLikeReference]) is one of the sources, the text of a Markdown link included (`[Lei 99/2099](url)` would still
- * show a made-up reference). Other brackets — a placeholder (`[Nome da empresa]`), a numbered note (`[1]`), a date
- * (`[até 06/2026]`), a checklist box (`[ ]`, `[x]`) or a link text that is not a reference — are left alone: refusing
- * them would throw away a good draft. A link's text never counts as citing a source. Same rules as the AI Service's
- * `cited_references` and `invented_citations`.
+ * In order: the AI-generated label, the contract, then the sources — there is at least one (free text only, see
+ * [check]), each is a known legislation reference, each is cited in the text in brackets, and every bracketed citation
+ * shaped like a legal reference (see [looksLikeReference]) is one of the sources, the text of a Markdown link included
+ * (`[Lei 99/2099](url)` would still show a made-up reference). The same holds for each item's rationale. Other
+ * brackets — a placeholder (`[Nome da empresa]`), a numbered note (`[1]`), a date (`[até 06/2026]`), a checklist box
+ * (`[ ]`, `[x]`) or a link text that is not a reference — are left alone: refusing them would throw away a good draft.
+ * A link's text never counts as citing a source. Same rules as the AI Service's `cited_references` and
+ * `invented_citations`.
  * Unknown response fields are ignored (contract v1). Each refusal is logged with its reason only.
  */
 @Component
@@ -83,10 +84,13 @@ class AiOutputChecks(
             )
         }
 
-    /** Whether [item] names or cites a reference that is not one of the draft's [listed] sources. */
+    /**
+     * Whether [item] names or cites a reference that is not one of the draft's [listed] sources: in its sources, in a
+     * bracket of its rationale, or as the text of a Markdown link in it (same rule as the draft's text).
+     */
     private fun cites(item: AiDraftItem, listed: Set<String>): Boolean =
         item.sources.any { normaliseReference(it) !in listed } ||
-            citations(item.rationale).any { looksLikeReference(it) && it !in listed }
+            (citations(item.rationale) + linkTexts(item.rationale)).any { looksLikeReference(it) && it !in listed }
 
     /** Never the draft or the validator's message in the exception or the log: the reason only. */
     private fun reject(reason: AiDraftRejection): Nothing {

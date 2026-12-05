@@ -172,6 +172,13 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `a rationale may hold a date or a placeholder in brackets`() {
+        val items = listOf(item("C-1", rationale = "Porque [$REG], [até 06/2026], para [Nome da empresa]."))
+
+        assertThat(checks.check(body() + ("items" to items), listOf("C-1")).items).hasSize(1)
+    }
+
+    @Test
     fun `a structured draft with no sources still may not cite a reference`() {
         val items = listOf(item("C-1", sources = emptyList(), rationale = "Porque [$REG]."))
 
@@ -199,6 +206,7 @@ class AiOutputChecksTest {
             item("C-1", sources = listOf("Lei 99/2099, art. 1.º")),
             item("C-1", sources = listOf(RJC)),
             item("C-1", rationale = "Porque [Lei 99/2099, art. 1.º]."),
+            item("C-1", rationale = "Porque [$REG], ver o [art. 99.º da Lei 99/2099](https://exemplo.pt)."),
         ).forEach {
             assertThat(itemsRejection(listOf(it), listOf("C-1"))).isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
         }
