@@ -10,6 +10,10 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.CIRCUIT_OPEN
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.INVALID_BODY
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.NOT_CONFIGURED
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.UNREACHABLE
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 
@@ -49,21 +53,25 @@ class HttpAiServiceClient internal constructor(
     private val circuit = CircuitBreaker(properties.failureThreshold, properties.openFor, clock)
 
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
-        if (!properties.isConfigured) throw AiServiceUnavailableException(null, "not_configured")
-        if (!circuit.allows()) throw AiServiceUnavailableException(null, "circuit_open")
+        if (!properties.isConfigured) throw AiServiceUnavailableException(null, NOT_CONFIGURED)
+        val permit = circuit.tryAcquire() ?: throw AiServiceUnavailableException(null, CIRCUIT_OPEN)
         return try {
-            call(body).also { circuit.succeeded() }
+            call(body).also { circuit.succeeded(permit) }
         } catch (e: AiServiceUnavailableException) {
-            if (isOutage(e.status)) circuit.failed() else circuit.refused()
+            if (isOutage(e.status)) circuit.failed(permit) else circuit.succeeded(permit)
             throw e
         } catch (e: RuntimeException) {
-            circuit.failed() // every allowed call reports, or a probe would keep the circuit open for good
+            circuit.inconclusive(permit) // every allowed call reports, or a probe would keep the circuit open for good
             throw e
         }
     }
 
-    /** No answer, a 5xx, or a 429: the service cannot take calls now. Any other 4xx refuses this one request. */
-    private fun isOutage(status: Int?) = status == null || status >= SERVER_ERROR || status == TOO_MANY_REQUESTS
+    /**
+     * No answer (unreachable, timeout), or a 502, 503 or 504: the service, or what is in front of it, is down. Any
+     * other answer, a 500 or a 429 included, is about this one request (a crafted input, one tenant's rate), and
+     * counting it would let one tenant switch AI off for every tenant: the breaker is shared.
+     */
+    private fun isOutage(status: Int?) = status == null || status in OUTAGE_STATUSES
 
     private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
@@ -79,16 +87,16 @@ class HttpAiServiceClient internal constructor(
                         throw AiServiceUnavailableException(status, errorCode(response.body.readNBytes(MAX_ERROR_BYTES)))
                     }
                     try {
-                        response.bodyTo(BODY) ?: throw AiServiceUnavailableException(status, "invalid_body")
+                        response.bodyTo(BODY) ?: throw AiServiceUnavailableException(status, INVALID_BODY)
                     } catch (_: RestClientException) {
-                        throw AiServiceUnavailableException(status, "invalid_body")
+                        throw AiServiceUnavailableException(status, INVALID_BODY)
                     }
                 }
         } catch (e: AiServiceUnavailableException) {
             throw e
         } catch (_: RestClientException) {
             // Connection refused, timeout, ...: the cause's message may hold the URL or body, so it is not kept.
-            throw AiServiceUnavailableException(null, "unreachable")
+            throw AiServiceUnavailableException(null, UNREACHABLE)
         }
     }
 
@@ -101,8 +109,7 @@ class HttpAiServiceClient internal constructor(
     private companion object {
         const val DRAFTS = "/v1/drafts"
         const val MAX_ERROR_BYTES = 4096
-        const val SERVER_ERROR = 500
-        const val TOO_MANY_REQUESTS = 429
+        val OUTAGE_STATUSES = setOf(502, 503, 504)
         val SAFE_CODE = Regex("[a-z_]{1,40}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}
     }

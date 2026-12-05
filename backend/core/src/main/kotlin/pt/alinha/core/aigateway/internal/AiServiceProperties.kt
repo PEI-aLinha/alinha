@@ -19,8 +19,8 @@ data class AiServiceProperties(
      */
     val readTimeout: Duration = Duration.ofSeconds(30),
     /**
-     * Failures (unreachable, 5xx or 429) since the last success that open the circuit: then calls fail at once for
-     * [openFor] (#35). Any other 4xx in between neither counts nor clears them.
+     * Consecutive outages (unreachable, timeout, 502, 503 or 504) that open the circuit: then calls fail at once for
+     * [openFor] (#35). Any other answer (a 4xx, a 429 or a 500) does not count and starts the count over.
      */
     val failureThreshold: Int = 3,
     val openFor: Duration = Duration.ofSeconds(60),
