@@ -27,7 +27,6 @@ import org.springframework.security.web.server.authentication.logout.DelegatingS
 import org.springframework.security.web.server.authentication.logout.SecurityContextServerLogoutHandler
 import org.springframework.security.web.server.authentication.logout.WebSessionServerLogoutHandler
 import org.springframework.security.web.server.authentication.logout.ServerLogoutSuccessHandler
-import org.springframework.security.web.server.csrf.CookieServerCsrfTokenRepository
 import org.springframework.security.web.server.csrf.CsrfToken
 import org.springframework.security.web.server.csrf.ServerCsrfTokenRequestAttributeHandler
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers
@@ -44,6 +43,7 @@ import pt.alinha.bff.problem.BffProblem
 import pt.alinha.bff.problem.writeProblem
 import reactor.core.publisher.Mono
 import java.net.URI
+import java.security.Principal
 
 @Configuration
 @EnableWebFluxSecurity
@@ -60,8 +60,9 @@ class SecurityConfig(private val props: BffProperties) {
     ): SecurityWebFilterChain =
         http
             .csrf {
-                // The shell echoes the raw cookie value in X-XSRF-TOKEN, so skip the default Xor masking.
-                it.csrfTokenRepository(CookieServerCsrfTokenRepository.withHttpOnlyFalse())
+                // Bound to the session (#222); the shell echoes the raw cookie value in X-XSRF-TOKEN, so skip the
+                // default Xor masking.
+                it.csrfTokenRepository(SessionCsrfTokenRepository())
                 it.csrfTokenRequestHandler(ServerCsrfTokenRequestAttributeHandler())
                 // Spring answers a text/plain "Access Denied"; the shell needs the code to ask for a reload.
                 it.accessDeniedHandler { exchange, _ -> exchange.writeProblem(BffProblem.CSRF_INVALID) }
@@ -137,14 +138,16 @@ class SecurityConfig(private val props: BffProperties) {
         WebClientReactiveRefreshTokenTokenResponseClient()
 
     /**
-     * The shell reads this cookie and sends it back as `X-XSRF-TOKEN` on writes. Getting the token from the
-     * request attributes materialises the cookie on the first GET (`/api/me`).
+     * The shell reads the `XSRF-TOKEN` cookie and sends it back as `X-XSRF-TOKEN` on writes. Getting the token from
+     * the request attributes materialises the cookie on the first GET (`/api/me`). Only for a signed-in request: the
+     * token lives in the session, and an anonymous call (a health probe) must not start a Redis session.
      */
     @Bean
     @Order(Ordered.LOWEST_PRECEDENCE)
     fun csrfCookieWebFilter(): WebFilter = WebFilter { exchange, chain ->
         val token = exchange.getAttribute<Any>(CsrfToken::class.java.name)
-        if (token is Mono<*>) token.then(chain.filter(exchange)) else chain.filter(exchange)
+        if (token is Mono<*>) exchange.getPrincipal<Principal>().flatMap { token }.then(chain.filter(exchange))
+        else chain.filter(exchange)
     }
 
     /**

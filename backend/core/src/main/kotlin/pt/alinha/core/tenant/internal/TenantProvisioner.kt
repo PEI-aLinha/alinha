@@ -102,7 +102,7 @@ class TenantProvisioner(
         // Checked before the client limit, so a double submit gets 503 `REGISTRATION_BUSY` and costs no attempt.
         if (!inFlight.add(subject)) throw busy()
         try {
-            return clients.limit { provisionWithinSlots(subject, tenantId, block) }
+            return clients.limit(LimitedAction.REGISTRATION, subject) { provisionWithinSlots(subject, tenantId, block) }
         } finally {
             inFlight.remove(subject)
         }
