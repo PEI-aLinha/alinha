@@ -103,6 +103,11 @@ recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
 
+`audit:read` (consultant and Designated Officer, never the analyst) reads the history of one record of the current
+organization. The Designated Officer uses it for the **per-record history** in the client area (the "Histórico" tab of
+a risk or an asset); the full "Histórico" page across the organization is **consultant-only** (US09) and needs
+`audit:read-all`. Whether the caller may see the requested record is not checked yet (see `docs/audit.md`, #319).
+
 Served by the BFF or public, so not in the generated table:
 
 | Endpoint | Access |

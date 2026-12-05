@@ -61,6 +61,19 @@ The model, prompt version, sources and generation date are stored in their own c
   (`POST /api/users/names`) in the frontend: `system` is "Sistema", a deleted account or anyone outside the
   organization is "Utilizador removido" (#204).
 
+### Who sees which history (#222)
+
+- **Per-record history** ("Histórico" tab of a record's drawer, e.g. a risk or an asset): everyone with `audit:read`,
+  so the consultant and, in the client area, the Designated Officer. Show the tab only when
+  `useHost().can('audit', 'read')`; the analyst never sees it. Query one record
+  (`?entityType=<type>&entityId=<id>`), and only for a record the page already got from its own plugin endpoint, so
+  the UI follows the plugin's visibility rules (a risk's history only once the register is released to the client).
+- **The full "Histórico" page** (every change in the organization, filters by person and date; US09) is
+  **consultant-only**: a consultant menu entry, never in the client area.
+- The backend enforces the split between the two: listing needs `audit:read-all` (consultant only), and `audit:read`
+  alone must name one record. It does not check that the caller may see that record, so the visibility rule above is
+  the UI's only: a Designated Officer who knows or guesses an id can still read its history (known gap, #319).
+
 ## Append-only guarantees
 
 - The app connects as `alinha_app`, which has only `SELECT, INSERT` on `audit.audit_event`.
