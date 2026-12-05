@@ -234,7 +234,7 @@ fun on(event: JobCompleted) {
 | `watchdog.default-timeout` | `30m` | how long a `published` job may wait for its result |
 | `retention.enabled` | `true` | `false` in tests that call `purgeOnce()` by hand |
 | `retention.poll-interval-ms` / `retention.batch-size` | `3600000` / `500` | |
-| `retention.finished-after` | `90d` | finished jobs older than this are deleted |
+| `retention.finished-after` | `90d` | finished jobs older than this are deleted, with their idempotency keys: dispatching the same key later creates a new job |
 | `retention.dead-letters-after` | `30d` | older entries of the results dead-letter stream are removed |
 | `timeouts.<type>` | none | per-type timeout. A name with dots needs brackets: `alinha.jobs.timeouts[evidence.collect]=2h` (in YAML, `"[evidence.collect]": 2h`) |
 | `default-max-attempts` | `3` | worker attempts per job |

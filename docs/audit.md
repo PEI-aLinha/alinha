@@ -60,6 +60,8 @@ The model, prompt version, sources and generation date are stored in their own c
 
 ## Anonymisation after one year (RNF15, alinha#74)
 
+The decision, and its limits, are in [ADR 0013](adr/0013-audit-actor-pseudonymisation.md).
+
 - **What is personal data:** only `actor` (the Keycloak `sub`). `details` holds ids and field names, never a person,
   so it is never rewritten. **Plugin authors: never put a person's `sub`, name or e-mail in `details`**: it would
   outlive the anonymisation. If an entry is about a person, that person is the `actor`, or an id of a record that can be
@@ -68,14 +70,23 @@ The model, prompt version, sources and generation date are stored in their own c
   `SECURITY DEFINER` function owned by `alinha_audit_admin` (a role that cannot log in). That role may update the
   column `actor` only (a column grant, and the `audit_event_guard_update` trigger fails the statement if any other
   column changed); it has no `DELETE` or `TRUNCATE`. The function refuses entries younger than one year whatever
-  argument it gets, so the app cannot shorten the retention.
+  argument it gets, so the app cannot shorten the retention. The job asks for entries a calendar year and a day old,
+  at least. The migration user is a member of `alinha_audit_admin` only while the migration runs.
 - **The pseudonym** is `anon-` and the first 32 hex digits of `SHA-256(pepper || ':' || actor)`: the same person always
   gets the same one, so the history still shows "the same user did this", but it cannot be turned back into a `sub`
   without the pepper. `system` is not a person and is kept.
 - **Configuration** (`alinha.audit.anonymisation.*`): `pepper` is a secret of at least 16 characters kept outside the
-  database (`AUDIT_ANONYMISATION_PEPPER`, or `secret/alinha/app` in OpenBao). **Without it nothing is anonymised** and
-  the app logs a warning once. `after` (default `365d`, never less), `batch-size` (`1000`), `poll-interval-ms` (daily),
-  `enabled`. Changing the pepper later gives new pseudonyms to entries not yet anonymised, never to those already done.
+  database: `secret/alinha/app` in OpenBao (`audit.anonymisation-pepper`, written by the seed job from
+  `AUDIT_ANONYMISATION_PEPPER`; production's deploy requires it), or the environment variable without OpenBao. A
+  shorter one stops the startup. **Without it nothing is anonymised** and the app logs a warning once. `after`
+  (default `365d`, never less), `batch-size` (`1000`), `poll-interval-ms` (daily), `enabled`.
+- **Never rotate the pepper** without a reason: entries not yet anonymised get new pseudonyms, those already done keep
+  the old ones, so one person ends up with two.
+- **Trust assumption:** the pepper reaches PostgreSQL as a bind parameter of `audit.anonymise_actors`. Keep parameter
+  logging off for the database (`log_statement = none`, `log_min_duration_statement = -1`, or
+  `log_parameter_max_length = 0` and `log_parameter_max_length_on_error = 0`): whoever reads both the logs and the
+  table can match pseudonyms against a list of subs. Whoever runs SQL as `alinha_app` can also call the function with
+  a pepper of their own on entries older than a year, which cannot be undone.
 - `GET /api/audit/events` shows an anonymised actor like any other `sub`: the name lookup finds nobody and answers
   "Utilizador removido".
 
