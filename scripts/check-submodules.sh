@@ -62,8 +62,11 @@ while read -r _ path; do
     continue
   fi
   changed=""
-  if [[ -n "$old" ]]; then
-    changed=$(changed_migrations "$path" "$old" "$sha")
+  # In a condition, so that a failing git diff is reported instead of ending the script silently (set -e).
+  if [[ -n "$old" ]] && ! changed=$(changed_migrations "$path" "$old" "$sha"); then
+    echo "ERROR  $path: cannot compare the migrations of ${old:0:8} and ${sha:0:8} (git diff failed)"
+    fail=1
+    continue
   fi
   if [[ -n "$changed" ]]; then
     while IFS= read -r file; do

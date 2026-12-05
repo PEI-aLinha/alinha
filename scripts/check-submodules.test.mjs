@@ -243,3 +243,22 @@ test('fails when the base revision is missing', (t) => {
   assert.equal(result.status, 1)
   assert.match(result.stdout, /origin\/nowhere/)
 })
+
+test('reports an error when the migration diff fails', (t) => {
+  const repo = repositories(t)
+  repo.pointAt(repo.pluginCommit({ 'README.md': 'more\n' }))
+  // A git on PATH that fails only for diff, as it does when the base commit's trees are missing.
+  const bin = mkdtempSync(join(tmpdir(), 'git-bin-'))
+  t.after(() => rmSync(bin, { recursive: true, force: true }))
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh\nfor arg in "$@"; do [ "$arg" = diff ] && { echo "fatal: bad object" >&2; exit 128; }; done\nexec "${realGit}" "$@"\n`,
+    { mode: 0o755 },
+  )
+
+  const result = repo.check({ PATH: `${bin}:${process.env.PATH}` })
+
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /ERROR {2}plugins\/feature\/demo: cannot compare the migrations of \w+ and \w+ \(git diff failed\)/)
+})
