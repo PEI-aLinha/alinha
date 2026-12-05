@@ -315,7 +315,8 @@ class JobResultConsumerTest {
         val dead = deadLetters().single().value
         assertThat(dead[REASON]).isEqualTo("result larger than $limit bytes")
         assertThat(dead).doesNotContainKey(RESULT)
-        assertThat(row(id)["status"]).isEqualTo("published")
+        // The job is failed with its own code at once (alinha#86), not left to the watchdog's timeout.
+        assertThat(row(id)["status"]).isEqualTo("failed")
         assertThat(unacknowledged()).isZero()
     }
 

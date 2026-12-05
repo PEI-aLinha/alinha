@@ -106,7 +106,7 @@ A provider plugin stores the tenant's credential with `TenantSecretStore.put("<p
 - **At-least-once**: a crash after `XADD` but before the row is marked `published` publishes the job again.
 - Once a row is `published`, the job lives only in Redis. Redis must keep its data across restarts and crashes
   (AOF with `appendfsync always`, as in `deploy/docker-compose.dev.yml`; the default `everysec` can lose about the
-  last second of published jobs). Until the watchdog (#86) exists, a job Redis loses stays `published` forever.
+  last second of published jobs). If Redis still loses a published job, the watchdog (below) retries or fails it.
 - Redis is **not** part of the app's health (`management.health.redis.enabled: false`): while it is down, dispatch
   keeps working and the relay catches up later.
 
@@ -160,15 +160,25 @@ fun on(event: JobCompleted) {
   already finished, is ignored: applying the same entry twice changes nothing.
 - `failed` with `retryable: true` and `attempt < max_attempts`: the row goes back to `pending` with `attempt + 1`
   and the relay's backoff; the relay publishes it again. Otherwise the job is `failed`.
-- Audited: `job.completed`, `job.retried`, `job.failed` (error code only, never the worker's message).
+- Audited: `job.completed`, `job.retried`, `job.failed` (error code only, never the worker's message) and `job.timed_out`.
 - A NUL character (`\u0000`) anywhere in the result, keys included, is replaced with U+FFFD before it is read:
   PostgreSQL `text` and `jsonb` cannot store it, and the job would otherwise never finish.
 - A `result` field over `max-result-bytes` (UTF-8) is dead-lettered **without** that field (`reason` says why),
-  before it is parsed, on every path (including the `max-deliveries` and `max-total-deliveries` caps): it would otherwise be stored as is in `core.job_outbox`. The job stays `published` until the
-  watchdog (#86) fails it; workers must keep `result` under the limit (1 MiB by default).
+  before it is parsed, on every path (including the `max-deliveries` and `max-total-deliveries` caps): it would otherwise be stored as is in `core.job_outbox`. Its job is failed at once with
+  `JobError.RESULT_TOO_LARGE` (`result_too_large`, `JobFailed` emitted), provided the entry's leading fields
+  (`jobId`, `type`, `version`, `tenantId`, `attempt`, which `job-result.v1` workers write first) are readable and match
+  an open job at that attempt. Only that prefix (1 KiB) is read, never the payload. Otherwise the watchdog fails the
+  job on timeout. Workers must keep `result` under the limit (1 MiB by default).
 - **Dead letters** go to `alinha:jobs:results:dead`, with the original fields plus `sourceId` and `reason`: an entry
   that is not valid JSON or does not match the contract, names an unknown job, or whose `tenantId`, `type` or
-  `version` disagree with the outbox row. The job itself is not changed (it stays `published`, #86).
+  `version` disagree with the outbox row. The job itself is not changed (it stays `published`, and the watchdog retries or fails it on timeout).
+- **Watchdog** (`JobWatchdog`, alinha#86): every `watchdog.poll-interval-ms` it looks for jobs `published` for longer
+  than their type's timeout (`timeouts.<type>`, else `watchdog.default-timeout`): the worker died after taking the job, or
+  its result was lost. With attempts left the job goes back to `pending` with `attempt + 1` and the relay's backoff,
+  like a retryable failure; on the last attempt it is `failed` with `JobError.TIMEOUT` (`timeout`) and `JobFailed` is
+  emitted. Audited as `job.timed_out` (`outcome`: `retried` or `failed`), inside `runAs(tenant)`. A result that arrives
+  later is ignored: its attempt is no longer the job's, or the job is finished. Set the default above the longest
+  a worker may run, or a slow job runs twice.
 - **Recovery**: each round first claims entries left unacknowledged for `claim-min-idle` (an instance died, or the
   database was down while applying them), with `XPENDING` + `XCLAIM`.
 - **Attempts**: `max-deliveries` counts the times the core actually tried to apply an entry, kept in the hash
@@ -207,6 +217,10 @@ fun on(event: JobCompleted) {
 | `results.max-total-deliveries` | `100` | deliveries of one entry whatever happened (outage budget), then the same |
 | `results.consumer-name` | random per start | |
 | `results.max-result-bytes` | `1048576` | larger `result` fields are dead-lettered without the payload |
+| `watchdog.enabled` | `true` | `false` in tests that call `checkOnce()` by hand |
+| `watchdog.poll-interval-ms` / `watchdog.batch-size` | `30000` / `50` | |
+| `watchdog.default-timeout` | `30m` | how long a `published` job may wait for its result |
+| `timeouts.<type>` | none | per-type timeout. A name with dots needs brackets: `alinha.jobs.timeouts[evidence.collect]=2h` (in YAML, `"[evidence.collect]": 2h`) |
 | `default-max-attempts` | `3` | worker attempts per job |
 
 Redis: `spring.data.redis.host/port` (`REDIS_HOST`/`REDIS_PORT`), with command and connect timeouts of `2s`,

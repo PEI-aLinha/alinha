@@ -143,6 +143,25 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
             .query(::mapJob)
             .list()
 
+    /**
+     * Published jobs that have waited longer than their type's timeout: [timeouts] by type, [defaultMillis] for every
+     * other type. At most [limit], oldest first within each group.
+     */
+    fun findTimedOut(timeouts: Map<String, Long>, defaultMillis: Long, limit: Int): List<OutboxJob> {
+        val own = timeouts.flatMap { (type, millis) ->
+            jdbc.sql(
+                "$SELECT_JOB where status = 'published' and type = :type " +
+                    "and published_at < now() - :millis * interval '1 millisecond' order by published_at limit :limit",
+            ).param("type", type).param("millis", millis).param("limit", limit).query(::mapJob).list()
+        }
+        val others = jdbc.sql(
+            "$SELECT_JOB where status = 'published' ${if (timeouts.isEmpty()) "" else "and type not in (:types) "}" +
+                "and published_at < now() - :millis * interval '1 millisecond' order by published_at limit :limit",
+        ).apply { if (timeouts.isNotEmpty()) param("types", timeouts.keys.toList()) }
+            .param("millis", defaultMillis).param("limit", limit).query(::mapJob).list()
+        return (own + others).take(limit)
+    }
+
     /** @return true for exactly one caller, so JobFailed is emitted once even with several instances. */
     fun markNotified(id: UUID): Boolean =
         jdbc.sql("update core.job_outbox set finished_at = now() where id = :id and status = 'dead' and finished_at is null")

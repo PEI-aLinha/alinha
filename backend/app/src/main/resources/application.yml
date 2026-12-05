@@ -127,6 +127,14 @@ alinha:
       claim-min-idle: 1m
       max-deliveries: 5
       max-total-deliveries: 100
+    # A job published this long without a result is retried, or failed with `timeout` on its last attempt (#86).
+    watchdog:
+      enabled: true
+      poll-interval-ms: 30000
+      batch-size: 50
+      default-timeout: 30m
+    # Per job type; a name with dots needs brackets, in quotes in YAML. Example: "[evidence.collect]": 2h
+    timeouts: {}
     default-max-attempts: 3
   identity:
     # Admin access to Keycloak for tenant provisioning (ADR 0004). The secret comes from OpenBao.

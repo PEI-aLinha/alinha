@@ -7,10 +7,33 @@ import java.time.Duration
 data class JobsProperties(
     val relay: Relay = Relay(),
     val results: Results = Results(),
+    val watchdog: Watchdog = Watchdog(),
+    /** How long a published job may wait for its result, per job type (`alinha.jobs.timeouts.<type>`). */
+    val timeouts: Map<String, Duration> = emptyMap(),
     val defaultMaxAttempts: Int = 3,
 ) {
     init {
         require(defaultMaxAttempts >= 1) { "alinha.jobs.default-max-attempts must be >= 1" }
+        require(timeouts.values.all { it.isPositive }) { "alinha.jobs.timeouts must all be positive" }
+    }
+
+    /** The timeout of a [type]: its own entry in [timeouts], else [Watchdog.defaultTimeout]. */
+    fun timeoutFor(type: String): Duration = timeouts[type] ?: watchdog.defaultTimeout
+
+    /**
+     * Fails or retries jobs that stay `published` too long (alinha#86). poll-interval-ms is read by @Scheduled
+     * directly. Keep [defaultTimeout] above the longest a worker may take, or a slow job is run twice.
+     */
+    data class Watchdog(
+        val enabled: Boolean = true,
+        val pollIntervalMs: Long = 30_000,
+        val batchSize: Int = 50,
+        val defaultTimeout: Duration = Duration.ofMinutes(30),
+    ) {
+        init {
+            require(pollIntervalMs > 0 && batchSize > 0) { "Invalid alinha.jobs.watchdog settings" }
+            require(defaultTimeout.isPositive) { "alinha.jobs.watchdog.default-timeout must be positive" }
+        }
     }
 
     /** poll-interval-ms is read by @Scheduled directly; it is here so it is documented and bound. */
