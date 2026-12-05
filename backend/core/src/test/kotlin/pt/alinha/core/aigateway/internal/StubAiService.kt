@@ -9,7 +9,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 class StubAiService : AiServiceClient {
     val requests: MutableList<Map<String, Any?>> = CopyOnWriteArrayList()
 
-    var response: (Map<String, Any?>) -> Map<String, Any?> = { validDraft() }
+    var response: (Map<String, Any?>) -> Map<String, Any?> = { body -> validDraft(actionIds = actionIds(body)) }
 
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
         requests += body
@@ -21,7 +21,11 @@ class StubAiService : AiServiceClient {
         const val SOURCE = "Regulamento 756/2026, art. 1.º"
         const val GENERATED_AT = "2026-12-01T10:00:00Z"
 
-        fun validDraft(sources: List<String> = listOf(SOURCE)): Map<String, Any?> = mapOf(
+        /** The ids the request asked about (`context.actions`). */
+        fun actionIds(body: Map<String, Any?>): List<String> =
+            ((body["context"] as Map<*, *>)["actions"] as List<*>).map { (it as Map<*, *>)["id"] as String }
+
+        fun validDraft(sources: List<String> = listOf(SOURCE), actionIds: List<String> = emptyList()): Map<String, Any?> = mapOf(
             "text" to "Rascunho do roteiro ${sources.joinToString(" ") { "[$it]" }}.",
             "model" to "stub",
             "promptVersion" to "roadmap.v2",
@@ -29,6 +33,9 @@ class StubAiService : AiServiceClient {
             "generatedAt" to GENERATED_AT,
             "aiGenerated" to true,
             "requiresHumanReview" to true,
+            "items" to actionIds.mapIndexed { i, id ->
+                mapOf("actionId" to id, "rank" to i + 1, "rationale" to "Porque sim [${sources.first()}].", "sources" to sources)
+            },
         )
     }
 }

@@ -72,6 +72,28 @@ class AiOutputChecksTest {
             .isEqualTo(AiDraftRejection.UNKNOWN_SOURCE)
     }
 
+    private fun item(id: String, rank: Int = 1, sources: List<String> = listOf(REG)) =
+        mapOf("actionId" to id, "rank" to rank, "rationale" to "Porque [$REG].", "sources" to sources)
+
+    @Test
+    fun `items become AiDraftItems and must be the requested actions, each once`() {
+        val draft = checks.check(body() + ("items" to listOf(item("C-2"), item("C-1", 2))), setOf("C-1", "C-2"))
+
+        assertThat(draft.items.map { it.actionId to it.rank }).containsExactly("C-2" to 1, "C-1" to 2)
+        listOf(listOf(item("C-1")), listOf(item("C-1"), item("C-1")), listOf(item("C-1"), item("C-9"))).forEach {
+            assertThat(assertThrows<AiDraftRejectedException> { checks.check(body() + ("items" to it), setOf("C-1", "C-2")) }.reason)
+                .isEqualTo(AiDraftRejection.INVALID_FORMAT)
+        }
+    }
+
+    @Test
+    fun `an item citing an unknown source is UNKNOWN_SOURCE`() {
+        val bad = item("C-1", sources = listOf("Lei 99/2099, art. 1.º"))
+
+        assertThat(assertThrows<AiDraftRejectedException> { checks.check(body() + ("items" to listOf(bad)), setOf("C-1")) }.reason)
+            .isEqualTo(AiDraftRejection.UNKNOWN_SOURCE)
+    }
+
     @Test
     fun `a source the text does not cite in brackets is SOURCE_NOT_CITED`() {
         assertThat(rejection(body(text = "Definir a política, segundo o $REG.")).reason)

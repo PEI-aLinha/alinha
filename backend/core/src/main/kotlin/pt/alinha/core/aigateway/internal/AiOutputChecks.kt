@@ -2,6 +2,7 @@ package pt.alinha.core.aigateway.internal
 
 import org.springframework.stereotype.Component
 import pt.alinha.core.aigateway.AiDraft
+import pt.alinha.core.aigateway.AiDraftItem
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import java.time.Instant
@@ -16,7 +17,8 @@ class AiOutputChecks(
     private val validator: AiContractValidator,
     private val known: KnownSources,
 ) {
-    fun check(body: Map<String, Any?>): AiDraft {
+    /** [actionIds]: the ids sent in `context.actions`; a structured answer must have each exactly once, and no other. */
+    fun check(body: Map<String, Any?>, actionIds: Set<String> = emptySet()): AiDraft {
         if (body["aiGenerated"] != true) reject(AiDraftRejection.NOT_LABELLED)
         try {
             validator.validate("AiDraft", body)
@@ -33,8 +35,19 @@ class AiOutputChecks(
         // A bracketed reference the knowledge index does not have is an invented citation, listed in `sources` or not.
         if (!citations(text).all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
 
+        val items = (body["items"] as List<*>? ?: emptyList<Any?>()).map { raw ->
+            val item = raw as Map<*, *>
+            val itemSources = (item["sources"] as List<*>).map { it as String }
+            if (!itemSources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
+            AiDraftItem(item["actionId"] as String, (item["rank"] as Number?)?.toInt(), item["rationale"] as String, itemSources)
+        }
+        if (actionIds.isNotEmpty() && items.map { it.actionId }.sorted() != actionIds.sorted()) {
+            reject(AiDraftRejection.INVALID_FORMAT)
+        }
+
         return AiDraft(
             text = text,
+            items = items,
             model = body["model"] as String,
             promptVersion = body["promptVersion"] as String,
             sources = sources,

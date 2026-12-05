@@ -33,6 +33,15 @@ class DraftSeals(key: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(
             mac.update(bytes)
         }
         mac.update(draft.sources.size.toString().toByteArray())
+        draft.items.forEach { item ->
+            listOf(item.actionId, item.rank?.toString() ?: "-", item.rationale).plus(item.sources).forEach {
+                val bytes = it.toByteArray()
+                mac.update(bytes.size.toString().toByteArray())
+                mac.update(':'.code.toByte())
+                mac.update(bytes)
+            }
+            mac.update(item.sources.size.toString().toByteArray())
+        }
         return HexFormat.of().formatHex(mac.doFinal())
     }
 
