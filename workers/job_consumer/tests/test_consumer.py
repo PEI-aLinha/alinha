@@ -398,6 +398,57 @@ def test_a_non_canonical_job_id_is_dropped(redis, form):
     assert pending(redis) == 0
 
 
+def test_hung_collectors_cannot_take_more_threads_than_the_pool_has(redis):
+    release = threading.Event()
+    started = []
+
+    def collect(value):
+        started.append(value)
+        release.wait(5)
+        return {"items": []}
+
+    worker = Consumer(
+        redis, Config(name="test", collector_timeout_s=0.05, collector_threads=2), collector_lookup=lambda _: collect
+    )
+    for _ in range(4):
+        add_job(redis, envelope())
+    try:
+        run_once(worker)
+        results = published(redis)
+    finally:
+        release.set()
+
+    assert len(started) == 2  # the other two were not run: both threads are held by hung collectors
+    assert [r["status"] for r in results] == ["failed"] * 4
+    assert all(r["retryable"] and r["error"]["code"] == "transient_error" for r in results)
+    assert pending(redis) == 0
+
+
+def test_a_thread_is_free_again_once_its_timed_out_collector_returns(redis):
+    release = threading.Event()
+    calls = []
+
+    def collect(value):
+        calls.append(value)
+        if len(calls) == 1:
+            release.wait(5)
+        return {"items": []}
+
+    worker = Consumer(
+        redis, Config(name="test", collector_timeout_s=0.05, collector_threads=1), collector_lookup=lambda _: collect
+    )
+    add_job(redis, envelope())
+    run_once(worker)
+    release.set()
+    deadline = time.time() + 2
+    while worker._running and time.time() < deadline:
+        time.sleep(0.01)
+    add_job(redis, envelope())
+    run_once(worker)
+
+    assert [r["status"] for r in published(redis)] == ["failed", "completed"]
+
+
 def test_a_collector_past_its_deadline_is_a_retryable_failure_and_the_worker_goes_on(redis):
     release = threading.Event()
     calls = []
