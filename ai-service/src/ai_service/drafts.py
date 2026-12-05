@@ -52,9 +52,14 @@ _SPACES = re.compile(r"\s+")
 _CITATION = re.compile(r"\[([^\[\]]+)\]")
 # `[text](url)`: a Markdown link, whose text is not a citation.
 _MARKDOWN_LINK = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
-# An act number ("125/2025"), or an article or annex: what every legal reference has and a placeholder has not.
-# Same as REFERENCE_SHAPE in the core's AiOutputChecks ([^\W\d_] is a letter).
-_REFERENCE_SHAPE = re.compile(r"\d+/\d{4}|(?<![^\W\d_])(?:art\.|artigos?(?![^\W\d_])|anexos?(?![^\W\d_]))")
+# An act number after the kind of act ("DL 125/2025", "Lei n.º 46/2018"), or an article or annex: what every legal
+# reference has and a placeholder has not. The kind of act is required so that a date such as "06/2026" is not taken
+# for an act number. Same as REFERENCE_SHAPE in the core's AiOutputChecks ([^\W\d_] is a letter).
+_REFERENCE_SHAPE = re.compile(
+    r"(?<![^\W\d_])(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|resolução|portaria|despacho|n\.º)(?![^\W\d_])"
+    r"[^/]*?\d+/\d+"
+    r"|(?<![^\W\d_])(?:art\.|artigos?(?![^\W\d_])|anexos?(?![^\W\d_]))"
+)
 
 
 def _depth(value: Any) -> int:
@@ -140,7 +145,7 @@ def invented_citations(text: str, sources: list[str]) -> int:
     """How many bracketed citations look like a legal reference but are not one of `sources`.
 
     The core refuses a draft with any of them (AiOutputChecks, CITATION_NOT_A_SOURCE). Other brackets, such as a
-    placeholder ("[Nome da empresa]") or a note ("[1]"), are left alone on both sides.
+    placeholder ("[Nome da empresa]"), a note ("[1]") or a date ("[até 06/2026]"), are left alone on both sides.
     """
     listed = {_normalise(s).strip() for s in sources}
     return sum(1 for c in _citations(text) if looks_like_reference(c) and c not in listed)

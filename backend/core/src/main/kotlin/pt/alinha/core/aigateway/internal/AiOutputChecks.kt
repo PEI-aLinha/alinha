@@ -12,8 +12,8 @@ import java.time.Instant
  * In order: the AI-generated label, the contract, then the sources — there is at least one, each is a known legislation
  * reference, each is cited in the text in brackets, and every bracketed citation shaped like a legal reference (see
  * [looksLikeReference]) is one of the sources. Other brackets — a placeholder (`[Nome da empresa]`), a numbered note
- * (`[1]`), a checklist box (`[ ]`, `[x]`) or the text of a Markdown link (`[texto](url)`) — are left alone: refusing
- * them would throw away a good draft. Same rules as the AI Service's `cited_references` and `invented_citations`.
+ * (`[1]`), a date (`[até 06/2026]`), a checklist box (`[ ]`, `[x]`) or the text of a Markdown link (`[texto](url)`) —
+ * are left alone: refusing them would throw away a good draft. Same rules as the AI Service's `cited_references` and `invented_citations`.
  * Unknown response fields are ignored (contract v1). Each refusal is logged with its reason only.
  */
 @Component
@@ -64,8 +64,16 @@ private val CITATION = Regex("\\[([^\\[\\]]+)]")
 /** `[text](url)`: a Markdown link, whose text is not a citation. */
 private val MARKDOWN_LINK = Regex("\\[([^\\[\\]]*)]\\([^()\\s]*\\)")
 
-/** An act number (`125/2025`), or an article or annex: what every legal reference has and a placeholder has not. */
-private val REFERENCE_SHAPE = Regex("\\d+/\\d{4}|(?<!\\p{L})(?:art\\.|artigos?(?!\\p{L})|anexos?(?!\\p{L}))")
+/**
+ * An act number after the kind of act (`DL 125/2025`, `Regulamento (UE) 2016/679`, `Lei n.º 46/2018`), or an article
+ * or annex: what every legal reference has and a placeholder has not. The kind of act is required so that a date such
+ * as `06/2026` is not taken for an act number.
+ */
+private val REFERENCE_SHAPE = Regex(
+    "(?<!\\p{L})(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|resolução|portaria|despacho|n\\.º)(?!\\p{L})" +
+        "[^/]*?\\d+/\\d+" +
+        "|(?<!\\p{L})(?:art\\.|artigos?(?!\\p{L})|anexos?(?!\\p{L}))",
+)
 
 /** Whether a normalised citation is shaped like a legal reference, so it must be one of the draft's sources. */
 internal fun looksLikeReference(citation: String): Boolean = REFERENCE_SHAPE.containsMatchIn(citation)

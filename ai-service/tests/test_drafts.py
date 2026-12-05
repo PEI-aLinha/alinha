@@ -453,8 +453,36 @@ def test_only_citations_shaped_like_references_count_as_invented():
 
     assert invented_citations(text, [ARTICLE_42]) == 2
     assert invented_citations(f"Rever [{ARTICLE_42}] em [Nome da empresa] e [1].", [ARTICLE_42]) == 0
-    assert all(looks_like_reference(c) for c in ("Lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "Anexo I"))
-    assert not any(looks_like_reference(c) for c in ("1", "Nome da empresa", "x", "parte 2", "partes interessadas"))
+    references = (
+        "Lei 99/2099",
+        "DL 125/2025",
+        "Decreto-Lei n.º 125/2025",
+        "Regulamento (UE) 2016/679",
+        "Diretiva (UE) 2022/2555",
+        "Lei n.º 46/2018",
+        "art. 5.º",
+        "artigos 3.º e 4.º",
+        "Anexo I",
+    )
+    assert all(looks_like_reference(c) for c in references)
+    not_references = (
+        "1",
+        "Nome da empresa",
+        "x",
+        "parte 2",
+        "partes interessadas",
+        "até 06/2026",
+        "prazo: 03/2027",
+        "12/2026",
+        "concluir em 1/2027",
+        "revisão 2025/2026",
+    )
+    assert not any(looks_like_reference(c) for c in not_references)
+
+
+def test_a_bracketed_date_is_not_an_invented_citation():
+    # The same cases as the core's AiOutputChecksTest: a deadline is not an act number.
+    assert invented_citations(f"Rever [{ARTICLE_42}] [até 06/2026] e [prazo: 03/2027].", [ARTICLE_42]) == 0
 
 
 def test_roadmap_v1_text_unchanged():

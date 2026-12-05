@@ -113,12 +113,25 @@ class AiOutputChecksTest {
 
     @Test
     fun `only citations with an act number, an article or an annex look like references`() {
-        listOf("lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "anexo i").forEach {
+        listOf(
+            "lei 99/2099", "dl 125/2025", "decreto-lei n.º 125/2025", "regulamento (ue) 2016/679",
+            "diretiva (ue) 2022/2555", "lei n.º 46/2018", "art. 5.º", "artigos 3.º e 4.º", "anexo i",
+        ).forEach {
             assertThat(looksLikeReference(it)).isTrue()
         }
-        listOf("1", "nome da empresa", "", "x", "parte 2", "partes interessadas").forEach {
+        listOf(
+            "1", "nome da empresa", "", "x", "parte 2", "partes interessadas",
+            "até 06/2026", "prazo: 03/2027", "12/2026", "concluir em 1/2027", "revisão 2025/2026",
+        ).forEach {
             assertThat(looksLikeReference(it)).isFalse()
         }
+    }
+
+    @Test
+    fun `a bracketed date such as a deadline is not a citation`() {
+        val text = "Definir a política [$REG] [até 06/2026] e rever [prazo: 03/2027]."
+
+        assertThat(checks.check(body(text = text)).sources).containsExactly(REG)
     }
 
     @Test
