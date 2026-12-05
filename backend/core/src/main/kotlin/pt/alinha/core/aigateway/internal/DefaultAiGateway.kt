@@ -25,6 +25,7 @@ class DefaultAiGateway(
     private val client: AiServiceClient,
     private val checks: AiOutputChecks,
     private val audit: AuditTrail,
+    private val seals: DraftSeals = DraftSeals(),
 ) : AiGateway {
     private val json = JsonMapper.builder().build()
 
@@ -41,7 +42,7 @@ class DefaultAiGateway(
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
 
-        return checks.check(client.createDraft(body))
+        return seals.seal(checks.check(client.createDraft(body)))
     }
 
     private fun requireWithinLimits(body: Map<String, Any?>) {
@@ -53,6 +54,8 @@ class DefaultAiGateway(
     /** MANDATORY: the entry commits or rolls back with the write that stores the draft (RNF04). Never the text. */
     @Transactional(propagation = Propagation.MANDATORY)
     override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
+        // Provenance is a claim that this gateway produced the text: only a draft returned by draft() unchanged.
+        require(seals.valid(draft)) { "not a draft returned by AiGateway.draft(), or changed since" }
         audit.record(DRAFT_CREATED, entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
     }
 

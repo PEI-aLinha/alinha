@@ -78,6 +78,29 @@ class DefaultAiGatewayTest {
     }
 
     @Test
+    fun `provenance is recorded only for a draft the gateway returned, unchanged`() {
+        val recorded = mutableListOf<AiProvenance?>()
+        val audit = object : AuditTrail {
+            override fun record(action: String, entityType: String, entityId: String, details: Map<String, Any?>, provenance: AiProvenance?) {
+                recorded += provenance
+            }
+        }
+        val recording = DefaultAiGateway(
+            AiContextBuilder(FixedTenant(tenantA)), Redactor(), AiContractValidator(json), stub,
+            AiOutputChecks(AiContractValidator(json), KnownSources(setOf(StubAiService.SOURCE))), audit,
+        )
+        val draft = recording.draft(request())
+
+        recording.recordProvenance(draft, AiTask.ROADMAP, "roadmap", "1")
+        assertThat(recorded).hasSize(1)
+
+        listOf(draft.copy(seal = ""), draft.copy(text = draft.text + " (editado)")).forEach {
+            assertThrows<IllegalArgumentException> { recording.recordProvenance(it, AiTask.ROADMAP, "roadmap", "1") }
+        }
+        assertThat(recorded).hasSize(1)
+    }
+
+    @Test
     fun `no corpus value from the redaction test ever reaches the AI Service`() {
         val corpus = RedactorTest.CORPUS.map { it.first }
         val clientData = listOf(

@@ -45,8 +45,23 @@ class HttpAiServiceClient internal constructor(
     private val http = restClientBuilder.baseUrl(properties.baseUrl.trimEnd('/')).build()
     private val json = JsonMapper.builder().build()
 
+    private val breaker = CircuitBreaker(properties.circuitFailureThreshold, properties.circuitOpenFor)
+
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
-        if (properties.token.isBlank()) throw AiServiceUnavailableException(null, "not_configured")
+        if (!properties.configured()) throw AiServiceUnavailableException(null, "not_configured")
+        if (!breaker.allows()) throw AiServiceUnavailableException(null, "circuit_open")
+        try {
+            val answer = call(body)
+            breaker.succeeded()
+            return answer
+        } catch (e: AiServiceUnavailableException) {
+            // A 4xx is the request's fault, not the service's: it must not open the circuit for everyone.
+            if (e.status == null || e.status >= 500) breaker.failed() else breaker.succeeded()
+            throw e
+        }
+    }
+
+    private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
             return http.post()
                 .uri(DRAFTS)
