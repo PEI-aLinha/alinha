@@ -29,9 +29,13 @@ bao kv put secret/alinha/bff \
 
 # Secrets read by the AI Service (see ai-service/README.md). service.token must equal ai-service.token above: the AI
 # Gateway sends it and the AI Service checks it. Kept in both paths so neither policy can read the other's secrets.
+# The Google service account of the Vertex AI adapters is optional, like the GitHub App's secret: written only when set.
+set --
+[ -z "${GCP_SERVICE_ACCOUNT:-}" ] || set -- "gcp.service-account=$GCP_SERVICE_ACCOUNT"
 bao kv put secret/alinha/ai-service \
   llm.api-key="${LLM_API_KEY:?}" \
-  service.token="${AI_SERVICE_TOKEN:?}"
+  service.token="${AI_SERVICE_TOKEN:?}" \
+  "$@"
 
 # The aLinha GitHub App's id and private key, read only by the job consumer to mint read-only installation tokens
 # (code-repository provider). Optional: without them the App is not offered and clients connect with a token.

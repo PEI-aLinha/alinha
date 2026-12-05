@@ -91,6 +91,9 @@ jobs:
             file: deploy/Dockerfile.keycloak
           - image: job-consumer
             file: workers/job_consumer/Dockerfile
+          - image: ai-service
+            file: ai-service/Dockerfile
+            context: ai-service
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,7 +112,7 @@ jobs:
           tags: type=semver,pattern={{version}}
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
         with:
-          context: .
+          context: ${{ matrix.context || '.' }}
           file: ${{ matrix.file }}
           platforms: linux/arm64
           build-args: ${{ matrix.build-args }}
@@ -139,7 +142,7 @@ jobs:
           version="${TAG#v}"           # X.Y.Z, checked by verify
           minor="${version%.*}"        # X.Y
           major="${version%%.*}"       # X
-          for image in app bff web keycloak job-consumer; do
+          for image in app bff web keycloak job-consumer ai-service; do
             ref="$IMAGE_PREFIX/$image"
             # Copies the manifest in the registry: nothing is rebuilt or pulled.
             docker buildx imagetools create -t "$ref:$minor" -t "$ref:$major" -t "$ref:latest" "$ref:$version"

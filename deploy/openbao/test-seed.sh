@@ -40,7 +40,7 @@ root=$(echo "$init" | jq -r '.root_token')
 $COMPOSE exec -T openbao bao operator unseal "$key" >/dev/null
 $COMPOSE exec -T -e BAO_TOKEN="$root" -e ALINHA_BAO_APP_TOKEN="$BAO_APP_TOKEN" \
   -e ALINHA_BAO_SEED_TOKEN="$BAO_SEED_TOKEN" -e ALINHA_BAO_WORKER_TOKEN="$BAO_WORKER_TOKEN" \
-  -e ALINHA_BAO_BFF_TOKEN="$BAO_BFF_TOKEN" openbao sh /init/bootstrap.sh
+  -e ALINHA_BAO_BFF_TOKEN="$BAO_BFF_TOKEN" -e ALINHA_BAO_AI_TOKEN="$BAO_AI_TOKEN" openbao sh /init/bootstrap.sh
 
 failures=0
 expect_ok() {
@@ -55,6 +55,7 @@ expect_denied() {
 seed() { $COMPOSE exec -T -e BAO_TOKEN="$BAO_SEED_TOKEN" openbao bao "$@"; }
 app() { $COMPOSE exec -T -e BAO_TOKEN="$BAO_APP_TOKEN" openbao bao "$@"; }
 worker() { $COMPOSE exec -T -e BAO_TOKEN="$BAO_WORKER_TOKEN" openbao bao "$@"; }
+ai() { $COMPOSE exec -T -e BAO_TOKEN="$BAO_AI_TOKEN" openbao bao "$@"; }
 bff() { $COMPOSE exec -T -e BAO_TOKEN="$BAO_BFF_TOKEN" openbao bao "$@"; }
 
 # What deploy.yml does, limited to the seed job: it must exit 0 and `--wait` must accept it. The first deploy has
@@ -115,6 +116,19 @@ expect_denied "bff token reads secret/alinha/app" bff kv get secret/alinha/app
 expect_denied "bff token reads a provider credential" bff kv get secret/providers/code-repository
 expect_denied "app token reads secret/alinha/bff" app kv get secret/alinha/bff
 expect_ok "bff token renews itself (healthcheck)" bff token renew
+
+# The AI Service reads the service token the seed job wrote (the app reads the same value as ai-service.token), and
+# nothing else.
+got=$(ai kv get -field=service.token secret/alinha/ai-service)
+if [ "$got" = "$AI_SERVICE_TOKEN" ]; then echo "ok   ai-service token reads the seeded service token"
+else echo "FAIL ai-service token: service token is not the seeded value"; failures=$((failures + 1)); fi
+got=$(app kv get -field=ai-service.token secret/alinha/app)
+if [ "$got" = "$AI_SERVICE_TOKEN" ]; then echo "ok   app and AI Service share the same token"
+else echo "FAIL app token: ai-service.token differs from the AI Service's"; failures=$((failures + 1)); fi
+expect_denied "ai-service token writes its secret" ai kv put secret/alinha/ai-service a=b
+expect_denied "ai-service token reads secret/alinha/app" ai kv get secret/alinha/app
+expect_denied "ai-service token reads secret/alinha/bff" ai kv get secret/alinha/bff
+expect_ok "ai-service token renews itself (healthcheck)" ai token renew
 
 if [ "$failures" -gt 0 ]; then echo "$failures check(s) failed"; exit 1; fi
 echo "All OpenBao seed checks passed"
