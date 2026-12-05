@@ -260,6 +260,15 @@ jobs:
           fetch-depth: 0
       - run: ./scripts/check-immutable-frameworks.sh
 
+  migration-order:
+    name: Flyway migration order
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: ./scripts/check-migration-order.sh
+
   contract-compat:
     name: Contract compatibility (jobs and AI Service)
     runs-on: ubuntu-latest
