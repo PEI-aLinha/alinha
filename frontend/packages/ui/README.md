@@ -40,6 +40,7 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | A list of records | `DataTable` (sorting, row click, selection, cards on small screens) |
 | Sections on one page | `Tabs` |
 | A multi-step flow | `Stepper` |
+| What happens next, as a checklist | `NextSteps` (the current step's action is the page's own link or button) |
 | A question or short form on top of the page | `Modal`; detail or editing at the side: `Drawer` |
 | "Saved" / "Could not save" | `useToast().show(message, 'success' \| 'error')` |
 | Loading, nothing yet, failed | `SkeletonRows`, `EmptyState`, `ErrorState` |

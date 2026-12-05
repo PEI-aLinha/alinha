@@ -72,6 +72,8 @@ Never commit one.
   on the lockfile, check out its branch, run `pnpm install` and push the lockfile there.
 - CI (`check-submodules.sh`) fails if a pointer refers to a commit that is not on the plugin's `main`. Never commit
   pointers to local or unmerged branches. The only exception is the coordinated `plugin-api` change below.
+  The same check fails if a pointer no longer contains the one on the base branch, or if a migration of that
+  commit was removed, renamed or edited (intentional cases: `scripts/migration-exceptions.txt`).
 - `git status` at the root shows a submodule as `modified (new commits)` or `(modified content)`. Do not
   `git add plugins/...` to "clean" this unless the task is a pointer update.
 - Do not run `git submodule update --remote`, `git submodule sync` or anything else that moves pointers unless the

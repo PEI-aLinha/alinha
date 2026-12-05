@@ -50,7 +50,7 @@ Declare permissions, their roles and the plugin's menu entries in its `PluginMan
 - a permission is not in `resource:action` form;
 - a role is unknown, or a mapped permission is not in `permissions`;
 - two plugins declare the same permission (each permission has exactly one owner, so a plugin cannot grant another plugin's permission);
-- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`, `user:read`: every permission the core grants is reserved);
+- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`, `audit:read-all`, `user:read`: every permission the core grants is reserved);
 - a declared permission is granted to no role (add it to `rolePermissions`): its endpoints would answer 403 to everyone;
 - a menu path is not relative kebab-case (`risks/assets`, never `/assets` or `..`);
 - a menu entry (`nav`) needs a permission no plugin declares and the core does not own. An entry may use another plugin's permission (e.g. a dashboard entry behind `assessment:read`), but prefer the plugin's own;
@@ -97,11 +97,19 @@ The rewriting run fails on purpose: review the diff and run the test again witho
 "Endpoints" counts the endpoints that require the permission, including those a role holding it cannot reach without
 an organization.
 
+`audit:read-all` shows no endpoint in the generated catalogue because `GET /api/audit/events` is annotated
+`audit:read`; the controller checks `audit:read-all` itself to allow listing more than one record (`docs/audit.md`).
+
 `user:read` names only people related to the current organization (its members, its consultants and whoever is
 recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
+
+`audit:read` (consultant and Designated Officer, never the analyst) reads the history of one record of the current
+organization. The Designated Officer uses it for the **per-record history** in the client area (the "Histórico" tab of
+a risk or an asset); the full "Histórico" page across the organization is **consultant-only** (US09) and needs
+`audit:read-all`. Whether the caller may see the requested record is not checked yet (see `docs/audit.md`, #319).
 
 Served by the BFF or public, so not in the generated table:
 
@@ -127,8 +135,9 @@ Served by the BFF or public, so not in the generated table:
 | `asset:create` | no | yes | yes | no | 1 | none |
 | `asset:delete` | no | yes | no | no | 1 | none |
 | `asset:edit` | no | yes | yes | no | 1 | none |
-| `asset:read` | yes | yes | yes | no | 2 | none |
+| `asset:read` | yes | yes | yes | no | 3 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
+| `audit:read-all` | yes | no | no | no | none | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
 | `code-repository:read` | yes | yes | yes | no | 3 | none |
@@ -146,7 +155,7 @@ Served by the BFF or public, so not in the generated table:
 | `organization:read` | yes | yes | yes | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
 | `plugins:read` | yes | yes | yes | yes | 6 | 1 |
-| `portfolio:read` | yes | no | no | no | none | none |
+| `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
@@ -180,6 +189,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/code-repository/github-app/installations` | `code-repository:connect` | yes | yes | yes | no |
 | `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
 | `GET /api/dashboard-reports/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/portfolio` | `portfolio:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
@@ -209,6 +219,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
+| `GET /api/risk-assets/export` | `asset:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
