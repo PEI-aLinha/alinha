@@ -106,6 +106,6 @@ class ControlRules : ComplianceEngine {
             .lastOrNull()
 
     companion object {
-        const val VERSION = "controls-2026.12-v3"
+        const val VERSION = "controls-2026.12-v4"
     }
 }
