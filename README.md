@@ -64,7 +64,8 @@ cp deploy/.env.example deploy/.env                     # optional: dev defaults 
 pnpm install && pnpm --filter @alinha/keycloak-theme build-keycloak-theme  # aLinha login pages (needs Maven)
 docker compose -f deploy/docker-compose.dev.yml up -d  # Postgres, Redis, Keycloak, Mailpit, OpenBao
 # Existing volume from before #10? See docs/audit.md (DB role alinha_app needs LOGIN)
-BAO_TOKEN=dev-app-token SPRING_PROFILES_ACTIVE=demo ./gradlew :app:bootRun  # backend on :8080, with demo organizations
+BAO_TOKEN=dev-app-token SPRING_PROFILES_ACTIVE=demo ./gradlew :app:bootRun  # backend on :8080, with demo data (deploy/keycloak/README.md)
+./scripts/reset-demo.sh                                # back to the demo seed (then restart the backend)
 SPRING_PROFILES_ACTIVE=dev ./gradlew :bff:bootRun       # BFF on :8081 (OIDC login, session)
 pnpm install && pnpm dev                               # frontend on :5173
 ```
@@ -153,7 +154,7 @@ Agree on this in the weekly sync; never do it right before a deadline.
 
 ## Architecture rules (checked in CI)
 
-- **Backend:** a plugin only uses other modules' public types — `pt.alinha.<plugin>` (base), `.api`, `.events` and the core's named interfaces (`core.tenant`, `core.access`, `core.audit`, `core.jobs`, `core.compliance`, `core.aigateway`). Never `internal`. Checked by `ModularityTest`.
+- **Backend:** a plugin only uses other modules' public types — `pt.alinha.<plugin>` (base), `.api`, `.events` and the core's named interfaces (`core.tenant`, `core.access`, `core.audit`, `core.jobs`, `core.compliance`, `core.aigateway`, `core.identity`). Never `internal`. Checked by `ModularityTest`.
 - **Frontend:** a plugin only imports `@alinha/plugin-sdk`, `@alinha/ui` and `@alinha/api-client`, and never reaches outside its own `frontend/` folder. Checked by the ESLint rule `alinha/plugin-boundaries` (`eslint-rules/`). Data fetching, error messages, pt-PT formatting and UI wording: `docs/ui-text.md`.
 - **Data:** each plugin has its own PostgreSQL schema; migrations in `db/migration/<plugin>/V<yyyyMMddHHmmss>__<plugin>_<description>.sql`.
 - **Requests:** tenant comes from the token (`TenantContext`, rules in `docs/tenancy.md`); endpoints have `@RequiresPermission`; writes go to the Audit Trail in the same transaction.
@@ -167,7 +168,7 @@ Numbering from the technical report (section 3.2).
 | RNF02 no job lost on failure | `core.jobs.JobDispatcher` writes to `core.job_outbox` in the caller's transaction; `OutboxRelay` publishes to Redis Streams (`SKIP LOCKED`, backoff, at-least-once); `JobResultConsumer` applies worker results (`JobCompleted`/`JobFailed`, retries, dead letters); see `docs/jobs.md` | **done** (watchdog #86, retention and alerts #87) |
 | RNF03 tenant isolation | `core.tenant.TenantContext` (tenant from the token, consultant picks with `X-Alinha-Tenant`); entities extend `TenantOwnedEntity` (Hibernate `@TenantId`); see `docs/tenancy.md` | **done** in the backend (Keycloak claims pending #5); the BFF relays the header |
 | RNF04 audit trail | `core.audit.AuditTrail` in the caller's transaction; app role `alinha_app` INSERT/SELECT only + trigger blocking UPDATE/DELETE/TRUNCATE; history `GET /api/audit/events` (see `docs/audit.md`) | **done** |
-| RNF05 compliance from deterministic rules, never an LLM | `core.compliance`: `ApplicabilityRules` (which frameworks apply, see `docs/applicability.md`) and `ControlRules` (control status and level from the answers); each carries a `VERSION` stored with its result | **done** in the core; the assessment plugin calls `ControlRules` on submit (assessment#5) |
+| RNF05 compliance from deterministic rules, never an LLM | `core.compliance`: `ApplicabilityRules` (which frameworks apply, see `docs/applicability.md`) and `ControlRules` (control status, coverage, gaps, current level per domain from the answers; golden test `ControlRulesGoldenTest`, see `docs/compliance-engine.md`); each carries a `VERSION` stored with its result | **done** in the core; the assessment plugin calls `ControlRules` on submit (assessment#5) |
 | RNF07/RNF08 OIDC + roles per endpoint | Keycloak JWTs + `@RequiresPermission`, deny by default; the BFF owns the login and relays tokens; see `docs/rbac.md` | **done** in the backend (not yet tested against a real Keycloak realm, see #5) |
 | RNF09 no secrets in code/config | OpenBao (`secret/alinha/app` via Spring Cloud Vault); AI Service reads `secret/alinha/ai-service` (policy `alinha-ai-service`) via `hvac`; per-tenant provider credentials via `pluginapi.TenantSecretStore` (`secret/tenants/<tenant>/providers/<id>`); platform credentials of a provider, the same for every tenant (e.g. the GitHub App key), in `secret/providers/<id>`, written by `deploy/openbao/secrets.sh`; the job consumer reads both with its own read-only token `BAO_WORKER_TOKEN` (policy `alinha-worker`); gitleaks job in CI | **done** |
 | RNF11 AI Service cannot write platform data | AI Service has no database access and only returns drafts; `/v1` requires a service token shared with the AI Gateway (`contracts/ai/ai-service.v1.yaml`). Both sides of `contracts/jobs` and `contracts/ai` are tested against the shared `contracts/**/examples/`; `core.aigateway.internal.AiContractValidator` checks AI bodies on the core side; `scripts/check_contract_compat.py` refuses incompatible v1 changes ; `core.aigateway.internal.HttpAiServiceClient` is the only caller of the AI Service | **done** |

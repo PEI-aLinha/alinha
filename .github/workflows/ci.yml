@@ -80,6 +80,11 @@ jobs:
           submodules: recursive
           token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}   # read-only PAT for the plugin repos
       - run: ./scripts/check-submodules.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Every consumer in docs/events.md has a listener (alinha#217)
+        run: node scripts/check-event-consumers.mjs
 
   backend:
     name: Backend (core + plugins + Modulith verify)
@@ -169,9 +174,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive   # the provider workers' dependencies are locked here too
+          token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # v6.8.0, pinned by commit.
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e
+        with:
+          version: 0.9.5
+      - name: Requirements files are up to date
+        run: ./scripts/check-worker-requirements.sh
       # Locked, hashed wheels only: no setup scripts run (pytest finds the package through `pythonpath`).
       - run: 'pip install --only-binary :all: --require-hashes -r workers/job_consumer/requirements-test.txt'
       # coverage.xml has the absolute source dir of the runner workspace, which is the same path in the sonar job.

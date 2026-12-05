@@ -26,6 +26,7 @@ import java.util.UUID
 private val ORG_A = UUID.fromString("00000000-0000-0000-0000-00000000000a")
 private val ORG_B = UUID.fromString("00000000-0000-0000-0000-00000000000b")
 private const val CONSULTANT = "consultant"
+private const val REGISTRANT = "registrant"
 
 @SpringBootTest(
     classes = [TenantWebTestApplication::class],
@@ -83,6 +84,13 @@ class TenantResolutionWebTest {
         call(CONSULTANT, path = "/fixture/agnostic").andExpect { status { isOk() } }
     }
 
+    /** The rule `docs/rbac.md` states for its registrant column (`RbacDocTest`, alinha#222). */
+    @Test
+    fun `a registrant, with no organization, only reaches tenant agnostic endpoints`() {
+        call(REGISTRANT).andExpect { status { isForbidden() } }
+        call(REGISTRANT, path = "/fixture/agnostic").andExpect { status { isOk() } }
+    }
+
     @Test
     fun `the correlation id sent by the caller reaches the controller and comes back`() {
         val sent = UUID.randomUUID().toString()
@@ -120,7 +128,8 @@ private const val UUID_PATTERN = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
     TenantFixtureController::class,
 )
 class TenantWebTestApplication {
-    /** The token value names the role; client users belong to ORG_A, the consultant is assigned ORG_A only. */
+    /** The token value names the role; client users belong to ORG_A, the consultant is assigned ORG_A only,
+     * and a registrant has no organization. */
     @Bean
     @Primary
     fun testJwtDecoder(): JwtDecoder = JwtDecoder { token ->
@@ -130,7 +139,7 @@ class TenantWebTestApplication {
             .claim("realm_access", mapOf("roles" to listOf(token)))
         if (token == CONSULTANT) {
             builder.claim(ASSIGNED_TENANTS_CLAIM, listOf(ORG_A.toString()))
-        } else {
+        } else if (token != REGISTRANT) {
             builder.claim(TENANT_CLAIM, ORG_A.toString())
         }
         builder.build()
