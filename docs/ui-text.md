@@ -124,7 +124,7 @@ explanation next to it the first time.
 |---|---|---|
 | tenant, organization | organização | Never "tenant" or "inquilino". |
 | client organization (consultant side) | cliente | The consultant's list of clients is the "Carteira de clientes". |
-| consultant | consultor | The service provider. |
+| consultant | a equipa de consultoria | The service provider. Neutral form; never "o seu consultor". |
 | designated responsible person | responsável | The SME person who uses the client area. |
 | analyst | analista | |
 | assessment | avaliação | |

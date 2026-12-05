@@ -20,7 +20,7 @@ legislation does not cover the question, it says so and offers to ask the consul
    `question`.
 5. The AI Service searches its legislation index, sends the excerpts with the question, and answers with `question.v1`.
    `sources` holds the references of the excerpts the answer cites — and nothing else. When it cites none, the service
-   replaces the text with its own "não tenho essa informação; pergunte ao seu consultor" and sets `notAnswered`.
+   replaces the text with its own "não tenho essa informação; pergunte à equipa de consultoria" and sets `notAnswered`.
 6. `AiOutputChecks` refuses an answer whose `notAnswered` is `true` with sources or with a blank text, and only
    accepts the not-answered outcome on the question path: a roadmap draft with no sources is still a failure.
 
@@ -67,7 +67,7 @@ panel only for someone who has the permission, and the endpoint answers `403` to
 ## When the AI is down
 
 The AI Service unreachable is a `503` (`ASSISTANT_UNAVAILABLE`) with the Portuguese message "O assistente não está
-disponível de momento. Tente mais tarde ou pergunte ao seu consultor." A request the gateway refuses to build (a
+disponível de momento. Tente mais tarde ou fale com a equipa de consultoria." A request the gateway refuses to build (a
 limit, a contract mismatch) answers the same `503`: the assistant cannot answer it either. The page keeps working:
 the panel shows that message (the host page maps the problem detail with `errorMessage`), the question stays in the
 box and can be sent again. There is no answer, so there is no "ask the consultant" action on this response — that
@@ -81,9 +81,9 @@ provenance.
 
 ## Configuration
 
-`alinha.assistant.consultant-email` (from `secret/alinha/app`, optional) is the fallback address behind "Perguntar ao
-consultor". The tenant's own consultant comes first, read through `ConsultantContacts` (#275): "o seu consultor" is a
-different person for each organization. The property covers an organization that has none assigned yet, and an
-identity provider that cannot be read. The panel opens a `mailto:` with the question that was answered in the body;
-without an address the action copies that question and tells the person to send it to their consultant. It is runtime
-configuration, not a build-time `VITE_*` value.
+`alinha.assistant.consultant-email` (from `secret/alinha/app`, optional) is the fallback address behind "Perguntar à
+equipa de consultoria". The tenant's own consultant comes first, read through `ConsultantContacts` (#275): the team
+behind the button is different for each organization. The property covers an organization that has none assigned yet,
+and an identity provider that cannot be read. The panel opens a `mailto:` with the question that was answered in the
+body; without an address the action copies that question and tells the person to send it to the consultancy team. It
+is runtime configuration, not a build-time `VITE_*` value.
