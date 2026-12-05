@@ -39,6 +39,15 @@ jobs:
             echo "::error::$TAG points at $GITHUB_SHA, which is not on main. Tag a merged commit."
             exit 1
           fi
+      - name: No plugin pointer behind its plugin's main (alinha#203)
+        env:
+          GH_TOKEN: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
+          POINTER_BASE: ${{ github.sha }}
+        run: |
+          # v0.1.0 shipped plugins one merged PR behind. Fails with the commits the release would miss.
+          git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git submodule update --init --recursive
+          ./scripts/check-submodules.sh --release
       - name: CI passed on that commit
         env:
           GH_TOKEN: ${{ github.token }}
