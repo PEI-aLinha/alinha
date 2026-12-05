@@ -7,6 +7,7 @@ import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.event.ApplicationEvents
@@ -83,10 +84,29 @@ class AiRequestQueueIntegrationTest {
         stub.response = { StubAiService.validDraft() }
     }
 
-    private fun queue(entityId: String = "assessment-1", tenant: TenantId = tenantA): UUID =
+    private fun queue(
+        entityId: String = "assessment-1",
+        tenant: TenantId = tenantA,
+        aiRequest: AiRequest = request(tenant),
+    ): UUID =
         tenants.runAs(tenant) {
-            tx.execute { gateway.requestDraft(request(tenant), "assessment", "assessment", entityId) }!!
+            tx.execute { gateway.requestDraft(aiRequest, "assessment", "assessment", entityId) }!!
         }
+
+    /** The same request with another person in the profile, so its body differs. */
+    private fun changed(): AiRequest = request().copy(
+        clientData = listOf(ClientData(tenantA, ClientDataKind.PROFILE, mapOf("sector" to "saúde"))),
+    )
+
+    private val repository by lazy { AiRequestRepository(JdbcClient.create(jdbc)) }
+
+    private fun requestRows(): Long = jdbc.queryForObject("select count(*) from core.ai_request", Long::class.java)!!
+
+    private fun requestedAudits(): Long = jdbc.queryForObject(
+        "select count(*) from audit.audit_event where action = ?",
+        Long::class.java,
+        DefaultAiGateway.DRAFT_REQUESTED,
+    )!!
 
     private fun row(id: UUID): Map<String, Any?> = jdbc.queryForMap(
         "select status, failures, body::text as body, failure, last_error, next_attempt_at > now() as waiting " +
@@ -122,6 +142,58 @@ class AiRequestQueueIntegrationTest {
     fun `asking again while a request is open returns the same id`() {
         assertThat(queue()).isEqualTo(queue())
         assertThat(queue("assessment-2")).isNotEqualTo(queue())
+    }
+
+    @Test
+    fun `asking again writes no second request row nor audit entry`() {
+        val id = queue()
+        val audits = requestedAudits()
+
+        queue()
+        queue()
+
+        assertThat(requestRows()).isEqualTo(1)
+        assertThat(audit(id, DefaultAiGateway.DRAFT_REQUESTED)).isEqualTo(1)
+        assertThat(requestedAudits()).isEqualTo(audits)
+    }
+
+    @Test
+    fun `asking again while pending sends the new context, so the draft is not for stale data`() {
+        val id = queue()
+        val before = row(id)["body"] as String
+
+        assertThat(queue(aiRequest = changed())).isEqualTo(id)
+
+        val after = row(id)["body"] as String
+        assertThat(after).isNotEqualTo(before).contains("saúde")
+        retrier.runOnce()
+        assertThat(stub.requests.single().toString()).contains("saúde")
+    }
+
+    @Test
+    fun `asking again while running keeps the body that was sent`() {
+        val id = queue()
+        val sent = row(id)["body"] as String
+        tx.execute { repository.claimDue(60_000) }
+
+        assertThat(queue(aiRequest = changed())).isEqualTo(id)
+
+        assertThat(row(id)["body"]).isEqualTo(sent)
+    }
+
+    @Test
+    fun `when the caller's transaction rolls back nothing is queued nor audited`() {
+        val audits = requestedAudits()
+
+        tenants.runAs(tenantA) {
+            tx.executeWithoutResult { status ->
+                gateway.requestDraft(request(), "assessment", "assessment", "assessment-1")
+                status.setRollbackOnly()
+            }
+        }
+
+        assertThat(requestRows()).isZero()
+        assertThat(requestedAudits()).isEqualTo(audits)
     }
 
     @Test

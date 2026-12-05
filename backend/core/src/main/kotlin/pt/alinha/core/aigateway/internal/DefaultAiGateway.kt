@@ -48,35 +48,48 @@ class DefaultAiGateway(
     /**
      * MANDATORY: queued only if the caller's write commits. Only the redacted body is stored (RNF13); the retrier
      * sends it later through [send], so the AI Service is still only called from here (RNF11).
+     *
+     * Asking again while a request for the same plugin, entity and task is open: a pending one gets the new body (so
+     * the draft is for the newest context) and keeps its id; a running one, already sent, keeps its id and body. Only
+     * the first request is audited. If the open request ends between the conflicting insert and the lookup, the
+     * insert is tried once more.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     override fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID {
         require(PLUGIN_ID.matches(requestedBy)) { "requestedBy must be a plugin id" }
         require(entityType.isNotBlank() && entityId.isNotBlank()) { "entityType and entityId must not be blank" }
-        val body = prepare(request)
-        val tenant = tenants.current().value
-        val task = request.task.wireName
-        val id = requests.insert(
-            NewAiRequest(
-                id = UUID.randomUUID(),
-                tenantId = tenant,
-                task = task,
-                requestedBy = requestedBy,
-                entityType = entityType,
-                entityId = entityId,
-                body = json.writeValueAsString(body),
-                maxAttempts = properties.retry.maxAttempts,
-            ),
-        ) ?: return checkNotNull(requests.findOpenId(tenant, requestedBy, entityType, entityId, task)) {
-            "an open AI request conflicted but was not found"
+        val new = NewAiRequest(
+            id = UUID.randomUUID(),
+            tenantId = tenants.current().value,
+            task = request.task.wireName,
+            requestedBy = requestedBy,
+            entityType = entityType,
+            entityId = entityId,
+            body = json.writeValueAsString(prepare(request)),
+            maxAttempts = properties.retry.maxAttempts,
+        )
+        repeat(INSERT_TRIES) {
+            requests.insert(new)?.let { id ->
+                auditRequested(id, new)
+                return id
+            }
+            (requests.replacePendingBody(new) ?: requests.findOpenId(new))?.let { return it }
         }
+        throw IllegalStateException("an open AI request kept conflicting but was never found")
+    }
+
+    private fun auditRequested(id: UUID, request: NewAiRequest) {
         audit.record(
             DRAFT_REQUESTED,
             AI_REQUEST,
             id.toString(),
-            mapOf("task" to task, "requestedBy" to requestedBy, "entityType" to entityType, "entityId" to entityId),
+            mapOf(
+                "task" to request.task,
+                "requestedBy" to request.requestedBy,
+                "entityType" to request.entityType,
+                "entityId" to request.entityId,
+            ),
         )
-        return id
     }
 
     /**
@@ -124,6 +137,9 @@ class DefaultAiGateway(
         const val DRAFT_FAILED = "ai.draft.failed"
         const val AI_REQUEST = "ai-request"
         private val PLUGIN_ID = Regex("^[a-z][a-z0-9-]*$")
+
+        /** The first insert, and one more when the open request it conflicted with ended in between. */
+        private const val INSERT_TRIES = 2
         /** contracts/ai/ai-service.v1.yaml: `context` nests at most 20 objects/arrays (the AI Service answers 422). */
         const val MAX_CONTEXT_DEPTH = 20
         /** The AI Service's MAX_REQUEST_BYTES default, 256 KiB (it answers 413). */

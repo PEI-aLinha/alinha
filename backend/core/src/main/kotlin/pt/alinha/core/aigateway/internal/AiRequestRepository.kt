@@ -76,7 +76,32 @@ class AiRequestRepository(private val jdbc: JdbcClient) {
             .optional()
             .orElse(null)
 
-    fun findOpenId(tenantId: UUID, requestedBy: String, entityType: String, entityId: String, task: String): UUID? =
+    /**
+     * Replaces the body of the open request for the same tenant, plugin, entity and task, while it is still pending
+     * (not yet sent), so the draft that comes is for the newest context. @return its id, or null when there is no
+     * pending one (none open, or one already running).
+     */
+    fun replacePendingBody(request: NewAiRequest): UUID? =
+        jdbc.sql(
+            """
+              update core.ai_request set body = cast(:body as jsonb)
+              where tenant_id = :tenant and requested_by = :requestedBy and entity_type = :entityType
+                and entity_id = :entityId and task = :task and status = 'pending'
+              returning id
+              """.trimIndent(),
+        )
+            .param("tenant", request.tenantId)
+            .param("requestedBy", request.requestedBy)
+            .param("entityType", request.entityType)
+            .param("entityId", request.entityId)
+            .param("task", request.task)
+            .param("body", request.body)
+            .query(UUID::class.java)
+            .optional()
+            .orElse(null)
+
+    /** The open request for the same tenant, plugin, entity and task as [request], if any. */
+    fun findOpenId(request: NewAiRequest): UUID? =
         jdbc.sql(
             """
               select id from core.ai_request
@@ -84,18 +109,20 @@ class AiRequestRepository(private val jdbc: JdbcClient) {
                 and entity_id = :entityId and task = :task and status in ('pending', 'running')
               """.trimIndent(),
         )
-            .param("tenant", tenantId)
-            .param("requestedBy", requestedBy)
-            .param("entityType", entityType)
-            .param("entityId", entityId)
-            .param("task", task)
+            .param("tenant", request.tenantId)
+            .param("requestedBy", request.requestedBy)
+            .param("entityType", request.entityType)
+            .param("entityId", request.entityId)
+            .param("task", request.task)
             .query(UUID::class.java)
             .optional()
             .orElse(null)
 
     /**
      * Claims the oldest due request (pending, or running with its lease over) for [leaseMillis]; rows another
-     * instance holds are skipped. Must run inside a transaction, which should commit at once: the call to the AI
+     * instance holds are skipped. Taking a running request back counts as a failure: its run died (the instance
+     * stopped during the call) or could not store its outcome, and either may happen again, so it must reach
+     * max_attempts instead of being sent forever. Must run inside a transaction, which should commit at once: the call to the AI
      * Service happens after it, with no transaction open.
      */
     fun claimDue(leaseMillis: Long): ClaimedAiRequest? {
