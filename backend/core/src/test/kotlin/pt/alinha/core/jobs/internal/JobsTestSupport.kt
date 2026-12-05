@@ -38,6 +38,8 @@ import java.util.UUID
     OutboxRelay::class,
     DeadJobNotifier::class,
     JobWatchdog::class,
+    JobRetention::class,
+    JobMetrics::class,
     OutboxJobResults::class,
     JobResultHandler::class,
     JobResultConsumer::class,
@@ -61,6 +63,7 @@ object JobsInfrastructure {
         registry.add("alinha.jobs.relay.enabled") { "false" }
         registry.add("alinha.jobs.results.enabled") { "false" }
         registry.add("alinha.jobs.watchdog.enabled") { "false" }
+        registry.add("alinha.jobs.retention.enabled") { "false" }
     }
 }
 

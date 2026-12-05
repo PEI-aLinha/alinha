@@ -181,6 +181,16 @@ fun on(event: JobCompleted) {
   emitted. Audited as `job.timed_out` (`outcome`: `retried` or `failed`), inside `runAs(tenant)`. A result that arrives
   later is ignored: its attempt is no longer the job's, or the job is finished. Set the default above the longest
   a worker may run, or a slow job runs twice.
+- **Retention** (`JobRetention`, alinha#87): every `retention.poll-interval-ms` finished jobs (`completed`, `failed`,
+  and `dead` once its `JobFailed` went out) older than `retention.finished-after` are deleted in batches, and entries
+  older than `retention.dead-letters-after` leave `alinha:jobs:results:dead`. The audit trail keeps the history of a
+  deleted job; `JobResults.find` answers null for it. Jobs in flight, and a `dead` job whose `JobFailed` has not been
+  emitted, are never deleted. The runtime role has `DELETE` on the outbox for this.
+- **Metrics** (`JobMetrics`, Micrometer): `alinha.jobs{status=pending|published|dead}`, `alinha.jobs.publish.failing`
+  (pending jobs whose publish has failed) and `alinha.jobs.pending.oldest.age` (seconds). Alert on the last one: a
+  pending job that old means the relay cannot reach Redis. Not trimmed yet: the job streams `alinha:jobs:<type>:v<n>`
+  (needs the worker group, #28), and there is no health indicator, because a `DOWN` health would restart the app for a
+  Redis problem it cannot fix.
 - **Recovery**: each round first claims entries left unacknowledged for `claim-min-idle` (an instance died, or the
   database was down while applying them), with `XPENDING` + `XCLAIM`.
 - **Attempts**: `max-deliveries` counts the times the core actually tried to apply an entry, kept in the hash
@@ -222,6 +232,10 @@ fun on(event: JobCompleted) {
 | `watchdog.enabled` | `true` | `false` in tests that call `checkOnce()` by hand |
 | `watchdog.poll-interval-ms` / `watchdog.batch-size` | `30000` / `50` | |
 | `watchdog.default-timeout` | `30m` | how long a `published` job may wait for its result |
+| `retention.enabled` | `true` | `false` in tests that call `purgeOnce()` by hand |
+| `retention.poll-interval-ms` / `retention.batch-size` | `3600000` / `500` | |
+| `retention.finished-after` | `90d` | finished jobs older than this are deleted |
+| `retention.dead-letters-after` | `30d` | older entries of the results dead-letter stream are removed |
 | `timeouts.<type>` | none | per-type timeout. A name with dots needs brackets: `alinha.jobs.timeouts[evidence.collect]=2h` (in YAML, `"[evidence.collect]": 2h`) |
 | `default-max-attempts` | `3` | worker attempts per job |
 

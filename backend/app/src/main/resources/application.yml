@@ -133,6 +133,13 @@ alinha:
       poll-interval-ms: 30000
       batch-size: 50
       default-timeout: 30m
+    # Finished jobs and old dead letters are deleted (#87). In-flight jobs never are.
+    retention:
+      enabled: true
+      poll-interval-ms: 3600000
+      batch-size: 500
+      finished-after: 90d
+      dead-letters-after: 30d
     # Per job type; a name with dots needs brackets, in quotes in YAML. Example: "[evidence.collect]": 2h
     timeouts: {}
     default-max-attempts: 3

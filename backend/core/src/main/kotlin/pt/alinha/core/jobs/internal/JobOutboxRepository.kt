@@ -44,6 +44,16 @@ data class OutboxJobState(
     val finishedAt: Instant?,
 )
 
+/** The queue as a whole, for the metrics (alinha#87). */
+data class QueueStats(
+    val pending: Long,
+    val published: Long,
+    val dead: Long,
+    /** Pending jobs whose publish has failed at least once: Redis is refusing them. */
+    val publishFailing: Long,
+    val oldestPendingAgeSeconds: Double,
+)
+
 /**
  * Raw SQL on purpose: the relay reads across tenants, so tenant_id is stamped/filtered by hand here
  * (core only, see TenantFilterBypassTest and docs/tenancy.md).
@@ -167,6 +177,43 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
             .param("millis", defaultMillis).param("limit", limit).query(::mapJob).list()
         return (own + others).take(limit)
     }
+
+    /**
+     * Deletes up to [limit] finished jobs (`completed`, `failed`, or `dead` once its JobFailed went out) that ended more
+     * than [olderThanMillis] ago. Jobs in flight are never touched. @return rows deleted.
+     */
+    fun deleteFinishedBefore(olderThanMillis: Long, limit: Int): Int =
+        jdbc.sql(
+            """
+              delete from core.job_outbox where id in (
+                select id from core.job_outbox
+                where status in ('completed', 'failed', 'dead') and finished_at is not null
+                  and finished_at < now() - :millis * interval '1 millisecond'
+                order by finished_at limit :limit
+              )
+              """.trimIndent(),
+        ).param("millis", olderThanMillis).param("limit", limit).update()
+
+    /** Counts across every tenant: no tenant data leaves it, only numbers. */
+    fun queueStats(): QueueStats =
+        jdbc.sql(
+            """
+              select count(*) filter (where status = 'pending')                          as pending,
+                     count(*) filter (where status = 'published')                        as published,
+                     count(*) filter (where status = 'dead')                             as dead,
+                     count(*) filter (where status = 'pending' and publish_failures > 0) as failing,
+                     coalesce(extract(epoch from now() - min(created_at) filter (where status = 'pending')), 0) as oldest
+              from core.job_outbox
+              """.trimIndent(),
+        ).query { rs, _ ->
+            QueueStats(
+                pending = rs.getLong("pending"),
+                published = rs.getLong("published"),
+                dead = rs.getLong("dead"),
+                publishFailing = rs.getLong("failing"),
+                oldestPendingAgeSeconds = rs.getDouble("oldest"),
+            )
+        }.single()
 
     /** @return true for exactly one caller, so JobFailed is emitted once even with several instances. */
     fun markNotified(id: UUID): Boolean =

@@ -8,6 +8,7 @@ data class JobsProperties(
     val relay: Relay = Relay(),
     val results: Results = Results(),
     val watchdog: Watchdog = Watchdog(),
+    val retention: Retention = Retention(),
     /** How long a published job may wait for its result, per job type (`alinha.jobs.timeouts.<type>`). */
     val timeouts: Map<String, Duration> = emptyMap(),
     val defaultMaxAttempts: Int = 3,
@@ -19,6 +20,24 @@ data class JobsProperties(
 
     /** The timeout of a [type]: its own entry in [timeouts], else [Watchdog.defaultTimeout]. */
     fun timeoutFor(type: String): Duration = timeouts[type] ?: watchdog.defaultTimeout
+
+    /**
+     * Keeps core.job_outbox and the dead-letter stream from growing forever (alinha#87). Only finished jobs go (the
+     * audit trail keeps their history); a `dead` job whose JobFailed is not out yet stays. poll-interval-ms is read by
+     * @Scheduled directly.
+     */
+    data class Retention(
+        val enabled: Boolean = true,
+        val pollIntervalMs: Long = 3_600_000,
+        val batchSize: Int = 500,
+        val finishedAfter: Duration = Duration.ofDays(90),
+        val deadLettersAfter: Duration = Duration.ofDays(30),
+    ) {
+        init {
+            require(pollIntervalMs > 0 && batchSize > 0) { "Invalid alinha.jobs.retention settings" }
+            require(finishedAfter.isPositive && deadLettersAfter.isPositive) { "alinha.jobs.retention periods must be positive" }
+        }
+    }
 
     /**
      * Fails or retries jobs that stay `published` too long (alinha#86). poll-interval-ms is read by @Scheduled
