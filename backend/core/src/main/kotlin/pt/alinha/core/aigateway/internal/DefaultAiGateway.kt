@@ -113,16 +113,18 @@ class DefaultAiGateway(
         return body
     }
 
-    /** Sends a body made by [prepare] and checks the answer. Never in a transaction. */
+    /**
+     * Sends a body made by [prepare] and checks the answer. Never in a transaction.
+     *
+     * @throws InvalidAiRequestException when [body] is not one [prepare] makes now (an unknown task, or a request
+     *   queued before `context.actions` existed): it would never succeed, so it is not sent.
+     */
     internal fun send(body: Map<String, Any?>): AiDraft {
-        val task = AiTask.entries.first { it.wireName == body["task"] }
-        return checks.check(client.createDraft(body), actionIds(body), task.ranked)
-    }
-
-    /** The ids in a body made by [prepare] (read back from `core.ai_request` for a queued one). */
-    private fun actionIds(body: Map<String, Any?>): List<String> {
-        val context = requireNotNull(body["context"] as? Map<*, *>) { "AI request without a context" }
-        return actionIdsOf(context)
+        val task = AiTask.entries.firstOrNull { it.wireName == body["task"] }
+            ?: throw InvalidAiRequestException("AI request with an unknown task")
+        val context = body["context"] as? Map<*, *> ?: throw InvalidAiRequestException("AI request without a context")
+        val actionIds = actionIdsOf(context) // before the call: a body that cannot be checked is not sent
+        return checks.check(client.createDraft(body), actionIds, task.ranked)
     }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */
@@ -161,7 +163,10 @@ class DefaultAiGateway(
     }
 }
 
-/** A request the gateway will not send: it breaks the AI Service's limits on `context.actions`. */
+/**
+ * A request the gateway will not send: a stored body that is not one [DefaultAiGateway.prepare] makes now. The
+ * retrier ends it at once instead of retrying it.
+ */
 internal class InvalidAiRequestException(message: String) : IllegalArgumentException(message)
 
 /** The AI Service's limits on `context.actions` (ai_service/structured.py `actions_of`): beyond them it answers 422. */

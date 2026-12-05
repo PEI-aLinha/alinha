@@ -403,6 +403,24 @@ class AiRequestQueueIntegrationTest {
     }
 
     @Test
+    fun `a queued body the gateway will not send fails at once as an invalid request, without a call`() {
+        val legacy = queue("assessment-legacy") // queued before context.actions existed
+        jdbc.update("update core.ai_request set body = body #- '{context,actions}' where id = ?", legacy)
+        val unknownTask = queue("assessment-unknown-task")
+        jdbc.update("update core.ai_request set body = jsonb_set(body, '{task}', '\"summary\"') where id = ?", unknownTask)
+
+        assertThat(retrier.runOnce()).isEqualTo(2)
+
+        listOf(legacy, unknownTask).forEach { id ->
+            assertThat(row(id)).containsEntry("status", "failed").containsEntry("failure", "REJECTED")
+                .containsEntry("last_error", "invalid_request").containsEntry("body", null)
+            assertThat(audit(id, DefaultAiGateway.DRAFT_FAILED)).isEqualTo(1)
+        }
+        assertThat(stub.requests).isEmpty()
+        assertThat(events.stream(AiDraftFailed::class.java).filter { it.failure == AiDraftFailure.REJECTED }).hasSize(2)
+    }
+
+    @Test
     fun `nothing due means an empty round`() {
         assertThat(retrier.runOnce()).isZero()
     }
