@@ -7,7 +7,7 @@ order), so when the AI Service is slow or down the page shows that result and ca
 
 | Layer | Where | What it does |
 |---|---|---|
-| Timeout and circuit breaker | `core.aigateway.internal.HttpAiServiceClient`, `CircuitBreaker` | 2 s to connect, 30 s to answer. After 3 consecutive outages (unreachable, timeout, 502, 503, 504), calls fail at once with `circuit_open` for 60 s, then one probe call is let through. A 4xx, a 429 or a 500 is about one request and never opens the circuit, which all tenants share. |
+| Timeout and circuit breaker | `core.aigateway.internal.HttpAiServiceClient`, `CircuitBreaker` | 2 s to connect, 35 s to answer (the AI Service's 30 s `LLM_TIMEOUT_SECONDS` plus a margin: change both together). After 3 consecutive outages (unreachable, timeout, 502, 503, 504), calls fail at once with `circuit_open` for 60 s, then one probe call is let through. A 4xx, a 429, a 500 or a `502 draft_truncated` is about one request and never opens the circuit, which all tenants share. |
 | Background retry | `AiGateway.requestDraft`, `AiRequestRetrier`, table `core.ai_request` | A draft that can come later is queued and sent by the core, with backoff, while the user carries on. |
 | UI message | `AiUnavailableNotice` (`@alinha/ui`), `isAiUnavailable` (`@alinha/plugin-sdk`) | The page says that AI suggestions are missing or still coming, in plain Portuguese, next to the deterministic result. |
 
@@ -74,7 +74,7 @@ its `lease` ends, and that counts as a failure; the old run can no longer finish
   every queued request then fails at once with `AiDraftFailed` / `NOT_CONFIGURED`.
 - **Retention:** a completed request keeps its checked `draft` (jsonb) in `core.ai_request`; the redacted `body` is
   deleted when the request ends. The draft is AI text derived from client data (RNF15), and it is kept until a
-  follow-up adds a cleanup job and its retention period; nothing deletes it today.
+  follow-up adds a cleanup job and its retention period (#336); nothing deletes it today.
 
 ### Listening
 

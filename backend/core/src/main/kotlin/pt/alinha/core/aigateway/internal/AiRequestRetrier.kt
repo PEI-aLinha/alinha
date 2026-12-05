@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Sends the drafts queued with `AiGateway.requestDraft` (#35), one at a time, retrying with backoff while the AI
  * Service is unavailable. Each request is claimed in a short transaction, sent with none open (an LLM call takes
  * seconds), then finished in a second transaction as its tenant, where the audit entry and the event commit together
- * (RNF04). The rounds run on their own thread: a 30 s call must not hold up the other scheduled tasks, which share
+ * (RNF04). The rounds run on their own thread: a 35 s call must not hold up the other scheduled tasks, which share
  * Spring's single scheduler thread.
  */
 @Component
