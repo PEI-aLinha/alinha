@@ -2905,7 +2905,8 @@ export interface operations {
                 };
             };
             /**
-             * @description Too many registration attempts from this client (`code` = `TOO_MANY_REGISTRATIONS`): at most 5 per hour.
+             * @description Too many registration attempts (`code` = `TOO_MANY_REGISTRATIONS`). Per hour: 5 per account and IP; refused
+             *     data (409, 422) does not use those, but counts toward 10 per account and 20 per IP (defaults, ADR 0004).
              *     Nothing was created. A second submit while this account's registration is still running is a `503`
              *     `REGISTRATION_BUSY` instead, and does not count as an attempt.
              */
@@ -3305,7 +3306,10 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
-            /** @description Too many attempts from this client (`code` = `TOO_MANY_REGISTRATIONS`). */
+            /**
+             * @description Too many attempts (`code` = `TOO_MANY_REGISTRATIONS`). Per hour: 5 per account; refused invitations (409)
+             *     do not use those, but count toward 10 per account and 100 per IP (defaults, ADR 0004).
+             */
             429: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];

@@ -169,8 +169,8 @@ class TenantMembershipService(
 
         if (!inFlight.add(subject)) throw busy()
         try {
-            // The same per-client allowance as registering: one place cannot keep the slots busy with attempts.
-            return clients.limit { acceptWithinSlots(subject, email, tokenHash) }
+            // Per account, not per IP: colleagues behind one office IP accept their invitations in a row (alinha#220).
+            return clients.limit(LimitedAction.INVITATION, subject) { acceptWithinSlots(subject, email, tokenHash) }
         } finally {
             inFlight.remove(subject)
         }
