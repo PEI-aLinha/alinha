@@ -3,6 +3,8 @@ package pt.alinha.core.aigateway.internal
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
@@ -17,14 +19,13 @@ import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.Catalogue
-import pt.alinha.core.compliance.ComplianceLevel.BASIC
 import pt.alinha.core.compliance.Control
-import pt.alinha.core.compliance.ControlEvaluation
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.compliance.ControlStatus.COMPLIANT
 import pt.alinha.core.compliance.ControlStatus.GAP
-import pt.alinha.core.compliance.Evaluation
 import pt.alinha.core.compliance.Requirement
+import pt.alinha.core.tenant.TenantContext
+import pt.alinha.pluginapi.DomainEvent
 import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
@@ -34,13 +35,23 @@ class DefaultAiGatewayTest {
     private val tenantA = TenantId(UUID.randomUUID())
     private val tenantB = TenantId(UUID.randomUUID())
     private val stub = StubAiService()
+    private var currentTenant = tenantA
+    private val tenants = object : TenantContext {
+        override fun current(): TenantId = currentTenant
+        override fun <T> runAs(tenantId: TenantId, block: () -> T): T = error("not used")
+        override fun <T> runAs(event: DomainEvent, block: () -> T): T = error("not used")
+    }
     private val gateway = DefaultAiGateway(
-        AiContextBuilder(FixedTenant(tenantA)),
+        tenants,
+        AiContextBuilder(tenants),
         Redactor(),
         AiContractValidator(json),
         stub,
         AiOutputChecks(AiContractValidator(json), KnownSources(setOf(StubAiService.SOURCE))),
         NoAudit,
+        // draft() never touches the queue: a data source that is never connected is enough.
+        AiRequestRepository(JdbcClient.create(DriverManagerDataSource())),
+        AiServiceProperties(),
     )
 
     private val catalogue = Catalogue(
@@ -59,13 +70,37 @@ class DefaultAiGatewayTest {
     ) = AiRequest(
         task = AiTask.ROADMAP,
         catalogue = catalogue,
-        evaluation = Evaluation("rules.v1", null, BASIC, 0.0, listOf(ControlEvaluation("C-1", BASIC, status))),
+        evaluation = evaluationOf(mapOf("C-1" to status)),
         clientData = clientData,
         personalData = personalData,
     )
 
     private fun data(kind: ClientDataKind, content: Map<String, Any?>, tenant: TenantId = tenantA) =
         ClientData(tenant, kind, content)
+
+    @Test
+    fun `provenance is refused for a draft the gateway did not return (alinha#237)`() {
+        val made = gateway.draft(request()).copy(text = "Texto alterado [${StubAiService.SOURCE}].")
+
+        assertThrows<IllegalArgumentException> { gateway.recordProvenance(made, AiTask.ROADMAP, "roadmap", "r-1") }
+    }
+
+    @Test
+    fun `provenance is refused for a hand-made draft equal to a returned one (alinha#237)`() {
+        val returned = gateway.draft(request())
+        val lookalike = returned.copy()
+
+        assertThat(lookalike).isEqualTo(returned)
+        assertThrows<IllegalArgumentException> { gateway.recordProvenance(lookalike, AiTask.ROADMAP, "roadmap", "r-1") }
+    }
+
+    @Test
+    fun `provenance is refused under another tenant than the one the draft was made for`() {
+        val draft = gateway.draft(request())
+        currentTenant = tenantB
+
+        assertThrows<IllegalArgumentException> { gateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", "r-1") }
+    }
 
     @Test
     fun `returns the checked draft from the stub`() {
@@ -75,29 +110,6 @@ class DefaultAiGatewayTest {
         assertThat(draft.sources).containsExactly(StubAiService.SOURCE)
         assertThat(draft.aiGenerated).isTrue()
         assertThat(stub.requests.single()["task"]).isEqualTo("roadmap")
-    }
-
-    @Test
-    fun `provenance is recorded only for a draft the gateway returned, unchanged`() {
-        val recorded = mutableListOf<AiProvenance?>()
-        val audit = object : AuditTrail {
-            override fun record(action: String, entityType: String, entityId: String, details: Map<String, Any?>, provenance: AiProvenance?) {
-                recorded += provenance
-            }
-        }
-        val recording = DefaultAiGateway(
-            AiContextBuilder(FixedTenant(tenantA)), Redactor(), AiContractValidator(json), stub,
-            AiOutputChecks(AiContractValidator(json), KnownSources(setOf(StubAiService.SOURCE))), audit,
-        )
-        val draft = recording.draft(request())
-
-        recording.recordProvenance(draft, AiTask.ROADMAP, "roadmap", "1")
-        assertThat(recorded).hasSize(1)
-
-        listOf(draft.copy(seal = ""), draft.copy(text = draft.text + " (editado)")).forEach {
-            assertThrows<IllegalArgumentException> { recording.recordProvenance(it, AiTask.ROADMAP, "roadmap", "1") }
-        }
-        assertThat(recorded).hasSize(1)
     }
 
     @Test
@@ -113,6 +125,19 @@ class DefaultAiGatewayTest {
 
         val sent = json.writeValueAsString(stub.requests.single())
         corpus.forEach { assertThat(sent).doesNotContain(it) }
+    }
+
+    @Test
+    fun `an explanation sends its task and takes one unranked item per gap (#208)`() {
+        stub.response = { body ->
+            val draft = StubAiService.validDraft(actionIds = StubAiService.actionIds(body))
+            draft + ("items" to (draft["items"] as List<*>).map { (it as Map<*, *>) - "rank" })
+        }
+
+        val draft = gateway.draft(request().copy(task = AiTask.EXPLANATION))
+
+        assertThat(stub.requests.single()["task"]).isEqualTo("explanation")
+        assertThat(draft.items).isNotEmpty().allMatch { it.rank == null }
     }
 
     @Test

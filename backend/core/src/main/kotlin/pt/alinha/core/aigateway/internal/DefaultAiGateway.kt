@@ -9,7 +9,9 @@ import pt.alinha.core.aigateway.AiGateway
 import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.audit.AuditTrail
+import pt.alinha.core.tenant.TenantContext
 import tools.jackson.databind.json.JsonMapper
+import java.util.UUID
 
 /**
  * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
@@ -19,20 +21,86 @@ import tools.jackson.databind.json.JsonMapper
  */
 @Component
 class DefaultAiGateway(
+    private val tenants: TenantContext,
     private val contextBuilder: AiContextBuilder,
     private val redactor: Redactor,
     private val validator: AiContractValidator,
     private val client: AiServiceClient,
     private val checks: AiOutputChecks,
     private val audit: AuditTrail,
-    private val seals: DraftSeals = DraftSeals(),
+    private val requests: AiRequestRepository,
+    private val properties: AiServiceProperties,
 ) : AiGateway {
     private val json = JsonMapper.builder().build()
+
+    /** [recordProvenance] accepts only these, for the same tenant (alinha#237). */
+    private val issued = IssuedDrafts()
 
     override fun draft(request: AiRequest): AiDraft {
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
             "call AiGateway.draft() outside a transaction: it holds the database connection while the LLM runs"
         }
+        val draft = send(prepare(request))
+        markIssued(draft)
+        return draft
+    }
+
+    /**
+     * MANDATORY: queued only if the caller's write commits. Only the redacted body is stored (RNF13); the retrier
+     * sends it later through [send], so the AI Service is still only called from here (RNF11).
+     *
+     * Asking again while a request for the same plugin, entity and task is open keeps its id. A different body
+     * replaces the stored one (and takes a running request back to pending), audited like the first; the same body
+     * writes nothing. If the open request ends between the conflicting insert and the lookup, the insert is tried
+     * once more.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    override fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID {
+        require(PLUGIN_ID.matches(requestedBy)) { "requestedBy must be a plugin id" }
+        require(entityType.isNotBlank() && entityId.isNotBlank()) { "entityType and entityId must not be blank" }
+        val new = NewAiRequest(
+            id = UUID.randomUUID(),
+            tenantId = tenants.current().value,
+            task = request.task.wireName,
+            requestedBy = requestedBy,
+            entityType = entityType,
+            entityId = entityId,
+            body = json.writeValueAsString(prepare(request)),
+            maxAttempts = properties.retry.maxAttempts,
+        )
+        repeat(INSERT_TRIES) {
+            requests.insert(new)?.let { id ->
+                auditRequested(id, new)
+                return id
+            }
+            requests.replaceOpenBody(new)?.let { id ->
+                auditRequested(id, new)
+                return id
+            }
+            requests.findOpenId(new)?.let { return it }
+        }
+        throw IllegalStateException("an open AI request kept conflicting but was never found")
+    }
+
+    private fun auditRequested(id: UUID, request: NewAiRequest) {
+        audit.record(
+            DRAFT_REQUESTED,
+            AI_REQUEST,
+            id.toString(),
+            mapOf(
+                "task" to request.task,
+                "requestedBy" to request.requestedBy,
+                "entityType" to request.entityType,
+                "entityId" to request.entityId,
+            ),
+        )
+    }
+
+    /**
+     * Context for the current tenant only, the contract's limits, redaction (RNF13) and the request schema: the body
+     * that may leave the core. No HTTP call.
+     */
+    internal fun prepare(request: AiRequest): Map<String, Any?> {
         val context = contextBuilder.build(request)
         require((context["gaps"] as List<*>).isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
 
@@ -41,13 +109,25 @@ class DefaultAiGateway(
         val body = mapOf("task" to request.task.wireName, "context" to redactor.redact(context, request.personalData))
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
+        return body
+    }
 
-        return seals.seal(
-            checks.check(
-                client.createDraft(body),
-                (context["actions"] as List<*>).map { (it as Map<*, *>)["id"] as String }.toSet(),
-            ),
-        )
+    /** Sends a body made by [prepare] and checks the answer. Never in a transaction. */
+    internal fun send(body: Map<String, Any?>): AiDraft {
+        val task = AiTask.entries.first { it.wireName == body["task"] }
+        return checks.check(client.createDraft(body), actionIds(body), task.ranked)
+    }
+
+    /** The ids in a body made by [prepare] (read back from `core.ai_request` for a queued one). */
+    private fun actionIds(body: Map<String, Any?>): List<String> {
+        val context = requireNotNull(body["context"] as? Map<*, *>) { "AI request without a context" }
+        val actions = requireNotNull(context["actions"] as? List<*>) { "AI request without context.actions" }
+        return actions.map { requireNotNull((it as? Map<*, *>)?.get("id") as? String) { "action without an id" } }
+    }
+
+    /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */
+    internal fun markIssued(draft: AiDraft) {
+        issued.add(draft, tenants.current())
     }
 
     private fun requireWithinLimits(body: Map<String, Any?>) {
@@ -59,13 +139,21 @@ class DefaultAiGateway(
     /** MANDATORY: the entry commits or rolls back with the write that stores the draft (RNF04). Never the text. */
     @Transactional(propagation = Propagation.MANDATORY)
     override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
-        // Provenance is a claim that this gateway produced the text: only a draft returned by draft() unchanged.
-        require(seals.valid(draft)) { "not a draft returned by AiGateway.draft(), or changed since" }
+        require(issued.tenantOf(draft) == tenants.current()) {
+            "provenance is recorded only for a draft AiGateway.draft() returned to the current tenant"
+        }
         audit.record(DRAFT_CREATED, entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
     }
 
     companion object {
         const val DRAFT_CREATED = "ai.draft.created"
+        const val DRAFT_REQUESTED = "ai.draft.requested"
+        const val DRAFT_FAILED = "ai.draft.failed"
+        const val AI_REQUEST = "ai-request"
+        private val PLUGIN_ID = Regex("^[a-z][a-z0-9-]*$")
+
+        /** The first insert, and one more when the open request it conflicted with ended in between. */
+        private const val INSERT_TRIES = 2
         /** contracts/ai/ai-service.v1.yaml: `context` nests at most 20 objects/arrays (the AI Service answers 422). */
         const val MAX_CONTEXT_DEPTH = 20
         /** The AI Service's MAX_REQUEST_BYTES default, 256 KiB (it answers 413). */

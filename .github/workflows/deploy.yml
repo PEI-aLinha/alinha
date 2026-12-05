@@ -92,6 +92,14 @@ jobs:
             docker pull "$REGISTRY/pei-alinha/alinha/$image:$IMAGE_TAG"
           done
 
+      # Redis ignores its RDB when it first starts with AOF on, so AOF is enabled live before `up` recreates it.
+      # Releases older than the script (a rollback) have no AOF to enable.
+      - name: Keep Redis data across the switch to AOF
+        run: |
+          if [ -f deploy/redis/enable-aof.sh ]; then
+            sh deploy/redis/enable-aof.sh alinha-prod
+          fi
+
       # The secrets only reach this step, not the third-party actions above (checkout).
       - name: Deploy
         env:

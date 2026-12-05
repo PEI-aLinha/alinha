@@ -10,6 +10,7 @@ action of context.actions, checked by ai_service.structured.
 """
 
 import json
+import logging
 import re
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -29,6 +30,7 @@ from ai_service.providers.base import LlmProvider
 from ai_service.structured import DraftItem, actions_of, parse_items, render_text
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
+log = logging.getLogger(__name__)
 
 # Real contexts are a few levels deep (organization -> controls -> answers). Deeper nesting is
 # a bug or abuse, and very deep values are costly to serialise for the LLM.
@@ -51,6 +53,11 @@ _SKIPPED_KEY = re.compile(r"^(id|status|level|answer)$|_id$|[a-z]Id$", re.IGNORE
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 _SPACES = re.compile(r"\s+")
 _CITATION = re.compile(r"\[([^\[\]]+)\]")
+# `[text](url)`: a Markdown link, whose text is not a citation.
+_MARKDOWN_LINK = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
+# An act number ("125/2025"), or an article or annex: what every legal reference has and a placeholder has not.
+# Same as REFERENCE_SHAPE in the core's AiOutputChecks ([^\W\d_] is a letter).
+_REFERENCE_SHAPE = re.compile(r"\d+/\d{4}|(?<![^\W\d_])(?:art\.|artigos?(?![^\W\d_])|anexos?(?![^\W\d_]))")
 
 
 def _depth(value: Any) -> int:
@@ -115,10 +122,31 @@ def cited_references(text: str, hits: list[Hit]) -> list[str]:
     The prompt asks for the reference in brackets. A reference counts as cited only when a bracketed citation, or one
     of its ";"-separated parts ("[A; B]" cites A and B), equals it (case and spacing ignored). Equality, not a substring
     test: "art. 27.º" is a prefix of "art. 27.º, n.º 1" and must not count when only the longer one is cited.
-    Nothing outside the excerpts can be returned.
+    The text of a Markdown link ("[texto](url)") is not a citation. Nothing outside the excerpts can be returned.
     """
-    cited = {_normalise(part).strip() for group in _CITATION.findall(text) for part in group.split(";")}
+    cited = _citations(text)
     return list(dict.fromkeys(h.reference for h in hits if _normalise(h.reference).strip() in cited))
+
+
+def _citations(text: str) -> set[str]:
+    """Every bracketed citation outside Markdown links, split on ";" ("[A; B]" cites A and B), normalised."""
+    plain = _MARKDOWN_LINK.sub(lambda m: m.group(1), text)
+    return {_normalise(part).strip() for group in _CITATION.findall(plain) for part in group.split(";")}
+
+
+def looks_like_reference(citation: str) -> bool:
+    """Whether a citation is shaped like a legal reference: an act number, an article or an annex."""
+    return _REFERENCE_SHAPE.search(_normalise(citation)) is not None
+
+
+def invented_citations(text: str, sources: list[str]) -> int:
+    """How many bracketed citations look like a legal reference but are not one of `sources`.
+
+    The core refuses a draft with any of them (AiOutputChecks, CITATION_NOT_A_SOURCE). Other brackets, such as a
+    placeholder ("[Nome da empresa]") or a note ("[1]"), are left alone on both sides.
+    """
+    listed = {_normalise(s).strip() for s in sources}
+    return sum(1 for c in _citations(text) if looks_like_reference(c) and c not in listed)
 
 
 class DraftRequest(BaseModel):
@@ -204,11 +232,16 @@ async def create_draft(
         # reference in a title must not become a source the model never cited (RNF14).
         cited_text = "\n".join(i.rationale for i in items)
 
+    sources = cited_references(cited_text, hits)
+    invented = invented_citations(cited_text, sources)
+    if invented:
+        # Only the count: the text may echo the client's context. The core refuses this draft.
+        log.warning("draft cites %d reference(s) outside its excerpts", invented)
     return AiDraft(
         text=text,
         model=result.model,
         prompt_version=template.version,
-        sources=cited_references(cited_text, hits),
+        sources=sources,
         generated_at=datetime.now(UTC),
         items=items,
     )

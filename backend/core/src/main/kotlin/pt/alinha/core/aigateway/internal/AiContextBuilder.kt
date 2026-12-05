@@ -2,7 +2,6 @@ package pt.alinha.core.aigateway.internal
 
 import org.springframework.stereotype.Component
 import pt.alinha.core.aigateway.AiRequest
-import pt.alinha.core.compliance.ComplianceLevel
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.tenant.TenantContext
 
@@ -35,7 +34,7 @@ class AiContextBuilder(private val tenants: TenantContext) {
             .map { (control, result) ->
                 mapOf(
                     "controlId" to control.id,
-                    "level" to result.level.wire(),
+                    "level" to result.level,
                     "status" to result.status.wire(),
                     "title" to control.title,
                     "requirements" to catalogue.requirements
@@ -49,8 +48,8 @@ class AiContextBuilder(private val tenants: TenantContext) {
                 "framework" to catalogue.framework,
                 "catalogueVersion" to catalogue.version,
                 "engineVersion" to evaluation.engineVersion,
-                "currentLevel" to evaluation.currentLevel?.wire(),
-                "targetLevel" to evaluation.targetLevel.wire(),
+                "currentLevel" to evaluation.currentLevel,
+                "targetLevel" to evaluation.targetLevel,
                 "coverage" to evaluation.coverage,
             ),
             "gaps" to gaps,
@@ -73,6 +72,5 @@ class AiContextBuilder(private val tenants: TenantContext) {
     }
 }
 
-/** The enums' JSON names (their @JsonProperty values are the lower-case names). */
-private fun ComplianceLevel.wire() = name.lowercase()
+/** The enum's JSON name (its @JsonProperty values are the lower-case names). */
 private fun ControlStatus.wire() = name.lowercase()

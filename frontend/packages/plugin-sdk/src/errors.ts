@@ -45,6 +45,17 @@ export class NetworkError extends Error {
   }
 }
 
+/** The `code` the core sends when the AI Service is down or slow (#35). */
+export const AI_UNAVAILABLE = 'AI_UNAVAILABLE'
+
+/**
+ * True when [error] says the AI suggestions are not available right now (503 `AI_UNAVAILABLE`, #35). The page then
+ * keeps its deterministic result and shows `AiUnavailableNotice` from `@alinha/ui`: the AI never blocks a task.
+ */
+export function isAiUnavailable(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 503 && problemOf(error)?.code === AI_UNAVAILABLE
+}
+
 /** Default messages. Plain language: say what happened and what the person can do, without technical terms. */
 export const ERROR_MESSAGES = {
   badRequest: 'Alguns dados não estão corretos. Reveja-os e tente de novo.',

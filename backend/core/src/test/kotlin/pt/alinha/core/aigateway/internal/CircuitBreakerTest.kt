@@ -5,50 +5,146 @@ import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 
 class CircuitBreakerTest {
-    private var now = Instant.parse("2026-12-01T10:00:00Z")
-    private val clock = object : Clock() {
-        override fun getZone() = ZoneOffset.UTC
-        override fun withZone(zone: java.time.ZoneId) = this
-        override fun instant() = now
-    }
-    private val breaker = CircuitBreaker(3, Duration.ofSeconds(30), clock)
+    private val clock = MutableClock()
+    private val openFor = Duration.ofSeconds(60)
+    private val circuit = CircuitBreaker(threshold = 1, openFor = openFor, clock = clock)
 
-    @Test
-    fun `stays closed below the threshold and a success resets the count`() {
-        repeat(2) { breaker.failed() }
-        breaker.succeeded()
-        repeat(2) { breaker.failed() }
+    private fun acquire(): CircuitBreaker.Permit = checkNotNull(circuit.tryAcquire()) { "the circuit refused the call" }
 
-        assertThat(breaker.allows()).isTrue()
+    private fun openAndWait() {
+        circuit.failed(acquire())
+        clock.advance(openFor.plusSeconds(1))
     }
 
     @Test
-    fun `opens at the threshold, then lets one probe through after the open period`() {
-        repeat(3) { breaker.failed() }
-        assertThat(breaker.allows()).isFalse()
+    fun `half open, only one of many concurrent calls is let through`() {
+        openAndWait()
+        val pool = Executors.newFixedThreadPool(CALLS)
+        val start = CountDownLatch(1)
+        try {
+            val answers = List(CALLS) { pool.submit(Callable { start.await(); circuit.tryAcquire() }) }
+            start.countDown()
 
-        now = now.plusSeconds(29)
-        assertThat(breaker.allows()).isFalse()
-
-        now = now.plusSeconds(1)
-        assertThat(breaker.allows()).isTrue() // the probe
-        assertThat(breaker.allows()).isFalse() // others wait for its result
+            assertThat(answers.mapNotNull { it.get() }).hasSize(1)
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     @Test
-    fun `a failed probe opens it again and a successful one closes it`() {
-        repeat(3) { breaker.failed() }
-        now = now.plusSeconds(30)
-        breaker.allows()
-        breaker.failed()
-        assertThat(breaker.allows()).isFalse()
+    fun `no other call passes while the probe has not reported, however long it takes`() {
+        openAndWait()
+        assertThat(circuit.tryAcquire()).isNotNull()
 
-        now = now.plusSeconds(30)
-        breaker.allows()
-        breaker.succeeded()
-        assertThat(breaker.allows()).isTrue()
+        clock.advance(openFor.multipliedBy(3))
+
+        assertThat(circuit.tryAcquire()).isNull()
     }
+
+    @Test
+    fun `a probe that succeeds closes the circuit`() {
+        openAndWait()
+        circuit.succeeded(acquire())
+
+        assertThat(circuit.tryAcquire()).isNotNull()
+        assertThat(circuit.tryAcquire()).isNotNull()
+    }
+
+    @Test
+    fun `a probe that fails reopens it, and a new probe is allowed later`() {
+        openAndWait()
+        circuit.failed(acquire())
+
+        assertThat(circuit.tryAcquire()).isNull()
+        clock.advance(openFor.plusSeconds(1))
+        assertThat(circuit.tryAcquire()).isNotNull()
+    }
+
+    @Test
+    fun `a probe that ends inconclusively reopens it instead of leaving it waiting`() {
+        openAndWait()
+        circuit.inconclusive(acquire())
+
+        assertThat(circuit.tryAcquire()).isNull()
+        clock.advance(openFor.plusSeconds(1))
+        assertThat(circuit.tryAcquire()).isNotNull()
+    }
+
+    @Test
+    fun `an inconclusive call while closed does not count`() {
+        repeat(3) { circuit.inconclusive(acquire()) }
+
+        assertThat(circuit.tryAcquire()).isNotNull()
+    }
+
+    @Test
+    fun `an answer between two outages starts the count over, so only consecutive outages open the circuit`() {
+        val tolerant = CircuitBreaker(threshold = 2, openFor = openFor, clock = clock)
+        tolerant.failed(checkNotNull(tolerant.tryAcquire()))
+        tolerant.succeeded(checkNotNull(tolerant.tryAcquire()))
+        tolerant.failed(checkNotNull(tolerant.tryAcquire()))
+
+        assertThat(tolerant.tryAcquire()).isNotNull()
+    }
+
+    @Test
+    fun `a straggler that succeeds during the probe neither closes the circuit nor lets other calls through`() {
+        val straggler = acquire() // let through while closed, still running
+        circuit.failed(acquire())
+        clock.advance(openFor.plusSeconds(1))
+        val probe = acquire()
+
+        circuit.succeeded(straggler)
+
+        assertThat(circuit.tryAcquire()).isNull()
+        circuit.failed(probe) // the probe still decides
+        clock.advance(openFor.minusSeconds(1))
+        assertThat(circuit.tryAcquire()).isNull()
+    }
+
+    @Test
+    fun `a straggler that fails during the probe does not reopen the circuit the probe then closes`() {
+        val straggler = acquire()
+        circuit.failed(acquire())
+        clock.advance(openFor.plusSeconds(1))
+        val probe = acquire()
+
+        circuit.failed(straggler)
+        assertThat(circuit.tryAcquire()).isNull() // still half open, waiting for the probe
+        circuit.succeeded(probe)
+
+        assertThat(circuit.tryAcquire()).isNotNull()
+    }
+
+    @Test
+    fun `a straggler's success while open does not close the circuit early`() {
+        val straggler = acquire()
+        circuit.failed(acquire())
+
+        circuit.succeeded(straggler)
+
+        assertThat(circuit.tryAcquire()).isNull()
+    }
+
+    private companion object {
+        const val CALLS = 16
+    }
+}
+
+/** A clock the test moves by hand. */
+internal class MutableClock(private var now: Instant = Instant.parse("2026-12-02T10:00:00Z")) : Clock() {
+    fun advance(by: Duration) {
+        now = now.plus(by)
+    }
+
+    override fun instant(): Instant = now
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId?): Clock = this
 }

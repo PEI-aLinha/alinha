@@ -43,6 +43,13 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `the sources of a checked draft cannot be changed afterwards`() {
+        val draft = checks.check(body(text = "Fazer X [$REG; $RJC].", sources = listOf(REG, RJC)))
+
+        assertThrows<UnsupportedOperationException> { (draft.sources as MutableList<String>).add("Lei 99/2099") }
+    }
+
+    @Test
     fun `aiGenerated missing or false is NOT_LABELLED`() {
         assertThat(rejection(body() - "aiGenerated").reason).isEqualTo(AiDraftRejection.NOT_LABELLED)
         assertThat(rejection(body() + ("aiGenerated" to false)).reason).isEqualTo(AiDraftRejection.NOT_LABELLED)
@@ -67,31 +74,95 @@ class AiOutputChecksTest {
     }
 
     @Test
-    fun `a bracketed citation that is not a known source is UNKNOWN_SOURCE even when sources lists only known ones`() {
-        assertThat(rejection(body(text = "Definir a política [$REG] e rever [Lei 99/2099, art. 1.º].")).reason)
-            .isEqualTo(AiDraftRejection.UNKNOWN_SOURCE)
+    fun `a bracketed citation that is not one of the draft's sources is CITATION_NOT_A_SOURCE (alinha#237)`() {
+        val madeUp = "Lei 99/2099, art. 1.º"
+        assertThat(rejection(body(text = "Definir a política [$REG] e rever [$madeUp].")).reason)
+            .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        // A known reference cited but not listed as a source is refused too: sources must say what the text cites.
+        assertThat(rejection(body(text = "Definir a política [$REG] e rever [$RJC].")).reason)
+            .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
     }
 
-    private fun item(id: String, rank: Int = 1, sources: List<String> = listOf(REG)) =
-        mapOf("actionId" to id, "rank" to rank, "rationale" to "Porque [$REG].", "sources" to sources)
+    @Test
+    fun `a checklist box in brackets is not a citation`() {
+        val draft = checks.check(body(text = "- [ ] Definir a política [$REG].\n- [x] Rever. - [X] Aprovar."))
+
+        assertThat(draft.sources).containsExactly(REG)
+    }
 
     @Test
-    fun `items become AiDraftItems and must be the requested actions, each once`() {
-        val draft = checks.check(body() + ("items" to listOf(item("C-2"), item("C-1", 2))), setOf("C-1", "C-2"))
+    fun `a placeholder, a numbered note or a Markdown link in brackets is not a citation`() {
+        val text = "Definir a política [$REG] de [Nome da empresa], ver nota [1] e o [guia](https://exemplo.pt/a_b)."
 
-        assertThat(draft.items.map { it.actionId to it.rank }).containsExactly("C-2" to 1, "C-1" to 2)
-        listOf(listOf(item("C-1")), listOf(item("C-1"), item("C-1")), listOf(item("C-1"), item("C-9"))).forEach {
-            assertThat(assertThrows<AiDraftRejectedException> { checks.check(body() + ("items" to it), setOf("C-1", "C-2")) }.reason)
-                .isEqualTo(AiDraftRejection.INVALID_FORMAT)
+        assertThat(checks.check(body(text = text)).sources).containsExactly(REG)
+    }
+
+    @Test
+    fun `a made-up reference inside a group or beside a placeholder is still refused`() {
+        listOf("[Nome da empresa; Lei 99/2099]", "[artigo 21.º da NIS2]", "[Anexo IV]").forEach { bracket ->
+            assertThat(rejection(body(text = "Definir a política [$REG] de $bracket.")).reason)
+                .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
         }
     }
 
     @Test
-    fun `an item citing an unknown source is UNKNOWN_SOURCE`() {
-        val bad = item("C-1", sources = listOf("Lei 99/2099, art. 1.º"))
+    fun `a source cited only as a Markdown link text is not cited`() {
+        assertThat(rejection(body(text = "Definir a política, ver [$REG](https://exemplo.pt).")).reason)
+            .isEqualTo(AiDraftRejection.SOURCE_NOT_CITED)
+    }
 
-        assertThat(assertThrows<AiDraftRejectedException> { checks.check(body() + ("items" to listOf(bad)), setOf("C-1")) }.reason)
-            .isEqualTo(AiDraftRejection.UNKNOWN_SOURCE)
+    @Test
+    fun `only citations with an act number, an article or an annex look like references`() {
+        listOf("lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "anexo i").forEach {
+            assertThat(looksLikeReference(it)).isTrue()
+        }
+        listOf("1", "nome da empresa", "", "x", "parte 2", "partes interessadas").forEach {
+            assertThat(looksLikeReference(it)).isFalse()
+        }
+    }
+
+    private fun item(id: String, rank: Int? = 1, sources: List<String> = listOf(REG), rationale: String = "Porque [$REG].") =
+        mapOf("actionId" to id, "rank" to rank, "rationale" to rationale, "sources" to sources).filterValues { it != null }
+
+    private fun itemsRejection(items: List<Map<String, Any?>>, actionIds: List<String>, ranked: Boolean = true) =
+        assertThrows<AiDraftRejectedException> { checks.check(body() + ("items" to items), actionIds, ranked) }.reason
+
+    @Test
+    fun `items become AiDraftItems`() {
+        val draft = checks.check(body() + ("items" to listOf(item("C-2"), item("C-1", 2))), listOf("C-1", "C-2"))
+
+        assertThat(draft.items.map { it.actionId to it.rank }).containsExactly("C-2" to 1, "C-1" to 2)
+    }
+
+    @Test
+    fun `items must be the requested actions, each once`() {
+        listOf(listOf(item("C-1")), listOf(item("C-1"), item("C-1", 2)), listOf(item("C-1"), item("C-9", 2))).forEach {
+            assertThat(itemsRejection(it, listOf("C-1", "C-2"))).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+        }
+        // Invented items are refused even when no action was sent.
+        assertThat(itemsRejection(listOf(item("C-9")), emptyList())).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+    }
+
+    @Test
+    fun `a ranked answer needs the ranks 1 to n without ties, an unranked one none`() {
+        val ids = listOf("C-1", "C-2")
+        assertThat(itemsRejection(listOf(item("C-1"), item("C-2")), ids)).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+        assertThat(itemsRejection(listOf(item("C-1"), item("C-2", 3)), ids)).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+        assertThat(itemsRejection(listOf(item("C-1"), item("C-2", null)), ids)).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+        assertThat(itemsRejection(listOf(item("C-1")), listOf("C-1"), ranked = false)).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+        assertThat(checks.check(body() + ("items" to listOf(item("C-1", null))), listOf("C-1"), ranked = false).items)
+            .hasSize(1)
+    }
+
+    @Test
+    fun `an item source or a reference in a rationale outside the draft's sources is CITATION_NOT_A_SOURCE`() {
+        listOf(
+            item("C-1", sources = listOf("Lei 99/2099, art. 1.º")),
+            item("C-1", sources = listOf(RJC)),
+            item("C-1", rationale = "Porque [Lei 99/2099, art. 1.º]."),
+        ).forEach {
+            assertThat(itemsRejection(listOf(it), listOf("C-1"))).isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        }
     }
 
     @Test

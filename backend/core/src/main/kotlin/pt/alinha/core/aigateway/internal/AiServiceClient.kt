@@ -10,7 +10,12 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.CIRCUIT_OPEN
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.INVALID_BODY
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.NOT_CONFIGURED
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.UNREACHABLE
 import tools.jackson.databind.json.JsonMapper
+import java.time.Clock
 
 /** The AI Service's `POST /v1/drafts`, body in and body out. Checking both bodies is the gateway's job. */
 interface AiServiceClient {
@@ -26,6 +31,7 @@ interface AiServiceClient {
 class HttpAiServiceClient internal constructor(
     private val properties: AiServiceProperties,
     restClientBuilder: RestClient.Builder,
+    clock: Clock = Clock.systemUTC(),
 ) : AiServiceClient {
 
     /** With the application's observation registry, so the calls get `http.client.requests` metrics and traces. */
@@ -44,22 +50,28 @@ class HttpAiServiceClient internal constructor(
 
     private val http = restClientBuilder.baseUrl(properties.baseUrl.trimEnd('/')).build()
     private val json = JsonMapper.builder().build()
-
-    private val breaker = CircuitBreaker(properties.circuitFailureThreshold, properties.circuitOpenFor)
+    private val circuit = CircuitBreaker(properties.failureThreshold, properties.openFor, clock)
 
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
-        if (!properties.configured()) throw AiServiceUnavailableException(null, "not_configured")
-        if (!breaker.allows()) throw AiServiceUnavailableException(null, "circuit_open")
-        try {
-            val answer = call(body)
-            breaker.succeeded()
-            return answer
+        if (!properties.isConfigured) throw AiServiceUnavailableException(null, NOT_CONFIGURED)
+        val permit = circuit.tryAcquire() ?: throw AiServiceUnavailableException(null, CIRCUIT_OPEN)
+        return try {
+            call(body).also { circuit.succeeded(permit) }
         } catch (e: AiServiceUnavailableException) {
-            // A 4xx is the request's fault, not the service's: it must not open the circuit for everyone.
-            if (e.status == null || e.status >= 500) breaker.failed() else breaker.succeeded()
+            if (isOutage(e.status)) circuit.failed(permit) else circuit.succeeded(permit)
+            throw e
+        } catch (e: RuntimeException) {
+            circuit.inconclusive(permit) // every allowed call reports, or a probe would keep the circuit open for good
             throw e
         }
     }
+
+    /**
+     * No answer (unreachable, timeout), or a 502, 503 or 504: the service, or what is in front of it, is down. Any
+     * other answer, a 500 or a 429 included, is about this one request (a crafted input, one tenant's rate), and
+     * counting it would let one tenant switch AI off for every tenant: the breaker is shared.
+     */
+    private fun isOutage(status: Int?) = status == null || status in OUTAGE_STATUSES
 
     private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
@@ -75,16 +87,16 @@ class HttpAiServiceClient internal constructor(
                         throw AiServiceUnavailableException(status, errorCode(response.body.readNBytes(MAX_ERROR_BYTES)))
                     }
                     try {
-                        response.bodyTo(BODY) ?: throw AiServiceUnavailableException(status, "invalid_body")
+                        response.bodyTo(BODY) ?: throw AiServiceUnavailableException(status, INVALID_BODY)
                     } catch (_: RestClientException) {
-                        throw AiServiceUnavailableException(status, "invalid_body")
+                        throw AiServiceUnavailableException(status, INVALID_BODY)
                     }
                 }
         } catch (e: AiServiceUnavailableException) {
             throw e
         } catch (_: RestClientException) {
             // Connection refused, timeout, ...: the cause's message may hold the URL or body, so it is not kept.
-            throw AiServiceUnavailableException(null, "unreachable")
+            throw AiServiceUnavailableException(null, UNREACHABLE)
         }
     }
 
@@ -97,6 +109,7 @@ class HttpAiServiceClient internal constructor(
     private companion object {
         const val DRAFTS = "/v1/drafts"
         const val MAX_ERROR_BYTES = 4096
+        val OUTAGE_STATUSES = setOf(502, 503, 504)
         val SAFE_CODE = Regex("[a-z_]{1,40}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}
     }

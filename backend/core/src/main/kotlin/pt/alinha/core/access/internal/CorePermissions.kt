@@ -5,10 +5,12 @@ object CorePermissions {
     /** Granted to every known role. */
     val EVERY_ROLE: Set<String> = setOf("plugins:read", "session:read")
 
-    // Analysts excluded: least privilege, same rule as results/roadmap (docs/rbac.md).
+    // audit:read: analysts excluded, least privilege, same rule as results/roadmap (docs/rbac.md).
+    // user:read: people's names (POST /api/users/names) for every role of an organization, not a registrant (#204).
     val BY_ROLE: Map<String, Set<String>> = mapOf(
-        "consultant" to setOf("audit:read"),
-        "responsible" to setOf("audit:read"),
+        "consultant" to setOf("audit:read", "user:read"),
+        "responsible" to setOf("audit:read", "user:read"),
+        "analyst" to setOf("user:read"),
     )
 
     val ALL: Set<String> = EVERY_ROLE + BY_ROLE.values.flatten()

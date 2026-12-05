@@ -8,6 +8,9 @@ export default tseslint.config(
       '**/dist/**',
       '**/build/**',
       '**/node_modules/**',
+      // Local Python virtualenvs in ai-service/ and workers/ (#226).
+      '**/.venv/**',
+      '**/__pycache__/**',
       '**/*.generated.ts',
       // Keycloakify: generated entry point and the Keycloak scripts it copies for `vite dev`.
       'frontend/keycloak-theme/src/kc.gen.tsx',

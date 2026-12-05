@@ -7,7 +7,6 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.test.web.client.ExpectedCount
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
@@ -19,6 +18,7 @@ import org.springframework.test.web.client.response.MockRestResponseCreators.wit
 import org.springframework.web.client.RestClient
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import java.io.IOException
+import java.time.Duration
 
 class HttpAiServiceClientTest {
     private val builder = RestClient.builder()
@@ -49,6 +49,94 @@ class HttpAiServiceClientTest {
         assertThat(e.status).isNull()
         assertThat(e.code).isEqualTo("not_configured")
         server.verify() // no request expected, none made
+    }
+
+    @Test
+    fun `a token of none, in any case, is not configured either, without any HTTP call (alinha#237)`() {
+        listOf("none", "NONE", " None ").forEach { token ->
+            val unconfigured = HttpAiServiceClient(AiServiceProperties(baseUrl = "http://ai.test", token = token), builder)
+
+            val e = assertThrows<AiServiceUnavailableException> { unconfigured.createDraft(request) }
+
+            assertThat(e.code).isEqualTo("not_configured")
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `the default read timeout fits inside a user request`() {
+        assertThat(AiServiceProperties().readTimeout).isLessThanOrEqualTo(Duration.ofSeconds(30))
+    }
+
+    @Test
+    fun `after repeated failures the circuit opens and calls fail at once, then one call is tried again`() {
+        val clock = MutableClock()
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 2)
+        val breaking = HttpAiServiceClient(properties, builder, clock)
+        repeat(2) {
+            server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw IOException("connection refused") }
+        }
+        repeat(2) { assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) } }
+
+        val open = assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }
+        assertThat(open.code).isEqualTo("circuit_open")
+        server.verify() // no third request
+
+        clock.advance(properties.openFor.plusSeconds(1))
+        server.reset()
+        server.expect(requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withSuccess("""{"text":"Rascunho"}""", MediaType.APPLICATION_JSON))
+        assertThat(breaking.createDraft(request)).containsEntry("text", "Rascunho")
+        server.verify()
+    }
+
+    @Test
+    fun `a 502, 503 or 504 counts as an outage for the circuit`() {
+        listOf(HttpStatus.BAD_GATEWAY, HttpStatus.SERVICE_UNAVAILABLE, HttpStatus.GATEWAY_TIMEOUT).forEach { status ->
+            server.reset()
+            val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+            val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+            server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(status))
+
+            assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status)
+                .isEqualTo(status.value())
+            assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code)
+                .isEqualTo("circuit_open")
+            server.verify()
+        }
+    }
+
+    @Test
+    fun `a 4xx, a 429 or a 500 is about one request and never opens the circuit`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+        val statuses = listOf(HttpStatus.UNPROCESSABLE_CONTENT, HttpStatus.TOO_MANY_REQUESTS, HttpStatus.INTERNAL_SERVER_ERROR)
+        statuses.forEach { server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(it)) }
+
+        statuses.forEach { status ->
+            assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status)
+                .isEqualTo(status.value())
+        }
+        server.verify() // every one was called: the circuit stayed closed
+    }
+
+    @Test
+    fun `a probe that fails unexpectedly reopens the circuit instead of leaving it stuck`() {
+        val clock = MutableClock()
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, clock)
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw IOException("connection refused") }
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw IllegalStateException("bug") }
+        server.expect(requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withSuccess("""{"text":"Rascunho"}""", MediaType.APPLICATION_JSON))
+        assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }
+        clock.advance(properties.openFor.plusSeconds(1))
+        assertThrows<IllegalStateException> { breaking.createDraft(request) }
+
+        clock.advance(properties.openFor.plusSeconds(1))
+
+        assertThat(breaking.createDraft(request)).containsEntry("text", "Rascunho")
+        server.verify()
     }
 
     @Test
@@ -107,42 +195,5 @@ class HttpAiServiceClientTest {
 
         assertThat(e.status).isNull()
         assertThat(e.code).isEqualTo("unreachable")
-    }
-
-    @Test
-    fun `the placeholder token none is not configured, in any case`() {
-        listOf("none", "NONE", " None ").forEach { token ->
-            val unconfigured = HttpAiServiceClient(AiServiceProperties(baseUrl = "http://ai.test", token = token), builder)
-
-            val e = assertThrows<AiServiceUnavailableException> { unconfigured.createDraft(request) }
-
-            assertThat(e.code).describedAs("token '%s'", token).isEqualTo("not_configured")
-        }
-        server.verify()
-    }
-
-    @Test
-    fun `after repeated failures the next call fails at once without an HTTP call`() {
-        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", circuitFailureThreshold = 2)
-        val guarded = HttpAiServiceClient(properties, builder)
-        server.expect(ExpectedCount.times(2), requestTo("http://ai.test/v1/drafts"))
-            .andRespond(withStatus(HttpStatus.BAD_GATEWAY))
-        repeat(2) { assertThrows<AiServiceUnavailableException> { guarded.createDraft(request) } }
-
-        val e = assertThrows<AiServiceUnavailableException> { guarded.createDraft(request) } // no expectation: no call
-
-        assertThat(e.code).isEqualTo("circuit_open")
-        server.verify()
-    }
-
-    @Test
-    fun `a 4xx answer does not open the circuit`() {
-        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", circuitFailureThreshold = 1)
-        val guarded = HttpAiServiceClient(properties, builder)
-        server.expect(ExpectedCount.times(3), requestTo("http://ai.test/v1/drafts"))
-            .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY))
-        repeat(3) { assertThrows<AiServiceUnavailableException> { guarded.createDraft(request) } }
-
-        server.verify()
     }
 }

@@ -17,7 +17,12 @@ import org.springframework.transaction.IllegalTransactionStateException
 import org.springframework.transaction.support.TransactionTemplate
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
+import pt.alinha.core.compliance.Catalogue
+import pt.alinha.core.compliance.Control
+import pt.alinha.core.compliance.ControlStatus
+import pt.alinha.core.compliance.Requirement
 import pt.alinha.core.audit.internal.AuditActor
 import pt.alinha.core.audit.internal.AuditDatabase
 import pt.alinha.core.audit.internal.AuditEventEntity
@@ -25,12 +30,13 @@ import pt.alinha.core.audit.internal.JpaAuditTrail
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.core.tenant.internal.HibernateTenantResolver
 import pt.alinha.core.tenant.internal.JwtTenantContext
+import pt.alinha.core.tenant.internal.ScopedCorrelationContext
 import pt.alinha.pluginapi.TenantId
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.UUID
 
-/** The gateway's beans, with the stub instead of the HTTP client, on the audit tests' PostgreSQL. */
+/** The gateway's beans (queue and retrier included), with the stub instead of the HTTP client, on the audit tests' PostgreSQL. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @EntityScan(basePackageClasses = [AuditEventEntity::class]) // this class lives in aigateway.internal; audit rows are JPA
@@ -45,8 +51,11 @@ import java.util.UUID
     AiContractValidator::class,
     AiOutputChecks::class,
     StubAiService::class,
-    DraftSeals::class,
     DefaultAiGateway::class,
+    AiRequestRepository::class,
+    DbAiDrafts::class,
+    AiRequestRetrier::class,
+    ScopedCorrelationContext::class,
 )
 class AiProvenanceTestApplication
 
@@ -63,23 +72,29 @@ class AiProvenanceIntegrationTest {
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var tx: TransactionTemplate
     @Autowired private lateinit var jdbc: JdbcTemplate
-    @Autowired private lateinit var seals: DraftSeals
 
     private val tenantA = TenantId(UUID.randomUUID())
 
-    private val unsealed = AiDraft(
-        text = "Rascunho [${StubAiService.SOURCE}].",
-        model = "stub",
-        promptVersion = "roadmap.v2",
-        sources = listOf(StubAiService.SOURCE),
-        generatedAt = Instant.parse(StubAiService.GENERATED_AT),
-    )
+    /** Provenance is only recorded for a draft the gateway itself returned (alinha#237); asked for before any transaction. */
+    private lateinit var draft: AiDraft
 
-    private val draft: AiDraft get() = seals.seal(unsealed) // as draft() returns it
+    private val request = AiRequest(
+        task = AiTask.ROADMAP,
+        catalogue = Catalogue(
+            framework = "nis2-qnrcs",
+            version = 1,
+            title = "NIS2",
+            sources = emptyList(),
+            requirements = listOf(Requirement("R-1", "Regulamento 756/2026, anexos I e III, GR.CO-3", "Texto.", listOf("C-1"))),
+            controls = listOf(Control("C-1", "Requisitos legais conhecidos", BASIC, false, emptyList(), emptyList())),
+        ),
+        evaluation = evaluationOf(mapOf("C-1" to ControlStatus.GAP)),
+    )
 
     @BeforeEach
     fun businessTable() {
         jdbc.execute("create table if not exists public.business_fixture (id uuid primary key)")
+        draft = tenants.runAs(tenantA) { gateway.draft(request) }
     }
 
     private fun count(sql: String, id: UUID): Long = jdbc.queryForObject(sql, Long::class.java, id.toString())!!
