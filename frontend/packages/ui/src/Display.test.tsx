@@ -17,10 +17,11 @@ describe('badges', () => {
     expect(levelClass('low')).toBe('bg-risk-low text-risk-low-ink')
   })
 
-  it('label AI content as a proposal or as information', () => {
-    render(<><AIBadge /><AIBadge kind="info" onDark /></>)
+  it('label AI content as a proposal, as information or as generated', () => {
+    render(<><AIBadge /><AIBadge kind="info" onDark /><AIBadge kind="generated" /></>)
     expect(screen.getByText('Proposta pela IA · por validar')).toBeInTheDocument()
     expect(screen.getByText('Gerado por IA · apenas informativo')).toBeInTheDocument()
+    expect(screen.getByText('Gerado por IA')).toBeInTheDocument()
   })
 })
 
