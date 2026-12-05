@@ -24,6 +24,7 @@ import java.security.SecureRandom
 import java.sql.Timestamp
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -89,7 +90,8 @@ class TenantMembershipService(
         refuseInviteeWithOrganization(normalized, tenant)
         val invitedBy = currentSubject()
         val token = newToken()
-        val now = Instant.now()
+        // PostgreSQL keeps microseconds: the invitation returned here must equal the one read back later.
+        val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
         val id = UUID.randomUUID()
         val expiresAt = now.plus(properties.ttl)
         tx.executeWithoutResult {
