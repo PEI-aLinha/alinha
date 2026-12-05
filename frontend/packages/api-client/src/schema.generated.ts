@@ -573,8 +573,8 @@ export interface paths {
         post?: never;
         /**
          * Delete an asset
-         * @description Deletes an asset. An id of another organization is `404` (`code` = `ASSET_NOT_FOUND`). An asset that a risk
-         *     points at is `409` (`code` = `ASSET_IN_USE`): change the asset of those risks first. Permission
+         * @description Deletes an asset. An id of another organization is `404` (`code` = `ASSET_NOT_FOUND`). Risks that point at
+         *     the asset stay, without an asset (`assetId` becomes null; each change is audited as `risk.updated`). Permission
          *     `asset:delete` (Designated Officer).
          */
         delete: operations["deleteAsset"];
@@ -3829,7 +3829,6 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
         };
     };
     listAssessments: {
