@@ -1410,7 +1410,7 @@ paths:
               $ref: '#/components/schemas/RoadmapActionProposal'
       responses:
         '201':
-          description: The new action.
+          description: The new action, with the `baseRank` and `rank` that `GET /roadmap` gives it right after the write.
           content:
             application/json:
               schema:

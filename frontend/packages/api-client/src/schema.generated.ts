@@ -4459,7 +4459,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new action. */
+            /** @description The new action, with the `baseRank` and `rank` that `GET /roadmap` gives it right after the write. */
             201: {
                 headers: {
                     [name: string]: unknown;
