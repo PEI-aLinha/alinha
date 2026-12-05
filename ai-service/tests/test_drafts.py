@@ -18,6 +18,8 @@ from ai_service.drafts import (
     build_queries,
     cited_references,
     excerpt_budget,
+    invented_citations,
+    looks_like_reference,
     query_text,
 )
 from ai_service.knowledge.chunking import Chunk
@@ -62,6 +64,17 @@ def test_returns_draft_matching_contract():
     assert generated_at.tzinfo is not None
     assert before <= generated_at <= datetime.now(UTC)
 
+
+
+def test_a_draft_citing_a_reference_outside_its_excerpts_logs_only_the_count(caplog):
+    provider = FakeProvider(text="Rever [Lei 99/2099, art. 1.º] para [Nome da empresa].", model="eu-model-1")
+
+    with caplog.at_level("WARNING", logger="ai_service.drafts"):
+        r = post(provider, {"task": "roadmap", "context": CONTEXT})
+
+    assert r.status_code == 200
+    assert "cites 1 reference(s) outside its excerpts" in caplog.text
+    assert "99/2099" not in caplog.text and "Nome da empresa" not in caplog.text
 
 # Instructions hidden in what the client wrote, in the shape the core's AI Gateway sends it (context.untrusted).
 INJECTIONS = [
@@ -426,6 +439,22 @@ def test_only_bracketed_citations_count():
 
     assert cited_references(f"Segundo o {ARTICLE_42}, notificar o CNCS.", hits) == []
     assert cited_references(f"Notificar [ {ARTICLE_42.upper()} ].", hits) == [ARTICLE_42]
+
+
+def test_a_markdown_link_text_is_not_a_citation():
+    hits = [Hit(ARTICLE_42, "x", 1.0)]
+
+    assert cited_references(f"Ver [{ARTICLE_42}](https://exemplo.pt/a_b).", hits) == []
+
+
+def test_only_citations_shaped_like_references_count_as_invented():
+    # The same rule as the core's AiOutputChecks: placeholders, notes and links are left alone.
+    text = f"Rever [{ARTICLE_42}] em [Nome da empresa], nota [1], [guia](https://x.pt), [ ] e [Lei 99/2099; Anexo IV]."
+
+    assert invented_citations(text, [ARTICLE_42]) == 2
+    assert invented_citations(f"Rever [{ARTICLE_42}] em [Nome da empresa] e [1].", [ARTICLE_42]) == 0
+    assert all(looks_like_reference(c) for c in ("Lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "Anexo I"))
+    assert not any(looks_like_reference(c) for c in ("1", "Nome da empresa", "x", "parte 2", "partes interessadas"))
 
 
 def test_roadmap_v1_text_unchanged():

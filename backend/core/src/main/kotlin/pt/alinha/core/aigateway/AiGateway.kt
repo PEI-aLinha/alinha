@@ -117,7 +117,7 @@ enum class AiDraftRejection {
     UNKNOWN_SOURCE,
     SOURCE_NOT_CITED,
 
-    /** The text cites, in brackets, a reference that is not one of the draft's sources (alinha#237). */
+    /** The text cites, in brackets, something shaped like a legal reference that is not a source (alinha#237). */
     CITATION_NOT_A_SOURCE,
 }
 
@@ -127,9 +127,26 @@ class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException(
 /**
  * The AI Service could not be reached or answered with an error. The message never contains the response body.
  *
- * [code] is the AI Service's own (contract `Error.code`) or one of the gateway's: `not_configured` (no service token),
- * `circuit_open` (not called, after repeated failures), `unreachable` and `invalid_body`. A caller that lists the
- * reasons it falls back on must expect all of them.
+ * [code] is the AI Service's own (contract `Error.code`) or one of the gateway's, listed in [GATEWAY_CODES]. A caller
+ * that lists the reasons it falls back on must expect all of them, and treat an unknown code as unavailable too.
  */
 class AiServiceUnavailableException(val status: Int?, val code: String?) :
-    RuntimeException("AI Service unavailable (status=$status, code=$code)")
+    RuntimeException("AI Service unavailable (status=$status, code=$code)") {
+
+    companion object {
+        /** No service token: AI is switched off in this deployment. Retrying does not help. */
+        const val NOT_CONFIGURED = "not_configured"
+
+        /** Not called: the circuit is open after repeated outages (#35). Try again after a while. */
+        const val CIRCUIT_OPEN = "circuit_open"
+
+        /** No answer: connection refused or timed out. */
+        const val UNREACHABLE = "unreachable"
+
+        /** An answer that is not a JSON object. */
+        const val INVALID_BODY = "invalid_body"
+
+        /** Every code the gateway itself sets, as opposed to the AI Service's own. */
+        val GATEWAY_CODES: Set<String> = setOf(NOT_CONFIGURED, CIRCUIT_OPEN, UNREACHABLE, INVALID_BODY)
+    }
+}

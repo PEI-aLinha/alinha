@@ -26,11 +26,8 @@ import pt.alinha.core.aigateway.ClientData
 import pt.alinha.core.aigateway.ClientDataKind
 import pt.alinha.core.audit.internal.AuditDatabase
 import pt.alinha.core.compliance.Catalogue
-import pt.alinha.core.compliance.ComplianceLevel.BASIC
 import pt.alinha.core.compliance.Control
-import pt.alinha.core.compliance.ControlEvaluation
 import pt.alinha.core.compliance.ControlStatus
-import pt.alinha.core.compliance.Evaluation
 import pt.alinha.core.compliance.Requirement
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.TenantId
@@ -74,7 +71,7 @@ class AiRequestQueueIntegrationTest {
             requirements = listOf(Requirement("R-1", "Regulamento 756/2026, anexos I e III, GR.CO-3", "Texto.", listOf("C-1"))),
             controls = listOf(Control("C-1", "Requisitos legais conhecidos", BASIC, false, emptyList(), emptyList())),
         ),
-        evaluation = Evaluation("rules.v1", null, BASIC, 0.0, listOf(ControlEvaluation("C-1", BASIC, ControlStatus.GAP))),
+        evaluation = evaluationOf(mapOf("C-1" to ControlStatus.GAP)),
         clientData = listOf(ClientData(tenant, ClientDataKind.PROFILE, mapOf("responsible" to PERSON))),
         personalData = setOf(PERSON),
     )

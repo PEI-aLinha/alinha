@@ -19,13 +19,10 @@ import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.Catalogue
-import pt.alinha.core.compliance.ComplianceLevel.BASIC
 import pt.alinha.core.compliance.Control
-import pt.alinha.core.compliance.ControlEvaluation
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.compliance.ControlStatus.COMPLIANT
 import pt.alinha.core.compliance.ControlStatus.GAP
-import pt.alinha.core.compliance.Evaluation
 import pt.alinha.core.compliance.Requirement
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.DomainEvent
@@ -73,7 +70,7 @@ class DefaultAiGatewayTest {
     ) = AiRequest(
         task = AiTask.ROADMAP,
         catalogue = catalogue,
-        evaluation = Evaluation("rules.v1", null, BASIC, 0.0, listOf(ControlEvaluation("C-1", BASIC, status))),
+        evaluation = evaluationOf(mapOf("C-1" to status)),
         clientData = clientData,
         personalData = personalData,
     )

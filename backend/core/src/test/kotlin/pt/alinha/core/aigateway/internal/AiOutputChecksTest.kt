@@ -91,10 +91,33 @@ class AiOutputChecksTest {
     }
 
     @Test
-    fun `a placeholder or a numbered note in brackets is refused like any citation that is not a source`() {
-        listOf("[Nome da empresa]", "[1]", "[texto](https://exemplo.pt)").forEach { bracket ->
+    fun `a placeholder, a numbered note or a Markdown link in brackets is not a citation`() {
+        val text = "Definir a política [$REG] de [Nome da empresa], ver nota [1] e o [guia](https://exemplo.pt/a_b)."
+
+        assertThat(checks.check(body(text = text)).sources).containsExactly(REG)
+    }
+
+    @Test
+    fun `a made-up reference inside a group or beside a placeholder is still refused`() {
+        listOf("[Nome da empresa; Lei 99/2099]", "[artigo 21.º da NIS2]", "[Anexo IV]").forEach { bracket ->
             assertThat(rejection(body(text = "Definir a política [$REG] de $bracket.")).reason)
                 .isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        }
+    }
+
+    @Test
+    fun `a source cited only as a Markdown link text is not cited`() {
+        assertThat(rejection(body(text = "Definir a política, ver [$REG](https://exemplo.pt).")).reason)
+            .isEqualTo(AiDraftRejection.SOURCE_NOT_CITED)
+    }
+
+    @Test
+    fun `only citations with an act number, an article or an annex look like references`() {
+        listOf("lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "anexo i").forEach {
+            assertThat(looksLikeReference(it)).isTrue()
+        }
+        listOf("1", "nome da empresa", "", "x", "parte 2", "partes interessadas").forEach {
+            assertThat(looksLikeReference(it)).isFalse()
         }
     }
 

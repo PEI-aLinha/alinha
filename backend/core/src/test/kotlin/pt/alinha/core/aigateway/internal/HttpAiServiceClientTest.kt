@@ -91,28 +91,33 @@ class HttpAiServiceClientTest {
     }
 
     @Test
-    fun `a 5xx counts as a failure for the circuit, a 4xx does not`() {
-        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
-        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
-        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT))
-        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE))
+    fun `a 502, 503 or 504 counts as an outage for the circuit`() {
+        listOf(HttpStatus.BAD_GATEWAY, HttpStatus.SERVICE_UNAVAILABLE, HttpStatus.GATEWAY_TIMEOUT).forEach { status ->
+            server.reset()
+            val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+            val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+            server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(status))
 
-        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status).isEqualTo(422)
-        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status).isEqualTo(503)
-        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code).isEqualTo("circuit_open")
-        server.verify()
+            assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status)
+                .isEqualTo(status.value())
+            assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code)
+                .isEqualTo("circuit_open")
+            server.verify()
+        }
     }
 
     @Test
-    fun `a rate limited service opens the circuit`() {
+    fun `a 4xx, a 429 or a 500 is about one request and never opens the circuit`() {
         val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
         val breaking = HttpAiServiceClient(properties, builder, MutableClock())
-        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS))
+        val statuses = listOf(HttpStatus.UNPROCESSABLE_CONTENT, HttpStatus.TOO_MANY_REQUESTS, HttpStatus.INTERNAL_SERVER_ERROR)
+        statuses.forEach { server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(it)) }
 
-        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status).isEqualTo(429)
-
-        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code).isEqualTo("circuit_open")
-        server.verify()
+        statuses.forEach { status ->
+            assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.status)
+                .isEqualTo(status.value())
+        }
+        server.verify() // every one was called: the circuit stayed closed
     }
 
     @Test
