@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { CloudOff } from 'lucide-react'
+import { CloudOff, SearchX } from 'lucide-react'
 import { Button } from './Button'
 import { cn } from './cn'
 
@@ -32,6 +32,15 @@ export function EmptyState({ icon, title, children, action, className, headingLe
       {children && <div className="max-w-[440px] text-[0.9375rem] text-ink-soft">{children}</div>}
       {action && <div className="mt-1">{action}</div>}
     </div>
+  )
+}
+
+/** A page or record that does not exist: retrying cannot help, so offer a way out (`action`, e.g. a link home). */
+export function NotFoundState({ headingLevel = 2, children, action }: { headingLevel?: 1 | 2 | 3; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <EmptyState headingLevel={headingLevel} icon={<SearchX className="size-5" aria-hidden />} title="Não encontrámos esta página" action={action}>
+      {children ?? 'O endereço pode estar incompleto, ou o que procurava foi removido.'}
+    </EmptyState>
   )
 }
 

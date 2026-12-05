@@ -29,6 +29,12 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | An action | `Button` (`primary`, `secondary`, `ghost`, `link`, `danger`); a link that looks like a button: `buttonClass()` |
 | A form field with label, hint and error | `Field` + `TextInput` / `TextArea` / `Select` |
 | A titled group of fields (a fieldset), and two fields side by side | `Section` and the `twoColumns` class |
+| A date in Portuguese format (dd/mm/aaaa), value as ISO | `DateInput` (`value`, `onValueChange`); not `type="date"`, which follows the browser's language |
+| Progress «answered of total» | `ProgressBar` |
+| Ask before closing a form with unsaved input | `DiscardDialog` |
+| The one headline card of a page | `HighlightCard` |
+| A timeline of who changed what | `HistoryList` |
+| A page or record that does not exist | `NotFoundState` (pass the way out as `action`) |
 | Yes/no | `Checkbox` |
 | One of a few options | `RadioGroup` |
 | A box of content, a number with a caption, a notice | `Card`, `StatCard`, `Note` |
