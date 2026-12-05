@@ -34,7 +34,7 @@ The application refuses to start if a controller endpoint has no `@RequiresPermi
 The core grants every known role `plugins:read` (plugin discovery) and `session:read` (the BFF's `/internal/me`), and every
 role of an organization (consultant, Designated Officer, analyst) `user:read` (people's names, `POST /api/users/names`).
 
-A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`. An endpoint for every role that has an organization (such as a plugin's `ping`) uses `@RequiresPermission("plugins")`, the core's `plugins:read`, and answers a registrant with `403`. Whether the pings should be open without an organization is not decided (alinha#222).
+A permission is not enough without an organization: an endpoint that is not `@TenantAgnostic` needs a tenant. A registrant has none yet, so although it holds `plugins:read` it reaches only the `@TenantAgnostic` endpoints, such as `GET /api/plugins`. The plugins' temporary `ping` endpoints, which used `plugins:read` inside an organization, were removed instead of being opened to registrants (alinha#222).
 
 ## Tenant scope
 
@@ -151,7 +151,7 @@ Served by the BFF or public, so not in the generated table:
 | `risk:read` | yes | yes | no | no | 4 | none |
 | `risk:read-draft` | yes | no | no | no | none | none |
 | `roadmap:edit` | yes | no | no | no | 1 | none |
-| `roadmap:read` | yes | no | no | no | 1 | none |
+| `roadmap:read` | yes | no | no | no | 2 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
@@ -173,6 +173,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/assessment/roadmap` | `roadmap:read` | yes | no | no | no |
 | `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
+| `GET /api/assessment/roadmaps` | `roadmap:read` | yes | no | no | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
 | `DELETE /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |

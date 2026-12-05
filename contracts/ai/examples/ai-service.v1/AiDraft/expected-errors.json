@@ -2,6 +2,12 @@
   "generated-at-not-date-time.json": [
     "/generatedAt: format"
   ],
+  "item-rank-zero.json": [
+    "/items/0/rank: minimum"
+  ],
+  "item-without-action-id.json": [
+    "/items/0: required actionId"
+  ],
   "missing-sources.json": [
     "/: required sources"
   ],

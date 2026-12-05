@@ -54,4 +54,13 @@ class PluginViewTest {
 
         assertThat(view.nav.map { it.path }).containsExactly("register")
     }
+
+    @Test
+    fun `a consultant's areas include the portfolio, a client's do not`() {
+        val entries = manifest(NavEntry("Carteira", "overview", NavArea.PORTFOLIO), NavEntry("Início", "home", NavArea.CLIENT))
+
+        assertThat(PluginView.of(entries, emptySet(), setOf(NavArea.CONSULTANT, NavArea.PORTFOLIO)).nav.map { it.area })
+            .containsExactly("portfolio")
+        assertThat(PluginView.of(entries, emptySet(), setOf(NavArea.CLIENT)).nav.map { it.path }).containsExactly("home")
+    }
 }

@@ -29,9 +29,10 @@ data class PluginManifest(
 
 /**
  * Area of the shell. Mirrors `Area` in `@alinha/plugin-sdk`. [ONBOARDING] has no menu: the registry refuses menu
- * entries there (the frontend's `NavItem` takes `NavArea`, which excludes it).
+ * entries there (the frontend's `NavItem` takes `NavArea`, which excludes it). [PORTFOLIO] is the consultant's pages
+ * across all clients (`/portfolio/<path>`, ADR 0006); only the consultant opens it.
  */
-enum class NavArea { CLIENT, CONSULTANT, ONBOARDING }
+enum class NavArea { CLIENT, CONSULTANT, ONBOARDING, PORTFOLIO }
 
 /** The action a menu entry needs when none is given. */
 const val DEFAULT_NAV_ACTION = "read"

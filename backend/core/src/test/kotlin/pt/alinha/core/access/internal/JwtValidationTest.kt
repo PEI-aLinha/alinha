@@ -77,6 +77,8 @@ class JwtValidationTest {
             .withConfiguration(AutoConfigurations.of(OAuth2ResourceServerAutoConfiguration::class.java))
             // Our own filter chain is not under test; any chain stops Boot from building its default one.
             .withBean(SecurityFilterChain::class.java, { DefaultSecurityFilterChain(AnyRequestMatcher.INSTANCE) })
+            // Boot adds every OAuth2TokenValidator<Jwt> bean to its decoder; SecurityConfig declares this one.
+            .withBean(ReservedSubjectValidator::class.java, { SecurityConfig().reservedSubjectValidator() })
             .withPropertyValues(
                 "spring.security.oauth2.resourceserver.jwt.issuer-uri=$issuerUri",
                 "spring.security.oauth2.resourceserver.jwt.audiences=$audiences",
@@ -89,9 +91,10 @@ class JwtValidationTest {
         tokenIssuer: String = issuer,
         tokenAudience: List<String> = listOf(audience),
         expiresAt: Instant = Instant.now().plusSeconds(300),
+        subject: String = "user-1",
     ): String {
         val claims = JWTClaimsSet.Builder()
-            .subject("user-1")
+            .subject(subject)
             .issuer(tokenIssuer)
             .audience(tokenAudience)
             .expirationTime(Date.from(expiresAt))
@@ -130,6 +133,12 @@ class JwtValidationTest {
     @Test
     fun `rejects token without audience`() = withDecoder(audience) { decoder ->
         assertThatThrownBy { decoder.decode(token(tokenAudience = emptyList())) }
+            .isInstanceOf(JwtValidationException::class.java)
+    }
+
+    @Test
+    fun `rejects token whose sub is the reserved system actor`() = withDecoder(audience) { decoder ->
+        assertThatThrownBy { decoder.decode(token(subject = "system")) }
             .isInstanceOf(JwtValidationException::class.java)
     }
 

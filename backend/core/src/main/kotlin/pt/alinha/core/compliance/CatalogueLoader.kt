@@ -8,6 +8,7 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readLines
+import org.slf4j.LoggerFactory
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.dataformat.yaml.YAMLMapper
@@ -25,15 +26,51 @@ import tools.jackson.module.kotlin.readValue
  */
 internal class CatalogueLoader(private val frameworksDir: Path) {
 
+    private val log = LoggerFactory.getLogger(CatalogueLoader::class.java)
+
     private val mapper = YAMLMapper.builder()
         .addModule(kotlinModule())
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
         .build()
 
+    /**
+     * `framework/vN` versions published before ADR 0007, listed in `<frameworksDir>/RELEASES`. Only they may omit the
+     * level scale: [Catalogue.levels] defaults to the QNRCS scale for the released v1 catalogues, which cannot be
+     * edited, and any other catalogue must declare its own (ADR 0007).
+     *
+     * Null only for a folder with no RELEASES file, which in practice is a plugin test fixture root: the application
+     * defaults `alinha.frameworks.released-only` to true, and a deployed folder without RELEASES stops startup in
+     * `CatalogueRegistry` (`released`) before any catalogue is offered, as `deploy/DEPLOYMENT.md` says. Being strict
+     * here would reject every plugin's test fixtures, which predate ADR 0007. The warning in [loadAll] keeps the
+     * fallback visible, and the CI check (`scripts/validate-frameworks.sh`) enforces the rule on what we publish. An
+     * unreadable file is a load error.
+     */
+    private val released: Set<String>? by lazy {
+        val file = frameworksDir.resolve(RELEASES_FILE)
+        if (!file.exists()) {
+            null
+        } else {
+            try {
+                file.readLines().map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
+            } catch (e: IOException) {
+                throw InvalidCatalogueException(file, listOf(e.message ?: "cannot be read"), e)
+            }
+        }
+    }
+
     /** Loads every catalogue found under the frameworks folder. */
     fun loadAll(): List<Catalogue> {
         require(frameworksDir.isDirectory()) {
             "Frameworks folder not found: ${frameworksDir.toAbsolutePath().normalize()} (set FRAMEWORKS_DIR)"
+        }
+
+        if (released == null) {
+            // Not fatal (a fixture folder, or a volume that carries only the catalogues), but never silent.
+            log.warn(
+                "{} has no {}: catalogues without 'levels' fall back to the QNRCS scale (ADR 0007)",
+                frameworksDir.toAbsolutePath().normalize(),
+                RELEASES_FILE,
+            )
         }
 
         return frameworksDir.listDirectoryEntries()
@@ -88,6 +125,18 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
 
     /** Loads and checks one catalogue file. */
     private fun load(file: Path): Catalogue {
+        // Read the raw document too: the data class defaults `levels`, so only the file itself says whether the
+        // catalogue declared its own scale or is falling back to the QNRCS one.
+        val declared: Map<String, Any?> = try {
+            file.inputStream().use { mapper.readValue(it) }
+        } catch (e: JacksonException) {
+            throw InvalidCatalogueException(file, listOf(e.message ?: "cannot be parsed"), e)
+        }
+        // A `levels:` with no value (or an empty list) is neither "declared" nor "absent": say so before the typed
+        // parse turns it into an opaque Jackson error.
+        if (declared.containsKey("levels") && (declared["levels"] !is List<*> || (declared["levels"] as List<*>).isEmpty())) {
+            throw InvalidCatalogueException(file, listOf("levels must not be empty (a non-empty list of {id, label})"))
+        }
         val catalogue: Catalogue = try {
             file.inputStream().use { mapper.readValue(it) }
         } catch (e: JacksonException) {
@@ -95,16 +144,18 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         } catch (e: IOException) {
             throw InvalidCatalogueException(file, listOf(e.message ?: "cannot be read"), e)
         }
-        val problems = checkConsistency(catalogue, file)
+        val problems = checkConsistency(catalogue, file, declared)
         if (problems.isNotEmpty()) throw InvalidCatalogueException(file, problems)
         return catalogue
     }
 
     /** The schema rules, enforced again at runtime, plus the rules the JSON Schema cannot express. */
-    private fun checkConsistency(catalogue: Catalogue, file: Path): List<String> =
+    private fun checkConsistency(catalogue: Catalogue, file: Path, declared: Map<String, Any?>): List<String> =
         checkHeader(catalogue, file) +
+            checkDeclaredLevels(catalogue, declared) +
+            checkLevels(catalogue) +
             catalogue.requirements.flatMap(::checkRequirement) +
-            catalogue.controls.flatMap(::checkControl) +
+            catalogue.controls.flatMap { checkControl(it, catalogue) } +
             checkCrossReferences(catalogue)
 
     private fun checkHeader(catalogue: Catalogue, file: Path): List<String> {
@@ -131,6 +182,39 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         return problems
     }
 
+    /**
+     * A catalogue that does not declare `levels` silently gets the QNRCS scale. That is only right for the v1
+     * catalogues published before ADR 0007 (they are immutable and listed in RELEASES); every other one must say
+     * which scale it uses, or a SOC-CMM-shaped typo would be evaluated against basic/substantial/high.
+     */
+    private fun checkDeclaredLevels(catalogue: Catalogue, declared: Map<String, Any?>): List<String> {
+        // No RELEASES file: a fixture root (see [released]); the app stops at startup without one.
+        val released = this.released ?: return emptyList()
+        val id = "${catalogue.framework}/v${catalogue.version}"
+        return if (!declared.containsKey("levels") && id !in released) {
+            listOf(
+                "has no 'levels': only a released v1 catalogue may omit the level scale (ADR 0007); " +
+                    "declare levels: [{id, label}, ...]",
+            )
+        } else {
+            emptyList()
+        }
+    }
+
+    private fun checkLevels(catalogue: Catalogue): List<String> {
+        val problems = mutableListOf<String>()
+        if (catalogue.levels.isEmpty()) problems += "levels must not be empty"
+        catalogue.levels.forEach { level ->
+            if (!LEVEL_ID_PATTERN.matches(level.id)) problems += "level id '${level.id}' does not match level id pattern"
+            if (level.label.isBlank()) problems += "level '${level.id}' label must not be blank"
+            if (level.requiredStrengthTechnical < level.requiredStrength) {
+                problems += "level '${level.id}' requiredStrengthTechnical must not be weaker than requiredStrength"
+            }
+        }
+        duplicates(catalogue.levels.map { it.id }).forEach { problems += "duplicate level '$it'" }
+        return problems
+    }
+
     private fun checkRequirement(requirement: Requirement): List<String> {
         val problems = mutableListOf<String>()
         val id = requirement.id
@@ -144,10 +228,13 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         return problems
     }
 
-    private fun checkControl(control: Control): List<String> {
+    private fun checkControl(control: Control, catalogue: Catalogue): List<String> {
         val problems = mutableListOf<String>()
         val id = control.id
         if (!ID_PATTERN.matches(id)) problems += "control id '$id' does not match id pattern"
+        if (catalogue.levelIndex(control.level) < 0) {
+            problems += "control '$id' level '${control.level}' is not in the catalogue's levels"
+        }
         if (control.title.isBlank()) problems += "control '$id' title must not be blank"
         if (control.evidence.isEmpty()) problems += "control '$id' evidence must not be empty"
         control.evidence.forEachIndexed { i, evidence ->
@@ -196,6 +283,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         private val VERSION_DIR_PATTERN = Regex("v[1-9]\\d{0,8}")
         private val FRAMEWORK_PATTERN = Regex("^[a-z0-9]+(-[a-z0-9]+)*$")
         private val ID_PATTERN = Regex("^[A-Z0-9]+([.-][A-Za-z0-9]+)*$")
+        private val LEVEL_ID_PATTERN = Regex("^[a-z0-9]+(-[a-z0-9]+)*$")
     }
 }
 
