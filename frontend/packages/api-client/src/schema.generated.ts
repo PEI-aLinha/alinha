@@ -976,34 +976,40 @@ export interface paths {
         };
         /**
          * The current organization's compliance dashboard
-         * @description What the Designated Officer's dashboard shows (dashboard-reports#4, FR27, US25), read from the plugin's read
-         *     models (dashboard-reports#2), which are built from domain events.
-         *     - `frameworks`: one entry per framework whose latest evaluation the consultant **validated** (from
-         *       `RoadmapValidated`, assessment#8). An evaluation that is not validated yet is never shown: until the first
-         *       validation the list is empty. `coverage`, `openGaps` and `engineVersion` are the Compliance Engine's
-         *       (NFR05): `AssessmentEvaluated` carries all three (assessment#50) and the read model stores them when it
-         *       projects the event. They stay nullable because evaluations projected before the read model stored them,
-         *       or published before assessment#50, have none; they are never computed here.
-         *     - `evidence`: one entry per evidence provider that collected anything, from `EvidenceCollected`, grouped by
-         *       the read model's `provider` column. Each check counts once, by its latest collection.
-         *     - `consultant`: the organization's consultant (from `ConsultantAssigned`); null before one is assigned. Read
-         *       from the core when the dashboard is asked for, never stored in the read models: the name through
-         *       `UserDirectory` (alinha#270), the work e-mail through `ConsultantContacts` (alinha#275), the same address
-         *       the platform's notifications use. It is shown to the client as the contact for urgent matters. If the
-         *       identity provider does not answer, `consultant` is still the object with `name` and `email` null, so
-         *       "assigned, details unavailable" never reads as "nobody assigned" and the rest of the dashboard still loads.
+         * @description What the organization's compliance dashboard shows (dashboard-reports#4, FR27, US25), read from the plugin's
+         *     read models (dashboard-reports#2), which are built from domain events. This is the contract; the endpoint
+         *     comes with the dashboard-reports PR that implements it.
+         *     - `frameworks`: for each framework, its **latest validated** evaluation (`RoadmapValidated`, assessment#8).
+         *       A newer evaluation that is not validated yet (a reassessment in progress or waiting for validation) never
+         *       hides it: the entry keeps showing the last validated one. The list is empty only until the first
+         *       validation. `coverage`, `openGaps` and `engineVersion` are the Compliance Engine's (NFR05), as
+         *       `AssessmentEvaluated` carried them (assessment#50); never computed by this plugin. They are null for an
+         *       evaluation whose event did not carry them (published before assessment#50).
+         *     - `evidence`: one entry per evidence provider that collected anything (`EvidenceCollected`), counting only
+         *       that provider's **latest run**: providers mint new evidence ids on every run, so earlier runs are history.
+         *     - `consultant`: the consultant currently assigned to the organization (the core's `ConsultantContacts`:
+         *       whoever holds the organization in their `tenants` now, so a reassignment shows at once; with several, the
+         *       most recently assigned by `ConsultantAssigned`). `ConsultantContacts` leaves out an account without an
+         *       e-mail, so for one the endpoint falls back to the latest `ConsultantAssigned`, with `email` null. Null when
+         *       none is assigned. Read from the core on each call, never
+         *       stored: the name through `UserDirectory` (alinha#270), which answers "Utilizador removido" for a removed
+         *       account and "Utilizador sem nome" for an account without one; the work e-mail through `ConsultantContacts`
+         *       (alinha#275), shown to the client as the contact for urgent matters. When the identity provider does not
+         *       answer, the endpoint catches the failure and still returns the dashboard, with `consultant` as the object
+         *       with `name` and `email` null: "assigned, details unavailable" never reads as "nobody assigned".
          *
-         *     **Unknown figures are `null`, never `0`**, and the page shows "—" for them: a field this version of the read
-         *     models cannot fill yet is null, not a placeholder that reads as a real value.
+         *     **Unknown figures are `null`, never `0`**, and the page shows "—" for them.
          *
-         *     The page only calls this once the client's assessment is `validated` (its own status tells "no assessment
-         *     yet" from "waiting for validation"), so the empty `frameworks` list has one meaning here: nothing validated.
+         *     The page only calls this once an assessment of the organization is `validated` (its own status tells "no
+         *     assessment yet" from "waiting for validation"), so the empty `frameworks` list has one meaning here: nothing
+         *     validated.
          *
-         *     The roadmap's deadlines and the top risks are not here: the page reads them from the assessment and Risk &
-         *     Assets APIs, with their own permissions. Permission `dashboard:read` (Designated Officer, consultant; an
-         *     analyst does not see the dashboard).
+         *     The roadmap's deadlines and the top risks are not here: the page reads them from the assessment's
+         *     `GET /api/assessment/roadmap` (alinha#198) and Risk & Assets' `GET /api/risk-assets/risks`, with their own
+         *     permissions. Permission `dashboard:read` (Designated Officer, consultant; an analyst does not see the
+         *     dashboard).
          */
-        get: operations["getClientDashboard"];
+        get: operations["getDashboardSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1909,11 +1915,11 @@ export interface components {
             collectedAt: string;
         };
         ClientDashboard: {
-            /** @description Validated evaluations only, one per framework, ordered by `framework`. */
+            /** @description Each framework's latest validated evaluation, one per framework, ordered by `framework`. */
             frameworks: components["schemas"]["ClientDashboardFramework"][];
-            /** @description One entry per provider that collected evidence, ordered by `provider`. */
+            /** @description One entry per provider that collected evidence (its latest run), ordered by `provider`. */
             evidence: components["schemas"]["ClientDashboardEvidence"][];
-            /** @description The organization's consultant; null before one is assigned. */
+            /** @description The consultant currently assigned to the organization; null when none is. */
             consultant: components["schemas"]["ClientDashboardConsultant"] | null;
         };
         /**
@@ -1928,8 +1934,8 @@ export interface components {
             assessmentId: string;
             /**
              * @description The Compliance Engine rules that produced `coverage` and `openGaps` (docs/compliance-engine.md: every
-             *     result carries it, NFR05), from `AssessmentEvaluated`. Null only for an evaluation projected before the
-             *     read model stored it; the results page of the assessment still has it.
+             *     result carries it, NFR05), from `AssessmentEvaluated`. Null only for an evaluation whose event did not
+             *     carry it (published before assessment#50); the assessment's results page still has it.
              */
             engineVersion: string | null;
             /** @description Share of the evaluated controls that are compliant; null when not known. */
@@ -1942,23 +1948,23 @@ export interface components {
         ClientDashboardEvidence: {
             /** @description The provider plugin's id, e.g. `code-repository`. */
             provider: string;
-            /** @description Pieces of evidence whose latest collection passed. */
+            /** @description Checks in that provider's latest run that passed. */
             satisfied: number;
-            /** @description Pieces of evidence whose latest collection showed a gap. */
+            /** @description Checks in that provider's latest run that showed a gap. */
             notSatisfied: number;
             /** Format: date-time */
             lastCollectedAt: string;
         };
         ClientDashboardConsultant: {
             /**
-             * @description From the core's `UserDirectory`; null when the account has no name or the identity provider did not
-             *     answer.
+             * @description From the core's `UserDirectory`: the name, "Utilizador sem nome" for an account without one, or
+             *     "Utilizador removido" for a removed account. Null only when the identity provider did not answer.
              */
             name: string | null;
             /**
              * Format: email
              * @description The consultant's work e-mail, for an urgent contact, from `ConsultantContacts`; null when the account
-             *     has none or the identity provider did not answer.
+             *     has none, or when the identity provider did not answer.
              */
             email: string | null;
         };
@@ -4441,7 +4447,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
-    getClientDashboard: {
+    getDashboardSummary: {
         parameters: {
             query?: never;
             header?: {
