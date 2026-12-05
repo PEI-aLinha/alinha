@@ -191,6 +191,57 @@ class DefaultAiGatewayTest {
         assertThat(stub.requests).isEmpty()
     }
 
+    /** A roadmap request whose gaps (and so actions) are the controls [ids], every one a gap. */
+    private fun requestFor(ids: List<String>) = AiRequest(
+        task = AiTask.ROADMAP,
+        catalogue = catalogue.copy(
+            controls = ids.map { Control(it, "Controlo", BASIC, false, emptyList(), emptyList()) },
+            requirements = emptyList(),
+        ),
+        evaluation = evaluationOf(ids.associateWith { GAP }),
+    )
+
+    @Test
+    fun `more actions, a longer id or a repeated id than the AI Service takes is refused before any call`() {
+        val invalid = mapOf(
+            "has more than 100 actions" to requestFor((1..101).map { "C-$it" }),
+            "has more than 200 characters" to requestFor(listOf("C-" + "x".repeat(199))),
+            "must be unique" to requestFor(listOf("C-1", "C-1")),
+        )
+
+        invalid.forEach { (message, request) ->
+            val e = assertThrows<IllegalArgumentException> { gateway.draft(request) }
+            assertThat(e.message).contains(message)
+        }
+        assertThat(stub.requests).isEmpty()
+    }
+
+    @Test
+    fun `exactly 100 actions with 200-character ids are sent`() {
+        val ids = (1..100).map { "C-%03d".format(it).padEnd(200, 'x') }
+
+        assertThat(gateway.draft(requestFor(ids)).items).hasSize(100)
+    }
+
+    @Test
+    fun `actionIdsOf refuses what the AI Service would answer 422 to`() {
+        val action = mapOf("id" to "ID.GA-1-B", "title" to "Inventário", "status" to "gap")
+        val invalid = listOf(
+            emptyMap(),
+            mapOf("actions" to emptyList<Any>()),
+            mapOf("actions" to "not a list"),
+            mapOf("actions" to listOf(action, action)),
+            mapOf("actions" to listOf(action - "id")),
+            mapOf("actions" to listOf(action + ("id" to 7))),
+            mapOf("actions" to listOf(action + ("id" to " "))),
+            mapOf("actions" to listOf(action + ("id" to "x".repeat(201)))),
+            mapOf("actions" to (1..101).map { action + ("id" to "a$it") }),
+        )
+
+        invalid.forEach { context -> assertThrows<InvalidAiRequestException> { actionIdsOf(context) } }
+        assertThat(actionIdsOf(mapOf("actions" to listOf(action)))).containsExactly("ID.GA-1-B")
+    }
+
     @Test
     fun `client content nested deeper than 20 levels is refused before any call`() {
         val deep = (1..20).fold<Int, Any?>("fundo") { acc, _ -> mapOf("n" to acc) }
