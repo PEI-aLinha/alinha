@@ -221,6 +221,26 @@ class TenantMembershipIntegrationTest {
     }
 
     @Test
+    fun `only a new account with a subject and an email previews an invitation`() {
+        val invitation = asOfficer { membership.invite("ana@empresa.pt") }
+        val read = { _: InvitationPreview -> error("must not run") }
+        val preview = { membership.previewForCurrentUser(invitation.token, read) }
+
+        signOut()
+        assertThrows<AccessDeniedException> { preview() }
+        signIn(UUID.randomUUID().toString(), listOf("responsible"), mapOf("tenant_id" to tenant.value.toString(), "email" to "ana@empresa.pt"))
+        assertThat(code(assertThrows<ResponseStatusException> { preview() })).isEqualTo(ORGANIZATION_ALREADY_EXISTS)
+        signIn(UUID.randomUUID().toString(), listOf("consultant"), mapOf("email" to "ana@empresa.pt"))
+        assertThat(code(assertThrows<ResponseStatusException> { preview() })).isEqualTo(ORGANIZATION_ALREADY_EXISTS)
+        signIn(UUID.randomUUID().toString(), emptyList(), mapOf("email" to "ana@empresa.pt"))
+        assertThrows<AccessDeniedException> { preview() }
+        signIn(" ", listOf("registrant"), mapOf("email" to "ana@empresa.pt"))
+        assertThrows<AccessDeniedException> { preview() }
+        signIn(UUID.randomUUID().toString(), listOf("registrant"))
+        assertThrows<AccessDeniedException> { preview() }
+    }
+
+    @Test
     fun `only the hash of the secret is stored`() {
         val invitation = asOfficer { membership.invite("ana@empresa.pt") }
 
