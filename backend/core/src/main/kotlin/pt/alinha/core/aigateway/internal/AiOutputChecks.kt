@@ -11,9 +11,11 @@ import java.time.Instant
  * Checks the AI Service's answer before it is trusted (#33): it is a separate process, and its text comes from an LLM.
  * In order: the AI-generated label, the contract, then the sources — there is at least one, each is a known legislation
  * reference, each is cited in the text in brackets, and every bracketed citation shaped like a legal reference (see
- * [looksLikeReference]) is one of the sources. Other brackets — a placeholder (`[Nome da empresa]`), a numbered note
- * (`[1]`), a date (`[até 06/2026]`), a checklist box (`[ ]`, `[x]`) or the text of a Markdown link (`[texto](url)`) —
- * are left alone: refusing them would throw away a good draft. Same rules as the AI Service's `cited_references` and `invented_citations`.
+ * [looksLikeReference]) is one of the sources, the text of a Markdown link included (`[Lei 99/2099](url)` would still
+ * show a made-up reference). Other brackets — a placeholder (`[Nome da empresa]`), a numbered note (`[1]`), a date
+ * (`[até 06/2026]`), a checklist box (`[ ]`, `[x]`) or a link text that is not a reference — are left alone: refusing
+ * them would throw away a good draft. A link's text never counts as citing a source. Same rules as the AI Service's
+ * `cited_references` and `invented_citations`.
  * Unknown response fields are ignored (contract v1). Each refusal is logged with its reason only.
  */
 @Component
@@ -37,7 +39,9 @@ class AiOutputChecks(
         if (!sources.all { normaliseReference(it) in cited }) reject(AiDraftRejection.SOURCE_NOT_CITED)
         // Every reference cited must be a source, so none is made up or slipped past the known list (alinha#237).
         val listed = sources.map(::normaliseReference).toSet()
-        if (cited.any { looksLikeReference(it) && it !in listed }) reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        if ((cited + linkTexts(text)).any { looksLikeReference(it) && it !in listed }) {
+            reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        }
 
         return AiDraft(
             text = text,
@@ -83,8 +87,10 @@ internal fun looksLikeReference(citation: String): Boolean = REFERENCE_SHAPE.con
  * source, not a substring test: "art. 27.º" must not count when only "art. 27.º, n.º 1" is cited. Same split and
  * equality as the AI Service's `cited_references`.
  */
-private fun citations(text: String): Set<String> =
-    CITATION.findAll(MARKDOWN_LINK.replace(text, "$1"))
-        .flatMap { it.groupValues[1].split(";") }
-        .map(::normaliseReference)
-        .toSet()
+private fun citations(text: String): Set<String> = parts(CITATION.findAll(MARKDOWN_LINK.replace(text, "$1")))
+
+/** The text of every Markdown link, split and normalised like [citations]: it must not show a made-up reference. */
+private fun linkTexts(text: String): Set<String> = parts(MARKDOWN_LINK.findAll(text))
+
+private fun parts(matches: Sequence<MatchResult>): Set<String> =
+    matches.flatMap { it.groupValues[1].split(";") }.map(::normaliseReference).toSet()

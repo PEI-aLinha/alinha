@@ -485,6 +485,15 @@ def test_a_bracketed_date_is_not_an_invented_citation():
     assert invented_citations(f"Rever [{ARTICLE_42}] [até 06/2026] e [prazo: 03/2027].", [ARTICLE_42]) == 0
 
 
+def test_a_made_up_reference_as_a_markdown_link_text_is_invented():
+    text = f"Rever [{ARTICLE_42}], conforme o [art. 99.º da Lei 99/2099](https://exemplo.pt)."
+
+    assert invented_citations(text, [ARTICLE_42]) == 1
+    # A listed source as the link's text is fine, though it does not count as citing it.
+    assert invented_citations(f"Rever [{ARTICLE_42}], ver [{ARTICLE_42}](https://exemplo.pt).", [ARTICLE_42]) == 0
+    assert cited_references(f"Ver [{ARTICLE_42}](https://exemplo.pt).", [Hit(ARTICLE_42, "x", 1.0)]) == []
+
+
 def test_roadmap_v1_text_unchanged():
     # A published prompt version is never edited (prompts.py): add a new version instead.
     assert ROADMAP_V1.version == "roadmap.v1"

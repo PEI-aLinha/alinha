@@ -135,6 +135,20 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `a made-up reference as a Markdown link text is CITATION_NOT_A_SOURCE`() {
+        val text = "Definir a política [$REG], conforme o [art. 99.º da Lei 99/2099](https://exemplo.pt)."
+
+        assertThat(rejection(body(text = text)).reason).isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+    }
+
+    @Test
+    fun `a source as a Markdown link text, beside its bracketed citation, is accepted`() {
+        val text = "Definir a política [$REG], ver o [$REG](https://exemplo.pt)."
+
+        assertThat(checks.check(body(text = text)).sources).containsExactly(REG)
+    }
+
+    @Test
     fun `a source the text does not cite in brackets is SOURCE_NOT_CITED`() {
         assertThat(rejection(body(text = "Definir a política, segundo o $REG.")).reason)
             .isEqualTo(AiDraftRejection.SOURCE_NOT_CITED)

@@ -136,6 +136,11 @@ def _citations(text: str) -> set[str]:
     return {_normalise(part).strip() for group in _CITATION.findall(plain) for part in group.split(";")}
 
 
+def _link_texts(text: str) -> set[str]:
+    """The text of every Markdown link, split and normalised like _citations: it must not show a made-up reference."""
+    return {_normalise(part).strip() for group in _MARKDOWN_LINK.findall(text) for part in group.split(";")}
+
+
 def looks_like_reference(citation: str) -> bool:
     """Whether a citation is shaped like a legal reference: an act number, an article or an annex."""
     return _REFERENCE_SHAPE.search(_normalise(citation)) is not None
@@ -144,11 +149,12 @@ def looks_like_reference(citation: str) -> bool:
 def invented_citations(text: str, sources: list[str]) -> int:
     """How many bracketed citations look like a legal reference but are not one of `sources`.
 
-    The core refuses a draft with any of them (AiOutputChecks, CITATION_NOT_A_SOURCE). Other brackets, such as a
-    placeholder ("[Nome da empresa]"), a note ("[1]") or a date ("[até 06/2026]"), are left alone on both sides.
+    The text of a Markdown link is checked too: "[Lei 99/2099](url)" still shows a made-up reference. The core refuses
+    a draft with any of them (AiOutputChecks, CITATION_NOT_A_SOURCE). Other brackets, such as a placeholder
+    ("[Nome da empresa]"), a note ("[1]") or a date ("[até 06/2026]"), are left alone on both sides.
     """
     listed = {_normalise(s).strip() for s in sources}
-    return sum(1 for c in _citations(text) if looks_like_reference(c) and c not in listed)
+    return sum(1 for c in _citations(text) | _link_texts(text) if looks_like_reference(c) and c not in listed)
 
 
 class DraftRequest(BaseModel):
