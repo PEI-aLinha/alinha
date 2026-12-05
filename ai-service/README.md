@@ -32,7 +32,10 @@ read-only index for the excerpts closest to the request's context and sends them
 (`legislation` in the user message, never in `system`). Prompt `roadmap.v2` tells the LLM to cite
 only those excerpts, with the reference in brackets. `sources` (RNF14) lists the references of the
 excerpts the draft cites, not every excerpt it was given; with no relevant excerpt, or none cited,
-`sources` is empty.
+`sources` is empty. The text of a Markdown link (`[texto](url)`) is not a citation. A bracketed citation shaped
+like a legal reference (an act number such as `125/2025`, an article or an annex) that is not one of the excerpts is
+logged as a count only; the core's AI Gateway refuses that draft (`CITATION_NOT_A_SOURCE`). Other brackets, such as
+`[Nome da empresa]` or `[1]`, are left alone on both sides.
 
 **Search:** one query per item of the context's `gaps` (or `controls`), built from its text: ids,
 statuses, levels, answers and UUIDs are left out, and each query is cut at 400 characters, about what

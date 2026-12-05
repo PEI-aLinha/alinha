@@ -1,5 +1,6 @@
 package pt.alinha.core.aigateway.internal
 
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftRejectedException
@@ -9,9 +10,11 @@ import java.time.Instant
 /**
  * Checks the AI Service's answer before it is trusted (#33): it is a separate process, and its text comes from an LLM.
  * In order: the AI-generated label, the contract, then the sources — there is at least one, each is a known legislation
- * reference, each is cited in the text in brackets, and every bracketed citation is one of the sources. Only a
- * checklist box (`[ ]`, `[x]`) is not read as a citation: a placeholder or a numbered note is refused, because
- * telling them apart from a made-up reference would be a guess. Unknown response fields are ignored (contract v1).
+ * reference, each is cited in the text in brackets, and every bracketed citation shaped like a legal reference (see
+ * [looksLikeReference]) is one of the sources. Other brackets — a placeholder (`[Nome da empresa]`), a numbered note
+ * (`[1]`), a checklist box (`[ ]`, `[x]`) or the text of a Markdown link (`[texto](url)`) — are left alone: refusing
+ * them would throw away a good draft. Same rules as the AI Service's `cited_references` and `invented_citations`.
+ * Unknown response fields are ignored (contract v1). Each refusal is logged with its reason only.
  */
 @Component
 class AiOutputChecks(
@@ -32,9 +35,9 @@ class AiOutputChecks(
         if (!sources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
         if (!sources.all { normaliseReference(it) in cited }) reject(AiDraftRejection.SOURCE_NOT_CITED)
-        // Every citation must be a source, so none is made up or slipped past the known list (alinha#237).
+        // Every reference cited must be a source, so none is made up or slipped past the known list (alinha#237).
         val listed = sources.map(::normaliseReference).toSet()
-        if (!cited.all { it in listed }) reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        if (cited.any { looksLikeReference(it) && it !in listed }) reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
 
         return AiDraft(
             text = text,
@@ -45,21 +48,35 @@ class AiOutputChecks(
         )
     }
 
-    /** Never the draft or the validator's message in the exception: the reason only. */
-    private fun reject(reason: AiDraftRejection): Nothing = throw AiDraftRejectedException(reason)
+    /** Never the draft or the validator's message in the exception or the log: the reason only. */
+    private fun reject(reason: AiDraftRejection): Nothing {
+        log.warn("AI draft rejected: {}", reason)
+        throw AiDraftRejectedException(reason)
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(AiOutputChecks::class.java)
+    }
 }
 
 private val CITATION = Regex("\\[([^\\[\\]]+)]")
 
-/** What a ticked or empty checklist box leaves between the brackets, normalised. */
-private val CHECKLIST_MARKS = setOf("", "x")
+/** `[text](url)`: a Markdown link, whose text is not a citation. */
+private val MARKDOWN_LINK = Regex("\\[([^\\[\\]]*)]\\([^()\\s]*\\)")
+
+/** An act number (`125/2025`), or an article or annex: what every legal reference has and a placeholder has not. */
+private val REFERENCE_SHAPE = Regex("\\d+/\\d{4}|(?<!\\p{L})(?:art\\.|artigos?(?!\\p{L})|anexos?(?!\\p{L}))")
+
+/** Whether a normalised citation is shaped like a legal reference, so it must be one of the draft's sources. */
+internal fun looksLikeReference(citation: String): Boolean = REFERENCE_SHAPE.containsMatchIn(citation)
 
 /**
- * Every bracketed citation, split on ";" ("[A; B]" cites A and B), normalised. Equality with a source, not a substring
- * test: "art. 27.º" must not count when only "art. 27.º, n.º 1" is cited. Same split and equality as the AI Service's
- * `cited_references`, which only picks the sources and refuses nothing.
+ * Every bracketed citation outside Markdown links, split on ";" ("[A; B]" cites A and B), normalised. Equality with a
+ * source, not a substring test: "art. 27.º" must not count when only "art. 27.º, n.º 1" is cited. Same split and
+ * equality as the AI Service's `cited_references`.
  */
 private fun citations(text: String): Set<String> =
-    CITATION.findAll(text).flatMap { it.groupValues[1].split(";") }.map(::normaliseReference)
-        .filterNot { it in CHECKLIST_MARKS }
+    CITATION.findAll(MARKDOWN_LINK.replace(text, "$1"))
+        .flatMap { it.groupValues[1].split(";") }
+        .map(::normaliseReference)
         .toSet()
