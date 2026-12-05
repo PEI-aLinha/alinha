@@ -7,20 +7,26 @@ order), so when the AI Service is slow or down the page shows that result and ca
 
 | Layer | Where | What it does |
 |---|---|---|
-| Timeout and circuit breaker | `core.aigateway.internal.HttpAiServiceClient`, `CircuitBreaker` | 2 s to connect, 30 s to answer. After 3 failures (unreachable, 5xx) since the last success, calls fail at once with `circuit_open` for 60 s, then one probe call is let through. |
+| Timeout and circuit breaker | `core.aigateway.internal.HttpAiServiceClient`, `CircuitBreaker` | 2 s to connect, 30 s to answer. After 3 consecutive outages (unreachable, timeout, 502, 503, 504), calls fail at once with `circuit_open` for 60 s, then one probe call is let through. A 4xx, a 429 or a 500 is about one request and never opens the circuit, which all tenants share. |
 | Background retry | `AiGateway.requestDraft`, `AiRequestRetrier`, table `core.ai_request` | A draft that can come later is queued and sent by the core, with backoff, while the user carries on. |
 | UI message | `AiUnavailableNotice` (`@alinha/ui`), `isAiUnavailable` (`@alinha/plugin-sdk`) | The page says that AI suggestions are missing or still coming, in plain Portuguese, next to the deterministic result. |
 
 Settings live under `alinha.ai.*` (`AiServiceProperties`): `connect-timeout`, `read-timeout`, `failure-threshold`,
 `open-for`, and `retry.*` (`enabled`, `poll-interval-ms`, `batch-size`, `max-attempts`, `backoff-base`,
-`backoff-max`, `lease`).
+`backoff-max`, `lease`, `circuit-open-deadline`).
 
 ## In a request: `draft()`
 
 Call `AiGateway.draft()` outside a transaction. When it throws `AiServiceUnavailableException`, either catch it and
-show the deterministic result with `<AiUnavailableNotice />`, or let it escape: `AiProblems` answers
-`503` with `code: AI_UNAVAILABLE`, a Portuguese `detail` and `Retry-After`. A draft that fails the checks is
-`502 AI_DRAFT_REJECTED`. The AI Service's own status and error code never reach the browser.
+show the deterministic result with `<AiUnavailableNotice />`, or let it escape and `AiProblems` answers with a
+Portuguese `detail`. The AI Service's own status and error code never reach the browser.
+
+| Cause | Answer |
+|---|---|
+| Unreachable, timeout, 5xx, 429, open circuit | `503 AI_UNAVAILABLE` with `Retry-After` |
+| No AI Service in this deployment (`not_configured`) | `503 AI_UNAVAILABLE`, no `Retry-After`: retrying will not help |
+| Another 4xx, or an answer that is not a draft | `502 AI_SERVICE_ERROR`, logged as an error: a retry would repeat it |
+| A draft that fails the checks | `502 AI_DRAFT_REJECTED` |
 
 ```tsx
 const suggestions = useApiQuery(...)
@@ -39,7 +45,10 @@ transactions.executeWithoutResult {
 - MANDATORY transaction: the request is queued only if the caller's write commits. Audited as `ai.draft.requested`.
 - The context is built, checked and **redacted when queued** (RNF13): `core.ai_request.body` only ever holds the
   redacted request, and it is set to null when the request ends.
-- One open request per (tenant, plugin, entity type, entity id, task): asking again returns the same id.
+- One open request per (tenant, plugin, entity type, entity id, task): asking again returns the same id and writes
+  no second audit entry. While that request is still `pending` its body is replaced by the new one, so the draft is
+  for the newest context. Once `running` it keeps the body it was sent with: when `AiDraftReady` arrives, compare the
+  entity's state and ask again if it changed.
 - The retrier claims one due request at a time in a short transaction, calls the AI Service with no transaction
   open, then stores the outcome as the request's tenant in a second transaction, together with its audit entry and
   event (RNF04). It runs on its own thread, so a long call never delays the jobs relay.
@@ -49,11 +58,22 @@ transactions.executeWithoutResult {
 | A draft that passes the checks | `completed`; `ai.draft.created` with provenance (RNF14); `AiDraftReady` |
 | A draft that fails the checks | `failed` / `REJECTED` at once (it would fail again); `AiDraftFailed` |
 | Unreachable, 5xx, timeout | back to `pending` after `backoff-base` × 2ⁿ (≤ `backoff-max`); `failed` / `UNAVAILABLE` after `max-attempts` |
-| Circuit open | back to `pending` after `open-for`, **not** counted as a failure |
+| Circuit open | back to `pending` after `open-for`, **not** counted as a failure; `failed` / `UNAVAILABLE` once `circuit-open-deadline` (1 h) has passed since it was queued |
 | No token (`not_configured`) | `failed` / `NOT_CONFIGURED` at once |
 
-A request whose instance died while sending is claimed again once its `lease` ends; the old run can no longer finish
-it.
+A request whose run was lost (its instance died while sending, or storing the outcome failed) is claimed again once
+its `lease` ends, and that counts as a failure; the old run can no longer finish it. At `max-attempts` it fails as
+`UNAVAILABLE` (`last_error = lease_expired`) without another call to the AI Service.
+
+### Operations
+
+- **`retry.enabled=false`** stops the retrier only. `requestDraft` keeps queueing: new requests stay `pending`, with
+  no event, until it is enabled again (on one instance at least), and then they are sent in order. Use it to stop
+  calls to the AI Service during an incident, not to switch AI off; for that, unset the token (`not_configured`), and
+  every queued request then fails at once with `AiDraftFailed` / `NOT_CONFIGURED`.
+- **Retention:** a completed request keeps its checked `draft` (jsonb) in `core.ai_request`; the redacted `body` is
+  deleted when the request ends. The draft is AI text derived from client data (RNF15), and it is kept until a
+  follow-up adds a cleanup job and its retention period; nothing deletes it today.
 
 ### Listening
 
@@ -62,7 +82,7 @@ it.
 fun on(event: AiDraftReady) {
     if (event.requestedBy != "assessment") return
     tenants.runAs(event) {
-        val draft = aiDrafts.find(event.requestId)?.draft ?: return@runAs
+        val draft = aiDrafts.find(event.requestId, requestedBy = "assessment")?.draft ?: return@runAs
         transactions.executeWithoutResult {
             roadmaps.attachDraft(event.entityId, draft)
             aiGateway.recordProvenance(draft, event.task, "roadmap", event.entityId) // accepted: the gateway checked it
