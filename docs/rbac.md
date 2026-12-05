@@ -157,11 +157,11 @@ Served by the BFF or public, so not in the generated table:
 | `organization:edit` | yes | yes | no | no | 3 | none |
 | `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
-| `plugins:read` | yes | yes | yes | yes | 2 | 1 |
+| `plugins:read` | yes | yes | yes | yes | 3 | 1 |
 | `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
-| `session:read` | yes | yes | yes | yes | 5 | 1 |
+| `session:read` | yes | yes | yes | yes | 4 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
 | `user:read` | yes | yes | yes | no | 1 | none |
@@ -224,7 +224,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
 | `GET /api/risk-assets/export` | `asset:read` | yes | yes | yes | no |
-| `GET /api/risk-assets/ping` | `session:read` | yes | yes | yes | no |
+| `GET /api/risk-assets/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risks` | `risk:read` | yes | yes | no | no |
