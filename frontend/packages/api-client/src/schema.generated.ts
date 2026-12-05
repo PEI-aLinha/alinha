@@ -1466,7 +1466,9 @@ export interface paths {
          * The caller's notices in the current organization
          * @description Notices the platform's events left for the caller (notifications#4): a task given to them, a submitted
          *     assessment, a validated plan of action. Only the caller's own, never another person's, newest first.
-         *     Permission `notification:read` (Designated Officer, analyst, consultant).
+         *     Every notice is reachable: `total` counts them all (as the unread count does), and the client asks for the
+         *     next `page` until it has them ("Carregar mais"). `pageSize` is clamped to 1–100 and `page` to 0–10000; a page
+         *     past the last one is empty. Permission `notification:read` (Designated Officer, analyst, consultant).
          */
         get: operations["listMyNotifications"];
         put?: never;
@@ -1552,7 +1554,8 @@ export interface paths {
         put?: never;
         /**
          * Mark every notice of the caller in the current organization as read
-         * @description Permission `notification:edit`.
+         * @description Only the current organization's: a consultant's notices in their other clients stay unread. Permission
+         *     `notification:edit`.
          */
         post: operations["markAllNotificationsRead"];
         delete?: never;
@@ -1570,9 +1573,13 @@ export interface paths {
         };
         /**
          * A consultant's newest notices across their clients
-         * @description The caller's newest notices (at most 100) across the organizations in the token's `tenants` claim, newest
-         *     first; each names its `organizationId`. **No `X-Alinha-Tenant`** (ADR 0006): each organization is read as
-         *     itself, and anyone without assigned organizations gets an empty list. Permission `notification:read`.
+         * @description The caller's newest notices across the organizations in the token's `tenants` claim, newest first; each names
+         *     its `organizationId`. **Capped at the newest 100, with no paging**, while `portfolio/unread-count` counts every
+         *     unread notice: older ones are listed, opened and marked read in their client's own list
+         *     (`GET /api/notifications` with that client in `X-Alinha-Tenant`), and the client says so when the list is full.
+         *     Tenant-agnostic (ADR 0006): each organization is read as itself, and an `X-Alinha-Tenant` header (the shell
+         *     sends one on a client's pages) is ignored. Anyone without assigned organizations gets an empty list.
+         *     Permission `notification:read`.
          */
         get: operations["listMyPortfolioNotifications"];
         put?: never;
@@ -1592,7 +1599,9 @@ export interface paths {
         };
         /**
          * How many of a consultant's notices are unread, across their clients
-         * @description For the bell's badge in the consultant area. No `X-Alinha-Tenant` (ADR 0006). Permission `notification:read`.
+         * @description For the bell's badge in the consultant area: every unread notice across the token's clients, also those past
+         *     the portfolio list's 100. Tenant-agnostic (ADR 0006): an `X-Alinha-Tenant` header is ignored. Permission
+         *     `notification:read`.
          */
         get: operations["countMyPortfolioUnreadNotifications"];
         put?: never;
@@ -1893,7 +1902,12 @@ export interface components {
             kind: "task" | "assessment" | "roadmap" | "organization";
             title: string;
             body: string;
-            /** @description The page to open, from the app's root (e.g. `/org/<org>/risks`); null when there is none. */
+            /**
+             * @description The page to open, a path of the app from its root (e.g. `/org/<org>/risks`); null when there is none. Never
+             *     a URL, `//host` or `/\host`: the server stores no other link, and the client opens it only through its
+             *     router, never as a raw `href`. `title` and `body` may quote user data (task or organization names) and are
+             *     plain text, never HTML.
+             */
             link: string | null;
             /** @description Whether the same notice was also sent by e-mail. */
             emailed: boolean;
