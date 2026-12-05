@@ -155,7 +155,7 @@ Served by the BFF or public, so not in the generated table:
 | `organization:read` | yes | yes | yes | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
 | `plugins:read` | yes | yes | yes | yes | 6 | 1 |
-| `portfolio:read` | yes | no | no | no | none | none |
+| `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
@@ -189,6 +189,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/code-repository/github-app/installations` | `code-repository:connect` | yes | yes | yes | no |
 | `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
 | `GET /api/dashboard-reports/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/portfolio` | `portfolio:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
