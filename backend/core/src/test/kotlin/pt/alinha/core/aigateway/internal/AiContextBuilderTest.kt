@@ -9,14 +9,11 @@ import pt.alinha.core.aigateway.ClientData
 import pt.alinha.core.aigateway.ClientDataKind.DOCUMENT
 import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.compliance.Catalogue
-import pt.alinha.core.compliance.ComplianceLevel.BASIC
 import pt.alinha.core.compliance.Control
-import pt.alinha.core.compliance.ControlEvaluation
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.compliance.ControlStatus.COMPLIANT
 import pt.alinha.core.compliance.ControlStatus.GAP
 import pt.alinha.core.compliance.ControlStatus.PARTIAL
-import pt.alinha.core.compliance.Evaluation
 import pt.alinha.core.compliance.Requirement
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.DomainEvent
@@ -46,13 +43,7 @@ class AiContextBuilderTest {
     ) = AiRequest(
         task = AiTask.ROADMAP,
         catalogue = catalogue,
-        evaluation = Evaluation(
-            engineVersion = "rules.v1",
-            currentLevel = null,
-            targetLevel = BASIC,
-            coverage = 0.5,
-            controls = statuses.map { (id, status) -> ControlEvaluation(id, BASIC, status) },
-        ),
+        evaluation = evaluationOf(statuses),
         clientData = clientData,
     )
 
