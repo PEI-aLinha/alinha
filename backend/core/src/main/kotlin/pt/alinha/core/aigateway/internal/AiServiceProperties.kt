@@ -14,5 +14,11 @@ data class AiServiceProperties(
     val token: String = "",
     val connectTimeout: Duration = Duration.ofSeconds(2),
     /** An LLM draft takes a while; the gateway is never called inside a transaction, so nothing is held meanwhile. */
-    val readTimeout: Duration = Duration.ofSeconds(90),
-)
+    val readTimeout: Duration = Duration.ofSeconds(45),
+    /** Consecutive failures that open the circuit: the next calls fail at once for [circuitOpenFor], not after a timeout. */
+    val circuitFailureThreshold: Int = 3,
+    val circuitOpenFor: Duration = Duration.ofSeconds(30),
+) {
+    /** Blank, or the placeholder `none` that environments without an AI Service set (case-insensitive): not configured. */
+    fun configured(): Boolean = token.isNotBlank() && !token.trim().equals("none", ignoreCase = true)
+}

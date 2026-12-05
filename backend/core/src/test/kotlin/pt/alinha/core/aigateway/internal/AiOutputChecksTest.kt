@@ -67,6 +67,12 @@ class AiOutputChecksTest {
     }
 
     @Test
+    fun `a bracketed citation that is not a known source is UNKNOWN_SOURCE even when sources lists only known ones`() {
+        assertThat(rejection(body(text = "Definir a política [$REG] e rever [Lei 99/2099, art. 1.º].")).reason)
+            .isEqualTo(AiDraftRejection.UNKNOWN_SOURCE)
+    }
+
+    @Test
     fun `a source the text does not cite in brackets is SOURCE_NOT_CITED`() {
         assertThat(rejection(body(text = "Definir a política, segundo o $REG.")).reason)
             .isEqualTo(AiDraftRejection.SOURCE_NOT_CITED)

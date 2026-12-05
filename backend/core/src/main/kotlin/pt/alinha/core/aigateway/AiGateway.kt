@@ -82,6 +82,8 @@ data class AiDraft(
     val generatedAt: Instant,
     val aiGenerated: Boolean = true,          // mandatory labelling (AI Act)
     val requiresHumanReview: Boolean = true,
+    /** Set by the gateway on a draft it checked; [AiGateway.recordProvenance] refuses a draft without a valid one. */
+    val seal: String = "",
 ) {
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }

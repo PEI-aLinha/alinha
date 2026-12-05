@@ -7,6 +7,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.test.web.client.ExpectedCount
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
@@ -106,5 +107,42 @@ class HttpAiServiceClientTest {
 
         assertThat(e.status).isNull()
         assertThat(e.code).isEqualTo("unreachable")
+    }
+
+    @Test
+    fun `the placeholder token none is not configured, in any case`() {
+        listOf("none", "NONE", " None ").forEach { token ->
+            val unconfigured = HttpAiServiceClient(AiServiceProperties(baseUrl = "http://ai.test", token = token), builder)
+
+            val e = assertThrows<AiServiceUnavailableException> { unconfigured.createDraft(request) }
+
+            assertThat(e.code).describedAs("token '%s'", token).isEqualTo("not_configured")
+        }
+        server.verify()
+    }
+
+    @Test
+    fun `after repeated failures the next call fails at once without an HTTP call`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", circuitFailureThreshold = 2)
+        val guarded = HttpAiServiceClient(properties, builder)
+        server.expect(ExpectedCount.times(2), requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withStatus(HttpStatus.BAD_GATEWAY))
+        repeat(2) { assertThrows<AiServiceUnavailableException> { guarded.createDraft(request) } }
+
+        val e = assertThrows<AiServiceUnavailableException> { guarded.createDraft(request) } // no expectation: no call
+
+        assertThat(e.code).isEqualTo("circuit_open")
+        server.verify()
+    }
+
+    @Test
+    fun `a 4xx answer does not open the circuit`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", circuitFailureThreshold = 1)
+        val guarded = HttpAiServiceClient(properties, builder)
+        server.expect(ExpectedCount.times(3), requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withStatus(HttpStatus.UNPROCESSABLE_ENTITY))
+        repeat(3) { assertThrows<AiServiceUnavailableException> { guarded.createDraft(request) } }
+
+        server.verify()
     }
 }

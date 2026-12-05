@@ -30,6 +30,8 @@ class AiOutputChecks(
         if (!sources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
         if (!sources.all { normaliseReference(it) in cited }) reject(AiDraftRejection.SOURCE_NOT_CITED)
+        // A bracketed reference the knowledge index does not have is an invented citation, listed in `sources` or not.
+        if (!citations(text).all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
 
         return AiDraft(
             text = text,

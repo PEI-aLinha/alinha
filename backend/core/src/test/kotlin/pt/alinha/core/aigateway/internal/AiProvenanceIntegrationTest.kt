@@ -45,6 +45,7 @@ import java.util.UUID
     AiContractValidator::class,
     AiOutputChecks::class,
     StubAiService::class,
+    DraftSeals::class,
     DefaultAiGateway::class,
 )
 class AiProvenanceTestApplication
@@ -62,15 +63,19 @@ class AiProvenanceIntegrationTest {
     @Autowired private lateinit var tenants: TenantContext
     @Autowired private lateinit var tx: TransactionTemplate
     @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var seals: DraftSeals
 
     private val tenantA = TenantId(UUID.randomUUID())
-    private val draft = AiDraft(
+
+    private val unsealed = AiDraft(
         text = "Rascunho [${StubAiService.SOURCE}].",
         model = "stub",
         promptVersion = "roadmap.v2",
         sources = listOf(StubAiService.SOURCE),
         generatedAt = Instant.parse(StubAiService.GENERATED_AT),
     )
+
+    private val draft: AiDraft get() = seals.seal(unsealed) // as draft() returns it
 
     @BeforeEach
     fun businessTable() {
