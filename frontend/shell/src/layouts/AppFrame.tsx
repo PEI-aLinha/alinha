@@ -42,10 +42,10 @@ function WithBadges({ links, children }: { links: readonly FrameLink[]; children
   if (links.length === 0) return <>{children([])}</>
   const [first, ...rest] = links
   const withRest = (badge: HeaderBadge) => <WithBadges links={rest}>{(others) => children([badge, ...others])}</WithBadges>
-  return first.useBadge ? <ReadBadge useBadge={first.useBadge}>{withRest}</ReadBadge> : withRest(NO_BADGE)
+  return first.useBadge ? <ReadBadge key={first.to} useBadge={first.useBadge}>{withRest}</ReadBadge> : withRest(NO_BADGE)
 }
 
-/** Its own component, so the plugin's hook always runs in the same place for the same button. */
+/** Its own component, keyed by the button, so a plugin's hook never inherits another button's hook state. */
 function ReadBadge({ useBadge, children }: { useBadge: () => HeaderBadge; children: (badge: HeaderBadge) => ReactNode }) {
   return <>{children(useBadge())}</>
 }

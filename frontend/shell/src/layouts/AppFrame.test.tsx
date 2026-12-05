@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { Bell } from 'lucide-react'
 import { useHost, type FrontendPlugin, type HeaderBadge } from '@alinha/plugin-sdk'
+import { ME_QUERY_KEY } from '../session/SessionGate'
 import { json, meFor, renderApp } from '../test-utils'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -108,5 +109,25 @@ describe('AppFrame header badge', () => {
     })
 
     expect(await bells('Notificações: 7 por ler')).toHaveLength(2)
+  })
+
+  it('does not carry one button\'s hook state into another when the header changes under a mounted frame', async () => {
+    const useFixedBadge = (initial: number) => (): HeaderBadge => ({ count: useState(initial)[0] })
+    const plugin = bellPlugin(useFixedBadge(5))
+    const bell = { ...plugin.nav![0]!, order: 1 }
+    const alerts = { ...bell, path: 'alerts', label: 'Alertas', resource: 'session', order: 2, useBadge: useFixedBadge(9) }
+    const { queryClient } = renderApp({
+      url: '/org/acme/notifications',
+      plugins: [{ ...plugin, nav: [bell, alerts] }],
+      me: meFor('responsible', { permissions: PERMISSIONS }),
+      api: async () => json({ status: 'UP' }),
+    })
+    await bells('Notificações: 5 por ler')
+
+    const withoutBell = meFor('responsible', { permissions: PERMISSIONS.filter((p) => p !== 'notification:read') })
+    act(() => { queryClient.setQueryData(ME_QUERY_KEY, withoutBell) })
+
+    await waitFor(() => expect(screen.queryAllByRole('link', { name: /^Notificações/ })).toHaveLength(0))
+    expect(screen.getAllByRole('link', { name: /^Alertas/ }).map((l) => l.getAttribute('aria-label'))).toEqual(Array(2).fill('Alertas: 9 por ler'))
   })
 })
