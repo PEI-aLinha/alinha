@@ -43,19 +43,23 @@ answers) when there is none. Applied after the answer rule:
 2. Passing evidence only raises the strength: it never upgrades a `no` or `partial` answer.
 3. A would-be compliant control whose strength is below the bar for its level is partial (`WEAK_EVIDENCE`). Each
    level of the catalogue's scale declares its bar (`levels[].requiredStrength`, and `requiredStrengthTechnical` for
-   technical controls; default `SELF_REPORTED`, catalogue schema v2). The implicit QNRCS scale of v1 catalogues has
-   it in code:
+   technical controls; default `SELF_REPORTED`, catalogue schema v2). The implicit QNRCS scale of v1 catalogues is
+   in code (`QNRCS_LEVELS`).
 
-| Framework | Levels that accept the answers | Levels that need `DOCUMENT_VERIFIED` | Technical control at those levels |
-|---|---|---|---|
-| QNRCS (in code, `QNRCS_LEVELS`) | basic, substantial | high | `TECHNICALLY_VERIFIED` |
-| SOC-CMM (`soc-cmm/v1` YAML) | 1 to 3 | 4, 5 | `TECHNICALLY_VERIFIED` |
+**No bar is set yet (ADR 0008, alinha#234).** An organization cannot attach evidence in the MVP, so a bar would cap
+every essential entity at substantial with gaps nobody can close. Until evidence upload exists, every level of
+`QNRCS_LEVELS` and of `soc-cmm/v1` accepts the answers. The catalogue version that comes with evidence upload
+declares the bars:
 
-Evidence for controls that are not evaluated is ignored.
-**MVP consequence:** there is no document upload yet, so an essential entity (target high) sees its high
-controls as partial (weak evidence) until evidence of that strength exists. Golden test `nis2-qnrcs-v1-essential`:
-every question answered yes, verified evidence only for RC.CO-2-E: RC reaches high, the other five domains stop at
-substantial (50 high controls partial, `WEAK_EVIDENCE`), overall substantial, coverage 67%.
+| Framework | Levels that will need `DOCUMENT_VERIFIED` | Technical control at those levels |
+|---|---|---|
+| QNRCS (next catalogue version) | high | `TECHNICALLY_VERIFIED` |
+| SOC-CMM (next catalogue version) | 4, 5 | `TECHNICALLY_VERIFIED` |
+
+Rules 1 and 2 already apply: failing technical evidence from a provider is a gap, and passing evidence shows as the
+strength. Evidence for controls that are not evaluated is ignored. Golden test `nis2-qnrcs-v1-essential`: every
+question answered yes, verified evidence for RC.CO-2-E: every domain reaches high, coverage 100%, and RC.CO-2-E shows
+its stronger evidence.
 
 ## Current level
 

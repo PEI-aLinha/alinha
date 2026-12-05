@@ -1,0 +1,35 @@
+# What a good roadmap.v3 / explanation.v1 answer for Rui's assessment (eval/rui-componentes-agueda.json) must show.
+# Written from the prompts' criteria before any model output was seen; scripts/eval_roadmap.py checks an answer
+# against it. Do not loosen a check to make a model pass: change the prompt (a new version) instead.
+
+roadmap:
+  # Foundations: you cannot protect, back up or patch what you do not know you have (roadmap.v3, criterion 1).
+  top:
+    - {action: ID.GA-1-B, within: 7}   # equipment inventory
+    - {action: ID.GA-2-B, within: 7}   # software inventory
+  # A likely way in for an attacker, or what lets the factory recover, before improvements (criterion 2).
+  first_half:
+    - PR.SD-5-B   # backups
+    - GR.PP-1-B   # security policy
+    - PR.GA-3-B   # two factors on remote and admin access
+    - GR.PP-2-B   # incident response plan
+  # Dependencies between actions: the first must come before the second.
+  before:
+    - [ID.GA-1-B, ID.GA-5-B]   # inventory before classifying what is in it
+    - [ID.GA-2-B, ID.GA-7-B]   # software inventory before keeping it updated
+    - [GR.PP-2-B, RS.GI-1-B]   # have the incident plan before running it
+    - [PR.SD-5-B, RC.PR-1-B]   # backups before recovery procedures that use them
+  max_sentences: 4             # the prompt asks for 1 to 3; one more is tolerated
+
+explanation:
+  min_sentences: 2             # the prompt asks for 3 to 5: what it is, why it matters, a first step
+  max_sentences: 7
+
+language:
+  max_average_words_per_sentence: 25
+  # Words of Brazilian Portuguese that European Portuguese says differently (the UI is pt-PT, ADR 0005).
+  brazilian_words: [você, vocês, arquivo, arquivos, usuário, usuários, registro, registros, equipe, equipes,
+                    celular, tela, contato, contatos, gerenciar, gerenciamento]
+  # Acronyms a Portuguese SME manager knows; any other must be explained in brackets where it appears,
+  # e.g. "MFA (autenticação com dois fatores)" or "autenticação com dois fatores (MFA)".
+  known_acronyms: [NIS2, RGPD, CNCS, UE, PME, IA]
