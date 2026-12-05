@@ -101,8 +101,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: check-submodules.sh tests
-        run: node --test scripts/check-submodules.test.mjs
+      - name: check-submodules.sh and smoke-test.sh tests
+        run: node --test scripts/check-submodules.test.mjs deploy/smoke-test.test.mjs
       - name: Every consumer in docs/events.md has a listener (alinha#217)
         run: node scripts/check-event-consumers.mjs
 

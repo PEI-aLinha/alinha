@@ -1583,6 +1583,52 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/risk-assets/export:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [risk-assets]
+      operationId: exportInventory
+      summary: The organization's critical services and assets as CSV, for the CNCS
+      description: |
+        The inventory the CNCS asks for (Regulamento 756/2026, risk-assets#7), as one CSV file (RFC 4180, with `;`):
+        - UTF-8 with a byte order mark (so spreadsheets keep the accents), CRLF between rows.
+        - Every cell, the header row's included, is in double quotes, and a double quote inside a cell is doubled
+          (`Diz "olá"` is written `"Diz ""olá"""`).
+        - The header row, on one line:
+          `"Tipo de registo";"Nome";"Categoria";"Descrição";"Responsável";"Criticidade";"Serviços críticos suportados"`
+        - Critical services come first, then assets, each ordered by `name` then `id`. Values are in Portuguese
+          (`Serviço crítico`, `Ativo`, `Servidor`, `Alta`, ...); an asset's critical services are joined with `, `,
+          in the same order as the critical-service rows.
+        - On a critical-service row, `Categoria` and `Serviços críticos suportados` are empty: only assets have a
+          type and support services. An empty description is an empty cell too.
+        - The media type is `text/csv; charset=utf-8`, so a client that checks the type should match on `text/csv`
+          and ignore the parameter.
+        - A cell starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'` inside its quotes, so a
+          spreadsheet never runs it as a formula (CSV injection).
+
+        Only the current organization's inventory. Not paged: an SME has tens of records. A read, so not audited.
+
+        Permission `asset:read`. The file also lists critical services, whose own permission is
+        `critical-service:read`: every role that holds `asset:read` (Designated Officer, analyst, consultant) holds
+        `critical-service:read` too, and the plugin's manifest test fails if a grant ever breaks that.
+      responses:
+        '200':
+          description: The CSV file.
+          headers:
+            Content-Disposition:
+              $ref: '#/components/headers/InventoryExportFile'
+          content:
+            text/csv; charset=utf-8:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/risk-assets/risk-matrix:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2965,7 +3011,7 @@ components:
             - type: 'null'
         reason:
           type: [string, 'null']
-          description: Why it is a gap (`ANSWERED_NO`, `ANSWERED_UNKNOWN`, `ANSWERED_PARTIAL`); null otherwise.
+          description: Why it is a gap (`answered-no`, `answered-unknown`, `answered-partial`, `weak-evidence`, `evidence-failed`); null otherwise.
         actions:
           type: array
           description: Roadmap actions for this control. Empty until the roadmap exists (assessment#6).
@@ -4717,6 +4763,10 @@ components:
           format: date-time
 
   headers:
+    InventoryExportFile:
+      description: Always `attachment; filename="inventario-ativos.csv"`, so the browser saves it with that name.
+      schema:
+        type: string
     RetryAfter:
       description: Seconds to wait before trying again.
       schema:
