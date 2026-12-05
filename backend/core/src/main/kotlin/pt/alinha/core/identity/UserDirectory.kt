@@ -39,7 +39,10 @@ interface UserDirectory {
         /** Most subjects one call may ask for: a page of a list, not the whole organization's history. */
         const val MAX_SUBJECTS = 100
 
-        /** The audit trail's actor for jobs and event listeners. */
+        /**
+         * The audit trail's actor for jobs and event listeners. Reserved: no token may carry it as `sub` (#79), so it
+         * always means the platform, never a person.
+         */
         const val SYSTEM_SUBJECT = "system"
     }
 }
