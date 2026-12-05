@@ -25,10 +25,15 @@ class AiOutputChecks(
     private val known: KnownSources,
 ) {
     /**
-     * [actionIds]: the ids sent in `context.actions`; the answer's items must name each exactly once, and no other.
+     * [actionIds]: for a structured task, the ids sent in `context.actions`: the answer's items must name each exactly
+     * once, and no other. Null for a free-text draft, which must have no items.
      * [ranked]: the items must carry the ranks 1..n without ties; otherwise no rank at all.
+     *
+     * A free-text draft must cite at least one source (NO_SOURCES). A structured one may cite none: its prompt allows
+     * "the platform's legislation does not cover it", and a catalogue whose references are not in the knowledge index
+     * (SOC-CMM) would otherwise always be refused. Whatever it does cite must still be a listed, known source.
      */
-    fun check(body: Map<String, Any?>, actionIds: Collection<String> = emptyList(), ranked: Boolean = true): AiDraft {
+    fun check(body: Map<String, Any?>, actionIds: Collection<String>? = null, ranked: Boolean = true): AiDraft {
         if (body["aiGenerated"] != true) reject(AiDraftRejection.NOT_LABELLED)
         try {
             validator.validate("AiDraft", body)
@@ -38,7 +43,7 @@ class AiOutputChecks(
 
         val text = body["text"] as String
         val sources = (body["sources"] as List<*>).map { it as String }
-        if (sources.isEmpty()) reject(AiDraftRejection.NO_SOURCES)
+        if (sources.isEmpty() && actionIds == null) reject(AiDraftRejection.NO_SOURCES)
         if (!sources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
         if (!sources.all { normaliseReference(it) in cited }) reject(AiDraftRejection.SOURCE_NOT_CITED)
@@ -51,8 +56,8 @@ class AiOutputChecks(
         val items = itemsOf(body)
         // Item sources and bracketed references in a rationale follow the same rule as the text (alinha#237).
         if (items.any { item -> cites(item, listed) }) reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
-        // One item per action sent, each once, and no other: with no actions, no items.
-        if (items.map { it.actionId }.sorted() != actionIds.sorted()) reject(AiDraftRejection.INVALID_FORMAT)
+        // One item per action sent, each once, and no other: a free-text draft has no items.
+        if (items.map { it.actionId }.sorted() != actionIds.orEmpty().sorted()) reject(AiDraftRejection.INVALID_FORMAT)
         val ranks = items.mapNotNull { it.rank }.sorted()
         if (ranks != if (ranked) (1..items.size).toList() else emptyList()) reject(AiDraftRejection.INVALID_FORMAT)
 

@@ -177,11 +177,29 @@ class DefaultAiGatewayTest {
 
     @Test
     fun `a rejected draft is not returned`() {
-        stub.response = { StubAiService.validDraft(sources = emptyList()) }
+        stub.response = { StubAiService.validDraft(actionIds = StubAiService.actionIds(it)) - "aiGenerated" }
 
         val e = assertThrows<AiDraftRejectedException> { gateway.draft(request()) }
 
-        assertThat(e.reason).isEqualTo(AiDraftRejection.NO_SOURCES)
+        assertThat(e.reason).isEqualTo(AiDraftRejection.NOT_LABELLED)
+    }
+
+    @Test
+    fun `a roadmap or an explanation that cites no source is returned, not NO_SOURCES`() {
+        listOf(AiTask.ROADMAP, AiTask.EXPLANATION).forEach { task ->
+            stub.response = { body ->
+                val items = StubAiService.actionIds(body).mapIndexed { i, id ->
+                    val rank = if (task.ranked) mapOf("rank" to i + 1) else emptyMap()
+                    rank + mapOf("actionId" to id, "rationale" to "Fora da legislação.", "sources" to emptyList<String>())
+                }
+                StubAiService.validDraft(sources = emptyList()) + ("items" to items)
+            }
+
+            val draft = gateway.draft(request().copy(task = task))
+
+            assertThat(draft.sources).isEmpty()
+            assertThat(draft.items).hasSize(1)
+        }
     }
 
     @Test

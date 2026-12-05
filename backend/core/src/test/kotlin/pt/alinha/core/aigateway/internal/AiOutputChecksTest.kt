@@ -64,7 +64,7 @@ class AiOutputChecksTest {
     }
 
     @Test
-    fun `no sources is NO_SOURCES`() {
+    fun `a free-text draft with no sources is NO_SOURCES`() {
         assertThat(rejection(body(sources = emptyList())).reason).isEqualTo(AiDraftRejection.NO_SOURCES)
     }
 
@@ -149,6 +149,37 @@ class AiOutputChecksTest {
         }
         // Invented items are refused even when no action was sent.
         assertThat(itemsRejection(listOf(item("C-9")), emptyList())).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+    }
+
+    @Test
+    fun `a free-text draft must have no items`() {
+        val e = assertThrows<AiDraftRejectedException> { checks.check(body() + ("items" to listOf(item("C-1")))) }
+
+        assertThat(e.reason).isEqualTo(AiDraftRejection.INVALID_FORMAT)
+    }
+
+    @Test
+    fun `a structured draft, ranked or not, may cite no source`() {
+        val text = "Roteiro sem legislação aplicável [Nome da empresa]."
+        listOf(true to 1, false to null).forEach { (ranked, rank) ->
+            val items = listOf(item("C-1", rank, sources = emptyList(), rationale = "Fora da legislação da plataforma."))
+
+            val draft = checks.check(body(text = text, sources = emptyList()) + ("items" to items), listOf("C-1"), ranked)
+
+            assertThat(draft.sources).isEmpty()
+            assertThat(draft.items).hasSize(1)
+        }
+    }
+
+    @Test
+    fun `a structured draft with no sources still may not cite a reference`() {
+        val items = listOf(item("C-1", sources = emptyList(), rationale = "Porque [$REG]."))
+
+        val e = assertThrows<AiDraftRejectedException> {
+            checks.check(body(text = "Roteiro.", sources = emptyList()) + ("items" to items), listOf("C-1"))
+        }
+
+        assertThat(e.reason).isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
     }
 
     @Test
