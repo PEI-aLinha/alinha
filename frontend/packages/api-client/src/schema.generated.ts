@@ -1513,38 +1513,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/{plugin}/ping": {
-        parameters: {
-            query?: never;
-            header?: {
-                /**
-                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
-                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
-                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
-                 */
-                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
-            };
-            path: {
-                /** @description Plugin id exactly as declared in `plugin.yaml`. */
-                plugin: "assessment" | "dashboard-reports" | "notifications" | "organization" | "risk-assets" | "code-repository";
-            };
-            cookie?: never;
-        };
-        /**
-         * Walking-skeleton health check (temporary)
-         * @description Proves that a plugin is wired end to end. It does not read or write tenant data; the shell
-         *     still sends the tenant header because it is inside an organization. Remove this path when
-         *     the plugin exposes its first real endpoint.
-         */
-        get: operations["pingPlugin"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2553,11 +2521,6 @@ export interface components {
         };
         AuditEventPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AuditEvent"][];
-        };
-        Ping: {
-            plugin: string;
-            /** @enum {string} */
-            status: "ok";
         };
         CodeRepositoryConnection: {
             /** @enum {string} */
@@ -5268,39 +5231,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-        };
-    };
-    pingPlugin: {
-        parameters: {
-            query?: never;
-            header?: {
-                /**
-                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
-                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
-                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
-                 */
-                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
-            };
-            path: {
-                /** @description Plugin id exactly as declared in `plugin.yaml`. */
-                plugin: "assessment" | "dashboard-reports" | "notifications" | "organization" | "risk-assets" | "code-repository";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The plugin answered. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Ping"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
         };
     };
 }
