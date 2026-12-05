@@ -26,12 +26,44 @@ export interface NavItem {
   path: string
   area: NavArea
   icon?: ComponentType<{ className?: string }>
-  /** RBAC resource required to see the entry (e.g. 'asset'); checked as `<resource>:<action>`. */
+  /**
+   * RBAC resource required to see the entry (e.g. 'asset'); checked as `<resource>:<action>`. Without it every role
+   * of the area sees the entry, so set it: the shell's tests require it on every plugin entry and route, except the
+   * pages they allow-list as open to every role (alinha#209).
+   */
   resource?: string
   /** Defaults to 'read'. Use the same action as the route's `handle.action`, so menu and page agree. */
   action?: string
   /** Menu order (lower first). */
   order?: number
+  /**
+   * `menu` (default): an entry of the side menu. `header`: an icon button at the top of every page of the area, for
+   * something each person checks from anywhere (the notifications bell). A header entry needs an `icon`; `label`
+   * names the button for screen readers and its tooltip.
+   */
+  placement?: 'menu' | 'header'
+  /**
+   * Header entries only: a hook returning the count to show on the button (e.g. unread notifications). It runs
+   * inside the area's host, so it may call `useApiQuery`. The count also goes into the button's accessible name
+   * ("Notificações: 3 por ler"), and a polite live region announces when it changes.
+   *
+   * Contract:
+   * - The shell calls it **once per page** (not once per desktop/mobile copy of the header) and passes the result to
+   *   every copy, so it may hold its own query without relying on deduplication.
+   * - Freshness is the plugin's job: the shell never refetches. Poll (`refetchInterval`) for changes made elsewhere,
+   *   and invalidate the hook's query key after every write that changes the count (e.g. marking notices read).
+   * - Return `{ isError: true }` when the count cannot be read: the shell then shows no number (never a misleading 0)
+   *   and says the count is unavailable. `count` undefined (still loading) or 0 shows no badge.
+   */
+  useBadge?: () => HeaderBadge
+}
+
+/** What a header entry's `useBadge` returns. */
+export interface HeaderBadge {
+  /** How many; undefined while unknown (first load). */
+  count?: number
+  /** The count could not be read. */
+  isError?: boolean
 }
 
 /**
