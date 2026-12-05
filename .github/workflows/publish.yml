@@ -52,9 +52,24 @@ jobs:
             exit 1
           fi
 
+  # The images are built from the submodule pointers: a pointer behind its plugin's main would ship stale plugins
+  # (alinha#203). Lists the missing commits and fails.
+  plugins-current:
+    name: Plugin pointers are current
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}   # read-only PAT for the plugin repos
+      - run: ./scripts/check-submodules.sh --release
+
   build:
     name: Build & Push ${{ matrix.image }}
-    needs: verify
+    needs: [verify, plugins-current]
     # The production VM is aarch64: build natively on GitHub's ARM runners (no QEMU).
     runs-on: ubuntu-24.04-arm
     permissions:

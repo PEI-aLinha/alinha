@@ -38,12 +38,16 @@ browser ─► reverse proxy (TLS, PROXY_NETWORK) ─► web (alias alinha-web)
 ## Release and deploy
 
 1. Merge to `main` with CI green.
-2. `gh release create vX.Y.Z --generate-notes` (the tag triggers `publish.yml`; wait for the 5 images).
+2. `gh release create vX.Y.Z --generate-notes` (the tag triggers `publish.yml`; wait for the 5 images). Before building,
+   `publish.yml` runs `scripts/check-submodules.sh --release`: it fails and lists the missing commits when a plugin
+   pointer is behind that plugin's `main`. Update the pointers first (`plugins: update <id>`), then tag again.
 3. If the release changes a policy (`deploy/openbao/*.hcl`) or adds an OpenBao token (e.g. `BAO_WORKER_TOKEN`),
    run `bootstrap.sh` on the VM first (**OpenBao**, "Changing a policy file"). Until then `openbao-seed` is refused
    (403) and the deploy fails, and the job consumer's collectors fail with `secrets_unavailable`.
 4. Actions → **Deploy to Production VM** → Run workflow on `main`. Empty `image_tag` = latest release. A reviewer approves
    the `production` environment, then the runner pulls the images and runs `up -d --wait`.
+   After `up --wait`, `scripts/smoke-test.sh` opens `ALINHA_PUBLIC_URL`: `/` must be the shell, `/api/me` must answer
+   401 and `/kc/realms/alinha` 200. A BFF that cannot reach the app (502) fails the deploy there.
 5. If it fails, the job prints the last logs. **Get Production Logs** dumps the logs of every container at any time.
 
 Only one of **Deploy**, **Get Production Logs** and **Clean** runs on the VM at a time (`concurrency: prod-vm`);

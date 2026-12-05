@@ -136,6 +136,13 @@ jobs:
           TRUSTED_PROXY_CIDR: ${{ vars.TRUSTED_PROXY_CIDR }}
         run: ${{ env.PROD_COMPOSE }} up -d --remove-orphans --wait --wait-timeout 600
 
+      # `up --wait` only waits for container health: this opens the public URL (alinha#203). A BFF that cannot reach
+      # the app, or a web container serving the wrong page, fails the deploy here.
+      - name: Smoke test
+        env:
+          ALINHA_PUBLIC_URL: ${{ vars.ALINHA_PUBLIC_URL }}
+        run: ./scripts/smoke-test.sh "$ALINHA_PUBLIC_URL"
+
       - name: Clean old images
         run: |
           echo "Pruning this repository's unused images"
