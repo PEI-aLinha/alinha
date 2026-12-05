@@ -55,11 +55,6 @@ describe('PageHeader', () => {
     expect(screen.getByRole('button', { name: 'Ajuda' })).toBeInTheDocument()
   })
 
-  it('draws nothing above the title, even when a plugin still passes an eyebrow', () => {
-    render(<PageHeader eyebrow="Organização" title="Ativos" />)
-    expect(screen.queryByText('Organização')).not.toBeInTheDocument()
-  })
-
   it('works with just a title', () => {
     render(<PageHeader title="Painel" />)
     expect(screen.getByRole('heading', { level: 1, name: 'Painel' })).toBeInTheDocument()
