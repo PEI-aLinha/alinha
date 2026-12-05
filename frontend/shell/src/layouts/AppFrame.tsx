@@ -7,6 +7,7 @@ import { LoadingPage } from '../pages/StatusPages'
 import { useSession } from '../session/SessionGate'
 import { isLinkActive, type FrameLink, type FrameSection } from './frameLinks'
 import { MobileTabBar } from './MobileTabBar'
+import { RouteAnnouncer } from './RouteAnnouncer'
 import { plugins } from '../plugins.generated'
 import { signOut } from '../session/signOut'
 
@@ -29,9 +30,12 @@ export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps)
   const { me } = useSession()
   const { pathname } = useLocation()
   const initials = initialsOf(me.user.name)
+  // The organization (or client) whose pages are open: the last section's heading.
+  const scope = sections.map((s) => s.heading).filter(Boolean).at(-1)
 
   return (
     <div className="min-h-dvh bg-paper md:flex">
+      <RouteAnnouncer scope={scope} />
       <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[10px] focus:bg-brand focus:px-4 focus:py-2 focus:text-white">
         Saltar para o conteúdo
       </a>
