@@ -1,5 +1,6 @@
 package pt.alinha.core.compliance
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.util.UUID
@@ -18,6 +19,20 @@ class RoadmapActionsTest {
     fun `an implementation that only reads refuses to propose, unlike a tenant without a roadmap (null)`() {
         assertThrows(UnsupportedOperationException::class.java) {
             readOnly.addProposed("Isolar as cópias de segurança da rede")
+        }
+    }
+
+    @Test
+    fun `without a framework the default addProposed is used, so an older implementation keeps working`() {
+        val ref = RoadmapActionRef(UUID.randomUUID(), UUID.randomUUID(), null)
+        val defaultOnly = object : RoadmapActions {
+            override fun find(ids: Collection<UUID>) = emptyList<RoadmapActionRef>()
+            override fun addProposed(title: String) = ref
+        }
+
+        assertEquals(ref, defaultOnly.addProposed("Isolar as cópias de segurança da rede", null))
+        assertThrows(UnsupportedOperationException::class.java) {
+            defaultOnly.addProposed("Isolar as cópias de segurança da rede", "soc-cmm")
         }
     }
 }
