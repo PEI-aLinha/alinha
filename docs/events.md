@@ -59,8 +59,8 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 |---|---|---|---|---|---|
 | `OrganizationRegistered` | organization | organization (automatic consultant assignment) | | `organizationId` | organization #2, #5 |
 | `ConsultantAssigned` | organization | notifications (e-mail and in-app notice to the consultant and the Designated Officer, notifications #3, #4) | dashboard-reports (read models, dashboard-reports #2) | `organizationId`, `consultantId` | organization #5, notifications #3 |
-| `TaskAssigned` | organization | notifications (e-mail and in-app notice to the assignee only; also on a new due date, notifications #4) | | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #7, notifications #3 |
-| `TaskCompleted` | organization | none yet | | `taskId`, `type`, `reference`, `assigneeId` | organization #7 |
+| `TaskAssigned` | organization | notifications (e-mail and in-app notice to the assignee only; also on a new due date, notifications #4; the deadline for its reminder, notifications #5) | | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #7, notifications #3 |
+| `TaskCompleted` | organization | notifications (a done task gets no deadline reminder, notifications #5) | | `taskId`, `type`, `reference`, `assigneeId` | organization #7 |
 | `AssetRegistered` | risk-assets | none yet | | `assetId` | risk-assets #2 |
 | `RiskRegistered` | risk-assets | none yet | dashboard-reports (read models, dashboard-reports #2) | `riskId` | risk-assets #4, dashboard-reports #2 |
 | `AssessmentSubmitted` | assessment | notifications (e-mail and in-app notice to the organization's consultants, notifications #4) | | `assessmentId` | assessment #5, notifications #4 |

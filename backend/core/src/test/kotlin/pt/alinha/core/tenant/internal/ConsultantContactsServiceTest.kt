@@ -3,6 +3,7 @@ package pt.alinha.core.tenant.internal
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import pt.alinha.core.tenant.ConsultantContact
 import pt.alinha.pluginapi.TenantId
 import java.util.UUID
 
@@ -36,6 +37,30 @@ class ConsultantContactsServiceTest {
         val emails = tenants.runAs(client) { contacts.consultantEmails() }
 
         assertThat(emails).isEmpty()
+    }
+
+    @Test
+    fun `gives the current tenant's consultants with their emergency phone, even without an email`() {
+        identity.pool["marta"] = mutableSetOf(client)
+        identity.emails["marta"] = "marta@alinha.pt"
+        identity.phones["marta"] = "+351912345678"
+        identity.pool["joao"] = mutableSetOf(client)
+        identity.pool["ines"] = mutableSetOf(otherClient)
+        identity.phones["ines"] = "+351934567890"
+
+        val consultants = tenants.runAs(client) { contacts.consultants() }
+
+        assertThat(consultants).containsExactlyInAnyOrder(
+            ConsultantContact("marta", "marta@alinha.pt", "+351912345678"),
+            ConsultantContact("joao", null, null),
+        )
+    }
+
+    @Test
+    fun `printing a contact never shows the email or the phone`() {
+        val printed = ConsultantContact("marta", "marta@alinha.pt", "+351912345678").toString()
+
+        assertThat(printed).contains("marta").doesNotContain("marta@alinha.pt", "+351912345678")
     }
 
     @Test
