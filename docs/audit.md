@@ -42,10 +42,13 @@ The model, prompt version, sources and generation date are stored in their own c
 - Inside the backend: `pt.alinha.core.audit.AuditHistory.find(filter, pageable)`, current tenant only.
 - HTTP: `GET /api/audit/events?entityType=&entityId=&actor=&from=&to=&page=&pageSize=` (`audit:read`,
   consultant and Designated Officer; `listAuditEvents` in `contracts/openapi/alinha.yaml`). With `audit:read`
-  alone (Designated Officer) both `entityType` and `entityId` are required: the history of one record the owning
-  plugin already shows them. The whole trail, or every record of a type, also needs `audit:read-all` (consultant
-  only), so the client never reads entries of records not visible to them yet, such as risks before the roadmap
-  is validated (#222). Anything else is a 403. `from`/`to` are
+  alone (Designated Officer) both `entityType` and `entityId` are required: the history of one record whose id the
+  caller knows. The whole trail, or every record of a type, also needs `audit:read-all` (consultant only).
+  Without it, a request missing either parameter is a 403 (#222).
+  **Known gap:** the endpoint does not ask the owning plugin whether the caller may see that record. A Designated
+  Officer who knows or guesses an id can read its history, such as a risk before the roadmap is validated, or
+  entries with predictable ids (`provider_credential` uses the provider id), even without the plugin permission (#319).
+  `from`/`to` are
   ISO-8601 instants (`from` inclusive, `to` exclusive), `from` after `to` is a 400. Newest first, `pageSize`
   20 by default and at most 100, like every list in the contract.
 - `actor` is a `sub` or `system`, never a name. To show who did it, resolve the actors of the page with
