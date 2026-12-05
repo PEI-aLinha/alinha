@@ -15,6 +15,9 @@ export AI_SERVICE_TOKEN="${AI_SERVICE_TOKEN:-dev-ai-service-token}"
 export KEYCLOAK_PROVISIONER_SECRET="${KEYCLOAK_PROVISIONER_SECRET:-dev-provisioner-secret}"
 export ALINHA_BAO_APP_TOKEN="${ALINHA_BAO_APP_TOKEN:-dev-app-token}"
 export ALINHA_BAO_WORKER_TOKEN="${ALINHA_BAO_WORKER_TOKEN:-dev-worker-token}"
+export ALINHA_BAO_BFF_TOKEN="${ALINHA_BAO_BFF_TOKEN:-dev-bff-token}"
+# The Keycloak client `bff` of the dev realm (deploy/keycloak); staging passes its own.
+export BFF_CLIENT_SECRET="${BFF_CLIENT_SECRET:-dev-bff-secret}"
 # Staging passes an empty AI Service token (no AI Service yet); dev gets its fixed one.
 export ALINHA_BAO_AI_TOKEN="${ALINHA_BAO_AI_TOKEN-dev-ai-token}"
 

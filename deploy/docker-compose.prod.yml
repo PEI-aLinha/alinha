@@ -44,7 +44,9 @@ services:
       JAVA_TOOL_OPTIONS: -Xmx320m
       REDIS_HOST: redis
       ALINHA_APP_URL: http://app:8080
-      BFF_CLIENT_SECRET: ${BFF_CLIENT_SECRET:?}
+      # The Keycloak client secret is secret/alinha/bff in OpenBao (alinha-bff policy), written by openbao-seed.
+      BAO_ADDR: http://openbao:8200
+      BAO_TOKEN: ${BAO_BFF_TOKEN:?}
       BFF_REDIRECT_URI: ${ALINHA_PUBLIC_URL:?}/login/oauth2/code/keycloak
       BFF_AFTER_LOGIN_URI: ${ALINHA_PUBLIC_URL:?}/
       BFF_POST_LOGOUT_URI: ${ALINHA_PUBLIC_URL:?}/
@@ -65,6 +67,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      openbao-seed:
+        condition: service_completed_successfully
 
   app:
     <<: *jvm
@@ -213,6 +217,7 @@ services:
       ALINHA_BAO_APP_TOKEN: ${BAO_APP_TOKEN:?}
       ALINHA_BAO_SEED_TOKEN: ${BAO_SEED_TOKEN:?}
       ALINHA_BAO_WORKER_TOKEN: ${BAO_WORKER_TOKEN:?}
+      ALINHA_BAO_BFF_TOKEN: ${BAO_BFF_TOKEN:?}
     volumes:
       - ./openbao/server.hcl:/openbao/config/server.hcl:ro
       - ./openbao:/init:ro # bootstrap.sh and the policies, run by hand with the root token
@@ -220,7 +225,7 @@ services:
     healthcheck:
       # Healthy = initialized and unsealed. Also renews the app's, the seed job's and the worker's periodic tokens (renew-self),
       # so they never expire while the stack runs; before the bootstrap they do not exist yet, which is fine.
-      test: ["CMD-SHELL", "bao status >/dev/null && { for t in \"$$ALINHA_BAO_APP_TOKEN\" \"$$ALINHA_BAO_SEED_TOKEN\" \"$$ALINHA_BAO_WORKER_TOKEN\"; do BAO_TOKEN=\"$$t\" bao token renew >/dev/null 2>&1 || true; done; }"]
+      test: ["CMD-SHELL", "bao status >/dev/null && { for t in \"$$ALINHA_BAO_APP_TOKEN\" \"$$ALINHA_BAO_SEED_TOKEN\" \"$$ALINHA_BAO_WORKER_TOKEN\" \"$$ALINHA_BAO_BFF_TOKEN\"; do BAO_TOKEN=\"$$t\" bao token renew >/dev/null 2>&1 || true; done; }"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -243,6 +248,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       ALINHA_APP_DB_PASSWORD: ${ALINHA_APP_DB_PASSWORD:?}
       KEYCLOAK_PROVISIONER_SECRET: ${KEYCLOAK_PROVISIONER_SECRET:?}
+      BFF_CLIENT_SECRET: ${BFF_CLIENT_SECRET:?}
       SMTP_PASSWORD: ${SMTP_PASSWORD:?}
       LLM_API_KEY: none # no AI Service in production yet
       AI_SERVICE_TOKEN: none # no AI Service in production yet

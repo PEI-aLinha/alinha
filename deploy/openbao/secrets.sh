@@ -23,6 +23,10 @@ bao kv put secret/alinha/app \
   ai-service.token="${AI_SERVICE_TOKEN:?}" \
   "$@"
 
+# The BFF's Keycloak client secret (spring.cloud.vault, context alinha/bff): the property it becomes in the BFF.
+bao kv put secret/alinha/bff \
+  spring.security.oauth2.client.registration.keycloak.client-secret="${BFF_CLIENT_SECRET:?}"
+
 # Secrets read by the AI Service (see ai-service/README.md). service.token must equal ai-service.token above: the AI
 # Gateway sends it and the AI Service checks it. Kept in both paths so neither policy can read the other's secrets.
 bao kv put secret/alinha/ai-service \
@@ -46,4 +50,4 @@ else
   app="secret/providers/code-repository left as it was"
 fi
 
-echo "OpenBao seeded: secret/alinha/app, secret/alinha/ai-service; $app"
+echo "OpenBao seeded: secret/alinha/app, secret/alinha/bff, secret/alinha/ai-service; $app"
