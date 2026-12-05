@@ -977,16 +977,22 @@ export interface paths {
         /**
          * The current organization's compliance dashboard
          * @description What the organization's compliance dashboard shows (dashboard-reports#4, FR27, US25), read from the plugin's
-         *     read models (dashboard-reports#2), which are built from domain events. This is the contract; the endpoint
-         *     comes with the dashboard-reports PR that implements it.
+         *     read models (dashboard-reports#2), which are built from domain events.
          *     - `frameworks`: for each framework, its **latest validated** evaluation (`RoadmapValidated`, assessment#8).
          *       A newer evaluation that is not validated yet (a reassessment in progress or waiting for validation) never
          *       hides it: the entry keeps showing the last validated one. The list is empty only until the first
          *       validation. `coverage`, `openGaps` and `engineVersion` are the Compliance Engine's (NFR05), as
          *       `AssessmentEvaluated` carried them (assessment#50); never computed by this plugin. They are null for an
-         *       evaluation whose event did not carry them (published before assessment#50).
+         *       evaluation whose event did not carry them (published before assessment#50). Each is null on its own: an
+         *       old event has none of the three, and a `coverage` outside 0..1 is left out while `openGaps` and
+         *       `engineVersion` are kept.
          *     - `evidence`: one entry per evidence provider that collected anything (`EvidenceCollected`), counting only
          *       that provider's **latest run**: providers mint new evidence ids on every run, so earlier runs are history.
+         *       `EvidenceCollected` has no run id, so a run is **the provider's events that share its latest
+         *       `occurredAt`** (each provider stamps every check of a run with one instant). This assumes one run covers
+         *       all of a provider's checks for the organization (one connection per tenant today); a provider that
+         *       publishes partial runs needs a run or check key on the event. A run that failed, or that collected
+         *       nothing, publishes no event, so it is not reflected: the entry keeps showing the previous run.
          *     - `consultant`: the consultant currently assigned to the organization, as the core's `ConsultantContacts`
          *       lists them (alinha#275): every enabled consultant with an e-mail who holds the organization in their
          *       `tenants` now, so a reassignment shows at once. With several, the one named in the organization's
@@ -1927,6 +1933,10 @@ export interface components {
             /** Format: date-time */
             validatedAt: string;
         };
+        /**
+         * @description One provider's latest run: its `EvidenceCollected` events that share its latest `occurredAt`
+         *     (see `getDashboardSummary`).
+         */
         ClientDashboardEvidence: {
             /** @description The provider plugin's id, e.g. `code-repository`. */
             provider: string;
@@ -1934,7 +1944,11 @@ export interface components {
             satisfied: number;
             /** @description Checks in that provider's latest run that showed a gap. */
             notSatisfied: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description The `occurredAt` of that provider's latest run, the instant its events share. A run that failed or found
+             *     nothing publishes no event, so this stays at the previous run's.
+             */
             lastCollectedAt: string;
         };
         ClientDashboardConsultant: {
