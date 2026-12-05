@@ -55,14 +55,16 @@ class HttpAiServiceClient internal constructor(
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
         if (!properties.isConfigured) throw AiServiceUnavailableException(null, NOT_CONFIGURED)
         val permit = circuit.tryAcquire() ?: throw AiServiceUnavailableException(null, CIRCUIT_OPEN)
-        return try {
-            call(body).also { circuit.succeeded(permit) }
+        // Every allowed call reports exactly once, whatever ends it (an Error included): a probe that never reported
+        // would keep the circuit half open, and AI off for every tenant, until a restart.
+        var report: (CircuitBreaker.Permit) -> Unit = circuit::inconclusive
+        try {
+            return call(body).also { report = circuit::succeeded }
         } catch (e: AiServiceUnavailableException) {
-            if (isOutage(e)) circuit.failed(permit) else circuit.succeeded(permit)
+            report = if (isOutage(e)) circuit::failed else circuit::succeeded
             throw e
-        } catch (e: RuntimeException) {
-            circuit.inconclusive(permit) // every allowed call reports, or a probe would keep the circuit open for good
-            throw e
+        } finally {
+            report(permit)
         }
     }
 

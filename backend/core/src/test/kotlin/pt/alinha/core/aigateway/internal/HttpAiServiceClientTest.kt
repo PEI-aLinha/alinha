@@ -155,6 +155,26 @@ class HttpAiServiceClientTest {
     }
 
     @Test
+    fun `a probe that ends with an Error reopens the circuit instead of leaving it half open for good`() {
+        val clock = MutableClock()
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, clock)
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw IOException("connection refused") }
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw StackOverflowError() }
+        server.expect(requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withSuccess("""{"text":"Rascunho"}""", MediaType.APPLICATION_JSON))
+        assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }
+        clock.advance(properties.openFor.plusSeconds(1))
+        assertThrows<StackOverflowError> { breaking.createDraft(request) }
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code)
+            .isEqualTo("circuit_open") // reopened, not stuck with a probe in flight
+        clock.advance(properties.openFor.plusSeconds(1))
+        assertThat(breaking.createDraft(request)).containsEntry("text", "Rascunho")
+        server.verify()
+    }
+
+    @Test
     fun `a probe that fails unexpectedly reopens the circuit instead of leaving it stuck`() {
         val clock = MutableClock()
         val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
