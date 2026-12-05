@@ -67,6 +67,10 @@ class JobOutboxRuntimeRoleTest {
             repo.markFailed(id, "{}", "worker: failed")
             repo.markCompleted(id, "{}")
             assertThat(repo.findState(id, tenant)?.status).isEqualTo("completed")
+
+            // Retention and monitoring (#87): DELETE is granted, and the stats query needs only SELECT.
+            assertThat(repo.deleteFinishedBefore(java.time.Instant.now().plusSeconds(60), 1_000)).isGreaterThanOrEqualTo(1)
+            assertThat(repo.stats().pending).isGreaterThanOrEqualTo(0)
         } finally {
             dataSource.destroy()
         }

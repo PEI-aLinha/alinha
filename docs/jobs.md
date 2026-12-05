@@ -188,8 +188,22 @@ fun on(event: JobCompleted) {
   a failure while the probe passes counts as an attempt. A full data disk (SQLState 53100) passes the probe and
   counts as attempts; `max-deliveries` then dead-letters the result and fails the job.
 - Every entry is deleted (`XDEL`) right after its `XACK`: the outcome is in the outbox row, and a result may hold
-  collected evidence. The dead-letter stream is not trimmed yet (#87). Each app start uses a new consumer name
+  collected evidence. The dead-letter stream is not trimmed yet (see Retention and monitoring). Each app start uses a new consumer name
   unless `results.consumer-name` is set; old names stay in the group with nothing pending.
+
+## Retention and monitoring (#87)
+
+- `OutboxRetention` deletes ended rows after `retention.keep`. A `dead` job whose `JobFailed` was not emitted yet has
+  no finish date and is never deleted.
+- Gauges (Micrometer, read from one cached query every 10 s): `alinha.jobs.outbox.pending`,
+  `alinha.jobs.outbox.oldest_due_seconds` (a due job not yet published; it grows while Redis is down),
+  `alinha.jobs.outbox.failing` (pending after a failed publish) and `alinha.jobs.outbox.dead`. Alert on `dead > 0`
+  and on `oldest_due_seconds` above a few minutes.
+- `/actuator/health` has `jobsOutbox`: DOWN when `oldest_due_seconds` exceeds `monitoring.max-pending-age`. It is
+  left out of the `runtime` group the container healthcheck reads, because restarting the application does not bring
+  Redis back.
+- Not done yet: trimming the job streams once the worker group acknowledged them, and age-based trimming of
+  `alinha:jobs:results:dead`.
 
 ## Configuration (`alinha.jobs.*`)
 
@@ -207,6 +221,9 @@ fun on(event: JobCompleted) {
 | `results.max-total-deliveries` | `100` | deliveries of one entry whatever happened (outage budget), then the same |
 | `results.consumer-name` | random per start | |
 | `results.max-result-bytes` | `1048576` | larger `result` fields are dead-lettered without the payload |
+| `retention.enabled` / `retention.keep` | `true` / `30d` | ended jobs (`completed`, `failed`, `dead` once announced) older than this are deleted; the audit trail keeps the history |
+| `retention.interval-ms` / `retention.batch-size` | `3600000` / `1000` | how often the purge runs, and rows deleted per statement |
+| `monitoring.max-pending-age` | `10m` | `/actuator/health` `jobsOutbox` is DOWN when a due job has waited longer (Redis down for too long) |
 | `default-max-attempts` | `3` | worker attempts per job |
 
 Redis: `spring.data.redis.host/port` (`REDIS_HOST`/`REDIS_PORT`), with command and connect timeouts of `2s`,

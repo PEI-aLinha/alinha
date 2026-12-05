@@ -7,6 +7,8 @@ import java.time.Duration
 data class JobsProperties(
     val relay: Relay = Relay(),
     val results: Results = Results(),
+    val retention: Retention = Retention(),
+    val monitoring: Monitoring = Monitoring(),
     val defaultMaxAttempts: Int = 3,
 ) {
     init {
@@ -55,6 +57,29 @@ data class JobsProperties(
             }
             require(!claimMinIdle.isNegative) { "alinha.jobs.results.claim-min-idle must not be negative" }
             require(maxTotalDeliveries >= maxDeliveries) { "max-total-deliveries must be >= max-deliveries" }
+        }
+    }
+
+    /**
+     * Deletes `completed`, `failed` and `dead` rows of core.job_outbox that finished more than [keep] ago (the audit
+     * trail keeps the history), in batches of [batchSize], every [intervalMs]. A dead job that was not announced yet
+     * has no finish date and stays. interval-ms is read by @Scheduled directly.
+     */
+    data class Retention(
+        val enabled: Boolean = true,
+        val keep: Duration = Duration.ofDays(30),
+        val intervalMs: Long = 3_600_000,
+        val batchSize: Int = 1_000,
+    ) {
+        init {
+            require(keep.isPositive && intervalMs > 0 && batchSize > 0) { "Invalid alinha.jobs.retention settings" }
+        }
+    }
+
+    /** `/actuator/health` reports `jobsOutbox` DOWN when a due job has waited longer than [maxPendingAge]. */
+    data class Monitoring(val maxPendingAge: Duration = Duration.ofMinutes(10)) {
+        init {
+            require(maxPendingAge.isPositive) { "alinha.jobs.monitoring.max-pending-age must be positive" }
         }
     }
 }

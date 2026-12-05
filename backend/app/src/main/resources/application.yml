@@ -94,7 +94,7 @@ management:
         # with. A missing consultants group is not, but it does turn /actuator/health DOWN (#212).
         runtime:
           include: "*"
-          exclude: consultantsGroup
+          exclude: consultantsGroup,jobsOutbox
   health:
     mail:
       # SMTP down must not mark the app down: emails stay in the outbox and are retried (RNF02)
@@ -127,6 +127,10 @@ alinha:
       claim-min-idle: 1m
       max-deliveries: 5
       max-total-deliveries: 100
+    retention:
+      keep: 30d           # ended jobs are deleted after this; the audit trail keeps the history (#87)
+    monitoring:
+      max-pending-age: 10m # /actuator/health jobsOutbox is DOWN when a due job waited longer (Redis down for too long)
     default-max-attempts: 3
   identity:
     # Admin access to Keycloak for tenant provisioning (ADR 0004). The secret comes from OpenBao.

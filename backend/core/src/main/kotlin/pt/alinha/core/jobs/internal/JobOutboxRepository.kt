@@ -40,6 +40,9 @@ data class OutboxJobState(
     val finishedAt: Instant?,
 )
 
+/** [oldestDue]: how long the oldest pending job that is due has waited to be published (zero when none is due). */
+data class OutboxStats(val pending: Long, val oldestDue: java.time.Duration, val failing: Long, val dead: Long)
+
 /**
  * Raw SQL on purpose: the relay reads across tenants, so tenant_id is stamped/filtered by hand here
  * (core only, see TenantFilterBypassTest and docs/tenancy.md).
@@ -205,6 +208,48 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
             .param("delay", retryInMillis)
             .update()
     }
+
+    /**
+     * Deletes up to [limit] ended jobs (completed, failed, or dead and announced) that finished before [cutoff].
+     * @return how many were deleted.
+     */
+    fun deleteFinishedBefore(cutoff: Instant, limit: Int): Int =
+        jdbc.sql(
+            """
+              delete from core.job_outbox
+              where id in (
+                  select id from core.job_outbox
+                  where status in ('completed', 'failed', 'dead') and finished_at < :cutoff
+                  order by finished_at
+                  limit :limit
+              )
+              """.trimIndent(),
+        )
+            .param("cutoff", java.sql.Timestamp.from(cutoff))
+            .param("limit", limit)
+            .update()
+
+    /** What the metrics and the health check read; one query over the whole table, served by its indexes. */
+    fun stats(): OutboxStats =
+        jdbc.sql(
+            """
+              select count(*) filter (where status = 'pending')                                  as pending,
+                     coalesce(extract(epoch from now() - min(next_attempt_at)
+                         filter (where status = 'pending' and next_attempt_at <= now())), 0)     as oldest_due_seconds,
+                     count(*) filter (where status = 'pending' and publish_failures > 0)         as failing,
+                     count(*) filter (where status = 'dead')                                     as dead
+              from core.job_outbox
+              """.trimIndent(),
+        )
+            .query { rs, _ ->
+                OutboxStats(
+                    pending = rs.getLong("pending"),
+                    oldestDue = java.time.Duration.ofSeconds(rs.getDouble("oldest_due_seconds").toLong()),
+                    failing = rs.getLong("failing"),
+                    dead = rs.getLong("dead"),
+                )
+            }
+            .single()
 
     /**
      * One cheap round trip that needs write access: an UPDATE matching no row. PostgreSQL refuses it on a read-only

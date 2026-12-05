@@ -37,6 +37,7 @@ import java.util.UUID
     RedisJobStreams::class,
     OutboxRelay::class,
     DeadJobNotifier::class,
+    OutboxRetention::class,
     OutboxJobResults::class,
     JobResultHandler::class,
     JobResultConsumer::class,
