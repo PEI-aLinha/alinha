@@ -866,18 +866,52 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The organization's current remediation roadmap, ranked by its risks
-         * @description The roadmap planned from the latest submitted assessment (assessment#6). Each action keeps the `baseRank`
+         * The organization's current remediation roadmap of one framework, ranked by its risks
+         * @description There is one roadmap per assessment, so one current roadmap per framework: the one planned from the latest
+         *     submitted assessment of that framework (assessment#6). A SOC-CMM submit never replaces the NIS2/QNRCS
+         *     roadmap (ADR 0007). `framework` picks it; without `framework` (clients written before roadmaps were per
+         *     framework), the `nis2-qnrcs` roadmap when the organization has one, else its newest roadmap of any framework.
+         *     `GET /api/assessment/roadmaps` lists the frameworks that have one. Each action keeps the `baseRank`
          *     the rules gave it; `rank` is the order once the risk register is taken into account (US36): an action
          *     linked to a higher risk comes first, then the base order. Computed on every read by a versioned rule
          *     (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
          *     equals `baseRank`.
          *
          *     Permission `roadmap:read` (consultant). The Designated Officer gets it once the consultant can validate the
-         *     roadmap (assessment#8), as an additive change. No roadmap yet: `404` (`code` = `ROADMAP_NOT_FOUND`).
-         *     An assessment evaluated before roadmaps existed gets none, since submit does not run again for it.
+         *     roadmap (assessment#8), as an additive change. No roadmap yet, or none of `framework` (also an unknown
+         *     framework id): `404` (`code` = `ROADMAP_NOT_FOUND`). An assessment evaluated before roadmaps existed gets none,
+         *     since submit does not run again for it.
          */
         get: operations["getRoadmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/roadmaps": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current roadmap of each framework that has one
+         * @description One entry per framework with a roadmap, `nis2-qnrcs` first, then by framework id; empty before any submit.
+         *     For a page that offers one tab per framework, then reads each with `GET /roadmap?framework=`. Permission
+         *     `roadmap:read`.
+         */
+        get: operations["listRoadmaps"];
         put?: never;
         post?: never;
         delete?: never;
@@ -903,10 +937,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Propose a new action at the end of the current roadmap
-         * @description Adds an action the catalogue did not plan, for example from the risk register ("Propor nova ação"). It goes
-         *     last, with low priority, no deadline and no legal basis yet; it moves up when linked to a high risk.
-         *     `title` of 5 to 1000 characters, otherwise `422` (`errors` field `title`). No roadmap yet: `409`
+         * Propose a new action at the end of a framework's current roadmap
+         * @description Adds an action the catalogue did not plan, for example from the risk register ("Propor nova ação"), to the
+         *     current roadmap of `framework` (the same default as `GET /roadmap` without it). It goes last, with low
+         *     priority, no deadline and no legal basis yet; it moves up when linked to a high risk. It stays on the
+         *     roadmaps of its framework only, also after that framework's next submit.
+         *     `title` of 5 to 1000 characters, otherwise `422` (`errors` field `title`). No roadmap yet (of `framework`): `409`
          *     (`code` = `ROADMAP_NOT_FOUND`), not `404`: the path exists, but the organization is not in a state that
          *     allows the write until an assessment is submitted. Clients branch on `code`, which is the same as on `GET`.
          *     Audited (`roadmap.action.propose`, ids only). Permission `roadmap:edit`
@@ -2544,7 +2580,8 @@ export interface components {
              */
             actionIds?: string[];
             /**
-             * @description Titles of new actions to add at the end of the organization's current roadmap and link to this risk, in
+             * @description Titles of new actions to add at the end of the organization's current roadmap of `roadmapFramework`
+             *     (the default roadmap without it, as `GET /assessment/roadmap`) and link to this risk, in
              *     the same transaction as the risk: they exist only if the risk is saved. They count as links for the
              *     `mitigate` rule and towards the 20-link limit (`422` field `actionIds`). Blank and repeated titles are
              *     dropped. Each other title needs 5 to 1000 characters; without a roadmap yet, `422` field
@@ -2553,6 +2590,12 @@ export interface components {
              *     `Risk.actionIds`.
              */
             proposedActions?: string[];
+            /**
+             * @description Catalogue id of the roadmap that gets `proposedActions` (one current roadmap per framework, see
+             *     `GET /assessment/roadmaps`). Missing or null: the default roadmap. Not a catalogue id: `422` field
+             *     `roadmapFramework`; a framework without a roadmap: `422` field `proposedActions`. Never stored.
+             */
+            roadmapFramework?: string | null;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -2593,6 +2636,11 @@ export interface components {
             id: string;
             /** Format: uuid */
             assessmentId: string;
+            /**
+             * @description Catalogue id of the roadmap's assessment. Optional for compatibility; always sent since roadmaps are per
+             *     framework.
+             */
+            framework?: string;
             /** Format: date-time */
             generatedAt: string;
             /** @description Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`). */
@@ -2640,6 +2688,22 @@ export interface components {
         RoadmapActionProposal: {
             /** @description What to do (e.g. `Isolar as cópias de segurança da rede (offline)`). */
             title: string;
+            /** @description Catalogue id of the roadmap that gets the action; missing or null is the default roadmap. */
+            framework?: string | null;
+        };
+        RoadmapSummary: {
+            /** @description Catalogue id (e.g. `nis2-qnrcs`, `soc-cmm`). */
+            framework: string;
+            /** @description The catalogue's title, in Portuguese, for a tab or selector. */
+            frameworkTitle: string;
+            /** Format: uuid */
+            roadmapId: string;
+            /** Format: uuid */
+            assessmentId: string;
+            /** @description The roadmap's assessment is validated by the consultant (assessment#8). */
+            validated: boolean;
+            /** Format: date-time */
+            generatedAt: string;
         };
         RiskPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["Risk"][];
@@ -4410,7 +4474,10 @@ export interface operations {
     };
     getRoadmap: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Catalogue id of the roadmap's framework (e.g. `nis2-qnrcs`, `soc-cmm`). */
+                framework?: string;
+            };
             header?: {
                 /**
                  * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
@@ -4437,6 +4504,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listRoadmaps: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current roadmaps, one per framework. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapSummary"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     proposeRoadmapAction: {
