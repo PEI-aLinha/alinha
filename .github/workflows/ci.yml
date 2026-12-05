@@ -263,31 +263,49 @@ jobs:
   db-upgrade:
     name: Database upgrade from the deployed release
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
-      actions: read   # the last successful deploy's log says which release production runs
+      deployments: read   # deploy.yml records each release it deployed (environment production-release)
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0       # release tags
           submodules: recursive
-      # Production's release (it may lag behind: a failed deploy leaves the previous one running) and the latest one.
-      # Releases that never reached a database (0.1.1) are not checked.
+      # Production's database may lag behind the latest release (a failed deploy leaves the previous one running) or
+      # carry migrations of a failed attempt. So: every release deploy.yml attempted since its last successful one,
+      # back to and including it, plus the latest tag. Not knowing production's release fails the job: checking only
+      # the latest tag would miss the very lag this job is for.
       - name: Releases to upgrade from
         id: from
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh run list --workflow deploy.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          prod=""
-          if [ -n "$run" ]; then
-            prod=$(gh run view "$run" --log | grep -m1 -oE 'Deploying image tag [0-9]+\.[0-9]+\.[0-9]+' | awk '{ print "v" $4 }' || true)
+          # Newest first. Each record has one status, written by deploy.yml's record job. An API error stops here.
+          records=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production-release&per_page=100" \
+            --jq '.[] | "\(.id) \(.ref)"')
+          deployed=""
+          found=false
+          while read -r id ref; do
+            [ -n "$id" ] || continue
+            state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
+            deployed="$deployed $ref"
+            if [ "$state" = success ]; then found=true; break; fi
+          done <<< "$records"
+          if [ "$found" != true ]; then
+            echo "::error::No successful deploy recorded (deployments, environment production-release): cannot tell which release production runs. See deploy/DEPLOYMENT.md."
+            exit 1
           fi
-          [ -n "$prod" ] || echo "::warning::Could not tell which release production runs; checking the latest only."
           latest=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
-          tags=$(printf '%s\n' "$prod" "$latest" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV | tr '\n' ' ')
-          [ -n "$tags" ] || { echo "::error::No release to upgrade from"; exit 1; }
-          echo "Upgrading from: $tags"
+          tags=""
+          for tag in $deployed $latest; do
+            if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::'$tag' is not a release tag (vX.Y.Z)"
+              exit 1
+            fi
+            [[ " $tags " == *" $tag "* ]] || tags="$tags $tag"
+          done
+          echo "Upgrading from:$tags"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - env:
           TAGS: ${{ steps.from.outputs.tags }}
