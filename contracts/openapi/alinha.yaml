@@ -1486,16 +1486,21 @@ paths:
           evaluation whose event did not carry them (published before assessment#50).
         - `evidence`: one entry per evidence provider that collected anything (`EvidenceCollected`), counting only
           that provider's **latest run**: providers mint new evidence ids on every run, so earlier runs are history.
-        - `consultant`: the consultant currently assigned to the organization (the core's `ConsultantContacts`:
-          whoever holds the organization in their `tenants` now, so a reassignment shows at once; with several, the
-          most recently assigned by `ConsultantAssigned`). `ConsultantContacts` leaves out an account without an
-          e-mail, so for one the endpoint falls back to the latest `ConsultantAssigned`, with `email` null. Null when
-          none is assigned. Read from the core on each call, never
-          stored: the name through `UserDirectory` (alinha#270), which answers "Utilizador removido" for a removed
-          account and "Utilizador sem nome" for an account without one; the work e-mail through `ConsultantContacts`
-          (alinha#275), shown to the client as the contact for urgent matters. When the identity provider does not
-          answer, the endpoint catches the failure and still returns the dashboard, with `consultant` as the object
-          with `name` and `email` null: "assigned, details unavailable" never reads as "nobody assigned".
+        - `consultant`: the consultant currently assigned to the organization, as the core's `ConsultantContacts`
+          lists them (alinha#275): every enabled consultant with an e-mail who holds the organization in their
+          `tenants` now, so a reassignment shows at once. With several, the one named in the organization's
+          `ConsultantAssigned` if still among them, otherwise the lowest `sub`; `ConsultantAssigned` is published
+          only for the first assignment, so it is never taken as the current one. **Null when `ConsultantContacts`
+          lists nobody**: nobody holds the organization, or its consultant was disabled or has no e-mail. A former
+          consultant is never shown as the client's urgent contact. Read from the core on each call, never stored:
+          the name through `UserDirectory` (alinha#270), which answers "Utilizador removido" for a removed account
+          and "Utilizador sem nome" for an account without one; the work e-mail through `ConsultantContacts`, shown
+          to the client as the contact for urgent matters.
+
+          When the identity provider does not answer, the endpoint still returns the dashboard, but who is assigned
+          now is **unknown**. For an organization that has had a consultant (`ConsultantAssigned` in the read model),
+          `consultant` is the object with `name` and `email` both null, which the page words as "contact
+          unavailable", never naming anyone. For one that never had one, `consultant` is null.
 
         **Unknown figures are `null`, never `0`**, and the page shows "—" for them.
 
@@ -2999,7 +3004,10 @@ components:
           items:
             $ref: '#/components/schemas/ClientDashboardEvidence'
         consultant:
-          description: The consultant currently assigned to the organization; null when none is.
+          description: |
+            The consultant currently assigned to the organization; null when the core lists none. The object with
+            `name` and `email` both null means "unknown right now" (the identity provider did not answer), not a
+            consultant to name.
           oneOf:
             - $ref: '#/components/schemas/ClientDashboardConsultant'
             - type: 'null'
@@ -3072,8 +3080,8 @@ components:
           type: [string, 'null']
           format: email
           description: |
-            The consultant's work e-mail, for an urgent contact, from `ConsultantContacts`; null when the account
-            has none, or when the identity provider did not answer.
+            The consultant's work e-mail, for an urgent contact, from `ConsultantContacts`. Null only when the
+            identity provider did not answer: a consultant without an e-mail is not listed at all.
 
     PortfolioSummary:
       type: object
