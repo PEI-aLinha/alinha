@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Bot, Sparkles } from 'lucide-react'
 import { Avatar, initialsOf } from './Brand'
-import { Badge } from './Badge'
+import { AIBadge } from './Badge'
 
 /** `person`: someone named; `system`: a job or an automatic step; `ai`: the platform's AI. */
 export type HistoryActorKind = 'person' | 'system' | 'ai'
@@ -60,7 +60,7 @@ export function HistoryList({ items, label = 'Histórico de alterações', empty
               <span aria-hidden>·</span>
               <time dateTime={item.at}>{item.when}</time>
               {item.context && <><span aria-hidden>·</span>{item.context}</>}
-              {item.aiGenerated && <Badge tone="outline" icon={<span aria-hidden>✦</span>}>Gerado por IA</Badge>}
+              {item.aiGenerated && <AIBadge kind="generated" />}
             </p>
           </div>
         </li>

@@ -31,7 +31,7 @@ describe('HistoryList', () => {
     render(<HistoryList items={[item({ aiGenerated: true }), item({ id: 'e2' })]} />)
 
     const [ai, human] = screen.getAllByRole('listitem')
-    expect(within(ai).getByText('Gerado por IA')).toBeInTheDocument()
+    expect(within(ai).getByText('Gerado por IA')).toHaveClass('border-brand-soft', 'text-brand')
     expect(within(human).queryByText('Gerado por IA')).not.toBeInTheDocument()
   })
 
