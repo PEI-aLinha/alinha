@@ -1626,7 +1626,7 @@ export interface components {
             /** @description Path relative to the area root, kebab-case segments, e.g. `organization`. */
             path: string;
             /** @enum {string} */
-            area: "client" | "consultant" | "onboarding";
+            area: "client" | "consultant" | "onboarding" | "portfolio";
             /** @description RBAC resource needed to see the entry, checked as `resource:action`; absent when anyone in the area may. */
             resource?: string;
             /** @description Action checked with `resource`. Defaults to `read`. */

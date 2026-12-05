@@ -2538,7 +2538,7 @@ components:
           description: Path relative to the area root, kebab-case segments, e.g. `organization`.
         area:
           type: string
-          enum: [client, consultant, onboarding]
+          enum: [client, consultant, onboarding, portfolio]
         resource:
           type: string
           description: RBAC resource needed to see the entry, checked as `resource:action`; absent when anyone in the area may.
