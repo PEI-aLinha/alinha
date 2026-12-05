@@ -49,10 +49,10 @@ class DefaultAiGateway(
      * MANDATORY: queued only if the caller's write commits. Only the redacted body is stored (RNF13); the retrier
      * sends it later through [send], so the AI Service is still only called from here (RNF11).
      *
-     * Asking again while a request for the same plugin, entity and task is open: a pending one gets the new body (so
-     * the draft is for the newest context) and keeps its id; a running one, already sent, keeps its id and body. Only
-     * the first request is audited. If the open request ends between the conflicting insert and the lookup, the
-     * insert is tried once more.
+     * Asking again while a request for the same plugin, entity and task is open keeps its id. A different body
+     * replaces the stored one (and takes a running request back to pending), audited like the first; the same body
+     * writes nothing. If the open request ends between the conflicting insert and the lookup, the insert is tried
+     * once more.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     override fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID {
@@ -73,7 +73,11 @@ class DefaultAiGateway(
                 auditRequested(id, new)
                 return id
             }
-            (requests.replacePendingBody(new) ?: requests.findOpenId(new))?.let { return it }
+            requests.replaceOpenBody(new)?.let { id ->
+                auditRequested(id, new)
+                return id
+            }
+            requests.findOpenId(new)?.let { return it }
         }
         throw IllegalStateException("an open AI request kept conflicting but was never found")
     }

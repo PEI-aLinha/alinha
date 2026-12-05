@@ -43,9 +43,9 @@ interface AiGateway {
      * the AI Service is unavailable, and publishes [AiDraftReady] (read it with [AiDrafts.find]) or [AiDraftFailed].
      *
      * While a request for the same ([requestedBy], [entityType], [entityId], task) is still open in this tenant,
-     * that request's id is returned and nothing new is queued. If it is still pending, it is sent with this call's
-     * context instead of the old one. If it is already running, it keeps the context it was sent with: compare the
-     * entity's state when [AiDraftReady] arrives, and ask again if it changed.
+     * that request's id is returned and no second one is queued. A different context replaces the one it holds, even
+     * if it is already being sent: that run is discarded and the request is sent again, so the draft announced for it
+     * is for the newest context.
      * @param requestedBy the calling plugin's id, for filtering the events. Never take it from a request.
      * @throws IllegalArgumentException when the request is invalid (same checks as [draft]).
      */

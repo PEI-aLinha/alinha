@@ -79,16 +79,20 @@ class AiRequestRepository(private val jdbc: JdbcClient) {
             .orElse(null)
 
     /**
-     * Replaces the body of the open request for the same tenant, plugin, entity and task, while it is still pending
-     * (not yet sent), so the draft that comes is for the newest context. @return its id, or null when there is no
-     * pending one (none open, or one already running).
+     * Replaces the body of the open request for the same tenant, plugin, entity and task when [request] brings a
+     * different one, so the draft that comes is for the newest context. A running one goes back to pending, due at
+     * once: its run loses the claim and can no longer finish it. @return its id, or null when there is nothing to
+     * replace (none open, or the same body).
      */
-    fun replacePendingBody(request: NewAiRequest): UUID? =
+    fun replaceOpenBody(request: NewAiRequest): UUID? =
         jdbc.sql(
             """
-              update core.ai_request set body = cast(:body as jsonb)
+              update core.ai_request
+              set body = cast(:body as jsonb), status = 'pending', claim = null,
+                  next_attempt_at = case when status = 'running' then now() else next_attempt_at end
               where tenant_id = :tenant and requested_by = :requestedBy and entity_type = :entityType
-                and entity_id = :entityId and task = :task and status = 'pending'
+                and entity_id = :entityId and task = :task and status in ('pending', 'running')
+                and body is distinct from cast(:body as jsonb)
               returning id
               """.trimIndent(),
         )

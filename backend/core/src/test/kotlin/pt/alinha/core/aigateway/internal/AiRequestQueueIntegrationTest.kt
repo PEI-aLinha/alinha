@@ -166,19 +166,35 @@ class AiRequestQueueIntegrationTest {
 
         val after = row(id)["body"] as String
         assertThat(after).isNotEqualTo(before).contains("saúde")
+        assertThat(audit(id, DefaultAiGateway.DRAFT_REQUESTED)).isEqualTo(2)
         retrier.runOnce()
         assertThat(stub.requests.single().toString()).contains("saúde")
     }
 
     @Test
-    fun `asking again while running keeps the body that was sent`() {
+    fun `asking again while running with a new context queues it again, and the old run cannot finish it`() {
         val id = queue()
-        val sent = row(id)["body"] as String
-        tx.execute { repository.claimDue(60_000) }
+        val stale = tx.execute { repository.claimDue(60_000) }!!
 
         assertThat(queue(aiRequest = changed())).isEqualTo(id)
 
-        assertThat(row(id)["body"]).isEqualTo(sent)
+        assertThat(repository.complete(id, stale.claim, "{}")).isFalse()
+        assertThat(row(id)).containsEntry("status", "pending")
+        assertThat(audit(id, DefaultAiGateway.DRAFT_REQUESTED)).isEqualTo(2)
+        retrier.runOnce()
+        assertThat(stub.requests.single().toString()).contains("saúde")
+    }
+
+    @Test
+    fun `asking again while running with the same context leaves the run alone`() {
+        val id = queue()
+        val run = tx.execute { repository.claimDue(60_000) }!!
+
+        assertThat(queue()).isEqualTo(id)
+
+        assertThat(row(id)).containsEntry("status", "running")
+        assertThat(audit(id, DefaultAiGateway.DRAFT_REQUESTED)).isEqualTo(1)
+        assertThat(tx.execute { repository.retryLater(id, run.claim, "error", 0, false) }).isTrue()
     }
 
     @Test

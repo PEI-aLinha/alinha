@@ -45,10 +45,11 @@ transactions.executeWithoutResult {
 - MANDATORY transaction: the request is queued only if the caller's write commits. Audited as `ai.draft.requested`.
 - The context is built, checked and **redacted when queued** (RNF13): `core.ai_request.body` only ever holds the
   redacted request, and it is set to null when the request ends.
-- One open request per (tenant, plugin, entity type, entity id, task): asking again returns the same id and writes
-  no second audit entry. While that request is still `pending` its body is replaced by the new one, so the draft is
-  for the newest context. Once `running` it keeps the body it was sent with: when `AiDraftReady` arrives, compare the
-  entity's state and ask again if it changed.
+- One open request per (tenant, plugin, entity type, entity id, task): asking again returns the same id. With the
+  same context nothing is written. A different context replaces the stored one (audited again as
+  `ai.draft.requested`); if the request was `running`, it goes back to `pending` and that run's answer is discarded,
+  so the draft announced is for the newest context. A request that had already ended is not touched: a new one is
+  queued.
 - The retrier claims one due request at a time in a short transaction, calls the AI Service with no transaction
   open, then stores the outcome as the request's tenant in a second transaction, together with its audit entry and
   event (RNF04). It runs on its own thread, so a long call never delays the jobs relay.
