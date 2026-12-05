@@ -160,6 +160,8 @@ fun on(event: JobCompleted) {
   already finished, is ignored: applying the same entry twice changes nothing.
 - `failed` with `retryable: true` and `attempt < max_attempts`: the row goes back to `pending` with `attempt + 1`
   and the relay's backoff; the relay publishes it again. Otherwise the job is `failed`.
+- `JobCompleted` and `JobFailed` carry the correlation id of the request that dispatched the job (stored in
+  `core.job_outbox.correlation_id`; a job stored before it gets a new id), so the chain can be traced end to end.
 - Audited: `job.completed`, `job.retried`, `job.failed` (error code only, never the worker's message) and `job.timed_out`.
 - A NUL character (`\u0000`) anywhere in the result, keys included, is replaced with U+FFFD before it is read:
   PostgreSQL `text` and `jsonb` cannot store it, and the job would otherwise never finish.

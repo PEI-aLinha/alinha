@@ -15,6 +15,8 @@ data class NewOutboxJob(
     val envelope: String,
     val maxAttempts: Int,
     val idempotencyKey: String?,
+    /** Of the request that dispatches the job; carried by the events that end it. */
+    val correlationId: UUID? = null,
 )
 
 data class OutboxJob(
@@ -28,6 +30,8 @@ data class OutboxJob(
     val publishFailures: Int,
     val status: String,
     val maxAttempts: Int,
+    /** Null for a job stored before alinha#121. */
+    val correlationId: UUID? = null,
 )
 
 /** A job as its tenant sees it; [document] is the worker's last result (job-result.v1) once the job has finished. */
@@ -51,8 +55,9 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
     fun insert(job: NewOutboxJob): UUID? =
         jdbc.sql(
             """
-              insert into core.job_outbox (id, tenant_id, type, version, requested_by, envelope, max_attempts, idempotency_key)
-              values (:id, :tenant, :type, :version, :requestedBy, cast(:envelope as jsonb), :maxAttempts, :key)
+              insert into core.job_outbox
+                (id, tenant_id, type, version, requested_by, envelope, max_attempts, idempotency_key, correlation_id)
+              values (:id, :tenant, :type, :version, :requestedBy, cast(:envelope as jsonb), :maxAttempts, :key, :correlation)
               on conflict on constraint job_outbox_idempotency do nothing
               returning id
               """.trimIndent(),
@@ -65,6 +70,7 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
             .param("envelope", job.envelope)
             .param("maxAttempts", job.maxAttempts)
             .param("key", job.idempotencyKey)
+            .param("correlation", job.correlationId)
             .query(UUID::class.java)
             .optional()
             .orElse(null)
@@ -272,11 +278,12 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
         publishFailures = rs.getInt("publish_failures"),
         status = rs.getString("status"),
         maxAttempts = rs.getInt("max_attempts"),
+        correlationId = rs.getObject("correlation_id", UUID::class.java),
     )
 
     private companion object {
         const val SELECT_JOB =
             "select id, tenant_id, type, version, requested_by, envelope::text as envelope, attempt, publish_failures, " +
-                    "status, max_attempts from core.job_outbox"
+                    "status, max_attempts, correlation_id from core.job_outbox"
     }
 }

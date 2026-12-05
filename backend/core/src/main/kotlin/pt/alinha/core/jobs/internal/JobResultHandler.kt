@@ -103,7 +103,7 @@ class JobResultHandler(
                         outbox.markFailed(job.id, json.writeValueAsString(document), "${error.code}: $reason".take(MAX_ERROR_LENGTH))
                         record("job.failed", job, "errorCode" to error.code, "retryable" to false)
                         events.publishEvent(
-                            JobFailed(TenantId(job.tenantId), correlation.current(), Instant.now(), job.id, job.type, job.requestedBy, job.attempt, error),
+                            JobFailed(TenantId(job.tenantId), job.correlationId ?: correlation.current(), Instant.now(), job.id, job.type, job.requestedBy, job.attempt, error),
                         )
                         true
                     }
@@ -132,7 +132,7 @@ class JobResultHandler(
         outbox.markCompleted(job.id, json.writeValueAsString(result.document))
         record("job.completed", job)
         events.publishEvent(
-            JobCompleted(TenantId(job.tenantId), correlation.current(), Instant.now(), job.id, job.type, job.requestedBy, job.attempt),
+            JobCompleted(TenantId(job.tenantId), job.correlationId ?: correlation.current(), Instant.now(), job.id, job.type, job.requestedBy, job.attempt),
         )
     }
 
@@ -146,7 +146,7 @@ class JobResultHandler(
         outbox.markFailed(job.id, json.writeValueAsString(result.document), result.errorText)
         record("job.failed", job, "errorCode" to result.error.code, "retryable" to result.retryable)
         events.publishEvent(
-            JobFailed(TenantId(job.tenantId), correlation.current(), Instant.now(), job.id, job.type, job.requestedBy, job.attempt, result.error),
+            JobFailed(TenantId(job.tenantId), job.correlationId ?: correlation.current(), Instant.now(), job.id, job.type, job.requestedBy, job.attempt, result.error),
         )
     }
 

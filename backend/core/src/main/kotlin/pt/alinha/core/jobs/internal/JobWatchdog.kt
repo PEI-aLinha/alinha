@@ -70,7 +70,7 @@ class JobWatchdog(
             record(job, "failed")
             events.publishEvent(
                 JobFailed(
-                    TenantId(job.tenantId), correlation.current(), Instant.now(), job.id, job.type, job.requestedBy,
+                    TenantId(job.tenantId), job.correlationId ?: correlation.current(), Instant.now(), job.id, job.type, job.requestedBy,
                     job.attempt, JobError.TIMEOUT_ERROR,
                 ),
             )

@@ -55,7 +55,7 @@ class DeadJobNotifier(
         events.publishEvent(
             JobFailed(
                 tenantId = TenantId(job.tenantId),
-                correlationId = correlation.current(),
+                correlationId = job.correlationId ?: correlation.current(),
                 occurredAt = Instant.now(),
                 jobId = job.id,
                 type = job.type,
