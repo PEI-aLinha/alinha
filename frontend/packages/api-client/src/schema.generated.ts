@@ -2573,9 +2573,9 @@ export interface components {
              *     submitted assessment) cannot choose `mitigate`, since there is nothing to link and `proposedActions`
              *     needs a roadmap: intended, as a mitigation must name the action that reduces the risk. An id already
              *     linked to this risk is kept as it is, even when it belongs to an older roadmap, so sending back the
-             *     `actionIds` read from `Risk` always works. Only a newly linked id must be an action of the organization's
-             *     current roadmap, or an action proposed for any of its roadmaps (proposed actions outlive a new
-             *     roadmap); otherwise `422` field `actionIds`, and nothing is saved. Leaving an id out removes its
+             *     `actionIds` read from `Risk` always works. Only a newly linked id must be an action of one of the organization's
+             *     current roadmaps (one per framework, see `GET /assessment/roadmaps`), or an action proposed for any of
+             *     its roadmaps (proposed actions outlive a new roadmap); otherwise `422` field `actionIds`, and nothing is saved. Leaving an id out removes its
              *     link. A linked action moves up the roadmap when the risk is high.
              */
             actionIds?: string[];
