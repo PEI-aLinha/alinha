@@ -213,6 +213,17 @@ fun on(event: JobCompleted) {
   collected evidence. The dead-letter stream is not trimmed yet (#87). Each app start uses a new consumer name
   unless `results.consumer-name` is set; old names stay in the group with nothing pending.
 
+## Monitoring (#87)
+
+- Gauges (Micrometer, from one query cached for 10 s): `alinha.jobs.outbox.pending`,
+  `alinha.jobs.outbox.oldest_due_seconds` (a due job not yet published; it grows while Redis is down),
+  `alinha.jobs.outbox.failing` (pending after a failed publish) and `alinha.jobs.outbox.dead`. Alert on `dead > 0`
+  and on `oldest_due_seconds` above a few minutes.
+- `/actuator/health` has `jobsOutbox`: DOWN when `oldest_due_seconds` exceeds `monitoring.max-pending-age`. It is
+  left out of the `runtime` group the container healthcheck reads, because restarting the application does not bring
+  Redis back.
+- Not done yet: trimming the job streams once the worker group acknowledged them (`XTRIM MINID`).
+
 ## Configuration (`alinha.jobs.*`)
 
 | Property | Default | |
@@ -232,6 +243,7 @@ fun on(event: JobCompleted) {
 | `watchdog.enabled` | `true` | `false` in tests that call `checkOnce()` by hand |
 | `watchdog.poll-interval-ms` / `watchdog.batch-size` | `30000` / `50` | |
 | `watchdog.default-timeout` | `30m` | how long a `published` job may wait for its result |
+| `monitoring.max-pending-age` | `10m` | `/actuator/health` `jobsOutbox` is DOWN when a due job has waited longer |
 | `retention.enabled` | `true` | `false` in tests that call `purgeOnce()` by hand |
 | `retention.poll-interval-ms` / `retention.batch-size` | `3600000` / `500` | |
 | `retention.finished-after` | `90d` | finished jobs older than this are deleted |

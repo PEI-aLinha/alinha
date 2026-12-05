@@ -94,7 +94,7 @@ management:
         # with. A missing consultants group is not, but it does turn /actuator/health DOWN (#212).
         runtime:
           include: "*"
-          exclude: consultantsGroup
+          exclude: consultantsGroup,jobsOutbox
   health:
     mail:
       # SMTP down must not mark the app down: emails stay in the outbox and are retried (RNF02)
