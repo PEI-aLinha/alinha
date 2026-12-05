@@ -967,11 +967,14 @@ paths:
       operationId: deleteAsset
       summary: Delete an asset
       description: |
-        Deletes an asset. An id of another organization is `404` (`code` = `ASSET_NOT_FOUND`). Permission
+        Deletes an asset. An id of another organization is `404` (`code` = `ASSET_NOT_FOUND`). An asset that a risk
+        points at is `409` (`code` = `ASSET_IN_USE`): change the asset of those risks first. Permission
         `asset:delete` (Designated Officer).
       responses:
         '204':
           description: The asset was deleted.
+        '409':
+          $ref: '#/components/responses/Conflict'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3965,8 +3968,8 @@ components:
           type: [string, 'null']
           format: uuid
           description: |
-            The asset at risk, or null for a risk to the whole organization. Not checked against the asset
-            inventory yet (risk-assets#2).
+            The asset at risk, or null for a risk to the whole organization. It must be an asset of the
+            organization: another organization's asset and one that does not exist are the same `422` on `assetId`.
         threat:
           type: string
           minLength: 1
