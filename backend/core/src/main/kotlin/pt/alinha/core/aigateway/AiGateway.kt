@@ -97,7 +97,7 @@ enum class AiDraftRejection {
     UNKNOWN_SOURCE,
     SOURCE_NOT_CITED,
 
-    /** The text cites, in brackets, something shaped like a legal reference that is not one of the sources (alinha#237). */
+    /** The text cites, in brackets, something shaped like a legal reference that is not a source (alinha#237). */
     CITATION_NOT_A_SOURCE,
 }
 

@@ -113,7 +113,9 @@ class AiOutputChecksTest {
 
     @Test
     fun `only citations with an act number, an article or an annex look like references`() {
-        listOf("lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "anexo i").forEach { assertThat(looksLikeReference(it)).isTrue() }
+        listOf("lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "anexo i").forEach {
+            assertThat(looksLikeReference(it)).isTrue()
+        }
         listOf("1", "nome da empresa", "", "x", "parte 2", "partes interessadas").forEach {
             assertThat(looksLikeReference(it)).isFalse()
         }
