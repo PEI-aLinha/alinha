@@ -6,19 +6,19 @@ import pt.alinha.pluginapi.NavArea
 object Roles {
     /**
      * Mirrors the shell's routing (`frontend/shell/src/session/permissions.ts`): consultants work in
-     * `/portfolio`, the client's people in `/org/:org`, a new account (`registrant`, ADR 0004) only in `/onboarding`.
+     * `/portfolio` and `/portfolio/:org` (areas [NavArea.CONSULTANT] and [NavArea.PORTFOLIO], ADR 0006), the client's people in `/org/:org`, a new account (`registrant`, ADR 0004) only in `/onboarding`.
      */
-    private val AREA: Map<String, NavArea> = mapOf(
-        "consultant" to NavArea.CONSULTANT,
-        "responsible" to NavArea.CLIENT,
-        "analyst" to NavArea.CLIENT,
-        "registrant" to NavArea.ONBOARDING,
+    private val AREAS: Map<String, Set<NavArea>> = mapOf(
+        "consultant" to setOf(NavArea.CONSULTANT, NavArea.PORTFOLIO),
+        "responsible" to setOf(NavArea.CLIENT),
+        "analyst" to setOf(NavArea.CLIENT),
+        "registrant" to setOf(NavArea.ONBOARDING),
     )
 
-    val KNOWN: Set<String> = AREA.keys
+    val KNOWN: Set<String> = AREAS.keys
 
-    fun areasFor(roles: Set<String>): Set<NavArea> = roles.mapNotNull(AREA::get).toSet()
+    fun areasFor(roles: Set<String>): Set<NavArea> = roles.flatMap { AREAS[it].orEmpty() }.toSet()
 
     /** Roles that open [area]. */
-    fun opening(area: NavArea): Set<String> = AREA.filterValues { it == area }.keys
+    fun opening(area: NavArea): Set<String> = AREAS.filterValues { area in it }.keys
 }

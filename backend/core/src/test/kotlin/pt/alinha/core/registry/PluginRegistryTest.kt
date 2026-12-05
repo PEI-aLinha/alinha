@@ -153,6 +153,22 @@ class PluginRegistryTest {
     }
 
     @Test
+    fun `a portfolio entry is accepted when a consultant role holds its permission`() {
+        val nav = listOf(NavEntry("Carteira", "overview", NavArea.PORTFOLIO, "risk"))
+
+        assertThat(registry(plugin("risk-assets", setOf("risk:read"), nav, mapOf("consultant" to setOf("risk:read")))).manifests)
+            .hasSize(1)
+    }
+
+    @Test
+    fun `fails on a portfolio entry behind a permission only client roles hold`() {
+        val nav = listOf(NavEntry("Carteira", "overview", NavArea.PORTFOLIO, "risk"))
+        assertThatThrownBy { registry(plugin("risk-assets", setOf("risk:read"), nav, mapOf("responsible" to setOf("risk:read")))) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("no role that opens the portfolio area holds it")
+    }
+
+    @Test
     fun `fails on a menu entry in the onboarding area`() {
         assertThatThrownBy { registry(plugin("organization", nav = listOf(NavEntry("Registo", "organization", NavArea.ONBOARDING)))) }
             .isInstanceOf(IllegalArgumentException::class.java)
