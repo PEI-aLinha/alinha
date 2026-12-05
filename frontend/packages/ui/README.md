@@ -32,7 +32,7 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | An action | `Button` (`primary`, `secondary`, `ghost`, `link`, `danger`); a link that looks like a button: `buttonClass()` |
 | A form field with label, hint and error | `Field` + `TextInput` / `TextArea` / `Select` |
 | A titled group of fields (a fieldset), and two fields side by side | `Section` and the `twoColumns` class |
-| A date in Portuguese format (dd/mm/aaaa), value as ISO | `DateInput` (`value`, `onValueChange`); not `type="date"`, which follows the browser's language |
+| A date | `DateInput`: always `dd/mm/aaaa`, ISO (`yyyy-mm-dd`) in and out. Never a native `type="date"`, which shows `mm/dd/yyyy` in an English browser |
 | Progress «answered of total» | `ProgressBar` |
 | Ask before closing a form with unsaved input | `DiscardDialog` |
 | The one headline card of a page | `HighlightCard` |
@@ -45,8 +45,10 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | Likelihood × impact heat map | `RiskMatrix` (scales and bands from `GET /risk-matrix`); the level of a score: `levelForScore` |
 | Content drafted by AI | `AIBadge` (mandatory, AI Act) |
 | A list of records | `DataTable` (sorting, row click, selection, cards on small screens) |
+| Who changed what, and when | `HistoryList` (a timeline; the page resolves names with `useUserNames` and formats dates) |
 | Sections on one page | `Tabs` |
 | A multi-step flow | `Stepper` |
+| What happens next, as a checklist | `NextSteps` (the current step's action is the page's own link or button) |
 | A question or short form on top of the page | `Modal`; detail or editing at the side: `Drawer` |
 | "Saved" / "Could not save" | `useToast().show(message, 'success' \| 'error')` |
 | Loading, nothing yet, failed | `SkeletonRows`, `EmptyState`, `ErrorState` |

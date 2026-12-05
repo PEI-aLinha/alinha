@@ -161,7 +161,7 @@ Served by the BFF or public, so not in the generated table:
 | `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
-| `session:read` | yes | yes | yes | yes | 4 | 1 |
+| `session:read` | yes | yes | yes | yes | 3 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
 | `user:read` | yes | yes | yes | no | 1 | none |
@@ -208,7 +208,6 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
-| `GET /api/organization/ping` | `session:read` | yes | yes | yes | no |
 | `GET /api/organization/profile` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
