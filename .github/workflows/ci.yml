@@ -79,10 +79,30 @@ jobs:
         with:
           submodules: recursive
           token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}   # read-only PAT for the plugin repos
+          fetch-depth: 0             # full history: the base below can be several commits back
+      # Pull request: HEAD^1 of the merge commit is the base branch. Push: main before the push (github.event.before),
+      # so a pointer regression in an earlier commit of a multi-commit push is caught too. A new branch (all-zeros
+      # before) or a force push whose previous tip is gone falls back to HEAD^1.
+      - name: Pick the pointer base
+        id: pointer-base
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ ]] &&
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "ref=$BEFORE" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=HEAD^1" >> "$GITHUB_OUTPUT"
+          fi
       - run: ./scripts/check-submodules.sh
+        env:
+          POINTER_BASE: ${{ steps.pointer-base.outputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: check-submodules.sh tests
+        run: node --test scripts/check-submodules.test.mjs
       - name: Every consumer in docs/events.md has a listener (alinha#217)
         run: node scripts/check-event-consumers.mjs
 
