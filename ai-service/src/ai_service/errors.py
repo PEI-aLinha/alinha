@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ai_service.auth import Unauthorized
 from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated
+from ai_service.structured import InvalidContext, InvalidDraft
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,18 @@ async def _provider_truncated(request: Request, exc: Exception) -> JSONResponse:
 async def _provider_error(request: Request, exc: Exception) -> JSONResponse:
     log.warning("LLM provider failed on %s: %s", request.url.path, type(exc).__name__)
     return error_response(502, "provider_error", "The LLM provider failed.")
+
+
+async def _invalid_draft(request: Request, exc: Exception) -> JSONResponse:
+    # The rule broken (fixed text from structured.py) goes to the log, never the model's answer.
+    log.warning("Structured draft refused on %s: %s", request.url.path, exc)
+    return error_response(
+        502, "invalid_draft", "The model's answer does not match the actions it was given."
+    )
+
+
+async def _invalid_context(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(422, "invalid_request", "Invalid request: context.actions")
 
 
 async def _unauthorized(request: Request, exc: Exception) -> JSONResponse:
@@ -108,4 +121,6 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ProviderError, _provider_error)
     app.add_exception_handler(Unauthorized, _unauthorized)
     app.add_exception_handler(UnknownTask, _unknown_task)
+    app.add_exception_handler(InvalidDraft, _invalid_draft)
+    app.add_exception_handler(InvalidContext, _invalid_context)
     app.add_exception_handler(RequestValidationError, _invalid_request)

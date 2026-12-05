@@ -611,7 +611,7 @@ export interface paths {
          *
          *     The questions are cut to the organization's regulatory scope, answered in the organization plugin
          *     (`PUT /api/organization/scope/answers`) and read through the core `ApplicabilityQuery` (core#25). For
-         *     `nis2-qnrcs`, the NIS2 classification sets `maxLevel`: the official CNCS qualification when registered,
+         *     `nis2-qnrcs`, the NIS2 classification sets `maxScaleLevel`: the official CNCS qualification when registered,
          *     otherwise the indicative one. Other frameworks get every level. The applicability result is stored with
          *     the assessment, together with `rulesVersion`, so it can be checked later. A `scope` in the body is
          *     deprecated and ignored.
@@ -1517,38 +1517,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/{plugin}/ping": {
-        parameters: {
-            query?: never;
-            header?: {
-                /**
-                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
-                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
-                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
-                 */
-                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
-            };
-            path: {
-                /** @description Plugin id exactly as declared in `plugin.yaml`. */
-                plugin: "assessment" | "dashboard-reports" | "notifications" | "organization" | "risk-assets" | "code-repository";
-            };
-            cookie?: never;
-        };
-        /**
-         * Walking-skeleton health check (temporary)
-         * @description Proves that a plugin is wired end to end. It does not read or write tenant data; the shell
-         *     still sends the tenant header because it is inside an organization. Remove this path when
-         *     the plugin exposes its first real endpoint.
-         */
-        get: operations["pingPlugin"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1662,7 +1630,7 @@ export interface components {
             /** @description Path relative to the area root, kebab-case segments, e.g. `organization`. */
             path: string;
             /** @enum {string} */
-            area: "client" | "consultant" | "onboarding";
+            area: "client" | "consultant" | "onboarding" | "portfolio";
             /** @description RBAC resource needed to see the entry, checked as `resource:action`; absent when anyone in the area may. */
             resource?: string;
             /** @description Action checked with `resource`. Defaults to `read`. */
@@ -2148,8 +2116,23 @@ export interface components {
          * @enum {string}
          */
         AssessmentStatus: "draft" | "submitted" | "evaluated" | "validated";
-        /** @enum {string} */
-        ComplianceLevel: "basic" | "substantial" | "high";
+        /**
+         * @deprecated
+         * @description **Deprecated** (ADR 0007): the id of a level of the catalogue's own scale, e.g. `basic`, `substantial`,
+         *     `high` for `nis2-qnrcs` (unchanged) or `1` to `5` for `soc-cmm`. Use the `Level` fields
+         *     (`maxScaleLevel`, `scaleLevel`), which carry the label too. Kept until every client has moved.
+         */
+        ComplianceLevel: string;
+        /**
+         * @description One level of a catalogue's level scale (ADR 0007), e.g. `{id: substantial, label: Substancial}` (QNRCS
+         *     compliance level) or `{id: "3", label: Definido}` (SOC-CMM maturity level). Levels of different
+         *     frameworks are never compared.
+         */
+        Level: {
+            id: string;
+            /** @description Name shown to the user, in Portuguese. */
+            label: string;
+        };
         /** @enum {string} */
         AnswerValue: "yes" | "partial" | "no" | "unknown";
         Progress: {
@@ -2183,15 +2166,17 @@ export interface components {
             /** @description True when `nis2Classification` is the official CNCS qualification, not the indicative one. */
             nis2ClassificationOfficial: boolean;
             maxLevel: components["schemas"]["ComplianceLevel"];
+            maxScaleLevel: components["schemas"]["Level"];
             /** @description Version of the applicability rules used at start (NFR05). */
             rulesVersion: string;
-            /** @description Controls up to `maxLevel`, in catalogue order. */
+            /** @description Controls up to `maxScaleLevel`, in catalogue order. */
             controls: components["schemas"]["QuestionnaireControl"][];
         };
         QuestionnaireControl: {
             id: string;
             title: string;
             level: components["schemas"]["ComplianceLevel"];
+            scaleLevel: components["schemas"]["Level"];
             /** @description Questions an analyst usually answers. */
             technical: boolean;
             questions: components["schemas"]["QuestionnaireQuestion"][];
@@ -2541,11 +2526,6 @@ export interface components {
         AuditEventPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AuditEvent"][];
         };
-        Ping: {
-            plugin: string;
-            /** @enum {string} */
-            status: "ok";
-        };
         CodeRepositoryConnection: {
             /** @enum {string} */
             host: "github" | "gitlab";
@@ -2892,7 +2872,8 @@ export interface operations {
                 };
             };
             /**
-             * @description Too many registration attempts from this client (`code` = `TOO_MANY_REGISTRATIONS`): at most 5 per hour.
+             * @description Too many registration attempts (`code` = `TOO_MANY_REGISTRATIONS`). Per hour: 5 per account and IP; refused
+             *     data (409, 422) does not use those, but counts toward 10 per account and 20 per IP (defaults, ADR 0004).
              *     Nothing was created. A second submit while this account's registration is still running is a `503`
              *     `REGISTRATION_BUSY` instead, and does not count as an attempt.
              */
@@ -3292,7 +3273,10 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
-            /** @description Too many attempts from this client (`code` = `TOO_MANY_REGISTRATIONS`). */
+            /**
+             * @description Too many attempts (`code` = `TOO_MANY_REGISTRATIONS`). Per hour: 5 per account; refused invitations (409)
+             *     do not use those, but count toward 10 per account and 100 per IP (defaults, ADR 0004).
+             */
             429: {
                 headers: {
                     "Retry-After": components["headers"]["RetryAfter"];
@@ -5255,39 +5239,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-        };
-    };
-    pingPlugin: {
-        parameters: {
-            query?: never;
-            header?: {
-                /**
-                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
-                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
-                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
-                 */
-                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
-            };
-            path: {
-                /** @description Plugin id exactly as declared in `plugin.yaml`. */
-                plugin: "assessment" | "dashboard-reports" | "notifications" | "organization" | "risk-assets" | "code-repository";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The plugin answered. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Ping"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
         };
     };
 }
