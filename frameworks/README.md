@@ -6,7 +6,7 @@ and announces with `CatalogueVersionPublished`.
 | Framework | Phase (technical report, 4.1) |
 |---|---|
 | `nis2-qnrcs/` (NIS2 · RJC / QNRCS) | MVP |
-| `soc-cmm/` | MVP |
+| `soc-cmm/` (SOC-CMM v3, our wording, unreviewed: not in `RELEASES`) | MVP |
 | `gdpr/` | post-MVP |
 | `ai-act/` | post-MVP |
 
@@ -14,6 +14,14 @@ and announces with `CatalogueVersionPublished`.
 frameworks/<framework>/vN/catalogue.yaml
 frameworks/<framework>/vN/applicability.yaml
 ```
+
+**Level scale (ADR 0007).** A catalogue in the v2 format (`contracts/frameworks/catalogue.v2.schema.json`) declares
+its own ordered `levels: [{id, label}]`, lowest first, and each control's `level` is one of those ids. A v1 catalogue
+(no `levels`, e.g. `nis2-qnrcs/v1`, already released) has the QNRCS compliance levels basic, substantial, high.
+`scripts/validate-frameworks.sh` picks the schema by the presence of `levels:`. A catalogue that declares `levels`
+gets no implicit evidence bars (#26), and no catalogue sets one until evidence can be attached (ADR 0008). The
+version that comes with evidence upload declares `requiredStrength: DOCUMENT_VERIFIED` and
+`requiredStrengthTechnical: TECHNICALLY_VERIFIED` for `high` (QNRCS) and for 4 and 5 (SOC-CMM).
 
 **RNF18 — a new version without recompiling or redeploying.** Catalogues do NOT go inside the jar:
 the Compliance Engine reads them at runtime (folder mounted into the container, or imported into the database),

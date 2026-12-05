@@ -164,6 +164,9 @@ class CatalogueRegistryTest {
             title: "$title"
             sources:
               - "Fonte"
+            levels:
+              - id: basic
+                label: "Básico"
             requirements:
               - id: REQ-1
                 reference: "Ref"

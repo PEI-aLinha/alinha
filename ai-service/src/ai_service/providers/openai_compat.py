@@ -43,7 +43,7 @@ class OpenAiCompatProvider:
             timeout=timeout_seconds,
         )
 
-    async def complete(self, *, system: str, user: str) -> LlmResult:
+    async def complete(self, *, system: str, user: str, json_output: bool = False) -> LlmResult:
         payload = {
             "model": self._model,
             "messages": [
@@ -53,6 +53,9 @@ class OpenAiCompatProvider:
             "temperature": 0.2,
             "max_tokens": self._max_output_tokens,  # output goes to a paid LLM: always bounded
         }
+        if json_output:
+            # JSON mode of the Chat Completions API (Mistral and Scaleway support it).
+            payload["response_format"] = {"type": "json_object"}
 
         try:
             async with asyncio.timeout(self._timeout_seconds):

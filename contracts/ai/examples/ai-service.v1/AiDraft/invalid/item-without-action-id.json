@@ -1,0 +1,16 @@
+{
+  "text": "Rascunho do roteiro.",
+  "model": "fake/eu-model-1",
+  "promptVersion": "roadmap.v3",
+  "sources": [],
+  "generatedAt": "2026-11-30T10:00:00Z",
+  "aiGenerated": true,
+  "requiresHumanReview": true,
+  "items": [
+    {
+      "rank": 1,
+      "rationale": "Primeiro.",
+      "sources": []
+    }
+  ]
+}

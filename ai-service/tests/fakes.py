@@ -1,13 +1,18 @@
 """Test doubles shared by several test files."""
 
 import hashlib
+import json
 import re
+from pathlib import Path
 
 import numpy as np
+import yaml
+from jsonschema import Draft202012Validator, FormatChecker
 
 from ai_service.knowledge.chunking import Chunk
 
 _WORD = re.compile(r"\w+")
+CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "ai" / "ai-service.v1.yaml"
 
 
 class HashingEmbedder:
@@ -44,3 +49,18 @@ TEST_LEGISLATION = [
     Chunk(id="rjc#1", reference="Decreto-Lei n.º 125/2025, artigo 42.º",
           text="Notificação de incidentes significativos ao CNCS."),
 ]
+
+
+def contract_validator(schema: str):
+    """Validator for one `components.schemas` entry of contracts/ai, with its `$ref`s to the others resolved."""
+    components = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))["components"]
+    root = {"components": components, "$ref": f"#/components/schemas/{schema}"}
+    return Draft202012Validator(root, format_checker=FormatChecker())
+
+
+def items_answer(context: dict) -> str:
+    """A well-formed structured answer for context.actions: every action once, ranked in the order sent."""
+    return json.dumps({"items": [
+        {"actionId": a["id"], "rank": n, "rationale": f"Texto da ação {n}."}
+        for n, a in enumerate(context.get("actions", []), start=1)
+    ]})

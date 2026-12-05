@@ -1,7 +1,7 @@
 import pytest
 from fakes import TEST_LEGISLATION, HashingEmbedder
 
-from ai_service import config
+from ai_service import config, prompts
 from ai_service import main as main_module
 from ai_service.knowledge.index import KnowledgeBase
 
@@ -34,3 +34,11 @@ def _test_knowledge(monkeypatch, test_index_dir):
     # Apps built without `knowledge=` load this small index with the fake embedder: never the real model.
     monkeypatch.setenv("KNOWLEDGE_DIR", str(test_index_dir))
     monkeypatch.setattr(main_module, "SentenceTransformerEmbedder", HashingEmbedder)
+
+
+@pytest.fixture
+def text_roadmap(monkeypatch):
+    """Serves task "roadmap" with the free-text prompt roadmap.v2, for tests of the text path and of what every draft
+    shares (auth, limits, errors, search, sources). The current roadmap prompt answers with items, tested in
+    test_structured.py."""
+    monkeypatch.setitem(prompts.TEMPLATES, "roadmap", prompts.ROADMAP_V2)

@@ -49,6 +49,10 @@ class CatalogueRegistryWiringTest {
         val version = dir.resolve("nis2-qnrcs/v1").createDirectories()
         Path.of("../../frameworks/nis2-qnrcs/v1", CatalogueLoader.CATALOGUE_FILE)
             .copyTo(version.resolve(CatalogueLoader.CATALOGUE_FILE))
+        // Nothing is listed below, and an unlisted catalogue must declare its level scale (ADR 0007).
+        version.resolve(CatalogueLoader.CATALOGUE_FILE).toFile().appendText(
+            "\nlevels: [{id: basic, label: B}, {id: substantial, label: S}, {id: high, label: H}]\n",
+        )
         dir.resolve(CatalogueLoader.RELEASES_FILE).writeText("# nothing released yet\n")
 
         listOf(true, false).forEach { releasedOnly ->
