@@ -260,6 +260,41 @@ jobs:
           fetch-depth: 0
       - run: ./scripts/check-immutable-frameworks.sh
 
+  db-upgrade:
+    name: Database upgrade from the deployed release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # the last successful deploy's log says which release production runs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # release tags
+          submodules: recursive
+      # Production's release (it may lag behind: a failed deploy leaves the previous one running) and the latest one.
+      # Releases that never reached a database (0.1.1) are not checked.
+      - name: Releases to upgrade from
+        id: from
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --workflow deploy.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          prod=""
+          if [ -n "$run" ]; then
+            prod=$(gh run view "$run" --log | grep -m1 -oE 'Deploying image tag [0-9]+\.[0-9]+\.[0-9]+' | awk '{ print "v" $4 }' || true)
+          fi
+          [ -n "$prod" ] || echo "::warning::Could not tell which release production runs; checking the latest only."
+          latest=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+          tags=$(printf '%s\n' "$prod" "$latest" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -uV | tr '\n' ' ')
+          [ -n "$tags" ] || { echo "::error::No release to upgrade from"; exit 1; }
+          echo "Upgrading from: $tags"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - env:
+          TAGS: ${{ steps.from.outputs.tags }}
+        run: |
+          read -ra tags <<< "$TAGS"
+          ./scripts/check-db-upgrade.sh "${tags[@]}"
+
   contract-compat:
     name: Contract compatibility (jobs and AI Service)
     runs-on: ubuntu-latest
