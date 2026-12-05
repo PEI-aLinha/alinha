@@ -161,6 +161,25 @@ def invented_citations(text: str, sources: list[str]) -> int:
     return sum(1 for c in _citations(text) | _link_texts(text) if looks_like_reference(c) and c not in listed)
 
 
+def with_action_references(
+    hits: list[Hit], actions: list[dict[str, Any]], knowledge: KnowledgeBase
+) -> list[Hit]:
+    """``hits`` plus the excerpt of each action's own ``reference`` the search did not find.
+
+    The prompt shows each action's reference and asks for citations in brackets. Without its excerpt among the
+    legislation, citing it would make a bracket shaped like a reference that is not a source, and the core would refuse
+    the whole draft (CITATION_NOT_A_SOURCE). With it, the citation is legitimate and the reference becomes a source.
+    A reference the knowledge index does not hold (SOC-CMM, say) is not added: the model is not to cite it.
+    """
+    found = {h.reference for h in hits}
+    wanted = [
+        a["reference"]
+        for a in actions
+        if isinstance(a.get("reference"), str) and a["reference"] not in found
+    ]
+    return hits + knowledge.excerpts(wanted)
+
+
 class DraftRequest(BaseModel):
     # Unknown fields are ignored, not rejected: a newer core may add optional fields
     # (e.g. a correlation id) before this service is updated. They never reach the LLM.
@@ -219,6 +238,9 @@ async def create_draft(
         if queries
         else []
     )
+
+    # A structured task's actions name their own legal references: their excerpts are always given (no-op otherwise).
+    hits = with_action_references(hits, actions, knowledge)
 
     # The context and the excerpts go only in the user message, as data; the instructions stay in `system`.
     user = json.dumps(

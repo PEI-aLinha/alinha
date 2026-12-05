@@ -296,6 +296,32 @@ def test_a_reference_in_an_action_title_is_not_a_source():
     assert body["sources"] == [] and all(i["sources"] == [] for i in body["items"])
 
 
+def test_the_excerpt_of_an_actions_own_reference_is_always_given_so_citing_it_is_legitimate():
+    # The action's title matches nothing in the legislation, so the search alone would not find its reference.
+    actions = [{**ACTIONS[0], "reference": ARTICLE_42}, {**ACTIONS[1], "reference": "SOC-CMM v3, domínio People"}]
+    provider = FakeProvider(text=answer(
+        item("ID.GA-1-B", 1, f"Cumprir o [{ARTICLE_42}]."), item("PR.SD-5-B", 2, "Sem citação."),
+    ))
+
+    body = post(provider, {"task": "roadmap", "context": {"actions": actions}}).json()
+
+    [(_, user)] = provider.calls
+    references = [e["reference"] for e in json.loads(user)["legislation"]]
+    assert references.count(ARTICLE_42) == 1
+    assert "SOC-CMM v3, domínio People" not in references  # not in the knowledge index: not added
+    assert body["sources"] == [ARTICLE_42] and body["items"][0]["sources"] == [ARTICLE_42]
+
+
+def test_an_actions_reference_already_found_by_search_is_not_repeated():
+    actions = [{**ACTIONS[0], "title": "Notificação de incidentes significativos", "reference": ARTICLE_42}]
+    provider = FakeProvider(text=answer(item("ID.GA-1-B", 1)))
+
+    post(provider, {"task": "roadmap", "context": {"actions": actions}})
+
+    [(_, user)] = provider.calls
+    assert [e["reference"] for e in json.loads(user)["legislation"]].count(ARTICLE_42) == 1
+
+
 def test_each_action_gets_its_own_legislation_search():
     assert build_queries(CONTEXT) == [a["title"] for a in ACTIONS]
 
