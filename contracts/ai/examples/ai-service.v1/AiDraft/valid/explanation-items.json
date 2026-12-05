@@ -1,0 +1,16 @@
+{
+  "text": "Cópias de segurança: guardar uma cópia dos dados num local separado, para os recuperar se forem apagados ou cifrados.",
+  "model": "fake/eu-model-1",
+  "promptVersion": "explanation.v1",
+  "sources": [],
+  "generatedAt": "2026-11-30T10:00:00Z",
+  "aiGenerated": true,
+  "requiresHumanReview": true,
+  "items": [
+    {
+      "actionId": "PR.SD-5-B",
+      "rationale": "Guardar uma cópia dos dados num local separado, para os recuperar se forem apagados ou cifrados.",
+      "sources": []
+    }
+  ]
+}
