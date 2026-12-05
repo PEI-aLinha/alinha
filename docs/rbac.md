@@ -196,6 +196,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/notifications/read-all` | `notification:edit` | yes | yes | yes | no |
 | `GET /api/notifications/unread-count` | `notification:read` | yes | yes | yes | no |
 | `POST /api/notifications/{id}/read` | `notification:edit` | yes | yes | yes | no |
+| `GET /api/organization/consultants` | `organization-summary:read` | yes | yes | yes | no |
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
