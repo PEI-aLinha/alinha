@@ -50,7 +50,7 @@ Declare permissions, their roles and the plugin's menu entries in its `PluginMan
 - a permission is not in `resource:action` form;
 - a role is unknown, or a mapped permission is not in `permissions`;
 - two plugins declare the same permission (each permission has exactly one owner, so a plugin cannot grant another plugin's permission);
-- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`, `user:read`: every permission the core grants is reserved);
+- a plugin declares a core permission (`plugins:read`, `session:read`, `audit:read`, `audit:read-all`, `user:read`: every permission the core grants is reserved);
 - a declared permission is granted to no role (add it to `rolePermissions`): its endpoints would answer 403 to everyone;
 - a menu path is not relative kebab-case (`risks/assets`, never `/assets` or `..`);
 - a menu entry (`nav`) needs a permission no plugin declares and the core does not own. An entry may use another plugin's permission (e.g. a dashboard entry behind `assessment:read`), but prefer the plugin's own;
@@ -129,6 +129,7 @@ Served by the BFF or public, so not in the generated table:
 | `asset:edit` | no | yes | yes | no | 1 | none |
 | `asset:read` | yes | yes | yes | no | 2 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
+| `audit:read-all` | yes | no | no | no | none | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
 | `code-repository:read` | yes | yes | yes | no | 3 | none |
