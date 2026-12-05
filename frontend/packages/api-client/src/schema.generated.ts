@@ -839,8 +839,8 @@ export interface paths {
          *     when the rules or the catalogue do.
          *
          *     Permission `assessment:read`. Whoever reviews the results (`assessment:review`, the consultant) reads
-         *     them as soon as they exist; the client's people (Designated Officer, analyst) only once the consultant
-         *     validated them (`validateAssessment`, assessment#8). Before that they get `409`
+         *     them as soon as they exist; the Designated Officer only once the consultant validated them
+         *     (`validateAssessment`, assessment#8). Before that they get `409`
          *     (`code` = `RESULTS_UNDER_REVIEW`): the rule is enforced here, not only in the UI.
          *     A `draft` or `submitted` assessment has no results yet: `409` (`code` = `RESULTS_NOT_AVAILABLE`).
          */
@@ -875,12 +875,13 @@ export interface paths {
          * Validate the results and the roadmap of an evaluated assessment
          * @description The consultant approves the results and the remediation roadmap (assessment#8, FR11, FR14): the
          *     assessment goes `evaluated` -> `validated`, once. Audited as `assessment.validated` with the consultant as
-         *     actor and the roadmap id (NFR04), and published as `RoadmapValidated`. From then on the client's people
-         *     can read the results (`getAssessmentResults`).
+         *     actor and the roadmap id (NFR04), and published as `RoadmapValidated`. From then on the Designated
+         *     Officer can read the results (`getAssessmentResults`).
          *
          *     Permission `assessment:review` (consultant). An assessment that is not `evaluated` (a `draft`, or one
-         *     already `validated`) is a `409` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with its `status`). An assessment
-         *     evaluated before roadmaps existed has no roadmap to validate: `409` (`code` = `ROADMAP_NOT_PLANNED`).
+         *     already `validated`) is a `409` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with the assessment's status in
+         *     `assessmentStatus`). An assessment evaluated before roadmaps existed has no roadmap to validate: `409`
+         *     (`code` = `ROADMAP_NOT_PLANNED`).
          */
         post: operations["validateAssessment"];
         delete?: never;
@@ -2401,6 +2402,10 @@ export interface components {
         AssessmentIncompleteProblem: components["schemas"]["Problem"] & {
             /** @description Ids of the questions with no answer, in catalogue order. */
             unanswered: string[];
+        };
+        AssessmentNotValidatableProblem: components["schemas"]["Problem"] & {
+            /** @description The assessment's status, on `ASSESSMENT_NOT_VALIDATABLE` only (`status` is the HTTP status). */
+            assessmentStatus?: components["schemas"]["AssessmentStatus"];
         };
         /**
          * @description From the control's answers: `compliant` when every answer is `yes`; `gap` when any is `no` or `unknown`;
@@ -4329,13 +4334,16 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description Not `evaluated` (`code` = `ASSESSMENT_NOT_VALIDATABLE`), or no roadmap (`code` = `ROADMAP_NOT_PLANNED`). */
+            /**
+             * @description Not `evaluated` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with `assessmentStatus`), or no roadmap
+             *     (`code` = `ROADMAP_NOT_PLANNED`).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["AssessmentNotValidatableProblem"];
                 };
             };
         };

@@ -1329,8 +1329,8 @@ paths:
         when the rules or the catalogue do.
 
         Permission `assessment:read`. Whoever reviews the results (`assessment:review`, the consultant) reads
-        them as soon as they exist; the client's people (Designated Officer, analyst) only once the consultant
-        validated them (`validateAssessment`, assessment#8). Before that they get `409`
+        them as soon as they exist; the Designated Officer only once the consultant validated them
+        (`validateAssessment`, assessment#8). Before that they get `409`
         (`code` = `RESULTS_UNDER_REVIEW`): the rule is enforced here, not only in the UI.
         A `draft` or `submitted` assessment has no results yet: `409` (`code` = `RESULTS_NOT_AVAILABLE`).
       responses:
@@ -1368,12 +1368,13 @@ paths:
       description: |
         The consultant approves the results and the remediation roadmap (assessment#8, FR11, FR14): the
         assessment goes `evaluated` -> `validated`, once. Audited as `assessment.validated` with the consultant as
-        actor and the roadmap id (NFR04), and published as `RoadmapValidated`. From then on the client's people
-        can read the results (`getAssessmentResults`).
+        actor and the roadmap id (NFR04), and published as `RoadmapValidated`. From then on the Designated
+        Officer can read the results (`getAssessmentResults`).
 
         Permission `assessment:review` (consultant). An assessment that is not `evaluated` (a `draft`, or one
-        already `validated`) is a `409` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with its `status`). An assessment
-        evaluated before roadmaps existed has no roadmap to validate: `409` (`code` = `ROADMAP_NOT_PLANNED`).
+        already `validated`) is a `409` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with the assessment's status in
+        `assessmentStatus`). An assessment evaluated before roadmaps existed has no roadmap to validate: `409`
+        (`code` = `ROADMAP_NOT_PLANNED`).
       responses:
         '200':
           description: The assessment, now `validated`.
@@ -1391,11 +1392,12 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Not `evaluated` (`code` = `ASSESSMENT_NOT_VALIDATABLE`), or no roadmap (`code` = `ROADMAP_NOT_PLANNED`).
+            Not `evaluated` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with `assessmentStatus`), or no roadmap
+            (`code` = `ROADMAP_NOT_PLANNED`).
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/Problem'
+                $ref: '#/components/schemas/AssessmentNotValidatableProblem'
 
   /api/dashboard-reports/traceability/{framework}:
     parameters:
@@ -3887,6 +3889,16 @@ components:
               items:
                 type: string
               description: Ids of the questions with no answer, in catalogue order.
+
+    AssessmentNotValidatableProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            assessmentStatus:
+              $ref: '#/components/schemas/AssessmentStatus'
+              description: |
+                The assessment's status, on `ASSESSMENT_NOT_VALIDATABLE` only (`status` is the HTTP status).
 
     ControlStatus:
       type: string

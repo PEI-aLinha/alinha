@@ -119,8 +119,9 @@ Served by the BFF or public, so not in the generated table:
 
 | Permission | Consultant | Designated Officer | Analyst | Registrant | Endpoints | `@TenantAgnostic` |
 |---|---|---|---|---|---|---|
-| `assessment:answer` | no | yes | yes | no | 1 | none |
-| `assessment:read` | yes | yes | yes | no | 2 | none |
+| `assessment:answer` | no | yes | no | no | 1 | none |
+| `assessment:answer-assigned` | no | no | yes | no | 2 | none |
+| `assessment:read` | yes | yes | no | no | 3 | none |
 | `assessment:review` | yes | no | no | no | 1 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
 | `assessment:submit` | no | yes | no | no | 1 | none |
@@ -161,12 +162,15 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 
 | Endpoint | Permission | Consultant | Designated Officer | Analyst | Registrant |
 |---|---|---|---|---|---|
-| `GET /api/assessment/assessments` | `assessment:read` | yes | yes | yes | no |
+| `GET /api/assessment/assessments` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments` | `assessment:start` | no | yes | no | no |
-| `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | yes | no |
-| `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | yes | no |
-| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
+| `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | no | no |
+| `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | no | no |
+| `GET /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}` | `assessment:answer-assigned` | no | no | yes | no |
+| `PUT /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer` | `assessment:answer-assigned` | no | no | yes | no |
+| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
+| `POST /api/assessment/assessments/{assessmentId}/validate` | `assessment:review` | yes | no | no | no |
 | `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
