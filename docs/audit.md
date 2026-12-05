@@ -19,10 +19,25 @@ fun rename(id: UUID, name: String) {
 - `record` outside a transaction throws `IllegalTransactionStateException`.
 - Never pass the tenant or the user: the tenant comes from `TenantContext`, the actor from the token
   (`sub`, or `system` for jobs and event listeners running under `TenantContext.runAs`).
+  `system` is reserved (`UserDirectory.SYSTEM_SUBJECT`): the API rejects a token whose `sub` is `system` with 401,
+  so an entry with that actor was always written by the platform, never by a person (#79). Which job or listener
+  acted goes in `details`, not in the actor.
 - `action` is `<entity>.<verb>` (`assessment.answer`, `roadmap.validate`).
 - `details` holds ids and the names of changed fields. **Never** secrets, tokens, document content or
   personal data beyond ids. It is returned as-is by `GET /api/audit/events` to everyone with `audit:read`,
   including the client's Designated Officer, so treat it as visible to the client.
+
+## What is not audited: read models
+
+A plugin that keeps read models built from other plugins' domain events (dashboard-reports#2: `assessment_summary`,
+`risk_entry`, `evidence_entry`, `consultant_assignment`) does **not** record its projections in the audit trail:
+
+- the write that produced the event was already audited, in the same transaction, by the plugin that published it;
+- a projection carries no user input: it copies ids, dates and figures from the event;
+- the rows are derived data that a replay of the events can rebuild, so they are not a record of their own.
+
+Any other write of such a plugin (a setting, a decision, anything a person does) is audited as usual. The exemption
+is stated in the projector's KDoc (`ReadModelProjector`), so a reviewer can check that nothing else uses it.
 
 ## AI-generated content (NFR14)
 

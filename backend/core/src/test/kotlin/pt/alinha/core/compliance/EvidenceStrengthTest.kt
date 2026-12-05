@@ -20,10 +20,11 @@ class EvidenceStrengthTest {
 
     private val engine = ControlRules()
 
-    // The bar comes from the catalogue's scale (here the implicit QNRCS one), never from the framework id.
+    // The bar comes from the catalogue's scale, never from the framework id. This scale has the bars a future QNRCS
+    // catalogue will declare once evidence can be attached (ADR 0008); the v1 scale in code has none yet.
     private val qnrcs = catalogue(
         control("PR.1-B", BASIC), control("PR.1-E", HIGH), control("PR.2-E", HIGH, technical = true),
-        levels = QNRCS_LEVELS,
+        levels = QNRCS_LEVELS.dropLast(1) + Level(HIGH, "Elevado", DOCUMENT_VERIFIED, TECHNICALLY_VERIFIED),
     )
 
     private val socCmm = catalogue(
@@ -140,6 +141,16 @@ class EvidenceStrengthTest {
         val result = evaluate(qnrcs, failing, target = BASIC)
 
         assertThat(result.controls.map { it.controlId to it.status }).containsExactly("PR.1-B" to ControlStatus.COMPLIANT)
+    }
+
+    @Test
+    fun `the QNRCS v1 scale accepts self-reported answers at high until evidence can be attached`() {
+        val v1 = catalogue(control("PR.1-E", HIGH), control("PR.2-E", HIGH, technical = true), levels = QNRCS_LEVELS)
+
+        val result = evaluate(v1)
+
+        assertThat(result.controls.map { it.status }).containsOnly(ControlStatus.COMPLIANT)
+        assertThat(result.gaps).isEmpty()
     }
 
     @Test
