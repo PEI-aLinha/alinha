@@ -181,6 +181,42 @@ class AuditAnonymisationTest {
         assertThat(actorOf(recent)).isEqualTo("user-recent-2")
     }
 
+    @Test
+    fun `an actor that only looks like a pseudonym by its prefix is still anonymised`() {
+        val id = insert("anon-someone", 2.0)
+
+        anonymiseAsApp()
+
+        assertThat(actorOf(id)).matches("anon-[0-9a-f]{32}")
+    }
+
+    @Test
+    fun `the migration leaves no way into the audit admin role`() {
+        val members = jdbc.queryForObject(
+            "select count(*) from pg_auth_members m join pg_roles r on r.oid = m.roleid " +
+                "join pg_roles u on u.oid = m.member where r.rolname = 'alinha_audit_admin' and not u.rolsuper",
+            Int::class.java,
+        )
+        assertThat(members).isZero()
+        assertThat(jdbc.queryForObject("select has_schema_privilege('alinha_audit_admin', 'audit', 'CREATE')", Boolean::class.java)).isFalse()
+        asRuntimeRole { c ->
+            assertThrows<SQLException> { c.createStatement().use { it.execute("set role alinha_audit_admin") } }
+        }
+    }
+
+    @Test
+    fun `the update guard compares every column but actor`() {
+        // A new column must be added to audit.guard_update in a new migration, or the audit admin role could rewrite it.
+        val columns = jdbc.queryForList(
+            "select column_name from information_schema.columns where table_schema = 'audit' and table_name = 'audit_event'",
+            String::class.java,
+        )
+        assertThat(columns).containsExactlyInAnyOrder(
+            "id", "tenant_id", "actor", "action", "entity_type", "entity_id", "details", "occurred_at",
+            "ai_model", "ai_prompt_version", "ai_sources", "ai_generated_at",
+        )
+    }
+
     // --- the job ----------------------------------------------------------------------------------------------
 
     @Test

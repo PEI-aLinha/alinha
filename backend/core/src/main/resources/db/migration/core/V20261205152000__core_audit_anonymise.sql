@@ -67,7 +67,7 @@ begin
     end if;
     with todo as (
         select id from audit.audit_event
-        where occurred_at < older_than and actor <> 'system' and actor not like 'anon-%'
+        where occurred_at < older_than and actor <> 'system' and actor !~ '^anon-[0-9a-f]{32}$'
         order by occurred_at
         limit greatest(batch_size, 1)
         for update skip locked
@@ -81,15 +81,24 @@ begin
 end
 $$;
 
--- Owned by the role that may update `actor`, so the trigger sees it. Flyway's user must be able to act as that role.
+-- Owned by the role that may update `actor`, so the trigger sees it. Changing the owner needs the migration user to act
+-- as that role and the role to have CREATE on the schema. Both are given for this statement only: afterwards neither the
+-- migration user can SET ROLE to it, nor can the role create anything. (A superuser is a member of every role anyway.)
+grant create on schema audit to alinha_audit_admin;
 do $$
+declare
+    temporary boolean := not pg_has_role(current_user, 'alinha_audit_admin', 'set');
 begin
-    if not pg_has_role(current_user, 'alinha_audit_admin', 'member') then
+    if temporary then
         execute format('grant alinha_audit_admin to %I', current_user);
+    end if;
+    alter function audit.anonymise_actors(timestamptz, text, int) owner to alinha_audit_admin;
+    -- The grants on the function come before the revoke: only its owner (or a member of it) may change them.
+    revoke all on function audit.anonymise_actors(timestamptz, text, int) from public;
+    grant execute on function audit.anonymise_actors(timestamptz, text, int) to alinha_app;
+    if temporary then
+        execute format('revoke alinha_audit_admin from %I', current_user);
     end if;
 end
 $$;
-alter function audit.anonymise_actors(timestamptz, text, int) owner to alinha_audit_admin;
-
-revoke all on function audit.anonymise_actors(timestamptz, text, int) from public;
-grant execute on function audit.anonymise_actors(timestamptz, text, int) to alinha_app;
+revoke create on schema audit from alinha_audit_admin;
