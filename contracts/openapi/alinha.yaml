@@ -1354,6 +1354,121 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /api/assessment/roadmap:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [assessment]
+      operationId: getRoadmap
+      summary: The organization's current remediation roadmap of one framework, ranked by its risks
+      description: |
+        There is one roadmap per assessment, so one current roadmap per framework: the one planned from the latest
+        submitted assessment of that framework (assessment#6). A SOC-CMM submit never replaces the NIS2/QNRCS
+        roadmap (ADR 0007). `framework` picks it; without `framework` (clients written before roadmaps were per
+        framework), the `nis2-qnrcs` roadmap when the organization has one, else its newest roadmap of any framework.
+        `GET /api/assessment/roadmaps` lists the frameworks that have one. Each action keeps the `baseRank`
+        the rules gave it; `rank` is the order once the risk register is taken into account (US36): an action
+        linked to a higher risk comes first, then the base order. Computed on every read by a versioned rule
+        (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
+        equals `baseRank`.
+
+        Permission `roadmap:read` (consultant). The Designated Officer gets it once the consultant can validate the
+        roadmap (assessment#8), as an additive change. No roadmap yet, or none of `framework` (also an unknown
+        framework id): `404` (`code` = `ROADMAP_NOT_FOUND`). An assessment evaluated before roadmaps existed gets none,
+        since submit does not run again for it.
+      parameters:
+        - name: framework
+          in: query
+          required: false
+          description: Catalogue id of the roadmap's framework (e.g. `nis2-qnrcs`, `soc-cmm`).
+          schema:
+            type: string
+            maxLength: 100
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      responses:
+        '200':
+          description: The roadmap, actions in `rank` order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Roadmap'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/assessment/roadmaps:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [assessment]
+      operationId: listRoadmaps
+      summary: The current roadmap of each framework that has one
+      description: |
+        One entry per framework with a roadmap, `nis2-qnrcs` first, then by framework id; empty before any submit.
+        For a page that offers one tab per framework, then reads each with `GET /roadmap?framework=`. Permission
+        `roadmap:read`.
+      responses:
+        '200':
+          description: The current roadmaps, one per framework.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RoadmapSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/assessment/roadmap/actions:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      tags: [assessment]
+      operationId: proposeRoadmapAction
+      summary: Propose a new action at the end of a framework's current roadmap
+      description: |
+        Adds an action the catalogue did not plan, for example from the risk register ("Propor nova ação"), to the
+        current roadmap of `framework` (the same default as `GET /roadmap` without it). It goes last, with low
+        priority, no deadline and no legal basis yet; it moves up when linked to a high risk. It stays on the
+        roadmaps of its framework only, also after that framework's next submit.
+        `title` of 5 to 1000 characters, otherwise `422` (`errors` field `title`). No roadmap yet (of `framework`): `409`
+        (`code` = `ROADMAP_NOT_FOUND`), not `404`: the path exists, but the organization is not in a state that
+        allows the write until an assessment is submitted. Clients branch on `code`, which is the same as on `GET`.
+        Audited (`roadmap.action.propose`, ids only). Permission `roadmap:edit`
+        (consultant).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoadmapActionProposal'
+      responses:
+        '201':
+          description: The new action, with the `baseRank` and `rank` that `GET /roadmap` gives it right after the write.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoadmapAction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
   /api/dashboard-reports/traceability/{framework}:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -4009,6 +4124,49 @@ components:
           description: |
             The risk in plain words for the Designated Officer (e.g. `Um vírus pode parar a produção durante
             dias.`). Optional; the client's pages show it instead of `threat` when it is set.
+        actionIds:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: |
+            Roadmap actions (`RoadmapAction.id`) that mitigate the risk (US36). The set replaces the stored one;
+            missing is the same as empty. Required, with at least one action, when `treatment` is `mitigate`
+            (`422` field `actionIds`); with any other treatment it must be empty. Exception: a risk stored as
+            `mitigate` with no actions (saved before links existed) still saves without them, so its other fields
+            can change, until an action is linked or the treatment changes. An organization with no roadmap yet (no
+            submitted assessment) cannot choose `mitigate`, since there is nothing to link and `proposedActions`
+            needs a roadmap: intended, as a mitigation must name the action that reduces the risk. An id already
+            linked to this risk is kept as it is, even when it belongs to an older roadmap, so sending back the
+            `actionIds` read from `Risk` always works. Only a newly linked id must be an action of the organization's
+            current roadmap, or an action proposed for any of its roadmaps (proposed actions outlive a new
+            roadmap); otherwise `422` field `actionIds`, and nothing is saved. Leaving an id out removes its
+            link. A linked action moves up the roadmap when the risk is high.
+          items:
+            type: string
+            format: uuid
+        proposedActions:
+          type: array
+          maxItems: 20
+          description: |
+            Titles of new actions to add at the end of the organization's current roadmap of `roadmapFramework`
+            (the default roadmap without it, as `GET /assessment/roadmap`) and link to this risk, in
+            the same transaction as the risk: they exist only if the risk is saved. They count as links for the
+            `mitigate` rule and towards the 20-link limit (`422` field `actionIds`). Blank and repeated titles are
+            dropped. Each other title needs 5 to 1000 characters; without a roadmap yet, `422` field
+            `proposedActions`. The 5-character minimum is checked by the server only, not by this schema, because a
+            blank title is dropped rather than refused. Missing is the same as empty. The new ids come back in
+            `Risk.actionIds`.
+          items:
+            type: string
+            maxLength: 1000
+        roadmapFramework:
+          type: [string, 'null']
+          maxLength: 100
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          description: |
+            Catalogue id of the roadmap that gets `proposedActions` (one current roadmap per framework, see
+            `GET /assessment/roadmaps`). Missing or null: the default roadmap. Not a catalogue id: `422` field
+            `roadmapFramework`; a framework without a roadmap: `422` field `proposedActions`. Never stored.
 
     RiskUpdate:
       allOf:
@@ -4024,7 +4182,7 @@ components:
     Risk:
       type: object
       required: [id, version, assetId, threat, vulnerability, likelihood, impact, score, level, treatment, ownerId,
-                 acceptanceJustification, plainLanguage, createdAt, updatedAt]
+                 acceptanceJustification, plainLanguage, actionIds, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -4064,10 +4222,150 @@ components:
           description: Set only when `treatment` is `accept`.
         plainLanguage:
           type: [string, 'null']
+        actionIds:
+          type: array
+          description: |
+            Roadmap actions linked to the risk's mitigation. May hold actions of an older roadmap; they stay linked
+            when the risk is saved with them again (see `RiskInput.actionIds`).
+          items:
+            type: string
+            format: uuid
         createdAt:
           type: string
           format: date-time
         updatedAt:
+          type: string
+          format: date-time
+
+    Roadmap:
+      type: object
+      required: [id, assessmentId, generatedAt, rankingVersion, actions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        assessmentId:
+          type: string
+          format: uuid
+        framework:
+          type: string
+          description: |
+            Catalogue id of the roadmap's assessment. Optional for compatibility; always sent since roadmaps are per
+            framework.
+        generatedAt:
+          type: string
+          format: date-time
+        rankingVersion:
+          type: string
+          description: Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`).
+        rankingApplied:
+          type: boolean
+          description: |
+            False when the risk register could not be read, so `rank` is the planned order (`rankingVersion` is then
+            `planned-order/1`). Optional for compatibility: absent means it was not reported.
+        actions:
+          type: array
+          description: In `rank` order.
+          items:
+            $ref: '#/components/schemas/RoadmapAction'
+
+    RoadmapAction:
+      type: object
+      required: [id, controlId, title, priority, owner, dueOn, legalReferences, evidence, baseRank, rank, proposed,
+                 linkedRisks]
+      properties:
+        id:
+          type: string
+          format: uuid
+        controlId:
+          type: [string, 'null']
+          description: The catalogue control the action closes; null for a proposed action.
+        title:
+          type: string
+        priority:
+          type: string
+          enum: [high, medium, low]
+        owner:
+          type: string
+          enum: [responsible, technical]
+        dueOn:
+          type: [string, 'null']
+          format: date
+        legalReferences:
+          type: array
+          description: Legal basis of the action; empty until the consultant sets it on a proposed action.
+          items:
+            type: string
+        evidence:
+          type: array
+          items:
+            type: string
+        baseRank:
+          type: integer
+          minimum: 1
+          description: Position from the roadmap rules alone (1 = first).
+        rank:
+          type: integer
+          minimum: 1
+          description: Position once the linked risks are taken into account (1 = first).
+        proposed:
+          type: boolean
+          description: Proposed by a consultant, not planned from the catalogue.
+        linkedRisks:
+          type: array
+          description: Risks whose mitigation is linked to this action, highest level first.
+          items:
+            $ref: '#/components/schemas/LinkedRisk'
+
+    LinkedRisk:
+      type: object
+      required: [riskId, level, title, plainLanguage]
+      properties:
+        riskId:
+          type: string
+          format: uuid
+        level:
+          $ref: '#/components/schemas/RiskLevel'
+        title:
+          type: string
+          description: The risk's `threat`.
+        plainLanguage:
+          type: [string, 'null']
+
+    RoadmapActionProposal:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 1000
+          description: What to do (e.g. `Isolar as cópias de segurança da rede (offline)`).
+        framework:
+          type: [string, 'null']
+          maxLength: 100
+          description: Catalogue id of the roadmap that gets the action; missing or null is the default roadmap.
+
+    RoadmapSummary:
+      type: object
+      required: [framework, frameworkTitle, roadmapId, assessmentId, validated, generatedAt]
+      properties:
+        framework:
+          type: string
+          description: Catalogue id (e.g. `nis2-qnrcs`, `soc-cmm`).
+        frameworkTitle:
+          type: string
+          description: The catalogue's title, in Portuguese, for a tab or selector.
+        roadmapId:
+          type: string
+          format: uuid
+        assessmentId:
+          type: string
+          format: uuid
+        validated:
+          type: boolean
+          description: The roadmap's assessment is validated by the consultant (assessment#8).
+        generatedAt:
           type: string
           format: date-time
 
