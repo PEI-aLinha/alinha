@@ -6,9 +6,10 @@ import logging
 import os
 import re
 import socket
+import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -57,6 +58,8 @@ class Config:
     dedupe_ttl_s: int = 86400
     max_deliveries: int = 3
     collector_timeout_s: float = 50.0
+    # Threads collectors may occupy, hung ones included: a timed-out collector cannot be killed (#125).
+    collector_threads: int = 4
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -71,6 +74,7 @@ class Config:
             dedupe_ttl_s=_env_int("WORKER_DEDUPE_TTL_S", 86400),
             max_deliveries=_env_int("WORKER_MAX_DELIVERIES", 3),
             collector_timeout_s=float(os.environ.get("WORKER_COLLECTOR_TIMEOUT_S", 50)),
+            collector_threads=_env_int("WORKER_COLLECTOR_THREADS", 4),
         )
         if config.collector_timeout_s * 1000 >= config.claim_idle_ms:
             # A run longer than the claim idle time gets claimed and run again by another worker.
@@ -99,6 +103,11 @@ class Consumer:
         collectors.registered()  # scan entry points now, so duplicate provider ids are logged at startup
         self._collector_lookup = collector_lookup
         self._last_claim = 0.0
+        # One pool for the process, not one thread per entry: threads of timed-out collectors stay counted until they
+        # return, so hung providers cannot pile up threads and sockets without bound.
+        self._pool = ThreadPoolExecutor(max_workers=self.config.collector_threads, thread_name_prefix="collector")
+        self._running: set[Future] = set()
+        self._running_lock = threading.Lock()
 
     def ensure_groups(self) -> None:
         for stream in self._streams:
@@ -255,15 +264,26 @@ class Consumer:
         return results.completed(envelope, type_, version, attempt, output)
 
     def _call_with_timeout(self, collector: collectors.Collector, envelope: dict[str, Any]) -> dict[str, Any]:
-        # shortcut: a timed-out thread cannot be killed and keeps running in the background; move collectors to a
-        # subprocess if those leaks matter.
-        executor = ThreadPoolExecutor(max_workers=1)
+        with self._running_lock:
+            if len(self._running) >= self.config.collector_threads:
+                # Every thread is busy with a collector that has not returned: do not start another one against a
+                # provider that is probably hung. The core retries later.
+                log.warning("all %d collector threads are busy (timed-out collectors still running)", len(self._running))
+                raise collectors.TransientError("collector threads are all busy")
+            future = self._pool.submit(_scoped, collector, envelope)
+            self._running.add(future)
+        future.add_done_callback(self._finished)
         try:
-            return executor.submit(_scoped, collector, envelope).result(timeout=self.config.collector_timeout_s)
+            return future.result(timeout=self.config.collector_timeout_s)
         except FutureTimeout:
+            with self._running_lock:
+                still_running = len(self._running)
+            log.warning("collector timed out after %ss; %d collector thread(s) still running", self.config.collector_timeout_s, still_running)
             raise collectors.TransientError(f"no answer within {self.config.collector_timeout_s}s") from None
-        finally:
-            executor.shutdown(wait=False)
+
+    def _finished(self, future: Future) -> None:
+        with self._running_lock:
+            self._running.discard(future)
 
     def _publish(
         self, outcome: dict[str, Any], envelope: dict[str, Any], type_: str, version: int, attempt: int
