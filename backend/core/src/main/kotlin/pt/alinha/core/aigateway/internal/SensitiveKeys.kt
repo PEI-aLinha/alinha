@@ -1,0 +1,74 @@
+package pt.alinha.core.aigateway.internal
+
+import java.text.Normalizer
+
+/** What a context key says about its value: a person's name, a secret, or nothing in particular. */
+internal enum class KeyKind { NAME, SECRET, PLAIN }
+
+/**
+ * Classifies a map key by its words, whatever the spelling: camelCase, snake_case, kebab-case, upper case, accents
+ * and Portuguese synonyms (`responsibleName`, `nome_completo`, `responsável`, `palavra-passe`, `GITHUB_TOKEN`).
+ *
+ * A bare "name" is a person's unless the key says it names a thing ([THING_WORDS]: `assetName`, `nome_ficheiro`):
+ * an unknown qualifier (`clientName`) is still redacted.
+ */
+internal object SensitiveKeys {
+    private val WORD = Regex("[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\\d+")
+    private val MARKS = Regex("\\p{M}+")
+
+    /** Words that alone say the value is about a person. */
+    private val PERSON_WORDS = setOf(
+        "fullname", "firstname", "lastname", "surname", "username", "apelido", "apelidos", "responsible",
+        "responsavel", "responsaveis", "owner", "dono", "person", "people", "pessoa", "titular", "author", "autor",
+        "autores", "assignee", "gestor", "gestores", "colaborador", "colaboradores", "contact", "contacto",
+        "morada", "address", "addresses", "birth", "birthday", "birthdate", "nascimento",
+    )
+    /** An `ipAddress` or a `mac_address` is a machine's, not a person's. */
+    private val MACHINE_WORDS = setOf("ip", "ips", "mac")
+    private val ADDRESS_WORDS = setOf("address", "addresses")
+    /** The name of something: a person's, unless the key has one of [THING_WORDS] and none of [CONTACT_WORDS]. */
+    private val NAME_WORDS = setOf("name", "names", "nome", "nomes")
+    private val CONTACT_WORDS = setOf("contact", "contacto", "user", "utilizador")
+    /** What the platform and its plugins name that is not a person. */
+    private val THING_WORDS = setOf(
+        "framework", "catalogue", "control", "domain", "dominio", "asset", "ativo", "file", "ficheiro", "host",
+        "repository", "repositorio", "branch", "package", "service", "servico", "system", "sistema",
+    )
+    private val SECRET_WORDS = setOf(
+        "password", "passwd", "pwd", "passphrase", "passe", "senha", "secret", "secrets", "segredo", "token",
+        "credential", "credentials", "credencial", "credenciais", "apikey",
+    )
+    /** Two words that are a secret together, though neither is alone (`api key`, `private key`). */
+    private val SECRET_PAIRS = setOf("api" to "key", "private" to "key", "access" to "key", "secret" to "key", "chave" to "api")
+
+    fun kind(key: String): KeyKind {
+        val words = words(key)
+        return when {
+            namesASecret(words) -> KeyKind.SECRET
+            words.any { isAboutAPerson(it, words) } -> KeyKind.NAME
+            words.any { it in NAME_WORDS } && namesAPerson(words) -> KeyKind.NAME
+            else -> KeyKind.PLAIN
+        }
+    }
+
+    /** A word or pair of words for a secret, in the singular or the plural (`tokens`, `senhas`, `apiKeys`). */
+    private fun namesASecret(words: List<String>): Boolean {
+        return words.any { it in SECRET_WORDS || it.removeSuffix("s") in SECRET_WORDS } ||
+            // Only the second word of a pair can be plural: "access" must keep its own "s".
+            words.zipWithNext().any { it in SECRET_PAIRS || (it.first to it.second.removeSuffix("s")) in SECRET_PAIRS }
+    }
+
+    /** A word about a person, in the singular or the plural (`contactos`, `moradas`). */
+    private fun isAboutAPerson(word: String, words: List<String>): Boolean = when {
+        word in ADDRESS_WORDS && words.any { it in MACHINE_WORDS } -> false
+        else -> word in PERSON_WORDS || word.removeSuffix("s") in PERSON_WORDS
+    }
+
+    private fun namesAPerson(words: List<String>): Boolean =
+        words.none { it in THING_WORDS } || words.any { it in CONTACT_WORDS }
+
+    fun words(key: String): List<String> {
+        val plain = MARKS.replace(Normalizer.normalize(key, Normalizer.Form.NFD), "")
+        return WORD.findAll(plain).map { it.value.lowercase() }.toList()
+    }
+}
