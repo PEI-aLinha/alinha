@@ -64,7 +64,7 @@ Generate each secret with `openssl rand -hex 24` and set it with `gh secret set 
 | Secret | Used by |
 |---|---|
 | `POSTGRES_PASSWORD` | Postgres owner `alinha` (Flyway migrations) |
-| `ALINHA_APP_DB_PASSWORD` | runtime role `alinha_app` |
+| `ALINHA_APP_DB_PASSWORD` | runtime role `alinha_app`: no superuser, owns nothing, cannot change `audit.audit_event`; the app reads it from OpenBao (`db.password`). `sh deploy/postgres/test-roles.sh` checks it (CI). The owner `alinha` is the image's bootstrap role, a superuser: only Flyway uses it |
 | `KEYCLOAK_DB_PASSWORD` | Keycloak's database `keycloak` |
 | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak bootstrap admin (console not public: `ssh -L 8180:...`, see below) |
 | `BFF_CLIENT_SECRET` | client `bff` in the realm and the BFF |

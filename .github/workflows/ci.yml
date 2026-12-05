@@ -18,6 +18,8 @@ jobs:
       - run: sh deploy/test-compose.sh
       # Production's OpenBao path: a real server, bootstrap, then the seed job with the narrow alinha-seed token.
       - run: sh deploy/openbao/test-seed.sh
+      # The runtime role of the production database: its password, no superuser, no way to change the audit trail.
+      - run: sh deploy/postgres/test-roles.sh
 
   images:
     name: Image ${{ matrix.image }} (build, no push)
