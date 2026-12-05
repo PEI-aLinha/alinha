@@ -7,19 +7,23 @@
 ## Context
 
 `audit.audit_event` is INSERT-only (RNF04). RNF15 requires personal data to be anonymised after one year, and the
-`actor` column holds a person's Keycloak `sub`.
+`actor` column holds a person's Keycloak `sub`. Two core entries also name a person elsewhere: the removed analyst is the
+`entity_id` of `tenant.member-removed` (`entity_type` = `member`), and the assigned consultant is `details.consultant`
+of `tenant.consultant_assigned`.
 
 ## Decision
 
 One exception to append-only: the `actor` of an entry older than a calendar year may be replaced, once, by a stable
-pseudonym (`anon-` and 32 hex digits of `SHA-256(pepper:actor)`). Nothing else changes, and `DELETE` and `TRUNCATE`
+pseudonym (`anon-` and 32 hex digits of `SHA-256(pepper:actor)`). The `entity_id` of a `member` entry and
+`details.consultant` get the same pseudonym of the sub they hold. Nothing else changes, and `DELETE` and `TRUNCATE`
 stay refused for every role.
 
 - The application role keeps `SELECT, INSERT` only. It calls `audit.anonymise_actors()`, a `SECURITY DEFINER` function
   that enforces the one-year floor.
-- The function belongs to `alinha_audit_admin`, a role without login that may update the column `actor` only. A trigger
-  refuses any other change.
-- The pepper stays outside the database (OpenBao `secret/alinha/app`).
+- The function belongs to `alinha_audit_admin`, a role without login that may update `actor`, `entity_id` and `details`
+  only. A trigger refuses any change other than those three pseudonyms.
+- The pepper is stored outside the database (OpenBao `secret/alinha/app`), but it reaches PostgreSQL as a bind
+  parameter on each call, so it is not hidden from the database server or its logs (see Consequences).
 
 ## Consequences
 

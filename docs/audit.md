@@ -94,21 +94,25 @@ The model, prompt version, sources and generation date are stored in their own c
 
 The decision, and its limits, are in [ADR 0013](adr/0013-audit-actor-pseudonymisation.md).
 
-- **What is personal data:** only `actor` (the Keycloak `sub`). `details` holds ids and field names, never a person,
-  so it is never rewritten. **Plugin authors: never put a person's `sub`, name or e-mail in `details`**: it would
+- **What is personal data:** the `actor` (the Keycloak `sub`), and two places where a core entry names a person:
+  the `entity_id` of an entry with `entity_type` = `member` (`tenant.member-removed`: the removed analyst) and
+  `details.consultant` (`tenant.consultant_assigned`). All three get the same pseudonym, so "the consultant assigned
+  here" and "the consultant who did this" still match. Everything else in `details` holds ids and field names, never a
+  person, and is never rewritten. **Plugin authors: never put a person's `sub`, name or e-mail in `details`**: it would
   outlive the anonymisation. If an entry is about a person, that person is the `actor`, or an id of a record that can be
   deleted.
 - **How:** the app role still cannot `UPDATE`. A daily job (`AuditAnonymiser`) calls `audit.anonymise_actors()`, a
   `SECURITY DEFINER` function owned by `alinha_audit_admin` (a role that cannot log in). That role may update the
-  column `actor` only (a column grant, and the `audit_event_guard_update` trigger fails the statement if any other
-  column changed); it has no `DELETE` or `TRUNCATE`. The function refuses entries younger than one year whatever
+  columns `actor`, `entity_id` and `details` only (a column grant), and the `audit_event_guard_update` trigger fails
+  the statement unless `entity_id` (of a `member` entry) and `details.consultant` change only to a pseudonym and every
+  other column and key is unchanged; it has no `DELETE` or `TRUNCATE`. The function refuses entries younger than one year whatever
   argument it gets, so the app cannot shorten the retention. The job asks for entries a calendar year and a day old,
   at least. The migration user is a member of `alinha_audit_admin` only while the migration runs.
 - **The pseudonym** is `anon-` and the first 32 hex digits of `SHA-256(pepper || ':' || actor)`: the same person always
   gets the same one, so the history still shows "the same user did this", but it cannot be turned back into a `sub`
   without the pepper. `system` is not a person and is kept.
-- **Configuration** (`alinha.audit.anonymisation.*`): `pepper` is a secret of at least 16 characters kept outside the
-  database: `secret/alinha/app` in OpenBao (`audit.anonymisation-pepper`, written by the seed job from
+- **Configuration** (`alinha.audit.anonymisation.*`): `pepper` is a secret of at least 16 characters, stored outside
+  the database (but sent to it on each call, see the trust assumption below): `secret/alinha/app` in OpenBao (`audit.anonymisation-pepper`, written by the seed job from
   `AUDIT_ANONYMISATION_PEPPER`; production's deploy requires it), or the environment variable without OpenBao. A
   shorter one stops the startup. **Without it nothing is anonymised** and the app logs a warning once. `after`
   (default `365d`, never less), `batch-size` (`1000`), `poll-interval-ms` (daily), `enabled`.
