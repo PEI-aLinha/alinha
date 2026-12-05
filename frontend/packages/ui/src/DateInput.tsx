@@ -29,6 +29,14 @@ export function formatPtDate(iso: string): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : ''
 }
 
+/** The ISO date when it lies within `min`..`max` (both ISO, both optional), otherwise null. */
+function withinRange(iso: string | null, min?: string, max?: string): string | null {
+  if (iso === null) return null
+  if (min && iso < min) return null
+  if (max && iso > max) return null
+  return iso
+}
+
 /** What someone types, as `dd/mm/aaaa` with the slashes put in for them (at most 8 digits). */
 function maskTyped(text: string): string {
   if (ISO_DATE.test(text.trim())) return formatPtDate(text.trim())
@@ -48,7 +56,9 @@ export interface DateInputProps {
   disabled?: boolean
   /** Accessible name when there is no `<label>` (e.g. inside `Field`, there is). */
   ariaLabel?: string
+  /** Earliest day, as `yyyy-mm-dd`: limits the calendar, and a typed or pasted day before it is unreadable (like 31/02). */
   min?: string
+  /** Latest day, as `yyyy-mm-dd`: limits the calendar, and a typed or pasted day after it is unreadable (like 31/02). */
   max?: string
   className?: string
 }
@@ -57,22 +67,24 @@ export interface DateInputProps {
  * A date field in European Portuguese: always typed and shown as `dd/mm/aaaa`, whatever the browser's language (a
  * native `type="date"` shows `mm/dd/yyyy` in an English browser). The slashes are put in while typing. The calendar
  * button opens the browser's own calendar. The value going in and out is ISO (`yyyy-mm-dd`), as the API takes it.
- * A field left with something that is not a real day is marked invalid once it loses focus.
+ * A field left with something that is not a real day, or a day outside `min`..`max`, is marked invalid once it loses
+ * focus.
  */
 export function DateInput({ id, value, onChange, invalid, describedBy, required, disabled, ariaLabel, min, max, className }: DateInputProps) {
   const [text, setText] = useState(() => formatPtDate(value))
   const [touched, setTouched] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
+  const read = (typed: string) => withinRange(parsePtDate(typed), min, max)
 
   // A value set from outside (a reset, the URL) replaces what is typed, unless it is what the text already says.
   useEffect(() => {
-    setText((current) => ((parsePtDate(current) ?? '') === value ? current : formatPtDate(value)))
-  }, [value])
+    setText((current) => ((withinRange(parsePtDate(current), min, max) ?? '') === value ? current : formatPtDate(value)))
+  }, [value, min, max])
 
   const type = (typed: string) => {
     const masked = maskTyped(typed)
     setText(masked)
-    const iso = parsePtDate(masked)
+    const iso = read(masked)
     if (iso) onChange(iso)
     else if (value !== '') onChange('')
   }
@@ -87,7 +99,7 @@ export function DateInput({ id, value, onChange, invalid, describedBy, required,
       // Some browsers only open it from certain gestures: the field still takes typing.
     }
   }
-  const unreadable = touched && text !== '' && parsePtDate(text) === null
+  const unreadable = touched && text !== '' && read(text) === null
 
   return (
     <div className={cn('relative', className)}>

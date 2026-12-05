@@ -4,12 +4,20 @@ import { describe, expect, it, vi } from 'vitest'
 import { DateInput, formatPtDate, parsePtDate } from './DateInput'
 import { Field } from './Field'
 
-function Controlled({ initial = '', onChange = () => {} }: { initial?: string; onChange?: (v: string) => void }) {
+interface ControlledProps {
+  initial?: string
+  onChange?: (v: string) => void
+  min?: string
+  max?: string
+}
+
+function Controlled({ initial = '', onChange = () => {}, min, max }: ControlledProps) {
   const [value, setValue] = useState(initial)
   return (
     <>
       <Field label="Desde" optional>
-        {(p) => <DateInput id={p.id} describedBy={p.describedBy} value={value} onChange={(v) => { setValue(v); onChange(v) }} />}
+        {(p) => <DateInput id={p.id} describedBy={p.describedBy} value={value} min={min} max={max}
+          onChange={(v) => { setValue(v); onChange(v) }} />}
       </Field>
       <button type="button" onClick={() => setValue('')}>Limpar</button>
       <output>{value}</output>
@@ -118,5 +126,31 @@ describe('DateInput', () => {
     fireEvent.change(field(), { target: { value: '01012026' } })
 
     expect(field()).toHaveValue('01/01/2026')
+  })
+
+  it('refuses a typed date before min, like a day that does not exist', () => {
+    const onChange = vi.fn()
+    render(<Controlled initial="2026-06-01" min="2026-01-01" onChange={onChange} />)
+
+    fireEvent.change(field(), { target: { value: '31122025' } })
+    expect(onChange).toHaveBeenLastCalledWith('')
+
+    fireEvent.blur(field())
+    expect(field()).toHaveAttribute('aria-invalid', 'true')
+    expect(field()).toHaveValue('31/12/2025')
+  })
+
+  it('refuses a pasted date after max, and takes max itself', () => {
+    const onChange = vi.fn()
+    render(<Controlled max="2026-12-31" onChange={onChange} />)
+
+    fireEvent.change(field(), { target: { value: '2030-01-01' } })
+    fireEvent.blur(field())
+    expect(onChange).not.toHaveBeenCalled()
+    expect(field()).toHaveAttribute('aria-invalid', 'true')
+
+    fireEvent.change(field(), { target: { value: '31/12/2026' } })
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-31')
+    expect(field()).not.toHaveAttribute('aria-invalid')
   })
 })
