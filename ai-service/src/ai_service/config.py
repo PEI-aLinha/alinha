@@ -21,6 +21,17 @@ EU_LLM_HOSTS: frozenset[str] = frozenset({
     "api.scaleway.ai",   # Scaleway (FR), Generative APIs
 })
 
+# Google Cloud regions approved for Vertex AI (anthropic_vertex, gemini_vertex; issue #146): the model must process
+# data in the EU. Kept in code, like EU_LLM_HOSTS, so a new region needs a reviewed PR. `global` is not here on purpose:
+# it lets Google serve the request from any region. Before adding one, check the chosen models are served there.
+EU_LLM_REGIONS: frozenset[str] = frozenset({
+    "europe-west1",  # Belgium
+    "europe-west4",  # Netherlands
+    "europe-west9",  # Paris
+})
+
+VERTEX_PROVIDERS = ("anthropic_vertex", "gemini_vertex")
+
 # Loopback, for a model on the developer's machine (vLLM, Ollama). Never part of the
 # production allowlist: accepted only with ALLOW_LOCAL_LLM=true, which the Dockerfile sets
 # to false. Plain http and any port are allowed here, since the traffic stays on the machine.
@@ -33,9 +44,12 @@ class Settings(BaseSettings):
 
     # Which adapter to use. Required, with no default: a production image that forgets it
     # must fail to start, not serve fake drafts. "fake" never calls a real model (dev/tests).
-    llm_provider: Literal["fake", "openai_compat"]
+    llm_provider: Literal["fake", "openai_compat", "anthropic_vertex", "gemini_vertex"]
     llm_base_url: str | None = None  # host must be in EU_LLM_HOSTS
     llm_model: str | None = None
+    # Vertex AI only (anthropic_vertex, gemini_vertex): the Google Cloud project and an approved EU region.
+    llm_gcp_project: str | None = None
+    llm_region: str | None = None
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
     # Dev only: lets LLM_BASE_URL point at a model on this machine (see LOCAL_LLM_HOSTS).
     allow_local_llm: bool = False
@@ -62,6 +76,8 @@ class Settings(BaseSettings):
     bao_token: SecretStr | None = None
     bao_secret_path: str = "alinha/ai-service"  # KV v2 path under the "secret" mount
     bao_api_key_field: str = "llm.api-key"
+    # Vertex AI authenticates with a Google service account (JSON), not an API key.
+    bao_gcp_service_account_field: str = "gcp.service-account"
     # Shared with the core's AI Gateway, which sends it as "Authorization: Bearer ...".
     bao_service_token_field: str = "service.token"
 
@@ -76,6 +92,27 @@ class Settings(BaseSettings):
             if not self.allow_fake_llm:
                 raise ValueError(
                     "LLM_PROVIDER=fake is for dev and tests; set ALLOW_FAKE_LLM=true to use it"
+                )
+            return self
+
+        if self.llm_provider in VERTEX_PROVIDERS:
+            missing = [
+                name
+                for name, value in (
+                    ("LLM_MODEL", self.llm_model),
+                    ("LLM_GCP_PROJECT", self.llm_gcp_project),
+                    ("LLM_REGION", self.llm_region),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(f"LLM_PROVIDER={self.llm_provider} requires: {', '.join(missing)}")
+            if self.llm_base_url:
+                raise ValueError(f"LLM_BASE_URL is not used by LLM_PROVIDER={self.llm_provider}; set LLM_REGION")
+            if self.llm_region not in EU_LLM_REGIONS:
+                raise ValueError(
+                    f"LLM_REGION '{self.llm_region}' is not in EU_LLM_REGIONS (config.py): "
+                    "the LLM must process data in the EU"
                 )
             return self
 

@@ -22,6 +22,11 @@ def read_llm_api_key(settings: Settings) -> SecretStr:
     return _read_field(settings, settings.bao_api_key_field)
 
 
+def read_gcp_service_account(settings: Settings) -> SecretStr:
+    """The Google service account (JSON) the Vertex AI adapters sign in with. Only ever held in memory."""
+    return _read_field(settings, settings.bao_gcp_service_account_field)
+
+
 def read_service_token(settings: Settings) -> SecretStr:
     """The token the AI Gateway must present on every /v1 request."""
     return _read_field(settings, settings.bao_service_token_field)
