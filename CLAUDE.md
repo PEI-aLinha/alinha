@@ -111,6 +111,9 @@ Avoid this unless the task needs it. Before starting, say so explicitly and list
 - **Data:** one PostgreSQL schema per plugin (the core uses `core` and `audit`). Flyway migrations go in
   `db/migration/<pkg>/V<yyyyMMddHHmmss>__<pkg>_<description>.sql`. The timestamp prevents collisions between repos.
   **Never edit a migration that has been merged.** Add a new one instead.
+  Flyway applies a late-merged older version out of order (ADR 0014), so **a migration may not depend on one that
+  sorts after it, and stays within its own schema**. CI's `db-upgrade` job checks that an upgraded database ends with
+  the schema of a fresh one.
 - **Every request:**
   - The tenant comes from the token through `TenantContext`, **never from the body or query** (RNF03).
     A consultant picks one of the organizations in the token's `tenants` claim with the `X-Alinha-Tenant`

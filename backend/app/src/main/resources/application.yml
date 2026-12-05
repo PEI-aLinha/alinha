@@ -47,8 +47,9 @@ spring:
     locations: classpath:db/migration
     # Plugins live in separate repos, so a branch merged late brings a version older than migrations already
     # applied in production (riskassets_inventory after organization_task broke the 0.1.1/0.1.2 deploys).
-    # Each plugin owns its schema, so applying such a migration late is safe. Without this, validate fails
-    # with "Detected resolved migration not applied to database" and the app does not start.
+    # Without this, validate fails with "Detected resolved migration not applied to database" and the app does not
+    # start. Safe only while a migration stays in its own schema and depends on nothing that sorts after it
+    # (ADR 0014, CLAUDE.md "Data"); CI's db-upgrade job compares an upgraded schema with a fresh one.
     out-of-order: true
   # SMTP for the notifications plugin. Dev: Mailpit from docker-compose.dev.yml (UI http://localhost:8025).
   mail:
