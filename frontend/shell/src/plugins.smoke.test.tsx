@@ -21,7 +21,7 @@ describe('the 7 plugins in the shell', () => {
 
   it('mounts the client menu and lands on the dashboard', async () => {
     // Permissions a Designated Officer has (docs/rbac.md), for the entries that name one (alinha#209).
-    const me = meFor('responsible', { permissions: ['task:read', 'organization:edit', 'asset:read', 'risk:read', 'external-surface:read'] })
+    const me = meFor('responsible', { permissions: ['task:read', 'organization:edit', 'assessment:start', 'asset:read', 'risk:read', 'external-surface:read'] })
     const { router } = renderApp({ url: '/org/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/dashboard'))
     // Evidence providers (integrations/*) are grouped under the shell's own "Integrações" entry.
@@ -32,7 +32,7 @@ describe('the 7 plugins in the shell', () => {
 
   it('calls the API with the organization', async () => {
     const notRegistered = { status: 404, code: 'ORGANIZATION_NOT_REGISTERED' }
-    const { calls } = renderApp({ url: '/org/acme/organization', plugins, api: async () => json(notRegistered, 404) })
+    const { calls } = renderApp({ url: '/org/acme/organization', plugins, me: meFor('responsible', { permissions: ['organization:edit'] }), api: async () => json(notRegistered, 404) })
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/organization/profile'))).toBe(true))
     const profile = calls.find((c) => c.url.endsWith('/organization/profile'))!
     expect(new Headers(profile.init.headers).get('X-Alinha-Tenant')).toBe(ACME.id)
