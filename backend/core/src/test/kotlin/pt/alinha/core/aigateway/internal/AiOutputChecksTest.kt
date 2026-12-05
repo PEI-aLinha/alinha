@@ -1,11 +1,13 @@
 package pt.alinha.core.aigateway.internal
 
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import tools.jackson.databind.json.JsonMapper
+import java.time.Duration
 import java.time.Instant
 
 class AiOutputChecksTest {
@@ -113,10 +115,16 @@ class AiOutputChecksTest {
 
     @Test
     fun `only citations with an act number, an article or an annex look like references`() {
-        listOf("lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "anexo i").forEach {
+        listOf(
+            "lei 99/2099", "dl 125/2025", "decreto-lei n.º 125/2025", "regulamento (ue) 2016/679",
+            "diretiva (ue) 2022/2555", "lei n.º 46/2018", "art. 5.º", "artigos 3.º e 4.º", "anexo i",
+        ).forEach {
             assertThat(looksLikeReference(it)).isTrue()
         }
-        listOf("1", "nome da empresa", "", "x", "parte 2", "partes interessadas").forEach {
+        listOf(
+            "1", "nome da empresa", "", "x", "parte 2", "partes interessadas",
+            "até 06/2026", "prazo: 03/2027", "12/2026", "concluir em 1/2027", "revisão 2025/2026",
+        ).forEach {
             assertThat(looksLikeReference(it)).isFalse()
         }
     }
@@ -163,6 +171,37 @@ class AiOutputChecksTest {
         ).forEach {
             assertThat(itemsRejection(listOf(it), listOf("C-1"))).isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
         }
+    }
+
+    @Test
+    fun `a very long bracket is checked in linear time`() {
+        val long = "lei " + "1 ".repeat(50_000) + "x"
+
+        assertTimeoutPreemptively(Duration.ofSeconds(2)) {
+            assertThat(looksLikeReference(long)).isFalse()
+            assertThat(looksLikeReference("lei " + "a".repeat(50_000) + " 46/2018")).isFalse()
+        }
+    }
+
+    @Test
+    fun `a bracketed date such as a deadline is not a citation`() {
+        val text = "Definir a política [$REG] [até 06/2026] e rever [prazo: 03/2027]."
+
+        assertThat(checks.check(body(text = text)).sources).containsExactly(REG)
+    }
+
+    @Test
+    fun `a made-up reference as a Markdown link text is CITATION_NOT_A_SOURCE`() {
+        val text = "Definir a política [$REG], conforme o [art. 99.º da Lei 99/2099](https://exemplo.pt)."
+
+        assertThat(rejection(body(text = text)).reason).isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
+    }
+
+    @Test
+    fun `a source as a Markdown link text, beside its bracketed citation, is accepted`() {
+        val text = "Definir a política [$REG], ver o [$REG](https://exemplo.pt)."
+
+        assertThat(checks.check(body(text = text)).sources).containsExactly(REG)
     }
 
     @Test
