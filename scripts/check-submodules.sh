@@ -8,10 +8,20 @@
 # an existing database. Intentional migration changes are listed, one path per
 # line, in scripts/migration-exceptions.txt. An intentional pointer rollback is
 # listed there too, as 'pointer <path> <full sha of the target commit>'.
+# A pointer behind its plugin's main is stale: the release would ship old plugins (#203). With --release that fails
+# and lists the commits it misses; otherwise it is a warning, so pull requests are not blocked by a plugin that
+# merged meanwhile.
 # The base is POINTER_BASE (default origin/main); only changes since the merge
 # base with it are judged.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+release=0
+case "${1:-}" in
+  --release) release=1 ;;
+  '') ;;
+  *) echo "usage: $0 [--release]"; exit 2 ;;
+esac
 
 base_ref=${POINTER_BASE:-origin/main}
 if ! base=$(git merge-base "$base_ref" HEAD 2>/dev/null); then
@@ -73,6 +83,17 @@ while read -r _ path; do
       echo "ERROR  $file was removed, renamed or edited since ${old:0:8}"
     done <<< "$changed"
     fail=1
+    continue
+  fi
+  missing=$(git -C "$path" log --oneline --no-decorate "$sha..origin/main")
+  if [[ -n "$missing" ]]; then
+    if [[ $release -eq 1 ]]; then
+      echo "ERROR  $path @ ${sha:0:8} is behind the plugin's main; the release would miss:"
+      sed 's/^/         /' <<< "$missing"
+      fail=1
+      continue
+    fi
+    echo "WARN   $path @ ${sha:0:8} is behind the plugin's main ($(wc -l <<< "$missing" | tr -d ' ') commit(s))"
     continue
   fi
   echo "ok     $path @ ${sha:0:8}"
