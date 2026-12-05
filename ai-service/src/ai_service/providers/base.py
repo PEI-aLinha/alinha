@@ -35,12 +35,13 @@ class ProviderTruncated(ProviderError):
 class LlmProvider(Protocol):
     """Anything that can turn a system prompt plus user content into text."""
 
-    async def complete(self, *, system: str, user: str) -> LlmResult:
+    async def complete(self, *, system: str, user: str, json_output: bool = False) -> LlmResult:
         """Run one completion.
 
         `system` holds our versioned instructions; `user` holds the redacted,
         untrusted context. Keeping them separate is what stops the context
-        from being treated as instructions.
+        from being treated as instructions. With `json_output`, ask the provider
+        for a JSON object (the answer is still checked: providers may ignore it).
 
         Raises ProviderTimeout or ProviderError, never a library-specific error.
         """
