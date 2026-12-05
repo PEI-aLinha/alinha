@@ -56,6 +56,27 @@ class AuditAnonymisationTest {
         return id
     }
 
+    /** An entry about a person, as the core writes them: `tenant.member-removed` or `tenant.consultant_assigned`. */
+    private fun insertAbout(actor: String, yearsAgo: Double, action: String, entityType: String, entityId: String, details: String?): UUID {
+        val id = UUID.randomUUID()
+        jdbc.update(
+            "insert into audit.audit_event (id, tenant_id, actor, action, entity_type, entity_id, details, occurred_at) " +
+                "values (?, ?, ?, ?, ?, ?, ?::jsonb, now() - ? * interval '1 day')",
+            id, tenant, actor, action, entityType, entityId, details, yearsAgo * 365,
+        )
+        return id
+    }
+
+    private fun memberRemoved(subject: String, yearsAgo: Double, by: String = "user-officer") =
+        insertAbout(by, yearsAgo, "tenant.member-removed", "member", subject, """{"role": "analyst"}""")
+
+    private fun consultantAssigned(consultant: String, yearsAgo: Double, by: String = "system") = insertAbout(
+        by, yearsAgo, "tenant.consultant_assigned", "tenant", tenant.toString(),
+        """{"consultant": "$consultant", "alreadyInIdentityProvider": true}""",
+    )
+
+    private fun column(id: UUID, sql: String) = jdbc.queryForObject("select $sql from audit.audit_event where id = ?", String::class.java, id)!!
+
     private fun actorOf(id: UUID) = jdbc.queryForObject("select actor from audit.audit_event where id = ?", String::class.java, id)!!
 
     /** Runs [sql] as the audit admin role: SET ROLE on the owner's own connection, as only that role may. */
@@ -215,6 +236,77 @@ class AuditAnonymisationTest {
             "id", "tenant_id", "actor", "action", "entity_type", "entity_id", "details", "occurred_at",
             "ai_model", "ai_prompt_version", "ai_sources", "ai_generated_at",
         )
+    }
+
+    // --- entries about a person (inessgomes on #307) ---------------------------------------------------------
+
+    @Test
+    fun `a removed member's sub in entity_id gets the same pseudonym as that person's actor`() {
+        val removed = memberRemoved("user-removed-analyst", 2.0)
+        val didSomething = insert("user-removed-analyst", 2.0)
+
+        anonymiseAsApp()
+
+        assertThat(column(removed, "entity_id")).matches("anon-[0-9a-f]{32}").isEqualTo(actorOf(didSomething))
+        assertThat(column(removed, "entity_type")).isEqualTo("member")
+        assertThat(column(removed, "details::text")).isEqualTo("""{"role": "analyst"}""")
+    }
+
+    @Test
+    fun `an assigned consultant's sub in details gets the same pseudonym, and the rest of details stays`() {
+        val assigned = consultantAssigned("user-consultant", 2.0)
+        val didSomething = insert("user-consultant", 2.0)
+
+        anonymiseAsApp()
+
+        assertThat(column(assigned, "details ->> 'consultant'")).matches("anon-[0-9a-f]{32}").isEqualTo(actorOf(didSomething))
+        assertThat(column(assigned, "details ->> 'alreadyInIdentityProvider'")).isEqualTo("true")
+        assertThat(column(assigned, "entity_id")).isEqualTo(tenant.toString())
+        // Written by the platform: the actor is not a person and stays.
+        assertThat(actorOf(assigned)).isEqualTo("system")
+    }
+
+    @Test
+    fun `entries about a person younger than a year keep the sub`() {
+        val removed = memberRemoved("user-recent-member", 0.5)
+        val assigned = consultantAssigned("user-recent-consultant", 0.5)
+
+        anonymiseAsApp()
+
+        assertThat(column(removed, "entity_id")).isEqualTo("user-recent-member")
+        assertThat(column(assigned, "details ->> 'consultant'")).isEqualTo("user-recent-consultant")
+    }
+
+    @Test
+    fun `the job reaches a person outside actor even when the actor is already done`() {
+        val removed = memberRemoved("user-late-member", 2.0, by = "system")
+
+        anonymiser.anonymiseOnce()
+
+        assertThat(column(removed, "entity_id")).matches("anon-[0-9a-f]{32}")
+    }
+
+    @Test
+    fun `the audit admin role may turn those subs into pseudonyms, and nothing more`() {
+        val removed = memberRemoved("user-guard-member", 2.0)
+        val assigned = consultantAssigned("user-guard-consultant", 2.0)
+        val other = insert("user-guard-other", 2.0)
+        val anon = "anon-" + "0".repeat(32)
+
+        asAuditAdmin("update audit.audit_event set entity_id = '$anon' where id = '$removed'")
+        asAuditAdmin("update audit.audit_event set details = jsonb_set(details, '{consultant}', '\"$anon\"') where id = '$assigned'")
+        assertThat(column(removed, "entity_id")).isEqualTo(anon)
+        assertThat(column(assigned, "details ->> 'consultant'")).isEqualTo(anon)
+
+        listOf(
+            "entity_id = 'someone-else' where id = '$removed'",
+            "entity_id = '$anon' where id = '$other'",
+            "details = jsonb_set(details, '{consultant}', '\"someone-else\"') where id = '$assigned'",
+            "details = jsonb_set(details, '{alreadyInIdentityProvider}', 'false') where id = '$assigned'",
+        ).forEach { set ->
+            val e = assertThrows<DataAccessException>(set) { asAuditAdmin("update audit.audit_event set $set") }
+            assertThat(e.mostSpecificCause.message).describedAs(set).contains("append-only")
+        }
     }
 
     // --- the job ----------------------------------------------------------------------------------------------

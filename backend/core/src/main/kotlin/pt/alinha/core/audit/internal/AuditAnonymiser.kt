@@ -46,8 +46,9 @@ data class AuditAnonymisationProperties(
 }
 
 /**
- * Replaces the actor of audit entries older than a year with a stable pseudonym (RNF15, alinha#74). The application
- * role still cannot UPDATE the table: it calls `audit.anonymise_actors`, which changes `actor` and nothing else.
+ * Replaces the actor of audit entries older than a year with a stable pseudonym (RNF15, alinha#74), and the two other
+ * places a core entry names a person: the `entity_id` of a `member` entry and `details.consultant`. The application
+ * role still cannot UPDATE the table: it calls `audit.anonymise_actors`, which changes those and nothing else.
  */
 @Component
 @EnableConfigurationProperties(AuditAnonymisationProperties::class)
