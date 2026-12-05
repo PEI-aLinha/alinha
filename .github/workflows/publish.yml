@@ -39,6 +39,15 @@ jobs:
             echo "::error::$TAG points at $GITHUB_SHA, which is not on main. Tag a merged commit."
             exit 1
           fi
+      - name: No plugin pointer behind its plugin's main (alinha#203)
+        env:
+          GH_TOKEN: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
+          POINTER_BASE: ${{ github.sha }}
+        run: |
+          # v0.1.0 shipped plugins one merged PR behind. Fails with the commits the release would miss.
+          git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git submodule update --init --recursive
+          ./scripts/check-submodules.sh --release
       - name: CI passed on that commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,24 +61,9 @@ jobs:
             exit 1
           fi
 
-  # The images are built from the submodule pointers: a pointer behind its plugin's main would ship stale plugins
-  # (alinha#203). Lists the missing commits and fails.
-  plugins-current:
-    name: Plugin pointers are current
-    needs: verify
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}   # read-only PAT for the plugin repos
-      - run: ./scripts/check-submodules.sh --release
-
   build:
     name: Build & Push ${{ matrix.image }}
-    needs: [verify, plugins-current]
+    needs: verify
     # The production VM is aarch64: build natively on GitHub's ARM runners (no QEMU).
     runs-on: ubuntu-24.04-arm
     permissions:
