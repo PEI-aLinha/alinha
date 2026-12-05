@@ -44,8 +44,10 @@ class MeService(
     /** Tenants whose profile lookup is failing: warn once per failure, not on every /api/me. */
     private val failingProfiles = ConcurrentHashMap.newKeySet<String>()
 
-    fun me(exchange: ServerWebExchange, authentication: Authentication, user: OidcUser): Mono<MeResponse> =
-        clients.authorize(
+    fun me(exchange: ServerWebExchange, authentication: Authentication, user: OidcUser): Mono<MeResponse> {
+        // An ID token always has a `sub`; the types only say it may be null.
+        val subject = checkNotNull(user.subject) { "The ID token has no subject" }
+        return clients.authorize(
             OAuth2AuthorizeRequest.withClientRegistrationId(props.registrationId)
                 .principal(authentication)
                 .attribute(ServerWebExchange::class.java.name, exchange)
@@ -62,10 +64,10 @@ class MeService(
                         organizations(token, internal.tenants).map { organizations ->
                             MeResponse(
                                 user = MeUser(
-                                    id = user.subject,
+                                    id = subject,
                                     name = user.claims["name"] as? String
                                         ?: user.claims["preferred_username"] as? String
-                                        ?: user.subject,
+                                        ?: subject,
                                     email = user.claims["email"] as? String,
                                 ),
                                 roles = internal.roles,
@@ -87,6 +89,7 @@ class MeService(
                     else -> MeFailure("the application did not answer /internal/me", error)
                 }
             }
+    }
 
     /**
      * The roles and organizations come from the access token, which lives for minutes. `/api/me` is asked on every
