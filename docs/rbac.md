@@ -129,7 +129,7 @@ Served by the BFF or public, so not in the generated table:
 | `asset:create` | no | yes | yes | no | 1 | none |
 | `asset:delete` | no | yes | no | no | 1 | none |
 | `asset:edit` | no | yes | yes | no | 1 | none |
-| `asset:read` | yes | yes | yes | no | 2 | none |
+| `asset:read` | yes | yes | yes | no | 3 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
@@ -144,14 +144,15 @@ Served by the BFF or public, so not in the generated table:
 | `invitation:accept` | no | no | no | yes | 1 | 1 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
+| `organization-summary:read` | yes | yes | yes | no | 1 | none |
 | `organization:edit` | yes | yes | no | no | 3 | none |
-| `organization:read` | yes | yes | yes | no | 2 | none |
+| `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
-| `plugins:read` | yes | yes | yes | yes | 1 | 1 |
-| `portfolio:read` | yes | no | no | no | none | none |
+| `plugins:read` | yes | yes | yes | yes | 2 | 1 |
+| `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
-| `session:read` | yes | yes | yes | yes | 6 | 1 |
+| `session:read` | yes | yes | yes | yes | 5 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
 | `user:read` | yes | yes | yes | no | 1 | none |
@@ -181,7 +182,8 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/code-repository/github-app/installation` | `code-repository:connect` | yes | yes | yes | no |
 | `POST /api/code-repository/github-app/installations` | `code-repository:connect` | yes | yes | yes | no |
 | `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
-| `GET /api/dashboard-reports/ping` | `session:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/portfolio` | `portfolio:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
@@ -198,12 +200,13 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/ping` | `session:read` | yes | yes | yes | no |
-| `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/profile` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
-| `GET /api/organization/scope` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/scope` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
 | `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
+| `GET /api/organization/summary` | `organization-summary:read` | yes | yes | yes | no |
 | `GET /api/organization/tasks/mine` | `task:read` | no | yes | yes | no |
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
@@ -211,6 +214,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
+| `GET /api/risk-assets/export` | `asset:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/ping` | `session:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
