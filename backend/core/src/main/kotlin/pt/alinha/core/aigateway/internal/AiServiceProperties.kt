@@ -25,8 +25,15 @@ data class AiServiceProperties(
     val failureThreshold: Int = 3,
     val openFor: Duration = Duration.ofSeconds(60),
     val retry: Retry = Retry(),
+    /**
+     * How long a finished queued request (its draft or its failure) is kept (RNF15, #318): the drafting plugin copies
+     * what it keeps when `AiDraftReady` arrives, and the provenance stays in the Audit Trail for good. Older ones are
+     * deleted once a day.
+     */
+    val retention: Duration = Duration.ofDays(180),
 ) {
     init {
+        require(retention >= Duration.ofDays(1)) { "alinha.ai.retention must be at least one day" }
         // A request still being sent must not be claimed again by another instance.
         require(retry.lease > connectTimeout + readTimeout) {
             "alinha.ai.retry.lease must be longer than connect-timeout + read-timeout"
