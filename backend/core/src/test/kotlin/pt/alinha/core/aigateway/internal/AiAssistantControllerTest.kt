@@ -180,7 +180,7 @@ class AiAssistantControllerTest {
             status { isOk() }
             jsonPath("$.notAnswered") { value(true) }
             jsonPath("$.text") {
-                value("Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor.")
+                value("Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria.")
             }
         }
     }
@@ -250,7 +250,7 @@ class AiAssistantControllerTest {
         ask("Que medidas técnicas tenho de tomar?").andExpect {
             status { isServiceUnavailable() }
             jsonPath("$.code") { value("ASSISTANT_UNAVAILABLE") }
-            jsonPath("$.detail") { value("O assistente não está disponível de momento. Tente mais tarde ou pergunte ao seu consultor.") }
+            jsonPath("$.detail") { value("O assistente não está disponível de momento. Tente mais tarde ou fale com a equipa de consultoria.") }
         }
         assertThat(audit.records).isEmpty()
     }
@@ -291,7 +291,7 @@ class AiAssistantControllerTest {
             jsonPath("$.notAnswered") { value(true) }
             jsonPath("$.sources") { isEmpty() }
             jsonPath("$.text") {
-                value("Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor.")
+                value("Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria.")
             }
             jsonPath("$.consultantEmail") { value(CONSULTANT) }
         }
@@ -358,7 +358,7 @@ class AiAssistantControllerTest {
     }
 
     private fun notAnswered() = AiDraft(
-        text = "Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor.",
+        text = "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria.",
         model = "fake/eu-model-1",
         promptVersion = "question.v1",
         sources = emptyList(),

@@ -48,7 +48,7 @@ class AiOutputChecksTest {
 
     @Test
     fun `a not answered draft with no sources passes and keeps its own text`() {
-        val text = "Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor."
+        val text = "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
 
         val draft = checks.check(body(text = text, sources = emptyList()) + ("notAnswered" to true), allowNotAnswered = true)
 

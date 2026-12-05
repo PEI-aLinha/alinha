@@ -177,7 +177,7 @@ class AiAssistantController(
     fun unavailable(): ProblemDetail = problem(
         HttpStatus.SERVICE_UNAVAILABLE,
         "ASSISTANT_UNAVAILABLE",
-        "O assistente não está disponível de momento. Tente mais tarde ou pergunte ao seu consultor.",
+        "O assistente não está disponível de momento. Tente mais tarde ou fale com a equipa de consultoria.",
     )
 
     private fun problem(status: HttpStatus, code: String, detail: String) =
@@ -190,7 +190,7 @@ class AiAssistantController(
 
         /** What the user reads when the legislation does not cover the question (FR21). Never the AI Service's text. */
         const val NOT_ANSWERED_TEXT =
-            "Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor."
+            "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
         val LETTER = Regex("\\p{L}")
     }
 }

@@ -50,7 +50,7 @@ MAX_EXCERPTS = 24
 
 # FR21: the platform's own answer when the reference legislation does not cover the question. Produced here, never by
 # the model: a canned text a model could imitate is not a guarantee.
-NOT_ANSWERED_TEXT = "Não tenho essa informação na legislação de referência da plataforma. Pergunte ao seu consultor."
+NOT_ANSWERED_TEXT = "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
 # The only task whose empty answer becomes NOT_ANSWERED_TEXT: a roadmap without sources is still a roadmap draft.
 QUESTION_TASK = "question"
 

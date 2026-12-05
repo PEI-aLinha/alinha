@@ -4,7 +4,7 @@ import { Button } from './Button'
 import { buttonClass } from './buttonClass'
 import { Drawer } from './Dialogs'
 import { TextArea } from './Field'
-import { ToastProvider, useToast } from './Toast'
+import { useToast } from './Toast'
 
 /** What `POST /api/ai/assistant/ask` answers (contracts/openapi/alinha.yaml, `AssistantAnswer`). */
 export type AssistantAnswer = {
@@ -15,7 +15,7 @@ export type AssistantAnswer = {
   aiGenerated: true
   generatedAt: string
   /** Who to ask when the person wants more; null when neither the organization nor the platform has an address. */
-  consultantEmail?: string | null
+  consultantEmail: string | null
 }
 
 export type LegalAssistantProps = {
@@ -31,16 +31,7 @@ const FAILED = 'Não foi possível obter uma resposta agora. Tente de novo dentr
  * European Portuguese, labelled AI-generated and listing its sources. Presentational: the host page passes `onAsk`
  * and the panel makes no request of its own.
  */
-export function LegalAssistant(props: LegalAssistantProps) {
-  // Own toasts (the question copied when there is no consultant address), so the panel needs nothing from the host.
-  return (
-    <ToastProvider>
-      <Panel {...props} />
-    </ToastProvider>
-  )
-}
-
-function Panel({ onAsk }: LegalAssistantProps) {
+export function LegalAssistant({ onAsk }: LegalAssistantProps) {
   const toast = useToast()
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
@@ -72,7 +63,7 @@ function Panel({ onAsk }: LegalAssistantProps) {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(asked)
-      toast.show('Pergunta copiada. Envie-a ao seu consultor.', 'info')
+      toast.show('Pergunta copiada. Envie-a à equipa de consultoria.', 'info')
     } catch {
       toast.show('Não foi possível copiar a pergunta. Copie-a à mão.', 'error')
     }
@@ -120,14 +111,12 @@ function Panel({ onAsk }: LegalAssistantProps) {
                 </ul>
               </div>
             )}
-            {answer.notAnswered && (
-              <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
-                <p className="text-[0.8125rem] text-ink-soft">Se precisar de mais ajuda, pergunte ao seu consultor.</p>
-                {answer.consultantEmail
-                  ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(answer.consultantEmail, asked)}>Perguntar ao consultor</a>
-                  : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar ao consultor</Button>}
-              </div>
-            )}
+            <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
+              <p className="text-[0.8125rem] text-ink-soft">Se precisar de mais ajuda, fale com a equipa de consultoria.</p>
+              {answer.consultantEmail
+                ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(answer.consultantEmail, asked)}>Perguntar à equipa de consultoria</a>
+                : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar à equipa de consultoria</Button>}
+            </div>
           </section>
         )}
       </Drawer>
