@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { matchPath } from 'react-router'
+import type { HeaderBadge } from '@alinha/plugin-sdk'
 
 export interface FrameLink {
   to: string
@@ -10,7 +11,7 @@ export interface FrameLink {
   /** Active only on this exact path (e.g. the portfolio, which is the parent of every client page). */
   end?: boolean
   /** Header buttons only: the plugin's count hook (`NavItem.useBadge`), e.g. unread notifications. */
-  useBadge?: () => number | undefined
+  useBadge?: () => HeaderBadge
 }
 
 export interface FrameSection {
