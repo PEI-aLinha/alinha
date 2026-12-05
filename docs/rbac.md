@@ -144,8 +144,9 @@ Served by the BFF or public, so not in the generated table:
 | `member:read` | no | yes | no | no | 2 | none |
 | `notification:edit` | yes | yes | yes | no | 2 | none |
 | `notification:read` | yes | yes | yes | no | 4 | 2 |
+| `organization-summary:read` | yes | yes | yes | no | 2 | none |
 | `organization:edit` | yes | yes | no | no | 3 | none |
-| `organization:read` | yes | yes | yes | no | 2 | none |
+| `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
 | `plugins:read` | yes | yes | yes | yes | 5 | 1 |
 | `portfolio:read` | yes | no | no | no | none | none |
@@ -204,12 +205,13 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/ping` | `plugins:read` | yes | yes | yes | no |
-| `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/profile` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
-| `GET /api/organization/scope` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/scope` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
 | `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
+| `GET /api/organization/summary` | `organization-summary:read` | yes | yes | yes | no |
 | `GET /api/organization/tasks/mine` | `task:read` | no | yes | yes | no |
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
