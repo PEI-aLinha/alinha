@@ -2850,7 +2850,7 @@ components:
             - type: 'null'
         reason:
           type: [string, 'null']
-          description: Why it is a gap (`ANSWERED_NO`, `ANSWERED_UNKNOWN`, `ANSWERED_PARTIAL`); null otherwise.
+          description: Why it is a gap (`answered-no`, `answered-unknown`, `answered-partial`, `weak-evidence`, `evidence-failed`); null otherwise.
         actions:
           type: array
           description: Roadmap actions for this control. Empty until the roadmap exists (assessment#6).
