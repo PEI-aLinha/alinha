@@ -118,7 +118,7 @@ Avoid this unless the task needs it. Before starting, say so explicitly and list
   - Every query is filtered by tenant.
   - Every endpoint has `@RequiresPermission(resource, action)` (RNF07/08).
   - Every write calls `AuditTrail.record(...)` **in the same transaction** (RNF04). `audit.audit_event` is
-    INSERT-only.
+    INSERT-only, plus pseudonymising the actor after a year (ADR 0013).
 - **Python** (AI Service, workers, provider collectors) runs as separate processes:
   - core → workers: PostgreSQL outbox → Redis Streams, with formats in `contracts/jobs/<type>.v<n>.schema.json`
   - core → AI Service: `contracts/ai/`

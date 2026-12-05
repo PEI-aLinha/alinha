@@ -1,6 +1,6 @@
 # ADR 0013: the audit trail is append-only except for pseudonymising the actor after a year
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-05
 - Refs: RNF04, RNF15, alinha#74
 
