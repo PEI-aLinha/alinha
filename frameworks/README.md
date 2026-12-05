@@ -19,8 +19,9 @@ frameworks/<framework>/vN/applicability.yaml
 its own ordered `levels: [{id, label}]`, lowest first, and each control's `level` is one of those ids. A v1 catalogue
 (no `levels`, e.g. `nis2-qnrcs/v1`, already released) has the QNRCS compliance levels basic, substantial, high.
 `scripts/validate-frameworks.sh` picks the schema by the presence of `levels:`. A catalogue that declares `levels`
-gets no implicit evidence bars (#26): a future `nis2-qnrcs/v2` must restate `requiredStrength: DOCUMENT_VERIFIED` and
-`requiredStrengthTechnical: TECHNICALLY_VERIFIED` for `high`.
+gets no implicit evidence bars (#26), and no catalogue sets one until evidence can be attached (ADR 0008). The
+version that comes with evidence upload declares `requiredStrength: DOCUMENT_VERIFIED` and
+`requiredStrengthTechnical: TECHNICALLY_VERIFIED` for `high` (QNRCS) and for 4 and 5 (SOC-CMM).
 
 **RNF18 — a new version without recompiling or redeploying.** Catalogues do NOT go inside the jar:
 the Compliance Engine reads them at runtime (folder mounted into the container, or imported into the database),
