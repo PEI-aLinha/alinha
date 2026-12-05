@@ -16,6 +16,7 @@
   "maxDeltaTimeSeconds": 43200,
   "passwordPolicy": "length(12) and maxLength(128) and digits(1) and regexPattern(.*\\p{L}.*) and notUsername(undefined) and notEmail(undefined)",
   "loginTheme": "alinha",
+  "emailTheme": "alinha",
   "internationalizationEnabled": true,
   "supportedLocales": [
     "pt",

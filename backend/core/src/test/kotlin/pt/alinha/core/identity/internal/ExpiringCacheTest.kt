@@ -58,4 +58,27 @@ class ExpiringCacheTest {
 
         assertThat(get("a")).isEqualTo("v-a")
     }
+
+    @Test
+    fun `an invalidated key is loaded again`() {
+        get("a")
+        get("b")
+        cache.invalidate("a")
+        get("a")
+        get("b")
+
+        assertThat(loads).containsExactly("a", "b", "a")
+    }
+
+    @Test
+    fun `a value loaded while its key was invalidated is returned but not kept`() {
+        val value = cache.getOrPut("a") {
+            cache.invalidate("a") // e.g. a membership change committed while the old list was being read
+            "stale"
+        }
+        get("a")
+
+        assertThat(value).isEqualTo("stale")
+        assertThat(loads).containsExactly("a")
+    }
 }
