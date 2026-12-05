@@ -32,6 +32,13 @@ export interface NavItem {
   action?: string
   /** Menu order (lower first). */
   order?: number
+  /** Shorter text for the mobile tab bar, where the full label would wrap (e.g. «Tarefas» for «As minhas tarefas»). */
+  shortLabel?: string
+  /**
+   * Position in the mobile tab bar (lower first). The bar keeps four entries and puts the rest under «Mais», so the
+   * entries a person uses most should have one; the others follow in menu order.
+   */
+  mobileOrder?: number
 }
 
 /**

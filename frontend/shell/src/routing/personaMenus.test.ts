@@ -24,12 +24,28 @@ describe('side menu per role (alinha#209)', () => {
   })
 
   it('does not show the analyst the pages of the Designated Officer', () => {
-    for (const hidden of ['Início', 'Organização', 'Avaliação', 'Notificações', 'Equipa']) {
+    for (const hidden of ['Início', 'Âmbito regulatório', 'Definições', 'Avaliação', 'Notificações', 'Equipa']) {
       expect(labels(ANALYST)).not.toContain(hidden)
     }
   })
 
   it('shows the Designated Officer the organization, the assessment and the team', () => {
-    expect(labels(RESPONSIBLE)).toEqual(expect.arrayContaining(['Início', 'Organização', 'Avaliação', 'Equipa', 'Ativos', 'Notificações']))
+    expect(labels(RESPONSIBLE)).toEqual(expect.arrayContaining(['Início', 'Âmbito regulatório', 'Avaliação', 'Equipa', 'Ativos', 'Definições']))
+  })
+
+  it('orders the Designated Officer menu as the prototype does (alinha#215)', () => {
+    const order = labels(RESPONSIBLE)
+    const at = (l: string) => order.indexOf(l)
+    expect(at('Início')).toBeLessThan(at('Âmbito regulatório'))
+    expect(at('Âmbito regulatório')).toBeLessThan(at('Avaliação'))
+    expect(at('Avaliação')).toBeLessThan(at('Ativos'))
+    expect(at('Equipa')).toBeLessThan(at('Definições'))
+  })
+
+  it('gives the tab bar short labels and the most used entries first', () => {
+    const entries = pluginNav(plugins, 'client', RESPONSIBLE)
+    expect(entries.find((n) => n.label === 'Âmbito regulatório')?.shortLabel).toBe('Âmbito')
+    const mobile = entries.filter((n) => n.mobileOrder !== undefined).sort((a, b) => a.mobileOrder! - b.mobileOrder!)
+    expect(mobile.map((n) => n.label)).toEqual(['Início', 'As minhas tarefas', 'Avaliação', 'Ativos'])
   })
 })
