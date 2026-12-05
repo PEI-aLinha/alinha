@@ -44,6 +44,11 @@ class MeService(
     /** Tenants whose profile lookup is failing: warn once per failure, not on every /api/me. */
     private val failingProfiles = ConcurrentHashMap.newKeySet<String>()
 
+    /** Organization names read recently (tenant id → name and when it stops being valid), shared by every session. */
+    private val names = ConcurrentHashMap<String, CachedName>()
+
+    private class CachedName(val name: String, val validUntil: Instant)
+
     fun me(exchange: ServerWebExchange, authentication: Authentication, user: OidcUser): Mono<MeResponse> {
         // An ID token always has a `sub`; the types only say it may be null.
         val subject = checkNotNull(user.subject) { "The ID token has no subject" }
@@ -118,12 +123,23 @@ class MeService(
      * their first segment with clients at `/portfolio/<slug>`, and a UUID can never equal a plugin path. If slugs
      * become readable names, reserve the plugins' portfolio paths first (`MeServiceTest` fails until then).
      */
+    private fun cachedName(tenantId: String): String? =
+        names[tenantId]?.takeIf { it.validUntil.isAfter(Instant.now()) }?.name
+
+    private fun remember(tenantId: String, name: String) {
+        if (props.organizationNameTtl.isZero) return
+        // Only the organizations of the token are ever asked for, so the map is as small as the platform's tenants.
+        names[tenantId] = CachedName(name, Instant.now().plus(props.organizationNameTtl))
+    }
+
     private fun organizations(token: String, tenantIds: List<String>): Mono<List<MeOrganization>> =
         Flux.fromIterable(tenantIds)
             // Parallel but bounded, and flatMapSequential keeps the app's tenant order in the answer.
             .flatMapSequential({ tenantId ->
+                cachedName(tenantId)?.let { return@flatMapSequential Mono.just(MeOrganization(tenantId, tenantId, it)) }
                 app.organization(token, tenantId)
                     .map { MeOrganization(tenantId, tenantId, it.name) }
+                    .doOnNext { remember(tenantId, it.name) }
                     .doOnNext { failingProfiles.remove(tenantId) }
                     // The profile endpoint is still being built (#93/#94): a login must not depend on it.
                     .onErrorResume { error ->
