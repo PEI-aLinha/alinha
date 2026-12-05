@@ -7,8 +7,8 @@ import { ApiError, type Problem } from '@alinha/plugin-sdk'
 export const API_REQUEST: RequestInit = { credentials: 'include', redirect: 'manual' }
 
 /**
- * Spring's CSRF cookie is double-submit: the BFF sets `XSRF-TOKEN`, the browser must echo it in
- * `X-XSRF-TOKEN`. The cookie is readable on purpose; the session cookie stays HttpOnly.
+ * The BFF keeps the CSRF token in the session and hands it over in the `XSRF-TOKEN` cookie; the browser must echo it
+ * in `X-XSRF-TOKEN`. The cookie is readable on purpose; the session cookie stays HttpOnly.
  */
 export function withCsrf(headers: Headers): Headers {
   if (typeof document === 'undefined') return headers
