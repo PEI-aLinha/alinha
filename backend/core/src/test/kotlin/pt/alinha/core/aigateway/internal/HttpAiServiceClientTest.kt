@@ -64,8 +64,8 @@ class HttpAiServiceClientTest {
     }
 
     @Test
-    fun `the default read timeout fits inside a user request`() {
-        assertThat(AiServiceProperties().readTimeout).isLessThanOrEqualTo(Duration.ofSeconds(30))
+    fun `the default read timeout waits a margin past the AI Service's 30 second LLM timeout`() {
+        assertThat(AiServiceProperties().readTimeout).isEqualTo(Duration.ofSeconds(35))
     }
 
     @Test

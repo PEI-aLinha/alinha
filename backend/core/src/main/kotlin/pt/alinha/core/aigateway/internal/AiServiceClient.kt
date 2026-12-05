@@ -73,6 +73,12 @@ class HttpAiServiceClient internal constructor(
      * other answer, a 500 or a 429 included, is about this one request (a crafted input, one tenant's rate), and
      * counting it would let one tenant switch AI off for every tenant: the breaker is shared. For the same reason a
      * 502 `draft_truncated` (this one draft hit the output limit) does not count either.
+     *
+     * Timeouts (no answer within [AiServiceProperties.readTimeout], or the AI Service's own `504 provider_timeout`)
+     * do count, on purpose: the read timeout sits above the LLM's own timeout, so reaching it means the LLM, or the
+     * AI Service, is not answering in time for anyone, and every other tenant's call would wait just as long. A
+     * single tenant whose context is too large is the cost of that: three such calls in a row close AI for 60 s, and
+     * the page carries on without AI meanwhile, which is the documented fallback.
      */
     private fun isOutage(e: AiServiceUnavailableException) =
         e.status == null || (e.status in OUTAGE_STATUSES && e.code !in ONE_REQUEST_CODES)
