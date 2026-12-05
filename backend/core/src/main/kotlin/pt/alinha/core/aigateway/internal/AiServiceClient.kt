@@ -82,7 +82,8 @@ class HttpAiServiceClient internal constructor(
     private companion object {
         const val DRAFTS = "/v1/drafts"
         const val MAX_ERROR_BYTES = 4096
-        val SAFE_CODE = Regex("[a-z_]{1,40}")
+        /** The contract's Error.code: a short snake_case word, never free text. */
+        val SAFE_CODE = Regex("[a-z][a-z0-9_]{0,63}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}
     }
 }
