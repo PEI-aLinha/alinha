@@ -121,6 +121,40 @@ class HttpAiServiceClientTest {
     }
 
     @Test
+    fun `a 502 draft_truncated is about one draft and never opens the circuit`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+        repeat(2) {
+            server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(
+                withStatus(HttpStatus.BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"code":"draft_truncated","message":"m"}"""),
+            )
+        }
+
+        repeat(2) {
+            assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code)
+                .isEqualTo("draft_truncated")
+        }
+        server.verify() // both were called: the circuit stayed closed
+    }
+
+    @Test
+    fun `a 502 provider_error still counts as an outage`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(
+            withStatus(HttpStatus.BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON)
+                .body("""{"code":"provider_error","message":"m"}"""),
+        )
+
+        assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code)
+            .isEqualTo("circuit_open")
+        server.verify()
+    }
+
+    @Test
     fun `a probe that fails unexpectedly reopens the circuit instead of leaving it stuck`() {
         val clock = MutableClock()
         val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)

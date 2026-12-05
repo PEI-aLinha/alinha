@@ -58,7 +58,7 @@ class HttpAiServiceClient internal constructor(
         return try {
             call(body).also { circuit.succeeded(permit) }
         } catch (e: AiServiceUnavailableException) {
-            if (isOutage(e.status)) circuit.failed(permit) else circuit.succeeded(permit)
+            if (isOutage(e)) circuit.failed(permit) else circuit.succeeded(permit)
             throw e
         } catch (e: RuntimeException) {
             circuit.inconclusive(permit) // every allowed call reports, or a probe would keep the circuit open for good
@@ -69,9 +69,11 @@ class HttpAiServiceClient internal constructor(
     /**
      * No answer (unreachable, timeout), or a 502, 503 or 504: the service, or what is in front of it, is down. Any
      * other answer, a 500 or a 429 included, is about this one request (a crafted input, one tenant's rate), and
-     * counting it would let one tenant switch AI off for every tenant: the breaker is shared.
+     * counting it would let one tenant switch AI off for every tenant: the breaker is shared. For the same reason a
+     * 502 `draft_truncated` (this one draft hit the output limit) does not count either.
      */
-    private fun isOutage(status: Int?) = status == null || status in OUTAGE_STATUSES
+    private fun isOutage(e: AiServiceUnavailableException) =
+        e.status == null || (e.status in OUTAGE_STATUSES && e.code !in ONE_REQUEST_CODES)
 
     private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
@@ -110,6 +112,10 @@ class HttpAiServiceClient internal constructor(
         const val DRAFTS = "/v1/drafts"
         const val MAX_ERROR_BYTES = 4096
         val OUTAGE_STATUSES = setOf(502, 503, 504)
+
+        /** Codes the AI Service sends with one of [OUTAGE_STATUSES] for a failure of this one request only. */
+        val ONE_REQUEST_CODES = setOf("draft_truncated")
+
         val SAFE_CODE = Regex("[a-z_]{1,40}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}
     }
