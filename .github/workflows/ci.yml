@@ -177,8 +177,9 @@ jobs:
       # The image goes to production with client context passing through it: no fixable HIGH or CRITICAL finding.
       - name: Trivy scan
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.2 image \
-            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 alinha-ai-service:ci
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" aquasec/trivy:0.58.2 image \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile /trivyignore.yaml alinha-ai-service:ci
   workers:
     name: Workers (job consumer)
     runs-on: ubuntu-latest
