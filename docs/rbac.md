@@ -97,14 +97,14 @@ The rewriting run fails on purpose: review the diff and run the test again witho
 "Endpoints" counts the endpoints that require the permission, including those a role holding it cannot reach without
 an organization.
 
+`audit:read-all` shows no endpoint in the generated catalogue because `GET /api/audit/events` is annotated
+`audit:read`; the controller checks `audit:read-all` itself to allow listing more than one record (`docs/audit.md`).
+
 `user:read` names only people related to the current organization (its members, its consultants and whoever is
 recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 
 `task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
 `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
-
-`audit:read-all` shows no endpoint in the generated catalogue because `GET /api/audit/events` is annotated
-`audit:read`; the controller checks `audit:read-all` itself to allow listing more than one record (`docs/audit.md`).
 
 Served by the BFF or public, so not in the generated table:
 
