@@ -281,6 +281,8 @@ services:
       LLM_API_KEY: ${ALINHA_LLM_API_KEY:-none}
       GCP_SERVICE_ACCOUNT: ${ALINHA_GCP_SERVICE_ACCOUNT:-}
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?}
+      # RNF15: keys the pseudonyms of old audit actors (docs/audit.md). Keep the same value forever.
+      AUDIT_ANONYMISATION_PEPPER: ${AUDIT_ANONYMISATION_PEPPER:?}
       # The aLinha GitHub App, optional (DEPLOYMENT.md, "GitHub App"). GitHub refuses secret and variable names that
       # start with GITHUB_, so the deploy passes them as ALINHA_GITHUB_APP_*.
       GITHUB_APP_CLIENT_SECRET: ${ALINHA_GITHUB_APP_CLIENT_SECRET:-}

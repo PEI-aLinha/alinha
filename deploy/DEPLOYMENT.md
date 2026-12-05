@@ -73,6 +73,7 @@ Generate each secret with `openssl rand -hex 24` and set it with `gh secret set 
 | `BAO_SEED_TOKEN` | the `openbao-seed` job's token: can only write `secret/alinha/{app,ai-service}` and `secret/providers/+` |
 | `BAO_AI_TOKEN` | the AI Service's OpenBao token: can only read `secret/alinha/ai-service` |
 | `AI_SERVICE_TOKEN` | shared secret the AI Gateway sends to the AI Service; the seed job writes it to `secret/alinha/app` (`ai-service.token`) and `secret/alinha/ai-service` (`service.token`) |
+| `AUDIT_ANONYMISATION_PEPPER` | random, at least 16 characters (`openssl rand -hex 32`); keys the pseudonyms of audit actors older than a year (RNF15). The seed job writes it to `secret/alinha/app` (`audit.anonymisation-pepper`). **Set once and never change it** (docs/audit.md). Needed before the first deploy that includes it, or the deploy stops |
 | `ALINHA_LLM_PROVIDER`, `ALINHA_LLM_MODEL` (variables) | the AI Service's adapter (`openai_compat`, `anthropic_vertex`, `gemini_vertex`) and model; see "AI Service" |
 | `ALINHA_LLM_BASE_URL`, `ALINHA_LLM_GCP_PROJECT`, `ALINHA_LLM_REGION` (variables) | with `openai_compat`: the base URL (an `EU_LLM_HOSTS` host); with Vertex: the Google project and an `EU_LLM_REGIONS` region |
 | `ALINHA_LLM_API_KEY`, `ALINHA_GCP_SERVICE_ACCOUNT` (secrets) | the provider's API key (`openai_compat`) or the Google service account JSON (Vertex), written to OpenBao, never to the VM |

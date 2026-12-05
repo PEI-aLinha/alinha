@@ -107,9 +107,10 @@ management:
 alinha:
   audit:
     # RNF15: the actor of entries older than a year becomes a pseudonym. Nothing happens without a pepper: a secret of
-    # at least 16 characters, kept outside the database (docs/audit.md).
+    # at least 16 characters, kept outside the database: OpenBao secret/alinha/app (audit.anonymisation-pepper), or
+    # AUDIT_ANONYMISATION_PEPPER without OpenBao (docs/audit.md).
     anonymisation:
-      pepper: ${AUDIT_ANONYMISATION_PEPPER:}
+      pepper: ${audit.anonymisation-pepper:${AUDIT_ANONYMISATION_PEPPER:}}
   frameworks:
     # Folder with the framework catalogues (RNF18). Mounted into the container in production.
     dir: ${FRAMEWORKS_DIR:../../frameworks}

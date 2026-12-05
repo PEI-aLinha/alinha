@@ -119,6 +119,8 @@ jobs:
           BAO_WORKER_TOKEN: ${{ secrets.BAO_WORKER_TOKEN }}
           BAO_BFF_TOKEN: ${{ secrets.BAO_BFF_TOKEN }}
           BAO_AI_TOKEN: ${{ secrets.BAO_AI_TOKEN }}
+          # RNF15: keys the audit trail pseudonyms, written to OpenBao by the seed job.
+          AUDIT_ANONYMISATION_PEPPER: ${{ secrets.AUDIT_ANONYMISATION_PEPPER }}
           # AI Service (deploy/DEPLOYMENT.md, "AI Service"). The token is shared with the app through OpenBao.
           AI_SERVICE_TOKEN: ${{ secrets.AI_SERVICE_TOKEN }}
           ALINHA_LLM_PROVIDER: ${{ vars.ALINHA_LLM_PROVIDER }}

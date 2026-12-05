@@ -107,6 +107,10 @@ expect_denied "worker token reads secret/alinha/app" worker kv get secret/alinha
 expect_denied "worker token reads outside providers/" worker kv get secret/tenants/t1/other
 expect_ok "worker token renews itself (healthcheck)" worker token renew
 
+got=$(app kv get -field=audit.anonymisation-pepper secret/alinha/app)
+if [ "$got" = "$AUDIT_ANONYMISATION_PEPPER" ]; then echo "ok   app token reads the seeded audit pepper"
+else echo "FAIL app token: audit pepper is not the seeded value"; failures=$((failures + 1)); fi
+
 # The BFF reads the Keycloak client secret the seed job wrote, and nothing else.
 got=$(bff kv get -field=spring.security.oauth2.client.registration.keycloak.client-secret secret/alinha/bff)
 if [ "$got" = "$BFF_CLIENT_SECRET" ]; then echo "ok   bff token reads the seeded client secret"
