@@ -123,7 +123,7 @@ alinha:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
     token: ${ai-service.token:}
     connect-timeout: 2s
-    read-timeout: 90s
+    read-timeout: 45s
   identity:
     # Admin access to Keycloak for tenant provisioning (ADR 0004). The secret comes from OpenBao.
     base-url: ${KEYCLOAK_URL:http://localhost:8180}

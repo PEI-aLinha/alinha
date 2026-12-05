@@ -8,10 +8,10 @@ import pt.alinha.core.tenant.TenantContext
 
 /**
  * Builds the context sent to the AI Service, in three sections:
- * - `assessment` and `gaps`: platform data, from the catalogue and the Compliance Engine (read-only, RNF05);
+ * - `assessment`, `gaps` and `actions` (the gaps as the tasks read them): platform data, from the catalogue and the Compliance Engine (read-only, RNF05);
  * - `untrusted`: everything the client wrote, grouped by kind. Only data, never instructions (prompt injection).
  *
- * The AI Service searches the legislation once per item of `gaps`, so that key name is part of the format.
+ * The AI Service searches the legislation once per item of `gaps` and ranks/explains `actions`: both key names are part of the format.
  * Client data of any tenant other than the current one is refused.
  */
 @Component
@@ -54,6 +54,17 @@ class AiContextBuilder(private val tenants: TenantContext) {
                 "coverage" to evaluation.coverage,
             ),
             "gaps" to gaps,
+            // What the AI Service ranks and explains (contracts/ai: context.actions): one per gap, its id is the control's.
+            "actions" to gaps.map { gap ->
+                val requirements = gap["requirements"] as List<*>
+                buildMap {
+                    put("id", gap["controlId"])
+                    put("title", gap["title"])
+                    put("status", gap["status"])
+                    put("level", gap["level"])
+                    (requirements.firstOrNull() as? Map<*, *>)?.get("reference")?.let { put("reference", it) }
+                }
+            },
             "untrusted" to request.clientData
                 .groupBy({ it.kind }, { it.content })
                 .entries.sortedBy { it.key.ordinal }

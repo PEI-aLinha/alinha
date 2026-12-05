@@ -70,7 +70,7 @@ enum class ClientDataKind(val key: String) {
 }
 
 /**
- * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
+ * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14, see [AiGateway.recordProvenance]).
  * Nothing client-facing is published without a consultant's approval (RNF12);
  * in the MVP that approval is the roadmap validation (RoadmapValidated).
  */
@@ -84,6 +84,8 @@ data class AiDraft(
     val requiresHumanReview: Boolean = true,
     /** Set by the gateway on a draft it checked; [AiGateway.recordProvenance] refuses a draft without a valid one. */
     val seal: String = "",
+    /** One per action of the request's `context["actions"]` for structured tasks; empty for free-text ones. */
+    val items: List<AiDraftItem> = emptyList(),
 ) {
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
@@ -96,3 +98,15 @@ class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException(
 /** The AI Service could not be reached or answered with an error. The message never contains the response body. */
 class AiServiceUnavailableException(val status: Int?, val code: String?) :
     RuntimeException("AI Service unavailable (status=$status, code=$code)")
+
+/**
+ * One action of a structured draft. [actionId] is always one of the ids sent in `context["actions"]`. [rank] is the
+ * suggested position (1 first) for "roadmap" and null for "explanation". [sources] are the legislation references
+ * [rationale] cites.
+ */
+data class AiDraftItem(
+    val actionId: String,
+    val rank: Int?,
+    val rationale: String,
+    val sources: List<String>,
+)

@@ -6,9 +6,11 @@ from pathlib import Path
 import pytest
 import yaml
 from fastapi.testclient import TestClient
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator
 from pydantic import SecretStr
 from pydantic import ValidationError as ModelError
+
+from fakes import contract_validator, items_answer
 
 from ai_service.drafts import AiDraft
 from ai_service.main import create_app
@@ -21,7 +23,7 @@ TOKEN = "test-service-token"
 
 
 def validator(schema: str) -> Draft202012Validator:
-    return Draft202012Validator(SCHEMAS[schema], format_checker=FormatChecker())
+    return contract_validator(schema)
 
 
 def examples(schema: str, valid: bool) -> list[pytest.param]:
@@ -51,7 +53,10 @@ def violations(schema: str, document) -> list[str]:
 
 
 def post(body):
-    with TestClient(create_app(provider=FakeProvider(), service_token=SecretStr(TOKEN))) as c:
+    # Answers like a model that follows the prompt, so structured tasks get a well-formed draft.
+    context = body.get("context")
+    provider = FakeProvider(text=items_answer(context if isinstance(context, dict) else {}))
+    with TestClient(create_app(provider=provider, service_token=SecretStr(TOKEN))) as c:
         return c.post("/v1/drafts", json=body, headers={"Authorization": f"Bearer {TOKEN}"})
 
 

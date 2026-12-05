@@ -58,6 +58,18 @@ class AiContextBuilderTest {
 
     @Suppress("UNCHECKED_CAST")
     @Test
+    fun `actions are the gaps as {id, title, status, level, reference}, as contracts-ai asks for`() {
+        val ctx = builder.build(request(statuses = mapOf("C-1" to COMPLIANT, "C-2" to GAP, "C-3" to PARTIAL)))
+
+        val actions = ctx["actions"] as List<Map<String, Any?>>
+        assertThat(actions.map { it["id"] }).containsExactly("C-2", "C-3")
+        assertThat(actions[0]).isEqualTo(
+            mapOf("id" to "C-2", "title" to "Título C-2", "status" to "gap", "level" to "basic", "reference" to "Ref R-1"),
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test
     fun `gaps hold only partial and gap controls, with title, level, status and requirement references`() {
         val ctx = builder.build(request(statuses = mapOf("C-1" to COMPLIANT, "C-2" to GAP, "C-3" to PARTIAL)))
 
@@ -89,7 +101,7 @@ class AiContextBuilderTest {
     fun `client data goes only under untrusted, grouped by kind`() {
         val ctx = builder.build(request(clientData = listOf(ClientData(tenantA, DOCUMENT, mapOf("body" to "x")))))
 
-        assertThat(ctx.keys).containsExactly("assessment", "gaps", "untrusted")
+        assertThat(ctx.keys).containsExactly("assessment", "gaps", "actions", "untrusted")
         assertThat(ctx["untrusted"]).isEqualTo(mapOf("documents" to listOf(mapOf("body" to "x"))))
     }
 

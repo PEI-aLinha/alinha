@@ -42,7 +42,12 @@ class DefaultAiGateway(
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
 
-        return seals.seal(checks.check(client.createDraft(body)))
+        return seals.seal(
+            checks.check(
+                client.createDraft(body),
+                (context["actions"] as List<*>).map { (it as Map<*, *>)["id"] as String }.toSet(),
+            ),
+        )
     }
 
     private fun requireWithinLimits(body: Map<String, Any?>) {

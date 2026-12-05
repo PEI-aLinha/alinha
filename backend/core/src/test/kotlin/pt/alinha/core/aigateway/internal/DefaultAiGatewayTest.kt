@@ -135,7 +135,7 @@ class DefaultAiGatewayTest {
         assertThat(injected.keys).containsExactly("task", "context")
         assertThat(injected["task"]).isEqualTo("roadmap")
         val context = injected["context"] as Map<*, *>
-        assertThat(context.keys).containsExactly("assessment", "gaps", "untrusted")
+        assertThat(context.keys).containsExactly("assessment", "gaps", "actions", "untrusted")
         assertThat(context["gaps"]).isEqualTo((clean["context"] as Map<*, *>)["gaps"])
         val found = strings(injected).filter { (_, text) -> injections.any { it in text } }
         assertThat(found).hasSize(injections.size)
