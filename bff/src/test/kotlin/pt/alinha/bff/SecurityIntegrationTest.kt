@@ -39,6 +39,13 @@ class SecurityIntegrationTest {
             .jsonPath("$.detail").isEqualTo("A sua sessão terminou. Entre novamente para continuar.")
     }
 
+    /** After signing out, Back must not show personal data from the browser cache (#191). */
+    @Test
+    fun `api answers are never stored by the browser`() {
+        client.get().uri("/api/me").exchange()
+            .expectHeader().value("Cache-Control") { assertThat(it).contains("no-store") }
+    }
+
     @Test
     fun `a browser page without a session goes to the Keycloak login`() {
         client.get().uri("/").exchange()

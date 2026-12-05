@@ -136,6 +136,12 @@ jobs:
           TRUSTED_PROXY_CIDR: ${{ vars.TRUSTED_PROXY_CIDR }}
         run: ${{ env.PROD_COMPOSE }} up -d --remove-orphans --wait --wait-timeout 600
 
+      # `up --wait` only proves each container is healthy. This opens the public URL (alinha#203).
+      - name: Smoke test the public URL
+        env:
+          ALINHA_PUBLIC_URL: ${{ vars.ALINHA_PUBLIC_URL }}
+        run: sh -c 'bash deploy/smoke-test.sh "$ALINHA_PUBLIC_URL"'
+
       - name: Clean old images
         run: |
           echo "Pruning this repository's unused images"

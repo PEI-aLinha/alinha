@@ -21,9 +21,11 @@ class FakeProvider:
         self._error = error
         self._delay_seconds = delay_seconds
         self.calls: list[tuple[str, str]] = []
+        self.json_output: list[bool] = []
 
-    async def complete(self, *, system: str, user: str) -> LlmResult:
+    async def complete(self, *, system: str, user: str, json_output: bool = False) -> LlmResult:
         self.calls.append((system, user))
+        self.json_output.append(json_output)
         if self._delay_seconds:
             await asyncio.sleep(self._delay_seconds)
         if self._error is not None:

@@ -1,0 +1,16 @@
+{
+  "task": "explanation",
+  "context": {
+    "organization": {
+      "sector": "industria",
+      "employees": 120
+    },
+    "actions": [
+      {
+        "id": "PR.SD-5-B",
+        "title": "Fazer e testar cópias de segurança",
+        "status": "partial"
+      }
+    ]
+  }
+}

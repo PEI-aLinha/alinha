@@ -44,6 +44,8 @@ class FakeIdentityMembership : IdentityMembership {
     val sessionsEnded: MutableList<String> = Collections.synchronizedList(mutableListOf())
     /** Accounts outside any tenant's member list, by email: consultants, or new accounts. */
     val byEmail: MutableMap<String, InviteeAccount> = Collections.synchronizedMap(mutableMapOf())
+    /** Calls to [members]: what the members cache saves (#286). */
+    val listings = java.util.concurrent.atomic.AtomicInteger()
     var failOnJoin = false
     var failOnLookup = false
     var onLeave: () -> Unit = {}
@@ -68,7 +70,10 @@ class FakeIdentityMembership : IdentityMembership {
         }
     }
 
-    override fun members(tenantId: TenantId) = accounts.values.filter { tenantOf[it.subject] == tenantId }
+    override fun members(tenantId: TenantId): List<DirectoryMember> {
+        listings.incrementAndGet()
+        return accounts.values.filter { tenantOf[it.subject] == tenantId }
+    }
 
     override fun endSessions(subject: String) {
         sessionsEnded += subject
@@ -474,5 +479,67 @@ class TenantMembershipIntegrationTest {
             .isEqualTo(MEMBER_NOT_FOUND)
         assertThat(directory.left.map { it.first }).doesNotContain(officer, elsewhere)
         assertThat(audit(MEMBER_REMOVED)).isZero()
+    }
+
+    @Test
+    fun `listing the members again soon does not ask the identity provider again (#286)`() {
+        asOfficer { membership.members() }
+        val listings = directory.listings.get()
+
+        asOfficer { membership.members() }
+
+        assertThat(directory.listings.get()).isEqualTo(listings)
+    }
+
+    @Test
+    fun `an analyst who accepts is listed at once, even after a cached listing`() {
+        val invitation = asOfficer { membership.invite("ana@empresa.pt") }
+        assertThat(asOfficer { membership.members() }.map { it.subject }).containsExactly(officer)
+
+        val sub = asNewAccount("ana@empresa.pt")
+        membership.acceptForCurrentUser(invitation.token)
+
+        assertThat(asOfficer { membership.members() }.map { it.subject }).containsExactly(officer, sub)
+    }
+
+    @Test
+    fun `a removed analyst stops being listed at once, so they can no longer be picked as an owner`() {
+        val analyst = UUID.randomUUID().toString()
+        directory.add(analyst, tenant, "analyst")
+        assertThat(asOfficer { membership.members() }.map { it.subject }).contains(analyst)
+
+        asOfficer { membership.removeAnalyst(analyst) }
+
+        assertThat(asOfficer { membership.members() }.map { it.subject }).containsExactly(officer)
+    }
+
+    @Test
+    fun `a removal that rolls back does not leave a cached list without the analyst`() {
+        val analyst = UUID.randomUUID().toString()
+        directory.add(analyst, tenant, "analyst")
+        asOfficer { membership.members() }
+        directory.onLeave = {
+            // The members are listed while the analyst is already out of the identity provider (same request here).
+            membership.members()
+            TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+                override fun beforeCommit(readOnly: Boolean) = error("commit failed")
+            })
+        }
+
+        assertThrows<IllegalStateException> { asOfficer { membership.removeAnalyst(analyst) } }
+
+        assertThat(asOfficer { membership.members() }.map { it.subject }).contains(analyst)
+    }
+
+    @Test
+    fun `an accept that fails in the identity provider does not leave the analyst cached`() {
+        val invitation = asOfficer { membership.invite("ana@empresa.pt") }
+        asOfficer { membership.members() }
+        val sub = asNewAccount("ana@empresa.pt")
+        directory.failOnJoin = true
+
+        assertThrows<ResponseStatusException> { membership.acceptForCurrentUser(invitation.token) }
+
+        assertThat(asOfficer { membership.members() }.map { it.subject }).doesNotContain(sub)
     }
 }
