@@ -55,12 +55,21 @@ export function CriticalityBadge({ level }: { level: Level }) {
   return <Badge tone={tone}>{CRITICALITY_LABEL[level]}</Badge>
 }
 
-/** Mandatory label on AI-generated content (AI Act). */
-export function AIBadge({ kind = 'proposal', onDark }: { kind?: 'proposal' | 'info'; onDark?: boolean }) {
+const AI_LABEL = {
+  proposal: 'Proposta pela IA · por validar',
+  info: 'Gerado por IA · apenas informativo',
+  generated: 'Gerado por IA',
+} as const
+
+/**
+ * Mandatory label on AI-generated content (AI Act). `proposal`: awaiting a consultant; `info`: shown as information;
+ * `generated`: content that was written by AI, e.g. in a change history.
+ */
+export function AIBadge({ kind = 'proposal', onDark }: { kind?: keyof typeof AI_LABEL; onDark?: boolean }) {
   return (
     <span className={cn(PILL, onDark ? 'bg-brand text-signal-soft' : 'border border-brand-soft bg-paper text-brand')}>
       <span aria-hidden>✦</span>
-      {kind === 'proposal' ? 'Proposta pela IA · por validar' : 'Gerado por IA · apenas informativo'}
+      {AI_LABEL[kind]}
     </span>
   )
 }
