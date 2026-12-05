@@ -18,7 +18,9 @@ fun rename(id: UUID, name: String) {
 
 - `record` outside a transaction throws `IllegalTransactionStateException`.
 - Never pass the tenant or the user: the tenant comes from `TenantContext`, the actor from the token
-  (`sub`, or `system` for jobs and event listeners running under `TenantContext.runAs`).
+  (`sub`, or `system` for jobs and event listeners running under `TenantContext.runAs`). `system` is reserved: the
+  core refuses (401) a token whose `sub` is `system`, in any letter case, so no person can act under that name
+  (`KeycloakJwtAuthenticationConverter`). The job's name is not in the actor: put it in `details` if it matters.
 - `action` is `<entity>.<verb>` (`assessment.answer`, `roadmap.validate`).
 - `details` holds ids and the names of changed fields. **Never** secrets, tokens, document content or
   personal data beyond ids. It is returned as-is by `GET /api/audit/events` to everyone with `audit:read`,
