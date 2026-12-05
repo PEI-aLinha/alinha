@@ -41,7 +41,13 @@ trap cleanup EXIT
 
 # Version of flyway-core in the app's lockfile at <ref>: the Flyway the app runs.
 flyway_version() {
-  git show "$1:$LOCKFILE" | grep -oE '^org\.flywaydb:flyway-core:[0-9.]+' | cut -d: -f3
+  local version
+  version=$(git show "$1:$LOCKFILE" | grep -oE '^org\.flywaydb:flyway-core:[0-9.]+' | cut -d: -f3 || true)
+  if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: no flyway-core version in $LOCKFILE at $1 (found '$version')" >&2
+    exit 1
+  fi
+  echo "$version"
 }
 
 # true when the app at <ref> sets spring.flyway.out-of-order (the only Flyway option it changes besides locations).
@@ -82,7 +88,12 @@ export_migrations() {
 
 start_postgres() {
   local image
-  image=$(git show "$TO:$PROD_COMPOSE" | sed -n '/^  postgres:/,/^  [a-z]/p' | grep -m1 -oE 'image: *[^ ]+' | sed 's/image: *//')
+  image=$(git show "$TO:$PROD_COMPOSE" | sed -n '/^  postgres:/,/^  [a-z]/p' | grep -m1 -oE 'image: *[^ ]+' | sed 's/image: *//' || true)
+  # A plain name:tag only: an interpolated ${VAR} here would make the check run on another PostgreSQL than production.
+  if ! [[ "$image" =~ ^[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9._-]+$ ]]; then
+    echo "ERROR: cannot read the postgres image of $PROD_COMPOSE at $TO (found '$image')"
+    exit 1
+  fi
   docker run -d --quiet --name "$PG" --network "$NET" \
     -e POSTGRES_DB=alinha -e POSTGRES_USER=alinha -e POSTGRES_PASSWORD="$PG_PASSWORD" \
     "$image" >/dev/null
@@ -117,6 +128,9 @@ migrate() {
     }
 }
 
+# Checked here, outside the `if` below, where set -e would not stop on them.
+flyway_version "$TO" >/dev/null
+for tag in "$@"; do flyway_version "$tag" >/dev/null; done
 export_migrations "$TO" "$WORK/target"
 failed=0
 for tag in "$@"; do
