@@ -5,7 +5,7 @@ import { ForbiddenPage } from '../pages/StatusPages'
 import { useSession } from '../session/SessionGate'
 import { isClientUser, roleLabel } from '../session/permissions'
 import { AppFrame } from './AppFrame'
-import { areaLinks } from './areaLinks'
+import { areaLinks, headerLinks } from './areaLinks'
 
 /** /org/:org — the designated responsible person and analysts, inside their own organization. */
 export function ClientLayout({ plugins }: { plugins: readonly FrontendPlugin[] }) {
@@ -25,12 +25,13 @@ export function ClientLayout({ plugins }: { plugins: readonly FrontendPlugin[] }
     return <ForbiddenPage title="Não tem acesso a esta organização">Esta organização não está associada à sua conta.</ForbiddenPage>
   }
 
-  const links = areaLinks(plugins, 'client', can, `/org/${organization.slug}`)
+  const base = `/org/${organization.slug}`
+  const links = areaLinks(plugins, 'client', can, base)
 
   // key: another organization remounts every plugin page, so no local state carries over (same as ConsultantLayout).
   return (
     <HostProvider key={organization.id} organization={organization}>
-      <AppFrame sections={[{ heading: organization.name, links }]} subtitle={me.roles.includes('responsible') ? organization.name : roleLabel(me.roles)}>
+      <AppFrame sections={[{ heading: organization.name, links }]} actions={headerLinks(plugins, 'client', can, base)} subtitle={me.roles.includes('responsible') ? organization.name : roleLabel(me.roles)}>
         <Outlet />
       </AppFrame>
     </HostProvider>

@@ -26,7 +26,11 @@ export interface NavItem {
   path: string
   area: NavArea
   icon?: ComponentType<{ className?: string }>
-  /** RBAC resource required to see the entry (e.g. 'asset'); checked as `<resource>:<action>`. */
+  /**
+   * RBAC resource required to see the entry (e.g. 'asset'); checked as `<resource>:<action>`. Without it every role
+   * of the area sees the entry, so set it: the shell's tests require it on every plugin entry and route, except the
+   * pages they allow-list as open to every role (alinha#209).
+   */
   resource?: string
   /** Defaults to 'read'. Use the same action as the route's `handle.action`, so menu and page agree. */
   action?: string
@@ -39,6 +43,12 @@ export interface NavItem {
    * entries a person uses most should have one; the others follow in menu order.
    */
   mobileOrder?: number
+  /**
+   * `menu` (default): an entry of the side menu. `header`: an icon button at the top of every page of the area, for
+   * something each person checks from anywhere (the notifications bell). A header entry needs an `icon`; `label`
+   * names the button for screen readers and its tooltip.
+   */
+  placement?: 'menu' | 'header'
 }
 
 /**
