@@ -1622,11 +1622,12 @@ paths:
           `tenants` now, so a reassignment shows at once. With several, the one named in the organization's
           `ConsultantAssigned` if still among them, otherwise the lowest `sub`; `ConsultantAssigned` is published
           only for the first assignment, so it is never taken as the current one. **Null when `ConsultantContacts`
-          lists nobody**: nobody holds the organization, or its consultant was disabled or has no e-mail. A former
-          consultant is never shown as the client's urgent contact. Read from the core on each call, never stored:
-          the name through `UserDirectory` (alinha#270), which answers "Utilizador sem nome" for an account without
-          one (a "Utilizador removido" answer gives a null `name`); the work e-mail through `ConsultantContacts`, shown
-          to the client as the contact for urgent matters.
+          lists nobody**: nobody holds the organization, or its consultant was disabled or has no e-mail. Also null
+          when `UserDirectory` answers "Utilizador removido" (the account went away between the two reads). A former
+          consultant is never shown as the client's urgent contact, by name or by e-mail. Read from the core on each
+          call, never stored: the name through `UserDirectory` (alinha#270), which answers "Utilizador sem nome" for an
+          account without one; the work e-mail through `ConsultantContacts`, shown to the client as the contact for
+          urgent matters.
 
           When the identity provider does not answer, the endpoint still returns the dashboard, but who is assigned
           now is **unknown**. For an organization that has had a consultant (`ConsultantAssigned` in the read model),
@@ -3240,9 +3241,9 @@ components:
         name:
           type: [string, 'null']
           description: |
-            From the core's `UserDirectory`: the name, or "Utilizador sem nome" for an account without one. Null when
-            the identity provider did not answer, or when the directory answers "Utilizador removido" (the account went
-            away between the two reads): that placeholder is never shown as the client's contact.
+            From the core's `UserDirectory`: the name, or "Utilizador sem nome" for an account without one. Null only
+            when the identity provider did not answer. A "Utilizador removido" answer is never a name here: the whole
+            `consultant` is then null.
         email:
           type: [string, 'null']
           format: email
