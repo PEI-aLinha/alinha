@@ -20,7 +20,8 @@ import java.util.UUID
  *     aiGateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", id.toString())            // same transaction
  * }
  * ```
- * Nothing AI-generated reaches the client before a consultant approves it (RNF12).
+ * Nothing AI-generated reaches the client before a consultant approves it (RNF12), except FR21's ephemeral legal
+ * assistant answer, which is labelled and sourced and never stored (ADR 0011).
  *
  * The AI never blocks a task (#35). When [draft] throws [AiServiceUnavailableException], show the deterministic
  * result (e.g. the Compliance Engine's order) and the "AI unavailable" notice; the user carries on. When the draft
@@ -132,7 +133,8 @@ data class AiQuestionRequest(
 /**
  * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
  * Nothing client-facing is published without a consultant's approval (RNF12);
- * in the MVP that approval is the roadmap validation (RoadmapValidated).
+ * in the MVP that approval is the roadmap validation (RoadmapValidated). FR21's legal assistant is the exception
+ * (ADR 0011): an ephemeral answer, labelled and sourced, never stored and never a client-facing platform record.
  */
 data class AiDraft(
     val text: String,
