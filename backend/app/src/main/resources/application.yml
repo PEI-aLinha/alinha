@@ -98,6 +98,7 @@ management:
       group:
         # What the production healthcheck reads (deploy/docker-compose.prod.yml): everything that a restart can help
         # with. A missing consultants group is not, but it does turn /actuator/health DOWN (#212).
+        # Nor is Redis refusing jobs for too long (jobsOutbox, #87): restarting would only restart-loop the container.
         runtime:
           include: "*"
           exclude: consultantsGroup,jobsOutbox
