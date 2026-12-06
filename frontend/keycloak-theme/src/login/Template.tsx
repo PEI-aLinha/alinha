@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useSyncExternalStore, type ReactNode } from 'react'
-import { Check, RotateCcw } from 'lucide-react'
-import { cn, Stepper } from '@alinha/ui'
+import { RotateCcw } from 'lucide-react'
+import { cn, PanelSteps, Stepper } from '@alinha/ui'
 import type { TemplateProps } from 'keycloakify/login/TemplateProps'
 import { useInitialize } from 'keycloakify/login/Template.useInitialize'
 import logoUrl from '../assets/alinha-logo.svg'
@@ -9,13 +9,14 @@ import type { I18n } from './i18n'
 import type { KcContext } from './KcContext'
 
 /**
- * Where a page sits in the self-registration flow (ADR 0004): account → email → security → organization, the last
- * step being the onboarding area of the app. Only pages that every visitor reaches through registration show the
- * steps: a consultant created by an admin also goes through TOTP setup, and "Organização" would be wrong for them.
- * Email verification only reaches self-registered accounts (seeded and admin-created ones are already verified).
+ * Where a page sits in the self-registration flow (ADR 0004): account → security → organization, as in the prototype
+ * and in the app's onboarding layout (#216). Confirming the email is part of the account step. Only pages that every
+ * visitor reaches through registration show the steps: a consultant created by an admin also goes through TOTP setup,
+ * and "Organização" would be wrong for them. Email verification only reaches self-registered accounts (seeded and
+ * admin-created ones are already verified).
  */
-const FLOW_STEP: Partial<Record<KcContext['pageId'], number>> = { 'register.ftl': 0, 'login-verify-email.ftl': 1 }
-const FLOW_KEYS = ['alinhaStepAccount', 'alinhaStepEmail', 'alinhaStepSecurity', 'alinhaStepOrganization'] as const
+const FLOW_STEP: Partial<Record<KcContext['pageId'], number>> = { 'register.ftl': 0, 'login-verify-email.ftl': 0 }
+const FLOW_KEYS = ['alinhaStepAccount', 'alinhaStepSecurity', 'alinhaStepOrganization'] as const
 
 const BrandParticles = lazy(() => import('./BrandParticles'))
 
@@ -50,36 +51,6 @@ function Network() {
       ))}
       {NODES.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r={2} className="fill-white" fillOpacity={0.35} />)}
     </svg>
-  )
-}
-
-/** Steps on the dark brand panel: vertical, white (prototype Stepper, orientation="vertical"). */
-function PanelSteps({ labels, current, label, i18n }: { labels: string[]; current: number; label: string; i18n: I18n }) {
-  return (
-    <ol aria-label={label} className="flex flex-col gap-4">
-      {labels.map((s, i) => {
-        const done = i < current
-        const active = i === current
-        const status = i18n.msgStr(done ? 'alinhaStepDone' : active ? 'alinhaStepCurrent' : 'alinhaStepTodo')
-        return (
-          <li key={s} aria-current={active ? 'step' : undefined} className="flex items-center gap-3">
-            <span
-              aria-hidden
-              className={cn(
-                'grid size-7 shrink-0 place-items-center rounded-full text-[0.8125rem] font-bold',
-                done ? 'bg-white/90 text-brand' : active ? 'bg-signal text-white' : 'border border-white/50 text-white/75',
-              )}
-            >
-              {done ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
-            </span>
-            <span className={cn('text-[0.9375rem]', active ? 'font-bold text-white' : 'text-white/80')}>
-              {s}
-              <span className="sr-only">{` (${status})`}</span>
-            </span>
-          </li>
-        )
-      })}
-    </ol>
   )
 }
 
@@ -179,7 +150,10 @@ export default function Template(props: TemplateProps<KcContext, I18n>) {
           {tagline[1]}
         </p>
         <div className="relative min-h-[156px]">
-          {step !== undefined && <PanelSteps labels={steps} current={step} label={flowLabel} i18n={i18n} />}
+          {step !== undefined && (
+            <PanelSteps labels={steps} current={step} label={flowLabel}
+              status={{ done: msgStr('alinhaStepDone'), current: msgStr('alinhaStepCurrent'), todo: msgStr('alinhaStepTodo') }} />
+          )}
         </div>
       </aside>
 

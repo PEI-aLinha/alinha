@@ -1,5 +1,6 @@
 import hashlib
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from ai_service.drafts import (
     build_queries,
     cited_references,
     excerpt_budget,
+    with_action_references,
     invented_citations,
     looks_like_reference,
     query_text,
@@ -391,6 +393,25 @@ def test_excerpt_budget_grows_with_the_gaps_and_is_capped():
     assert excerpt_budget(100, 30) == 30  # KNOWLEDGE_TOP_K stays the minimum
 
 
+def test_the_actions_own_excerpts_come_first_and_count_in_the_budget():
+    knowledge = kb(*(Chunk(id=f"{r}#0", reference=r, text=f"texto {r}") for r in "ABCDE"))
+    searched = [Hit(reference=r, text=f"texto {r}", score=0.9) for r in "AXY"]
+    actions = [{"reference": r} for r in ("C", "D", "E", "desconhecida")] + [{"title": "sem referência"}]
+
+    hits = with_action_references(searched, actions, knowledge, budget=4)
+
+    assert [h.reference for h in hits] == ["C", "D", "E", "A"]  # own first, then the search, never over the budget
+
+
+def test_the_actions_own_excerpts_alone_are_capped_by_the_budget():
+    knowledge = kb(*(Chunk(id=f"{n}#0", reference=f"R{n}", text=f"texto {n}") for n in range(30)))
+    actions = [{"reference": f"R{n}"} for n in range(30)]
+
+    hits = with_action_references([], actions, knowledge, budget=MAX_EXCERPTS)
+
+    assert [h.reference for h in hits] == [f"R{n}" for n in range(MAX_EXCERPTS)]
+
+
 def test_each_gap_gets_its_own_excerpts():
     knowledge = kb(
         Chunk(id="a#0", reference="A", text="cópias de segurança diárias"),
@@ -456,8 +477,53 @@ def test_only_citations_shaped_like_references_count_as_invented():
 
     assert invented_citations(text, [ARTICLE_42]) == 2
     assert invented_citations(f"Rever [{ARTICLE_42}] em [Nome da empresa] e [1].", [ARTICLE_42]) == 0
-    assert all(looks_like_reference(c) for c in ("Lei 99/2099", "art. 5.º", "artigos 3.º e 4.º", "Anexo I"))
-    assert not any(looks_like_reference(c) for c in ("1", "Nome da empresa", "x", "parte 2", "partes interessadas"))
+    references = (
+        "Lei 99/2099",
+        "DL 125/2025",
+        "Decreto-Lei n.º 125/2025",
+        "Regulamento (UE) 2016/679",
+        "Diretiva (UE) 2022/2555",
+        "Lei n.º 46/2018",
+        "art. 5.º",
+        "artigos 3.º e 4.º",
+        "Anexo I",
+    )
+    assert all(looks_like_reference(c) for c in references)
+    not_references = (
+        "1",
+        "Nome da empresa",
+        "x",
+        "parte 2",
+        "partes interessadas",
+        "até 06/2026",
+        "prazo: 03/2027",
+        "12/2026",
+        "concluir em 1/2027",
+        "revisão 2025/2026",
+    )
+    assert not any(looks_like_reference(c) for c in not_references)
+
+
+def test_a_very_long_bracket_is_checked_in_linear_time():
+    started = time.perf_counter()
+
+    assert not looks_like_reference("lei " + "1 " * 50_000 + "x")
+    assert not looks_like_reference("lei " + "a" * 50_000 + " 46/2018")
+    assert time.perf_counter() - started < 2
+
+
+def test_a_bracketed_date_is_not_an_invented_citation():
+    # The same cases as the core's AiOutputChecksTest: a deadline is not an act number.
+    assert invented_citations(f"Rever [{ARTICLE_42}] [até 06/2026] e [prazo: 03/2027].", [ARTICLE_42]) == 0
+
+
+def test_a_made_up_reference_as_a_markdown_link_text_is_invented():
+    text = f"Rever [{ARTICLE_42}], conforme o [art. 99.º da Lei 99/2099](https://exemplo.pt)."
+
+    assert invented_citations(text, [ARTICLE_42]) == 1
+    # A listed source as the link's text is fine, though it does not count as citing it.
+    assert invented_citations(f"Rever [{ARTICLE_42}], ver [{ARTICLE_42}](https://exemplo.pt).", [ARTICLE_42]) == 0
+    assert cited_references(f"Ver [{ARTICLE_42}](https://exemplo.pt).", [Hit(ARTICLE_42, "x", 1.0)]) == []
 
 
 def test_roadmap_v1_text_unchanged():

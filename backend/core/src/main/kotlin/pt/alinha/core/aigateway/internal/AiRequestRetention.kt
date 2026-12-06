@@ -8,7 +8,7 @@ import java.sql.Timestamp
 import java.time.Clock
 
 /**
- * Deletes queued AI requests that finished more than `alinha.ai.retention` ago (RNF15, #318): their drafts are text
+ * Deletes queued AI requests that finished more than `alinha.ai-service.retention` ago (RNF15, #318): their drafts are text
  * built from client data, and the drafting plugin already copied what it keeps. Open requests are never touched. The
  * provenance of every draft stays in the Audit Trail, which is append-only. Across tenants, like the retrier (core
  * only, JdbcClient), in batches so a long backlog does not hold a lock for long.
@@ -22,7 +22,7 @@ class AiRequestRetention(
     private val log = LoggerFactory.getLogger(javaClass)
 
     /** Once a day; also at start-up after a minute, so a deployment that restarts often still cleans up. */
-    @Scheduled(initialDelayString = "PT1M", fixedDelayString = "\${alinha.ai.retention-check:PT24H}")
+    @Scheduled(initialDelayString = "PT1M", fixedDelayString = "\${alinha.ai-service.retention-check:PT24H}")
     fun purge() {
         val deleted = runCatching { purgeOnce() }
             .onFailure { log.error("Could not delete old AI requests, trying again at the next check", it) }

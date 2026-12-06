@@ -55,9 +55,15 @@ _SPACES = re.compile(r"\s+")
 _CITATION = re.compile(r"\[([^\[\]]+)\]")
 # `[text](url)`: a Markdown link, whose text is not a citation.
 _MARKDOWN_LINK = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
-# An act number ("125/2025"), or an article or annex: what every legal reference has and a placeholder has not.
-# Same as REFERENCE_SHAPE in the core's AiOutputChecks ([^\W\d_] is a letter).
-_REFERENCE_SHAPE = re.compile(r"\d+/\d{4}|(?<![^\W\d_])(?:art\.|artigos?(?![^\W\d_])|anexos?(?![^\W\d_]))")
+# An act number after the kind of act ("DL 125/2025", "Lei n.º 46/2018"), or an article or annex: what every legal
+# reference has and a placeholder has not. The kind of act is required so that a date such as "06/2026" is not taken
+# for an act number. Every repetition is bounded, so a long bracket (LLM output) cannot make it backtrack
+# polynomially. Same as REFERENCE_SHAPE in the core's AiOutputChecks ([^\W\d_] is a letter).
+_REFERENCE_SHAPE = re.compile(
+    r"(?<![^\W\d_])(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|resolução|portaria|despacho|n\.º)(?![^\W\d_])"
+    r"[^/\d]{0,40}\d{1,6}/\d{2,4}"
+    r"|(?<![^\W\d_])(?:art\.|artigos?(?![^\W\d_])|anexos?(?![^\W\d_]))"
+)
 
 
 def _depth(value: Any) -> int:
@@ -134,6 +140,11 @@ def _citations(text: str) -> set[str]:
     return {_normalise(part).strip() for group in _CITATION.findall(plain) for part in group.split(";")}
 
 
+def _link_texts(text: str) -> set[str]:
+    """The text of every Markdown link, split and normalised like _citations: it must not show a made-up reference."""
+    return {_normalise(part).strip() for group in _MARKDOWN_LINK.findall(text) for part in group.split(";")}
+
+
 def looks_like_reference(citation: str) -> bool:
     """Whether a citation is shaped like a legal reference: an act number, an article or an annex."""
     return _REFERENCE_SHAPE.search(_normalise(citation)) is not None
@@ -142,11 +153,30 @@ def looks_like_reference(citation: str) -> bool:
 def invented_citations(text: str, sources: list[str]) -> int:
     """How many bracketed citations look like a legal reference but are not one of `sources`.
 
-    The core refuses a draft with any of them (AiOutputChecks, CITATION_NOT_A_SOURCE). Other brackets, such as a
-    placeholder ("[Nome da empresa]") or a note ("[1]"), are left alone on both sides.
+    The text of a Markdown link is checked too: "[Lei 99/2099](url)" still shows a made-up reference. The core refuses
+    a draft with any of them (AiOutputChecks, CITATION_NOT_A_SOURCE). Other brackets, such as a placeholder
+    ("[Nome da empresa]"), a note ("[1]") or a date ("[até 06/2026]"), are left alone on both sides.
     """
     listed = {_normalise(s).strip() for s in sources}
-    return sum(1 for c in _citations(text) if looks_like_reference(c) and c not in listed)
+    return sum(1 for c in _citations(text) | _link_texts(text) if looks_like_reference(c) and c not in listed)
+
+
+def with_action_references(
+    hits: list[Hit], actions: list[dict[str, Any]], knowledge: KnowledgeBase, budget: int
+) -> list[Hit]:
+    """The excerpt of each action's own ``reference``, then the search ``hits``: at most ``budget`` in all.
+
+    The prompt shows each action's reference and asks for citations in brackets. Without its excerpt among the
+    legislation, citing it would make a bracket shaped like a reference that is not a source, and the core would refuse
+    the whole draft (CITATION_NOT_A_SOURCE). With it, the citation is legitimate and the reference becomes a source.
+    So the actions' own excerpts come first, and the search fills what is left of the budget: the excerpts sent to the
+    LLM stay bounded (MAX_EXCERPTS), however many actions there are.
+    A reference the knowledge index does not hold (SOC-CMM, say) is not added: the model is not to cite it.
+    """
+    wanted = [a["reference"] for a in actions if isinstance(a.get("reference"), str)]
+    own = knowledge.excerpts(wanted)[:budget]
+    taken = {h.reference for h in own}
+    return (own + [h for h in hits if h.reference not in taken])[:budget]
 
 
 class DraftRequest(BaseModel):
@@ -197,16 +227,16 @@ async def create_draft(
     queries = build_queries(body.context)
     # No text in the context means nothing to search for: no excerpts, and no sources invented.
     # The model runs on the CPU for a while: in a worker thread, so the event loop (and /health) keeps serving.
+    budget = excerpt_budget(len(queries), settings.knowledge_top_k)
     hits = (
-        await run_in_threadpool(
-            knowledge.search_many,
-            queries,
-            excerpt_budget(len(queries), settings.knowledge_top_k),
-            settings.knowledge_min_score,
-        )
+        await run_in_threadpool(knowledge.search_many, queries, budget, settings.knowledge_min_score)
         if queries
         else []
     )
+
+    # A structured task's actions name their own legal references: their excerpts come first, within the same budget
+    # (no-op for a free-text task).
+    hits = with_action_references(hits, actions, knowledge, budget)
 
     # The context and the excerpts go only in the user message, as data; the instructions stay in `system`.
     user = json.dumps(

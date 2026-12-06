@@ -129,6 +129,18 @@ class KnowledgeBase:
                 break
         return hits
 
+    def excerpts(self, references: list[str]) -> list[Hit]:
+        """The first chunk of each of ``references`` the index holds, in the order given, each reference once.
+
+        For references the request names itself (an action's legal reference), not found by search: score 1.0.
+        A reference the index does not hold is left out.
+        """
+        first: dict[str, Chunk] = {}
+        for chunk in self._chunks:
+            first.setdefault(chunk.reference, chunk)
+        wanted = [first[r] for r in dict.fromkeys(references) if r in first]
+        return [Hit(reference=c.reference, text=c.text, score=1.0) for c in wanted]
+
     @property
     def references(self) -> set[str]:
         return {c.reference for c in self._chunks}

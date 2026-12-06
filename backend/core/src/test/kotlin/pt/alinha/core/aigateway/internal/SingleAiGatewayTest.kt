@@ -12,9 +12,14 @@ class SingleAiGatewayTest {
     fun `exactly one AiGateway implementation is a component of the core`() {
         val scanner = ClassPathScanningCandidateComponentProvider(false)
         scanner.addIncludeFilter(AssignableTypeFilter(AiGateway::class.java))
+        // Test doubles live next to this class: a fake gateway in a test must not fail this check.
+        val testClasses = locationOf(SingleAiGatewayTest::class.java)
 
-        val found = scanner.findCandidateComponents("pt.alinha").map { it.beanClassName }
+        val found = scanner.findCandidateComponents("pt.alinha").mapNotNull { it.beanClassName }
+            .filter { locationOf(Class.forName(it)) != testClasses }
 
         assertThat(found).containsExactly(DefaultAiGateway::class.java.name)
     }
+
+    private fun locationOf(type: Class<*>) = type.protectionDomain.codeSource?.location
 }

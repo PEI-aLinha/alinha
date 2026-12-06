@@ -28,6 +28,7 @@ the consumer.
 | `WORKER_BATCH` | `10` | Entries per read and per claim |
 | `WORKER_CLAIM_IDLE_MS` | `60000` | Claim entries a crashed worker left pending; must be larger than the longest collector run (below) |
 | `WORKER_COLLECTOR_TIMEOUT_S` | `50` | Deadline for one collector run; a run past it publishes a retryable `transient_error`. Must be below `WORKER_CLAIM_IDLE_MS` (checked at startup) |
+| `WORKER_COLLECTOR_THREADS` | `4` | Threads for collectors, in one pool. A collector past its deadline keeps its thread until it returns; when all threads are held that way, new jobs get a retryable `transient_error` without running (#125) |
 | `WORKER_DEDUPE_TTL_S` | `86400` | TTL of the `(jobId, attempt)` dedupe key |
 | `WORKER_MAX_DELIVERIES` | `3` | Deliveries of one entry that may fail unexpectedly; the next one publishes a non-retryable `too_many_deliveries` result |
 | `BAO_ADDR`, `BAO_TOKEN` | unset | OpenBao address and the worker's read-only token, for collectors that need credentials |

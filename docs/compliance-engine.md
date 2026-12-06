@@ -20,9 +20,9 @@ engine writes nothing: the caller stores, audits and checks permissions. Words a
 
 | Answers to the control's questions | Status | Reason |
 |---|---|---|
-| any `no` | gap | `ANSWERED_NO` |
-| otherwise any `unknown` | gap | `ANSWERED_UNKNOWN` |
-| otherwise any `partial` | partial | `ANSWERED_PARTIAL` |
+| any `no` | gap | `answered-no` |
+| otherwise any `unknown` | gap | `answered-unknown` |
+| otherwise any `partial` | partial | `answered-partial` |
 | all `yes` | compliant | — |
 
 Not confirmed is not in place: `unknown` counts as a gap. A **gap** in the result is any control that is not
@@ -37,11 +37,11 @@ would otherwise keep a control a gap. Each `ControlEvaluation` carries `strength
 whatever the status (a control can be a gap by failing evidence and still show a strong pass), `SELF_REPORTED` (the
 answers) when there is none. Applied after the answer rule:
 
-1. Failing evidence of strength `TECHNICALLY_VERIFIED` or more turns any status into a gap (`EVIDENCE_FAILED`).
+1. Failing evidence of strength `TECHNICALLY_VERIFIED` or more turns any status into a gap (`evidence-failed`).
    Weaker failing evidence changes nothing and is not recorded on `ControlEvaluation`: an inadequate document leaves
    no trace of the contradiction on the result in the MVP (to surface it in the consultant view later).
 2. Passing evidence only raises the strength: it never upgrades a `no` or `partial` answer.
-3. A would-be compliant control whose strength is below the bar for its level is partial (`WEAK_EVIDENCE`). Each
+3. A would-be compliant control whose strength is below the bar for its level is partial (`weak-evidence`). Each
    level of the catalogue's scale declares its bar (`levels[].requiredStrength`, and `requiredStrengthTechnical` for
    technical controls; default `SELF_REPORTED`, catalogue schema v2). The implicit QNRCS scale of v1 catalogues is
    in code (`QNRCS_LEVELS`).
@@ -65,8 +65,10 @@ its stronger evidence.
 
 Overall: the highest level L, up to the target, such that every evaluated control at level L or below is compliant.
 A level with no controls at all is skipped: never reached on its own, never blocking the levels above. Per domain the
-same over the same levels, where a level with no controls in that domain counts as compliant; so the overall level is
-the lowest domain level. When the lowest level is not compliant the current level is `null` (QNRCS: not even
+same, over the levels that domain has controls at: a domain never reports a level it was not evaluated on (#235). A
+domain with no controls at the target level stops at its own highest level, so the overall level can be above a
+domain's. So a client-facing "below the target" comes from the domain's gaps, never from comparing its level with
+the target. When the lowest level is not compliant the current level is `null` (QNRCS: not even
 basic).
 
 A compliance level (QNRCS) and a maturity level (SOC-CMM) are different scales and are never compared (ADR 0007).

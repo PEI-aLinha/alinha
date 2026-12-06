@@ -64,8 +64,14 @@ class HttpAiServiceClientTest {
     }
 
     @Test
-    fun `the default read timeout fits inside a user request`() {
-        assertThat(AiServiceProperties().readTimeout).isLessThanOrEqualTo(Duration.ofSeconds(30))
+    fun `the default read timeout waits a margin past the AI Service's 120 second LLM timeout`() {
+        assertThat(AiServiceProperties().readTimeout).isEqualTo(Duration.ofSeconds(125))
+    }
+
+    @Test
+    fun `the default lease outlasts a call that runs to the read timeout`() {
+        val properties = AiServiceProperties()
+        assertThat(properties.retry.lease).isGreaterThan(properties.connectTimeout + properties.readTimeout)
     }
 
     @Test
@@ -137,6 +143,60 @@ class HttpAiServiceClientTest {
         assertThat(assertThrows<AiServiceUnavailableException> { paced.createDraft(request) }.retryAfter)
             .isEqualTo(java.time.Duration.ofSeconds(120))
         assertThat(assertThrows<AiServiceUnavailableException> { paced.createDraft(request) }.retryAfter).isNull()
+        server.verify()
+    }
+
+    @Test
+    fun `a 502 draft_truncated is about one draft and never opens the circuit`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+        repeat(2) {
+            server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(
+                withStatus(HttpStatus.BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"code":"draft_truncated","message":"m"}"""),
+            )
+        }
+
+        repeat(2) {
+            assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code)
+                .isEqualTo("draft_truncated")
+        }
+        server.verify() // both were called: the circuit stayed closed
+    }
+
+    @Test
+    fun `a 502 provider_error still counts as an outage`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(
+            withStatus(HttpStatus.BAD_GATEWAY).contentType(MediaType.APPLICATION_JSON)
+                .body("""{"code":"provider_error","message":"m"}"""),
+        )
+
+        assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code)
+            .isEqualTo("circuit_open")
+        server.verify()
+    }
+
+    @Test
+    fun `a probe that ends with an Error reopens the circuit instead of leaving it half open for good`() {
+        val clock = MutableClock()
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, clock)
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw IOException("connection refused") }
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond { throw StackOverflowError() }
+        server.expect(requestTo("http://ai.test/v1/drafts"))
+            .andRespond(withSuccess("""{"text":"Rascunho"}""", MediaType.APPLICATION_JSON))
+        assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }
+        clock.advance(properties.openFor.plusSeconds(1))
+        assertThrows<StackOverflowError> { breaking.createDraft(request) }
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code)
+            .isEqualTo("circuit_open") // reopened, not stuck with a probe in flight
+        clock.advance(properties.openFor.plusSeconds(1))
+        assertThat(breaking.createDraft(request)).containsEntry("text", "Rascunho")
         server.verify()
     }
 

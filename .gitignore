@@ -14,6 +14,8 @@ dist_keycloak/
 frontend/keycloak-theme/public/keycloakify-dev-resources/
 *.tsbuildinfo
 frontend/shell/src/plugins.generated.ts
+# Local-only Vite preview configs (mock APIs for trying pages without the backend)
+frontend/shell/vite.preview-*.config.ts
 
 # Python
 __pycache__/

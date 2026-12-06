@@ -2,8 +2,11 @@ package pt.alinha.core.aigateway.internal
 
 import java.text.Normalizer
 
-/** What a context key says about its value: a person's name, a secret, or nothing in particular. */
-internal enum class KeyKind { NAME, SECRET, PLAIN }
+/**
+ * What a context key says about its value: a person's name, a secret, how many people there are, or nothing in
+ * particular.
+ */
+internal enum class KeyKind { NAME, SECRET, HEADCOUNT, PLAIN }
 
 /**
  * Classifies a map key by its words, whatever the spelling: camelCase, snake_case, kebab-case, upper case, accents
@@ -22,13 +25,30 @@ internal object SensitiveKeys {
         "responsavel", "responsaveis", "owner", "dono", "person", "people", "pessoa", "titular", "author", "autor",
         "autores", "assignee", "gestor", "gestores", "colaborador", "colaboradores", "contact", "contacto",
         "morada", "address", "addresses", "birth", "birthday", "birthdate", "nascimento", "proprietario",
-        "proprietaria", "manager", "employee", "funcionario", "funcionaria",
+        "proprietaria", "manager", "employee", "funcionario", "funcionaria", "staff", "worker", "trabalhador",
+        "trabalhadora", "trabalhadores",
     )
     /** An `ipAddress` or a `mac_address` is a machine's, not a person's. */
     private val MACHINE_WORDS = setOf("ip", "ips", "mac")
     private val ADDRESS_WORDS = setOf("address", "addresses")
     /** A `packageManager` is a tool, not a person. */
     private val MANAGER_WORDS = setOf("manager", "managers")
+    /** People as a group: `employees`, `numberOfEmployees` or `totalColaboradores` is the organization's size. */
+    private val GROUP_WORDS = setOf(
+        "employees", "funcionarios", "colaboradores", "trabalhadores", "workers", "staff", "people", "pessoas",
+        "headcount",
+    )
+    /**
+     * One person of [GROUP_WORDS]: a group only beside a [COUNT_WORDS] word (`employeeCount`, `workerCount`). Alone
+     * (`employee`) or with a number word (`employeeNumber`) it is still about a person.
+     */
+    private val SINGULAR_GROUP_WORDS = setOf(
+        "employee", "funcionario", "funcionaria", "colaborador", "trabalhador", "trabalhadora", "worker",
+    )
+    /** What may stand next to [GROUP_WORDS] in a head count key, before or after it (`totalStaff`, `employeesCount`). */
+    private val COUNT_WORDS = setOf("count", "total", "of", "de")
+    /** A count only before the group (`numberOfEmployees`); after it (`staffNumber`, `employeeNumber`) an identifier. */
+    private val NUMBER_WORDS = setOf("number", "numero", "num", "n")
     /** The name of something: a person's, unless the key has one of [THING_WORDS] and none of [CONTACT_WORDS]. */
     private val NAME_WORDS = setOf("name", "names", "nome", "nomes")
     private val CONTACT_WORDS = setOf("contact", "contacto", "user", "utilizador")
@@ -51,6 +71,7 @@ internal object SensitiveKeys {
         val words = words(key)
         return when {
             namesASecret(words) -> KeyKind.SECRET
+            countsPeople(words) -> KeyKind.HEADCOUNT
             words.any { isAboutAPerson(it, words) } -> KeyKind.NAME
             words.any { it in NAME_WORDS } && namesAPerson(words) -> KeyKind.NAME
             else -> KeyKind.PLAIN
@@ -62,6 +83,20 @@ internal object SensitiveKeys {
         return words.any { it in SECRET_WORDS || it.removeSuffix("s") in SECRET_WORDS } ||
             // Only the second word of a pair can be plural: "access" must keep its own "s".
             words.zipWithNext().any { it in SECRET_PAIRS || (it.first to it.second.removeSuffix("s")) in SECRET_PAIRS }
+    }
+
+    /**
+     * Only group and count words, with at least one group word: `employees`, `employeesCount`, `numeroDeFuncionarios`,
+     * and `employeeCount` (the singular counts only beside a count word). A number word must come before the first
+     * group word.
+     */
+    private fun countsPeople(words: List<String>): Boolean {
+        val hasCountWord = words.any { it in COUNT_WORDS }
+        fun isGroup(word: String) = word in GROUP_WORDS || (hasCountWord && word in SINGULAR_GROUP_WORDS)
+        val group = words.indexOfFirst(::isGroup)
+        return group >= 0 && words.withIndex().all { (i, word) ->
+            isGroup(word) || word in COUNT_WORDS || (word in NUMBER_WORDS && i < group)
+        }
     }
 
     /** A word about a person, in the singular or the plural (`contactos`, `moradas`). */

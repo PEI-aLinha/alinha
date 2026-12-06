@@ -58,23 +58,33 @@ class HttpAiServiceClient internal constructor(
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
         if (!properties.isConfigured) throw AiServiceUnavailableException(null, NOT_CONFIGURED)
         val permit = circuit.tryAcquire() ?: throw AiServiceUnavailableException(null, CIRCUIT_OPEN)
-        return try {
-            call(body).also { circuit.succeeded(permit) }
+        // Every allowed call reports exactly once, whatever ends it (an Error included): a probe that never reported
+        // would keep the circuit half open, and AI off for every tenant, until a restart.
+        var report: (CircuitBreaker.Permit) -> Unit = circuit::inconclusive
+        try {
+            return call(body).also { report = circuit::succeeded }
         } catch (e: AiServiceUnavailableException) {
-            if (isOutage(e.status)) circuit.failed(permit) else circuit.succeeded(permit)
+            report = if (isOutage(e)) circuit::failed else circuit::succeeded
             throw e
-        } catch (e: RuntimeException) {
-            circuit.inconclusive(permit) // every allowed call reports, or a probe would keep the circuit open for good
-            throw e
+        } finally {
+            report(permit)
         }
     }
 
     /**
      * No answer (unreachable, timeout), or a 502, 503 or 504: the service, or what is in front of it, is down. Any
      * other answer, a 500 or a 429 included, is about this one request (a crafted input, one tenant's rate), and
-     * counting it would let one tenant switch AI off for every tenant: the breaker is shared.
+     * counting it would let one tenant switch AI off for every tenant: the breaker is shared. For the same reason a
+     * 502 `draft_truncated` (this one draft hit the output limit) does not count either.
+     *
+     * Timeouts (no answer within [AiServiceProperties.readTimeout], or the AI Service's own `504 provider_timeout`)
+     * do count, on purpose: the read timeout sits above the LLM's own timeout, so reaching it means the LLM, or the
+     * AI Service, is not answering in time for anyone, and every other tenant's call would wait just as long. A
+     * single tenant whose context is too large is the cost of that: three such calls in a row close AI for 60 s, and
+     * the page carries on without AI meanwhile, which is the documented fallback.
      */
-    private fun isOutage(status: Int?) = status == null || status in OUTAGE_STATUSES
+    private fun isOutage(e: AiServiceUnavailableException) =
+        e.status == null || (e.status in OUTAGE_STATUSES && e.code !in ONE_REQUEST_CODES)
 
     private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
@@ -125,7 +135,12 @@ class HttpAiServiceClient internal constructor(
         const val MAX_ERROR_BYTES = 4096
         const val RETRY_AFTER = "Retry-After"
         val OUTAGE_STATUSES = setOf(502, 503, 504)
-        val SAFE_CODE = Regex("[a-z_]{1,40}")
+
+        /** Codes the AI Service sends with one of [OUTAGE_STATUSES] for a failure of this one request only. */
+        val ONE_REQUEST_CODES = setOf("draft_truncated")
+
+        /** The contract's Error.code: a short snake_case word, never free text. */
+        val SAFE_CODE = Regex("[a-z][a-z0-9_]{0,63}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}
     }
 }

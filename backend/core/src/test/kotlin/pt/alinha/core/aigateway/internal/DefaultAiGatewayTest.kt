@@ -196,11 +196,29 @@ class DefaultAiGatewayTest {
 
     @Test
     fun `a rejected draft is not returned`() {
-        stub.response = { StubAiService.validDraft(sources = emptyList()) }
+        stub.response = { StubAiService.validDraft(actionIds = StubAiService.actionIds(it)) - "aiGenerated" }
 
         val e = assertThrows<AiDraftRejectedException> { gateway.draft(request()) }
 
-        assertThat(e.reason).isEqualTo(AiDraftRejection.NO_SOURCES)
+        assertThat(e.reason).isEqualTo(AiDraftRejection.NOT_LABELLED)
+    }
+
+    @Test
+    fun `a roadmap or an explanation that cites no source is returned, not NO_SOURCES`() {
+        listOf(AiTask.ROADMAP, AiTask.EXPLANATION).forEach { task ->
+            stub.response = { body ->
+                val items = StubAiService.actionIds(body).mapIndexed { i, id ->
+                    val rank = if (task.ranked) mapOf("rank" to i + 1) else emptyMap()
+                    rank + mapOf("actionId" to id, "rationale" to "Fora da legislação.", "sources" to emptyList<String>())
+                }
+                StubAiService.validDraft(sources = emptyList()) + ("items" to items)
+            }
+
+            val draft = gateway.draft(request().copy(task = task))
+
+            assertThat(draft.sources).isEmpty()
+            assertThat(draft.items).hasSize(1)
+        }
     }
 
     @Test
@@ -208,6 +226,57 @@ class DefaultAiGatewayTest {
         val e = assertThrows<IllegalArgumentException> { gateway.draft(request(status = COMPLIANT)) }
         assertThat(e.message).contains("nothing to draft")
         assertThat(stub.requests).isEmpty()
+    }
+
+    /** A roadmap request whose gaps (and so actions) are the controls [ids], every one a gap. */
+    private fun requestFor(ids: List<String>) = AiRequest(
+        task = AiTask.ROADMAP,
+        catalogue = catalogue.copy(
+            controls = ids.map { Control(it, "Controlo", BASIC, false, emptyList(), emptyList()) },
+            requirements = emptyList(),
+        ),
+        evaluation = evaluationOf(ids.associateWith { GAP }),
+    )
+
+    @Test
+    fun `more actions, a longer id or a repeated id than the AI Service takes is refused before any call`() {
+        val invalid = mapOf(
+            "has more than 100 actions" to requestFor((1..101).map { "C-$it" }),
+            "has more than 200 characters" to requestFor(listOf("C-" + "x".repeat(199))),
+            "must be unique" to requestFor(listOf("C-1", "C-1")),
+        )
+
+        invalid.forEach { (message, request) ->
+            val e = assertThrows<IllegalArgumentException> { gateway.draft(request) }
+            assertThat(e.message).contains(message)
+        }
+        assertThat(stub.requests).isEmpty()
+    }
+
+    @Test
+    fun `exactly 100 actions with 200-character ids are sent`() {
+        val ids = (1..100).map { "C-%03d".format(it).padEnd(200, 'x') }
+
+        assertThat(gateway.draft(requestFor(ids)).items).hasSize(100)
+    }
+
+    @Test
+    fun `actionIdsOf refuses what the AI Service would answer 422 to`() {
+        val action = mapOf("id" to "ID.GA-1-B", "title" to "Inventário", "status" to "gap")
+        val invalid = listOf(
+            emptyMap(),
+            mapOf("actions" to emptyList<Any>()),
+            mapOf("actions" to "not a list"),
+            mapOf("actions" to listOf(action, action)),
+            mapOf("actions" to listOf(action - "id")),
+            mapOf("actions" to listOf(action + ("id" to 7))),
+            mapOf("actions" to listOf(action + ("id" to " "))),
+            mapOf("actions" to listOf(action + ("id" to "x".repeat(201)))),
+            mapOf("actions" to (1..101).map { action + ("id" to "a$it") }),
+        )
+
+        invalid.forEach { context -> assertThrows<InvalidAiRequestException> { actionIdsOf(context) } }
+        assertThat(actionIdsOf(mapOf("actions" to listOf(action)))).containsExactly("ID.GA-1-B")
     }
 
     @Test

@@ -11,7 +11,7 @@ interface AiDrafts {
      * @param requestedBy the calling plugin's id, the same it passed to [AiGateway.requestDraft]. Never take it from
      * a request: a plugin reads only its own drafts, even though any plugin can see the request ids in the events.
      * @return null when the request does not exist in the current tenant (TenantContext) or another plugin queued it,
-     * or it finished more than `alinha.ai.retention` (180 days) ago and was deleted (#318): copy what you keep when
+     * or it finished more than `alinha.ai-service.retention` (180 days) ago and was deleted (#318): copy what you keep when
      * `AiDraftReady` arrives.
      * A [AiDraftRequest.draft] read here was checked by the gateway, so [AiGateway.recordProvenance] accepts it in this
      * tenant.
@@ -23,7 +23,10 @@ enum class AiDraftStatus { PENDING, RUNNING, COMPLETED, FAILED }
 
 /** Why a queued draft will not come. Show the deterministic result and the "AI unavailable" notice instead. */
 enum class AiDraftFailure {
-    /** The AI Service answered, but the answer failed the gateway's checks. Not retried: it would fail again. */
+    /**
+     * The AI Service answered, but the answer failed the gateway's checks; or the stored request itself can no longer
+     * be sent (`invalid_request`, e.g. queued by an older version). Not retried: it would fail again.
+     */
     REJECTED,
 
     /** The AI Service stayed unreachable or kept answering with errors through every retry. */

@@ -45,6 +45,12 @@ spring:
     # scans recursively. Timestamp versions so they never collide:
     #   V202611071530__assessment_init.sql
     locations: classpath:db/migration
+    # Plugins live in separate repos, so a branch merged late brings a version older than migrations already
+    # applied in production (riskassets_inventory after organization_task broke the 0.1.1/0.1.2 deploys).
+    # Without this, validate fails with "Detected resolved migration not applied to database" and the app does not
+    # start. Safe only while a migration stays in its own schema and depends on nothing that sorts after it
+    # (ADR 0014, CLAUDE.md "Data"); CI's db-upgrade job compares an upgraded schema with a fresh one.
+    out-of-order: true
   # SMTP for the notifications plugin. Dev: Mailpit from docker-compose.dev.yml (UI http://localhost:8025).
   mail:
     host: ${SMTP_HOST:localhost}
@@ -128,19 +134,22 @@ alinha:
       max-deliveries: 5
       max-total-deliveries: 100
     default-max-attempts: 3
-  # AI Gateway -> AI Service (RNF11, contracts/ai/ai-service.v1.yaml). The token is ai-service.token in OpenBao
-  # secret/alinha/app; without it every draft fails with "not_configured", but the app still starts.
-  ai:
-    base-url: ${AI_SERVICE_URL:http://localhost:8000}
-    token: ${ai-service.token:}
-    connect-timeout: 2s
-    read-timeout: 30s
   identity:
     # Admin access to Keycloak for tenant provisioning (ADR 0004). The secret comes from OpenBao.
     base-url: ${KEYCLOAK_URL:http://localhost:8180}
     realm: alinha
     client-id: alinha-provisioner
     client-secret: ${identity.provisioner-secret:}
+  ai-service:
+    # AI Gateway -> AI Service (RNF11, contracts/ai/ai-service.v1.yaml). The token is ai-service.token in OpenBao
+    # secret/alinha/app; without it every draft fails with "not_configured", but the app still starts.
+    base-url: ${AI_SERVICE_URL:http://localhost:8000}
+    token: ${ai-service.token:}
+    connect-timeout: 2s
+    # The AI Service's LLM_TIMEOUT_SECONDS (120 s: a 28-action roadmap takes 50-100 s) plus a margin for its retrieval:
+    # the core must not give up before the AI Service does (it would keep spending tokens, and the core would log
+    # "unreachable", not its 504). Change both.
+    read-timeout: 125s
 
 server:
   # Behind the BFF: take the client IP from X-Forwarded-For only when the request comes from a trusted proxy, so a
