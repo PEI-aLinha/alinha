@@ -266,6 +266,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/organization/invitations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Who invited the signed-in account, and to which organization
+         * @description Read before accepting (organization#38), so the page can say "Rui Santos convidou-o ... na Componentes Águeda".
+         *     Changes nothing. Same caller and refusals as `acceptInvitation`, in the same order, so whoever holds a
+         *     forwarded link learns nothing: `INVITATION_NOT_FOUND` (404), `INVITATION_FOR_ANOTHER_EMAIL` (403),
+         *     `INVITATION_ALREADY_USED` (409), `INVITATION_EXPIRED` (410), and 403 without a `code` when the account cannot
+         *     accept at all. The token goes in the body, never in the URL. Permission `invitation:accept` (registrant).
+         */
+        post: operations["previewInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organization/invitations/accept": {
         parameters: {
             query?: never;
@@ -2494,6 +2518,16 @@ export interface components {
              */
             token: string;
         };
+        /**
+         * @description What an invitee sees before accepting (organization#38). Either name is null when it cannot be told: the
+         *     organization has no profile yet, the inviter's account is gone, or the identity provider is down.
+         */
+        InvitationPreview: {
+            organizationName: string | null;
+            invitedByName: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+        };
         AcceptInvitationRequest: {
             /** @description The secret from the invitation link's fragment. */
             token: string;
@@ -3828,6 +3862,43 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    previewInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description The invitation as the invitee sees it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description The invitation expired (`code` = `INVITATION_EXPIRED`). */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     acceptInvitation: {
