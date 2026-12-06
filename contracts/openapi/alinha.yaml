@@ -448,6 +448,45 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/organization/invitations/preview:
+    post:
+      tags: [organization]
+      operationId: previewInvitation
+      summary: Who invited the signed-in account, and to which organization
+      description: |
+        Read before accepting (organization#38), so the page can say "Rui Santos convidou-o ... na Componentes Águeda".
+        Changes nothing. Same caller and refusals as `acceptInvitation`, in the same order, so whoever holds a
+        forwarded link learns nothing: `INVITATION_NOT_FOUND` (404), `INVITATION_FOR_ANOTHER_EMAIL` (403),
+        `INVITATION_ALREADY_USED` (409), `INVITATION_EXPIRED` (410), and 403 without a `code` when the account cannot
+        accept at all. The token goes in the body, never in the URL. Permission `invitation:accept` (registrant).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptInvitationRequest'
+      responses:
+        '200':
+          description: The invitation as the invitee sees it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPreview'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          description: The invitation expired (`code` = `INVITATION_EXPIRED`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/organization/invitations/accept:
     post:
       tags: [organization]
@@ -3586,6 +3625,21 @@ components:
           description: |
             The invitation's secret, returned only here and never stored in clear. The link is
             `/onboarding/invitation#<token>`.
+
+    InvitationPreview:
+      type: object
+      description: |
+        What an invitee sees before accepting (organization#38). Either name is null when it cannot be told: the
+        organization has no profile yet, the inviter's account is gone, or the identity provider is down.
+      required: [organizationName, invitedByName, expiresAt]
+      properties:
+        organizationName:
+          type: [string, 'null']
+        invitedByName:
+          type: [string, 'null']
+        expiresAt:
+          type: string
+          format: date-time
 
     AcceptInvitationRequest:
       type: object

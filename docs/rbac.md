@@ -152,7 +152,7 @@ Served by the BFF or public, so not in the generated table:
 | `external-surface:activate` | no | yes | no | no | 1 | none |
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
 | `external-surface:read` | yes | yes | no | no | 2 | none |
-| `invitation:accept` | no | no | no | yes | 1 | 1 |
+| `invitation:accept` | no | no | no | yes | 2 | 2 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
 | `notification:edit` | yes | yes | yes | no | 2 | none |
@@ -220,6 +220,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
+| `POST /api/organization/invitations/preview` | `invitation:accept` | no | no | no | yes |
 | `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
