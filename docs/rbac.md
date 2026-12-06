@@ -151,10 +151,9 @@ Served by the BFF or public, so not in the generated table:
 | `invitation:accept` | no | no | no | yes | 1 | 1 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
-| `notification:edit` | yes | yes | yes | no | 2 | none |
-| `notification:read` | yes | yes | yes | no | 4 | 2 |
+| `organization-summary:read` | yes | yes | yes | no | 1 | none |
 | `organization:edit` | yes | yes | no | no | 3 | none |
-| `organization:read` | yes | yes | yes | no | 2 | none |
+| `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
 | `plugins:read` | yes | yes | yes | yes | 5 | 1 |
 | `portfolio:read` | yes | no | no | no | 1 | 1 |
@@ -200,25 +199,20 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/notifications` | `notification:read` | yes | yes | yes | no |
-| `GET /api/notifications/portfolio` | `notification:read` | yes | yes | yes | no |
-| `GET /api/notifications/portfolio/unread-count` | `notification:read` | yes | yes | yes | no |
-| `POST /api/notifications/read-all` | `notification:edit` | yes | yes | yes | no |
-| `GET /api/notifications/unread-count` | `notification:read` | yes | yes | yes | no |
-| `POST /api/notifications/{id}/read` | `notification:edit` | yes | yes | yes | no |
+| `GET /api/notifications/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
 | `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
-| `GET /api/organization/ping` | `plugins:read` | yes | yes | yes | no |
-| `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/profile` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
-| `GET /api/organization/scope` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/scope` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
 | `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
+| `GET /api/organization/summary` | `organization-summary:read` | yes | yes | yes | no |
 | `GET /api/organization/tasks/mine` | `task:read` | no | yes | yes | no |
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
