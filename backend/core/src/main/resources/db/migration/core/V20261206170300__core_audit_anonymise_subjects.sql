@@ -32,7 +32,7 @@ end
 $$;
 
 -- Same signature, owner and grants as before (CREATE OR REPLACE keeps them). Replacing it needs the migration user to
--- act as the owner and the owner to have CREATE on the schema: both only for this statement, as in V20261205152000.
+-- act as the owner and the owner to have CREATE on the schema: both only for this statement, as in V20261206170200.
 grant create on schema audit to alinha_audit_admin;
 do $$
 declare
