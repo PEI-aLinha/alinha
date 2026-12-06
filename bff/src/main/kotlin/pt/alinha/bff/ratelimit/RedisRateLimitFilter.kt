@@ -6,7 +6,6 @@ import org.springframework.http.HttpMethod
 import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
-import org.springframework.security.oauth2.core.OAuth2AuthorizationException
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ServerWebExchange
@@ -70,11 +69,11 @@ class RedisRateLimitFilter(
             // Security (order -100) already answered 401 to anonymous calls, so there is nothing to count here.
             .defaultIfEmpty(0L)
             .flatMap { wait -> if (wait == 0L) chain.filter(exchange) else guard.tooManyRequests(exchange, wait) }
-            // The token-relay filter that maps this to 401 runs later in the chain (LOWEST_PRECEDENCE), so it never
-            // sees an error raised here: answer the same way in place, and end the session on a refused refresh token.
-            .onErrorResume(OAuth2AuthorizationException::class.java) { error ->
-                val ended = if (isRejectedRefreshToken(error)) endSession(exchange) else Mono.empty()
-                ended.then(Mono.defer { exchange.writeProblem(BffProblem.UNAUTHENTICATED) })
+            // Only the quota lookup's own refusal is answered here: the token-relay filter that maps this to 401 runs
+            // later in the chain (LOWEST_PRECEDENCE) and cannot see an error raised upstream. Anything downstream is
+            // left to it, untouched.
+            .onErrorResume(QuotaTokenRefused::class.java) {
+                endSession(exchange).then(Mono.defer { exchange.writeProblem(BffProblem.UNAUTHENTICATED) })
             }
     }
 
@@ -122,14 +121,17 @@ class RedisRateLimitFilter(
             .defaultIfEmpty(NO_TENANT)
             .onErrorResume { error ->
                 // A refused refresh token is not an outage: the client is already gone and every later call would
-                // retry it. It is rethrown for the filter's own handler, which ends the session and answers 401.
-                if (isRejectedRefreshToken(error)) return@onErrorResume Mono.error(error)
+                // retry it. It is rethrown typed, for the filter's own handler to end the session and answer 401.
+                if (isRejectedRefreshToken(error)) return@onErrorResume Mono.error(QuotaTokenRefused(error))
                 if (tenantLookupFailed.compareAndSet(false, true)) {
                     log.warn("Cannot resolve the assistant quota tenant, the per-user limit is the only guard: {}", error.message)
                 }
                 Mono.just(NO_TENANT)
             }
     }
+
+    /** The quota lookup could not renew the token: only this filter's own handler answers it. */
+    private class QuotaTokenRefused(cause: Throwable) : RuntimeException(cause)
 
     private companion object {
         const val ASSISTANT_PATH = "/api/ai/assistant/ask"
