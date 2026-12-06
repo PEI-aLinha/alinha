@@ -32,7 +32,9 @@ describe('the 7 plugins in the shell', () => {
 
   it('calls the API with the organization', async () => {
     const notRegistered = { status: 404, code: 'ORGANIZATION_NOT_REGISTERED' }
-    const { calls } = renderApp({ url: '/org/acme/organization', plugins, api: async () => json(notRegistered, 404) })
+    // The page needs organization:edit, like its menu entry (organization#209).
+    const me = meFor('responsible', { permissions: ['organization:edit'] })
+    const { calls } = renderApp({ url: '/org/acme/organization', plugins, me, api: async () => json(notRegistered, 404) })
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/organization/profile'))).toBe(true))
     const profile = calls.find((c) => c.url.endsWith('/organization/profile'))!
     expect(new Headers(profile.init.headers).get('X-Alinha-Tenant')).toBe(ACME.id)
