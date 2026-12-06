@@ -487,6 +487,42 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /api/organization/consultants:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [organization]
+      operationId: listOrganizationConsultants
+      summary: The organization's consultants, with the emergency phone
+      description: |
+        Who the client calls (organization#36, US01), including in an emergency (FR34). Every member may read it,
+        analysts included: permission `organization-summary:read`. Empty while no consultant is assigned yet. A name
+        is null when the identity provider could not name the consultant; the contacts still show. 503
+        `IDENTITY_UNAVAILABLE` with `Retry-After` when the consultants cannot be listed at all. Personal data: show it,
+        never store it.
+      responses:
+        '200':
+          description: The consultants, by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrganizationConsultant'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/organization/invitations/accept:
     post:
       tags: [organization]
@@ -3193,15 +3229,6 @@ components:
               minimum: 0
               description: The `version` that was read.
 
-    TaskUpdate:
-      type: object
-      description: A new due date for an open task (organization#39); null removes it.
-      required: [dueDate]
-      properties:
-        dueDate:
-          type: [string, 'null']
-          format: date
-
     Notification:
       type: object
       description: |
@@ -3261,6 +3288,15 @@ components:
         unread:
           type: integer
           minimum: 0
+
+    TaskUpdate:
+      type: object
+      description: A new due date for an open task (organization#39); null removes it.
+      required: [dueDate]
+      properties:
+        dueDate:
+          type: [string, 'null']
+          format: date
 
     Task:
       type: object
@@ -3798,6 +3834,20 @@ components:
         expiresAt:
           type: string
           format: date-time
+
+    OrganizationConsultant:
+      type: object
+      description: One of the organization's consultants as the client sees them (organization#36, FR34).
+      required: [name, email, emergencyPhone]
+      properties:
+        name:
+          type: [string, 'null']
+        email:
+          type: [string, 'null']
+          format: email
+        emergencyPhone:
+          type: [string, 'null']
+          description: Digits only (spaces removed), as an administrator set it; null when the account has none.
 
     AcceptInvitationRequest:
       type: object

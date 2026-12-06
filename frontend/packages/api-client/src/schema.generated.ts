@@ -290,6 +290,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/organization/consultants": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The organization's consultants, with the emergency phone
+         * @description Who the client calls (organization#36, US01), including in an emergency (FR34). Every member may read it,
+         *     analysts included: permission `organization-summary:read`. Empty while no consultant is assigned yet. A name
+         *     is null when the identity provider could not name the consultant; the contacts still show. 503
+         *     `IDENTITY_UNAVAILABLE` with `Retry-After` when the consultants cannot be listed at all. Personal data: show it,
+         *     never store it.
+         */
+        get: operations["listOrganizationConsultants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organization/invitations/accept": {
         parameters: {
             query?: never;
@@ -2166,11 +2197,6 @@ export interface components {
             /** @description The `version` that was read. */
             version: number;
         };
-        /** @description A new due date for an open task (organization#39); null removes it. */
-        TaskUpdate: {
-            /** Format: date */
-            dueDate: string | null;
-        };
         /**
          * @description A notice to one person, left by a platform event (notifications#4). Texts are fixed templates in European
          *     Portuguese; none is AI-generated.
@@ -2205,6 +2231,11 @@ export interface components {
         };
         UnreadCount: {
             unread: number;
+        };
+        /** @description A new due date for an open task (organization#39); null removes it. */
+        TaskUpdate: {
+            /** Format: date */
+            dueDate: string | null;
         };
         /** @description A piece of another plugin's work given to a member (organization#7). */
         Task: {
@@ -2527,6 +2558,14 @@ export interface components {
             invitedByName: string | null;
             /** Format: date-time */
             expiresAt: string;
+        };
+        /** @description One of the organization's consultants as the client sees them (organization#36, FR34). */
+        OrganizationConsultant: {
+            name: string | null;
+            /** Format: email */
+            email: string | null;
+            /** @description Digits only (spaces removed), as an administrator set it; null when the account has none. */
+            emergencyPhone: string | null;
         };
         AcceptInvitationRequest: {
             /** @description The secret from the invitation link's fragment. */
@@ -3893,6 +3932,45 @@ export interface operations {
             /** @description The invitation expired (`code` = `INVITATION_EXPIRED`). */
             410: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listOrganizationConsultants: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The consultants, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationConsultant"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
                     [name: string]: unknown;
                 };
                 content: {
