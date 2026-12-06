@@ -81,7 +81,7 @@ class AiRequestQueueIntegrationTest {
     fun clean() {
         jdbc.update("delete from core.ai_request")
         stub.requests.clear()
-        stub.response = { StubAiService.validDraft(it) }
+        stub.response = { StubAiService.validDraft(actionIds = StubAiService.actionIds(it)) }
     }
 
     private fun queue(
@@ -125,6 +125,28 @@ class AiRequestQueueIntegrationTest {
 
     private fun unavailable(code: String?, status: Int? = 503) {
         stub.response = { throw AiServiceUnavailableException(status, code) }
+    }
+
+    @Test
+    fun `requestDraft refuses more actions than the AI Service takes, and queues nothing`() {
+        val ids = (1..101).map { "C-$it" }
+        val tooMany = request().let {
+            it.copy(
+                catalogue = it.catalogue.copy(
+                    controls = ids.map { id -> Control(id, "Controlo", BASIC, false, emptyList(), emptyList()) },
+                    requirements = emptyList(),
+                ),
+                evaluation = evaluationOf(ids.associateWith { ControlStatus.GAP }),
+            )
+        }
+
+        val auditsBefore = requestedAudits()
+
+        val e = assertThrows<IllegalArgumentException> { queue(aiRequest = tooMany) }
+
+        assertThat(e.message).contains("more than 100 actions")
+        assertThat(requestRows()).isZero()
+        assertThat(requestedAudits()).isEqualTo(auditsBefore)
     }
 
     @Test
@@ -246,6 +268,18 @@ class AiRequestQueueIntegrationTest {
     }
 
     @Test
+    fun `the items of a queued draft are stored and read back (#208)`() {
+        stub.response = { StubAiService.validDraft(actionIds = StubAiService.actionIds(it)) }
+        val id = queue()
+
+        retrier.runOnce()
+
+        val draft = tenants.runAs(tenantA) { drafts.find(id, "assessment") }!!.draft!!
+        assertThat(draft.items.map { it.actionId to it.rank }).containsExactly("C-1" to 1)
+        assertThat(draft.items.single().sources).containsExactly(StubAiService.SOURCE)
+    }
+
+    @Test
     fun `another tenant cannot read the request`() {
         val id = queue()
 
@@ -286,7 +320,7 @@ class AiRequestQueueIntegrationTest {
         val id = queue()
         retrier.runOnce()
 
-        stub.response = { StubAiService.validDraft(it) }
+        stub.response = { StubAiService.validDraft(actionIds = StubAiService.actionIds(it)) }
         makeDue(id)
         retrier.runOnce()
 
@@ -335,7 +369,7 @@ class AiRequestQueueIntegrationTest {
 
     @Test
     fun `a draft that fails the checks is not retried`() {
-        stub.response = { StubAiService.validDraft(it, sources = emptyList()) }
+        stub.response = { StubAiService.validDraft(sources = emptyList()) }
         val id = queue()
 
         retrier.runOnce()
@@ -366,6 +400,24 @@ class AiRequestQueueIntegrationTest {
             .containsEntry("failures", 2).containsEntry("last_error", "lease_expired")
         assertThat(stub.requests).isEmpty()
         assertThat(audit(id, DefaultAiGateway.DRAFT_FAILED)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a queued body the gateway will not send fails at once as an invalid request, without a call`() {
+        val legacy = queue("assessment-legacy") // queued before context.actions existed
+        jdbc.update("update core.ai_request set body = body #- '{context,actions}' where id = ?", legacy)
+        val unknownTask = queue("assessment-unknown-task")
+        jdbc.update("update core.ai_request set body = jsonb_set(body, '{task}', '\"summary\"') where id = ?", unknownTask)
+
+        assertThat(retrier.runOnce()).isEqualTo(2)
+
+        listOf(legacy, unknownTask).forEach { id ->
+            assertThat(row(id)).containsEntry("status", "failed").containsEntry("failure", "REJECTED")
+                .containsEntry("last_error", "invalid_request").containsEntry("body", null)
+            assertThat(audit(id, DefaultAiGateway.DRAFT_FAILED)).isEqualTo(1)
+        }
+        assertThat(stub.requests).isEmpty()
+        assertThat(events.stream(AiDraftFailed::class.java).filter { it.failure == AiDraftFailure.REJECTED }).hasSize(2)
     }
 
     @Test

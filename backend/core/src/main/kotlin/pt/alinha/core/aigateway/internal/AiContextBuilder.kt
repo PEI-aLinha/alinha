@@ -7,13 +7,10 @@ import pt.alinha.core.tenant.TenantContext
 
 /**
  * Builds the context sent to the AI Service, in three sections:
- * - `assessment` and `actions`: platform data, from the catalogue and the Compliance Engine (read-only, RNF05);
+ * - `assessment`, `gaps` and `actions` (the gaps as the tasks read them): platform data, from the catalogue and the Compliance Engine (read-only, RNF05);
  * - `untrusted`: everything the client wrote, grouped by kind. Only data, never instructions (prompt injection).
  *
- * `actions` is the contract's list for the "roadmap" and "explanation" tasks: one `{id, title, status, level,
- * reference}` per gap of the evaluation, in catalogue order, whose `id` is the control id. The AI Service answers
- * with one item per action and searches the legislation once per action.
- *
+ * The AI Service searches the legislation once per item of `gaps` and ranks/explains `actions`: both key names are part of the format.
  * Client data of any tenant other than the current one is refused.
  */
 @Component
@@ -26,24 +23,25 @@ class AiContextBuilder(private val tenants: TenantContext) {
 
         val catalogue = request.catalogue
         val evaluation = request.evaluation
-        require(evaluation.framework == catalogue.framework && evaluation.catalogueVersion == catalogue.version) {
-            "evaluation of ${evaluation.framework} v${evaluation.catalogueVersion}, " +
-                "catalogue ${catalogue.framework} v${catalogue.version}"
-        }
         val controls = catalogue.controls.associateBy { it.id }
-        val unknown = evaluation.gaps.map { it.controlId }.filter { it !in controls }
+        val unknown = evaluation.controls.map { it.controlId }.filter { it !in controls }
         require(unknown.isEmpty()) { "controls not in ${catalogue.framework} v${catalogue.version}: $unknown" }
-        val references = catalogue.requirements.associate { it.id to it.reference }
 
-        val actions = evaluation.gaps.map { gap ->
-            mapOf(
-                "id" to gap.controlId,
-                "title" to controls.getValue(gap.controlId).title,
-                "status" to gap.status.wire(),
-                "level" to gap.level,
-                "reference" to gap.requirementIds.mapNotNull(references::get).joinToString("; ").ifEmpty { null },
-            ).filterValues { it != null }
-        }
+        val evaluated = evaluation.controls.associateBy { it.controlId }
+        val gaps = catalogue.controls
+            .mapNotNull { control -> evaluated[control.id]?.let { control to it } }
+            .filter { (_, result) -> result.status != ControlStatus.COMPLIANT }
+            .map { (control, result) ->
+                mapOf(
+                    "controlId" to control.id,
+                    "level" to result.level,
+                    "status" to result.status.wire(),
+                    "title" to control.title,
+                    "requirements" to catalogue.requirements
+                        .filter { control.id in it.controls }
+                        .map { mapOf("reference" to it.reference, "text" to it.text) },
+                )
+            }
 
         return mapOf(
             "assessment" to mapOf(
@@ -54,7 +52,18 @@ class AiContextBuilder(private val tenants: TenantContext) {
                 "targetLevel" to evaluation.targetLevel,
                 "coverage" to evaluation.coverage,
             ),
-            "actions" to actions,
+            "gaps" to gaps,
+            // What the AI Service ranks and explains (contracts/ai: context.actions): one per gap, its id is the control's.
+            "actions" to gaps.map { gap ->
+                val requirements = gap["requirements"] as List<*>
+                buildMap {
+                    put("id", gap["controlId"])
+                    put("title", gap["title"])
+                    put("status", gap["status"])
+                    put("level", gap["level"])
+                    (requirements.firstOrNull() as? Map<*, *>)?.get("reference")?.let { put("reference", it) }
+                }
+            },
             "untrusted" to request.clientData
                 .groupBy({ it.kind }, { it.content })
                 .entries.sortedBy { it.key.ordinal }

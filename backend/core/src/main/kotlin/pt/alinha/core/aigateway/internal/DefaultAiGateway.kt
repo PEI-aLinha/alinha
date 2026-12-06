@@ -15,8 +15,7 @@ import java.util.UUID
 
 /**
  * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
- * limits, the call ([AiServiceClient]), then the output checks, items included; and the draft's provenance in the
- * Audit Trail (RNF14). Client content is
+ * limits, the call, then the output checks; and the draft's provenance in the Audit Trail (RNF14). Client content is
  * only ever sent under `context.untrusted`, and the task (which picks the AI Service's prompt) comes from [AiTask],
  * never from client text (prompt injection).
  */
@@ -103,9 +102,8 @@ class DefaultAiGateway(
      */
     internal fun prepare(request: AiRequest): Map<String, Any?> {
         val context = contextBuilder.build(request)
-        val gaps = (context["actions"] as List<*>).size
-        require(gaps > 0) { "nothing to draft: the evaluation has no gaps" }
-        require(gaps <= MAX_ACTIONS) { "$gaps gaps, over the AI Service's limit of $MAX_ACTIONS: draft one level at a time" }
+        require((context["gaps"] as? List<*>).orEmpty().isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
+        actionIdsOf(context) // the AI Service's limits on context.actions: refused here, before any call or queueing
 
         // Limits first, on the raw context: redacting text that will be refused anyway is wasted work.
         requireWithinLimits(mapOf("task" to request.task.wireName, "context" to context))
@@ -116,14 +114,17 @@ class DefaultAiGateway(
     }
 
     /**
-     * Sends a body made by [prepare] and checks the answer against the task and the actions in that body. Never in a
-     * transaction.
+     * Sends a body made by [prepare] and checks the answer. Never in a transaction.
+     *
+     * @throws InvalidAiRequestException when [body] is not one [prepare] makes now (an unknown task, or a request
+     *   queued before `context.actions` existed): it would never succeed, so it is not sent.
      */
     internal fun send(body: Map<String, Any?>): AiDraft {
-        val task = AiTask.entries.first { it.wireName == body["task"] }
-        @Suppress("UNCHECKED_CAST")
-        val sent = ((body["context"] as Map<String, Any?>)["actions"] as List<Map<String, Any?>>).map { it["id"] as String }
-        return checks.check(client.createDraft(body), task, sent)
+        val task = AiTask.entries.firstOrNull { it.wireName == body["task"] }
+            ?: throw InvalidAiRequestException("AI request with an unknown task")
+        val context = body["context"] as? Map<*, *> ?: throw InvalidAiRequestException("AI request without a context")
+        val actionIds = actionIdsOf(context) // before the call: a body that cannot be checked is not sent
+        return checks.check(client.createDraft(body), actionIds, task.ranked)
     }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */
@@ -155,13 +156,42 @@ class DefaultAiGateway(
 
         /** The first insert, and one more when the open request it conflicted with ended in between. */
         private const val INSERT_TRIES = 2
-        /** The AI Service's limit on `context.actions` (ai_service/structured.py): beyond it it answers 422. */
-        const val MAX_ACTIONS = 100
         /** contracts/ai/ai-service.v1.yaml: `context` nests at most 20 objects/arrays (the AI Service answers 422). */
         const val MAX_CONTEXT_DEPTH = 20
         /** The AI Service's MAX_REQUEST_BYTES default, 256 KiB (it answers 413). */
         const val MAX_BODY_BYTES = 256 * 1024
     }
+}
+
+/**
+ * A request the gateway will not send: a stored body that is not one [DefaultAiGateway.prepare] makes now. The
+ * retrier ends it at once instead of retrying it.
+ */
+internal class InvalidAiRequestException(message: String) : IllegalArgumentException(message)
+
+/** The AI Service's limits on `context.actions` (ai_service/structured.py `actions_of`): beyond them it answers 422. */
+internal const val MAX_ACTIONS = 100
+internal const val MAX_ACTION_ID_CHARS = 200
+
+/**
+ * The ids of `context.actions`: 1 to [MAX_ACTIONS] actions, each with a unique, non-blank string id of at most
+ * [MAX_ACTION_ID_CHARS] characters. Checked before anything is sent or queued, as the AI Service checks it.
+ *
+ * @throws InvalidAiRequestException otherwise.
+ */
+internal fun actionIdsOf(context: Map<*, *>): List<String> {
+    val actions = context["actions"] as? List<*>
+    if (actions.isNullOrEmpty()) throw InvalidAiRequestException("context.actions must be a non-empty list")
+    if (actions.size > MAX_ACTIONS) throw InvalidAiRequestException("context.actions has more than $MAX_ACTIONS actions")
+    val ids = actions.map {
+        ((it as? Map<*, *>)?.get("id") as? String)?.takeIf(String::isNotBlank)
+            ?: throw InvalidAiRequestException("every action needs a non-blank string id")
+    }
+    if (ids.any { it.length > MAX_ACTION_ID_CHARS }) {
+        throw InvalidAiRequestException("an action id has more than $MAX_ACTION_ID_CHARS characters")
+    }
+    if (ids.toSet().size != ids.size) throw InvalidAiRequestException("action ids must be unique")
+    return ids
 }
 
 /** Nesting depth of maps and lists, counted like the AI Service's `_depth`: the context itself is level 1. */

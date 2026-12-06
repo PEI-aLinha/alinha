@@ -21,7 +21,10 @@ enum class AiDraftStatus { PENDING, RUNNING, COMPLETED, FAILED }
 
 /** Why a queued draft will not come. Show the deterministic result and the "AI unavailable" notice instead. */
 enum class AiDraftFailure {
-    /** The AI Service answered, but the answer failed the gateway's checks. Not retried: it would fail again. */
+    /**
+     * The AI Service answered, but the answer failed the gateway's checks; or the stored request itself can no longer
+     * be sent (`invalid_request`, e.g. queued by an older version). Not retried: it would fail again.
+     */
     REJECTED,
 
     /** The AI Service stayed unreachable or kept answering with errors through every retry. */

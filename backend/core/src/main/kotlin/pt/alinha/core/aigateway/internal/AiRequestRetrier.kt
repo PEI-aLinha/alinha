@@ -103,6 +103,10 @@ class AiRequestRetrier(
         Outcome.Rejected(e.reason.name)
     } catch (e: AiServiceUnavailableException) {
         Outcome.Unavailable(e.code ?: "http_${e.status}")
+    } catch (_: InvalidAiRequestException) {
+        // A body the gateway will not send (queued before context.actions, or an unknown task): it never would be.
+        log.warn("AI request {} cannot be sent, failing it", request.id)
+        Outcome.Failed(AiDraftFailure.REJECTED, INVALID_REQUEST)
     } catch (e: RuntimeException) {
         // A bug or an unreadable answer: counted like an outage, so it ends after max-attempts instead of looping.
         log.warn("AI request {} failed: {}", request.id, e.javaClass.simpleName)
@@ -191,6 +195,9 @@ class AiRequestRetrier(
     private companion object {
         /** last_error of a request whose runs kept being lost until it used up its attempts. */
         const val LEASE_EXPIRED = "lease_expired"
+
+        /** last_error of a stored request the gateway will not send (see [InvalidAiRequestException]). */
+        const val INVALID_REQUEST = "invalid_request"
     }
 }
 

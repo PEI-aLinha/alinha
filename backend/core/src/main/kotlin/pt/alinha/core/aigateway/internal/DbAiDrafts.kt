@@ -3,6 +3,7 @@ package pt.alinha.core.aigateway.internal
 import org.springframework.stereotype.Component
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftFailure
+import pt.alinha.core.aigateway.AiDraftItem
 import pt.alinha.core.aigateway.AiDraftRequest
 import pt.alinha.core.aigateway.AiDraftStatus
 import pt.alinha.core.aigateway.AiDrafts
@@ -48,6 +49,9 @@ internal fun draftToMap(draft: AiDraft): Map<String, Any?> = mapOf(
     "generatedAt" to draft.generatedAt.toString(),
     "aiGenerated" to draft.aiGenerated,
     "requiresHumanReview" to draft.requiresHumanReview,
+    "items" to draft.items.map {
+        mapOf("actionId" to it.actionId, "rank" to it.rank, "rationale" to it.rationale, "sources" to it.sources)
+    },
 )
 
 internal fun draftFrom(map: Map<String, Any?>): AiDraft = AiDraft(
@@ -58,4 +62,13 @@ internal fun draftFrom(map: Map<String, Any?>): AiDraft = AiDraft(
     generatedAt = Instant.parse(map["generatedAt"] as String),
     aiGenerated = map["aiGenerated"] as Boolean,
     requiresHumanReview = map["requiresHumanReview"] as Boolean,
+    items = (map["items"] as List<*>?).orEmpty().map { raw ->
+        val item = raw as Map<*, *>
+        AiDraftItem(
+            actionId = item["actionId"] as String,
+            rank = (item["rank"] as Number?)?.toInt(),
+            rationale = item["rationale"] as String,
+            sources = (item["sources"] as List<*>).map { it as String },
+        )
+    },
 )

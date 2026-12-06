@@ -64,8 +64,14 @@ class HttpAiServiceClientTest {
     }
 
     @Test
-    fun `the default read timeout waits a margin past the AI Service's 30 second LLM timeout`() {
-        assertThat(AiServiceProperties().readTimeout).isEqualTo(Duration.ofSeconds(35))
+    fun `the default read timeout waits a margin past the AI Service's 120 second LLM timeout`() {
+        assertThat(AiServiceProperties().readTimeout).isEqualTo(Duration.ofSeconds(125))
+    }
+
+    @Test
+    fun `the default lease outlasts a call that runs to the read timeout`() {
+        val properties = AiServiceProperties()
+        assertThat(properties.retry.lease).isGreaterThan(properties.connectTimeout + properties.readTimeout)
     }
 
     @Test

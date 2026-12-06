@@ -19,6 +19,7 @@ from ai_service.drafts import (
     build_queries,
     cited_references,
     excerpt_budget,
+    with_action_references,
     invented_citations,
     looks_like_reference,
     query_text,
@@ -390,6 +391,25 @@ def test_excerpt_budget_grows_with_the_gaps_and_is_capped():
     assert excerpt_budget(6, 8) == 12
     assert excerpt_budget(100, 8) == MAX_EXCERPTS
     assert excerpt_budget(100, 30) == 30  # KNOWLEDGE_TOP_K stays the minimum
+
+
+def test_the_actions_own_excerpts_come_first_and_count_in_the_budget():
+    knowledge = kb(*(Chunk(id=f"{r}#0", reference=r, text=f"texto {r}") for r in "ABCDE"))
+    searched = [Hit(reference=r, text=f"texto {r}", score=0.9) for r in "AXY"]
+    actions = [{"reference": r} for r in ("C", "D", "E", "desconhecida")] + [{"title": "sem referência"}]
+
+    hits = with_action_references(searched, actions, knowledge, budget=4)
+
+    assert [h.reference for h in hits] == ["C", "D", "E", "A"]  # own first, then the search, never over the budget
+
+
+def test_the_actions_own_excerpts_alone_are_capped_by_the_budget():
+    knowledge = kb(*(Chunk(id=f"{n}#0", reference=f"R{n}", text=f"texto {n}") for n in range(30)))
+    actions = [{"reference": f"R{n}"} for n in range(30)]
+
+    hits = with_action_references([], actions, knowledge, budget=MAX_EXCERPTS)
+
+    assert [h.reference for h in hits] == [f"R{n}" for n in range(MAX_EXCERPTS)]
 
 
 def test_each_gap_gets_its_own_excerpts():
