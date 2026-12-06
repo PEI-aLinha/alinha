@@ -121,7 +121,13 @@ class DefaultAiGateway(
             "call AiGateway.ask() outside a transaction: it holds the database connection while the LLM runs"
         }
 
-        val body = checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData)
+        val body = try {
+            checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData)
+        } catch (refused: IllegalArgumentException) {
+            // The gateway's own refusal (the contract's limits): typed, so the caller does not mistake an unrelated
+            // IllegalArgumentException from elsewhere for an answer it cannot give.
+            throw InvalidAiRequestException(refused.message ?: "invalid AI request")
+        }
         return send(body, tenants.current())
     }
 

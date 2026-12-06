@@ -258,7 +258,7 @@ class AiAssistantControllerTest {
     @Test
     fun `a request the gateway refuses to build is a 503, not a raw 500`() {
         // The context exceeded the AI Service's size limit: nothing useful for the person, and no audit event.
-        gateway.answer = { throw IllegalArgumentException("AI request is 300000 bytes, over the AI Service's limit") }
+        gateway.answer = { throw InvalidAiRequestException("AI request is 300000 bytes, over the AI Service's limit") }
 
         ask("Que medidas técnicas tenho de tomar?").andExpect {
             status { isServiceUnavailable() }

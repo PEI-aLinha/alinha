@@ -80,9 +80,9 @@ class AiAssistantController(
             // The refusal is still recorded — a stream of them is a prompt-injection attempt — never the question.
             recordRejection(rejected)
             return notAnswered()
-        } catch (refused: IllegalArgumentException) {
+        } catch (refused: InvalidAiRequestException) {
             // Only the gateway's own refusal (a limit, the AI Service contract) means the assistant cannot answer.
-            // Catching this controller-wide would also turn an audit or identity failure into a misleading 503.
+            // It is a typed exception: any other IllegalArgumentException is a real failure, not a 503.
             log.warn("Cannot build the assistant's AI request: {}", refused.message)
             throw AssistantRequestRefusedException()
         }
