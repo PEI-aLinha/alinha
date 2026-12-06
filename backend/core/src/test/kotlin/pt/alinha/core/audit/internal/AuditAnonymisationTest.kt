@@ -99,12 +99,15 @@ class AuditAnonymisationTest {
     // --- the role ---------------------------------------------------------------------------------------------
 
     @Test
-    fun `the audit admin role may rewrite actor and nothing else`() {
+    fun `the audit admin role may turn actor into a pseudonym and change nothing else`() {
         val id = insert("user-1", 2.0)
-        asAuditAdmin("update audit.audit_event set actor = 'anon-x' where id = '$id'")
-        assertThat(actorOf(id)).isEqualTo("anon-x")
+        val anon = "anon-" + "1".repeat(32)
+        asAuditAdmin("update audit.audit_event set actor = '$anon' where id = '$id'")
+        assertThat(actorOf(id)).isEqualTo(anon)
 
         listOf(
+            // ADR 0013: actor may only become a pseudonym, never any other value.
+            "actor = 'someone-else'", "actor = 'anon-x'", "actor = 'system'",
             "action = 'tampered'", "entity_type = 'other'", "entity_id = 'other'", "details = '{\"a\":1}'::jsonb",
             "occurred_at = now()", "tenant_id = gen_random_uuid()", "id = gen_random_uuid()",
         ).forEach { set ->

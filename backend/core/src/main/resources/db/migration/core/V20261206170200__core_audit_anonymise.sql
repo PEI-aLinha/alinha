@@ -24,7 +24,8 @@ create trigger audit_event_no_delete
     before delete on audit.audit_event
     for each row execute function audit.reject_change();
 
--- Everyone's UPDATE is refused, except alinha_audit_admin's, and then only when nothing but `actor` changes.
+-- Everyone's UPDATE is refused, except alinha_audit_admin's, and then only when nothing but `actor` changes, and
+-- `actor` only to a pseudonym (ADR 0013).
 create function audit.guard_update() returns trigger
     language plpgsql as $$
 begin
@@ -34,6 +35,7 @@ begin
            is not distinct from
            (old.id, old.tenant_id, old.action, old.entity_type, old.entity_id, old.details, old.occurred_at,
             old.ai_model, old.ai_prompt_version, old.ai_sources, old.ai_generated_at)
+       and (new.actor is not distinct from old.actor or new.actor ~ '^anon-[0-9a-f]{32}$')
     then
         return new;
     end if;

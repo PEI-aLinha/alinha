@@ -3,7 +3,7 @@
 --   - tenant.consultant_assigned: the consultant's sub is `details.consultant`.
 -- audit.anonymise_actors now gives those the same pseudonym as `actor`, so "the consultant assigned here" and "the
 -- consultant who did this" stay the same pseudonym. The guard trigger lets alinha_audit_admin change exactly those
--- two places besides `actor`, and only to a pseudonym; every other column stays as it was.
+-- two places besides `actor`, each only to a pseudonym; every other column stays as it was.
 
 grant update (entity_id, details) on audit.audit_event to alinha_audit_admin;
 
@@ -16,6 +16,8 @@ begin
            is not distinct from
            (old.id, old.tenant_id, old.action, old.entity_type, old.occurred_at,
             old.ai_model, old.ai_prompt_version, old.ai_sources, old.ai_generated_at)
+       -- `actor` may only become a pseudonym (ADR 0013).
+       and (new.actor is not distinct from old.actor or new.actor ~ '^anon-[0-9a-f]{32}$')
        -- The subject of a 'member' entry may become a pseudonym; any other entity_id stays.
        and (new.entity_id is not distinct from old.entity_id
             or (old.entity_type = 'member' and new.entity_id ~ '^anon-[0-9a-f]{32}$'))
