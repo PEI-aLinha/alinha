@@ -103,10 +103,8 @@ an organization.
 `user:read` names only people related to the current organization (its members, its consultants and whoever is
 recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 
-`task:read` gives access to the caller's own tasks only (organization#7), including marking one as done. A consultant
-does not have it, so `GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their
-organizations. `task:manage` (Designated Officer only) lists every task of the organization and changes, cancels or
-reminds any of them from the team page (organization#39).
+`task:read` gives access to the caller's own tasks only (organization#7). A consultant does not have it, so
+`GET /api/organization/tasks/mine` answers 403 even with `X-Alinha-Tenant` set to one of their organizations.
 
 `audit:read` (consultant and Designated Officer, never the analyst) reads the history of one record of the current
 organization. The Designated Officer uses it for the **per-record history** in the client area (the "Histórico" tab of
@@ -162,8 +160,7 @@ Served by the BFF or public, so not in the generated table:
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
-| `task:manage` | no | yes | no | no | 4 | none |
-| `task:read` | no | yes | yes | no | 2 | none |
+| `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
 | `user:read` | yes | yes | yes | no | 1 | none |
 
@@ -216,12 +213,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
 | `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
 | `GET /api/organization/summary` | `organization-summary:read` | yes | yes | yes | no |
-| `GET /api/organization/tasks` | `task:manage` | no | yes | no | no |
 | `GET /api/organization/tasks/mine` | `task:read` | no | yes | yes | no |
-| `PATCH /api/organization/tasks/{taskId}` | `task:manage` | no | yes | no | no |
-| `DELETE /api/organization/tasks/{taskId}` | `task:manage` | no | yes | no | no |
-| `POST /api/organization/tasks/{taskId}/complete` | `task:read` | no | yes | yes | no |
-| `POST /api/organization/tasks/{taskId}/remind` | `task:manage` | no | yes | no | no |
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
 | `POST /api/risk-assets/assets` | `asset:create` | no | yes | yes | no |
