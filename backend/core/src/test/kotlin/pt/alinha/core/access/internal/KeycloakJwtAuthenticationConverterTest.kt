@@ -2,6 +2,8 @@ package pt.alinha.core.access.internal
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException
 import org.springframework.security.oauth2.jwt.Jwt
 
 class KeycloakJwtAuthenticationConverterTest {
@@ -30,5 +32,13 @@ class KeycloakJwtAuthenticationConverterTest {
         assertThat(authorities(jwt("realm_access" to mapOf("roles" to "analyst")))).isEmpty()
         assertThat(authorities(jwt("realm_access" to mapOf("roles" to listOf(1, "analyst")))))
             .containsExactly("ROLE_analyst")
+    }
+
+    @Test
+    fun `refuses a subject shaped like an audit pseudonym`() {
+        val token = Jwt.withTokenValue("token").header("alg", "none").subject("anon-0123456789abcdef0123456789abcdef")
+            .claim("realm_access", mapOf("roles" to listOf("consultant"))).build()
+
+        assertThrows<InvalidBearerTokenException> { converter.convert(token) }
     }
 }

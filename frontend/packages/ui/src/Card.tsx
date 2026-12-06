@@ -52,6 +52,20 @@ export function StatCard({ label, value, caption, children, onClick, accent, cla
 }
 
 /** Notice across the full width: signal-soft background, brand text. */
+/** The one headline card of a page: a filled surface with a title, a line above it and an optional action. */
+export function HighlightCard({ eyebrow, title, children, action }: { eyebrow: string; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-6 rounded-[20px] bg-brand-deep px-8 py-[30px] text-white md:flex-row md:items-center">
+      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+        <h2 className="text-3xl font-extrabold title-tight">{title}</h2>
+        <p className="text-sm font-semibold text-signal-soft">{eyebrow}</p>
+        {children && <div className="text-sm font-semibold text-brand-soft">{children}</div>}
+      </div>
+      {action}
+    </section>
+  )
+}
+
 export function Note({ children, icon = true, className }: { children: ReactNode; icon?: boolean; className?: string }) {
   return (
     <div role="note" className={cn('flex items-start gap-2.5 rounded-[10px] bg-signal-soft px-3.5 py-2.5 text-sm font-semibold text-brand', className)}>

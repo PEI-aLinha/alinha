@@ -25,7 +25,7 @@ describe('the 7 plugins in the shell', () => {
     const { router } = renderApp({ url: '/org/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/dashboard'))
     // Evidence providers (integrations/*) are grouped under the shell's own "Integrações" entry.
-    expect(await navLabels()).toEqual(['Início', 'As minhas tarefas', 'Organização', 'Avaliação', 'Ativos', 'Riscos', 'Integrações'])
+    expect(await navLabels()).toEqual(['Início', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Ativos', 'Riscos', 'Integrações', 'Definições'])
   })
 
   it('calls the API with the organization', async () => {

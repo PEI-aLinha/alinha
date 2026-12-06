@@ -315,6 +315,49 @@ class JobResultConsumerTest {
         val dead = deadLetters().single().value
         assertThat(dead[REASON]).isEqualTo("result larger than $limit bytes")
         assertThat(dead).doesNotContainKey(RESULT)
+        // The job is failed with its own code at once (alinha#86), not left to the watchdog's timeout.
+        assertThat(row(id)["status"]).isEqualTo("failed")
+        assertThat(unacknowledged()).isZero()
+    }
+
+    @Test
+    fun `an oversized result fails its job whatever the order of its fields`() {
+        val id = published()
+        val limit = JobsProperties.Results().maxResultBytes
+        // The contract does not fix the key order: here the payload comes first and the ids last.
+        val huge = json.writeValueAsString(
+            linkedMapOf(
+                "status" to "completed",
+                "result" to mapOf("blob" to "x".repeat(limit), "nested" to listOf(mapOf("jobId" to UUID.randomUUID().toString()))),
+                "finishedAt" to Instant.now().toString(),
+                "attempt" to 1,
+                "tenantId" to tenant.value.toString(),
+                "version" to 1,
+                "type" to "evidence.collect",
+                "jobId" to id.toString(),
+            ),
+        )
+        send(huge)
+
+        assertThat(consumer.consumeOnce()).isEqualTo(1)
+
+        assertThat(deadLetters().single().value).doesNotContainKey(RESULT)
+        assertThat(row(id)["status"]).isEqualTo("failed")
+        assertThat(unacknowledged()).isZero()
+    }
+
+    @Test
+    fun `an oversized result with ids that are not valid leaves the job to the watchdog`() {
+        val id = published()
+        val limit = JobsProperties.Results().maxResultBytes
+        val huge = result(id, "completed")
+            .replace(id.toString(), "-".repeat(36))
+            .replace("\"repositories\":2", "\"blob\":\"${"x".repeat(limit)}\"")
+        send(huge)
+
+        assertThat(consumer.consumeOnce()).isEqualTo(1)
+
+        assertThat(deadLetters().single().value).doesNotContainKey(RESULT)
         assertThat(row(id)["status"]).isEqualTo("published")
         assertThat(unacknowledged()).isZero()
     }

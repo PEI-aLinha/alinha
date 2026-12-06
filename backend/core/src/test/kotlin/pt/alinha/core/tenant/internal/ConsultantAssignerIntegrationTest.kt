@@ -139,7 +139,7 @@ class ConsultantAssignerIntegrationTest {
     private fun auditDetails(tenant: TenantId): List<String> = jdbc.queryForList(
         "select details::text from audit.audit_event where tenant_id = ? and action = ?",
         String::class.java, tenant.value, CONSULTANT_ASSIGNED,
-    )
+    ).requireNoNulls()
 
     @Test
     fun `assigns the consultant with the fewest organizations, in the identity provider and the database`() {

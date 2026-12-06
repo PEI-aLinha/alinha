@@ -44,7 +44,9 @@ services:
       JAVA_TOOL_OPTIONS: -Xmx320m
       REDIS_HOST: redis
       ALINHA_APP_URL: http://app:8080
-      BFF_CLIENT_SECRET: ${BFF_CLIENT_SECRET:?}
+      # The Keycloak client secret is secret/alinha/bff in OpenBao (alinha-bff policy), written by openbao-seed.
+      BAO_ADDR: http://openbao:8200
+      BAO_TOKEN: ${BAO_BFF_TOKEN:?}
       BFF_REDIRECT_URI: ${ALINHA_PUBLIC_URL:?}/login/oauth2/code/keycloak
       BFF_AFTER_LOGIN_URI: ${ALINHA_PUBLIC_URL:?}/
       BFF_POST_LOGOUT_URI: ${ALINHA_PUBLIC_URL:?}/
@@ -65,6 +67,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      openbao-seed:
+        condition: service_completed_successfully
 
   app:
     <<: *jvm
@@ -92,6 +96,8 @@ services:
       # The aLinha GitHub App (code-repository), optional: DEPLOYMENT.md, "GitHub App". Its client secret is in OpenBao.
       GITHUB_APP_SLUG: ${ALINHA_GITHUB_APP_SLUG:-}
       GITHUB_APP_CLIENT_ID: ${ALINHA_GITHUB_APP_CLIENT_ID:-}
+      # The AI Gateway reaches the AI Service inside the network; the shared token is ai-service.token in OpenBao.
+      ALINHA_AI_BASE_URL: http://ai-service:8000
       # Regex for BFF_IP.
       ALINHA_TRUSTED_PROXIES: ${ALINHA_TRUSTED_PROXIES:-172\.31\.0\.10}
     volumes:
@@ -109,6 +115,29 @@ services:
         condition: service_completed_successfully
       keycloak:
         condition: service_healthy
+
+  # Drafts for the AI Gateway (docs/adr, contracts/ai). On the internal network only: no published port and not on the
+  # proxy network, so POST /v1/drafts is reachable from the app and nothing else (deploy/nginx/test-routes.sh and
+  # deploy/test-compose.sh check it). The LLM and its region are chosen in the production environment (DEPLOYMENT.md,
+  # "AI Service"); the key or service account is read from OpenBao with this service's own token. Without a working
+  # LLM the roadmap still works: the gateway answers "unavailable" and the page shows no draft.
+  ai-service:
+    image: ${IMAGE_PREFIX:-ghcr.io/pei-alinha/alinha}/ai-service:${IMAGE_TAG:?IMAGE_TAG must be a release version}
+    restart: always
+    mem_limit: 1g # torch and the embedding model of the knowledge base
+    networks: [alinha]
+    environment:
+      BAO_ADDR: http://openbao:8200
+      BAO_TOKEN: ${BAO_AI_TOKEN:?}
+      LLM_PROVIDER: ${ALINHA_LLM_PROVIDER:?}
+      LLM_MODEL: ${ALINHA_LLM_MODEL:?}
+      # Per provider (config.py): LLM_BASE_URL for openai_compat; LLM_GCP_PROJECT and LLM_REGION for the Vertex ones.
+      LLM_BASE_URL: ${ALINHA_LLM_BASE_URL:-}
+      LLM_GCP_PROJECT: ${ALINHA_LLM_GCP_PROJECT:-}
+      LLM_REGION: ${ALINHA_LLM_REGION:-}
+    depends_on:
+      openbao-seed:
+        condition: service_completed_successfully
 
   job-consumer:
     image: ${IMAGE_PREFIX:-ghcr.io/pei-alinha/alinha}/job-consumer:${IMAGE_TAG:?IMAGE_TAG must be a release version}
@@ -213,6 +242,8 @@ services:
       ALINHA_BAO_APP_TOKEN: ${BAO_APP_TOKEN:?}
       ALINHA_BAO_SEED_TOKEN: ${BAO_SEED_TOKEN:?}
       ALINHA_BAO_WORKER_TOKEN: ${BAO_WORKER_TOKEN:?}
+      ALINHA_BAO_BFF_TOKEN: ${BAO_BFF_TOKEN:?}
+      ALINHA_BAO_AI_TOKEN: ${BAO_AI_TOKEN:?}
     volumes:
       - ./openbao/server.hcl:/openbao/config/server.hcl:ro
       - ./openbao:/init:ro # bootstrap.sh and the policies, run by hand with the root token
@@ -220,7 +251,7 @@ services:
     healthcheck:
       # Healthy = initialized and unsealed. Also renews the app's, the seed job's and the worker's periodic tokens (renew-self),
       # so they never expire while the stack runs; before the bootstrap they do not exist yet, which is fine.
-      test: ["CMD-SHELL", "bao status >/dev/null && { for t in \"$$ALINHA_BAO_APP_TOKEN\" \"$$ALINHA_BAO_SEED_TOKEN\" \"$$ALINHA_BAO_WORKER_TOKEN\"; do BAO_TOKEN=\"$$t\" bao token renew >/dev/null 2>&1 || true; done; }"]
+      test: ["CMD-SHELL", "bao status >/dev/null && { for t in \"$$ALINHA_BAO_APP_TOKEN\" \"$$ALINHA_BAO_SEED_TOKEN\" \"$$ALINHA_BAO_WORKER_TOKEN\" \"$$ALINHA_BAO_BFF_TOKEN\" \"$$ALINHA_BAO_AI_TOKEN\"; do BAO_TOKEN=\"$$t\" bao token renew >/dev/null 2>&1 || true; done; }"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -243,9 +274,15 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       ALINHA_APP_DB_PASSWORD: ${ALINHA_APP_DB_PASSWORD:?}
       KEYCLOAK_PROVISIONER_SECRET: ${KEYCLOAK_PROVISIONER_SECRET:?}
+      BFF_CLIENT_SECRET: ${BFF_CLIENT_SECRET:?}
       SMTP_PASSWORD: ${SMTP_PASSWORD:?}
-      LLM_API_KEY: none # no AI Service in production yet
-      AI_SERVICE_TOKEN: none # no AI Service in production yet
+      # The AI Service (DEPLOYMENT.md, "AI Service"). The key is only used by openai_compat; Vertex signs in with the
+      # service account instead, so either may stay unset.
+      LLM_API_KEY: ${ALINHA_LLM_API_KEY:-none}
+      GCP_SERVICE_ACCOUNT: ${ALINHA_GCP_SERVICE_ACCOUNT:-}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:?}
+      # RNF15: keys the pseudonyms of old audit actors (docs/audit.md). Keep the same value forever.
+      AUDIT_ANONYMISATION_PEPPER: ${AUDIT_ANONYMISATION_PEPPER:?}
       # The aLinha GitHub App, optional (DEPLOYMENT.md, "GitHub App"). GitHub refuses secret and variable names that
       # start with GITHUB_, so the deploy passes them as ALINHA_GITHUB_APP_*.
       GITHUB_APP_CLIENT_SECRET: ${ALINHA_GITHUB_APP_CLIENT_SECRET:-}

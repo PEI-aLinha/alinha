@@ -3,6 +3,7 @@ package pt.alinha.core.jobs.internal
 import io.lettuce.core.RedisCommandExecutionException
 import org.springframework.dao.DataAccessException
 import org.springframework.data.domain.Range
+import org.springframework.data.redis.connection.Limit
 import org.springframework.data.redis.connection.stream.Consumer
 import org.springframework.data.redis.connection.stream.MapRecord
 import org.springframework.data.redis.connection.stream.PendingMessage
@@ -13,6 +14,7 @@ import org.springframework.data.redis.connection.stream.StreamReadOptions
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Component
 import java.time.Duration
+import java.time.Instant
 
 typealias ResultRecord = MapRecord<String, String, String>
 
@@ -92,6 +94,23 @@ class RedisJobStreams(private val redis: StringRedisTemplate) {
     fun deadLetter(record: ResultRecord, reason: String, dropResult: Boolean = false) {
         val fields = if (dropResult) record.value - RESULT else record.value
         streams.add(RESULTS_DLQ, fields + mapOf(SOURCE_ID to record.id.value, REASON to reason.take(MAX_REASON)))
+    }
+
+    /**
+     * Deletes entries of the results dead-letter stream added before [cutoff] (alinha#87). Stream ids start with the
+     * time in milliseconds, so the cutoff is a range, not a MAXLEN: nothing newer is touched.
+     * Reads and deletes [batchSize] at a time, so a large backlog is never loaded into memory at once.
+     * @return entries deleted.
+     */
+    fun trimDeadLetters(cutoff: Instant, batchSize: Int): Long {
+        val before = Range.closed("0-0", "${cutoff.toEpochMilli() - 1}-${Long.MAX_VALUE}")
+        var total = 0L
+        do {
+            val old = streams.range(RESULTS_DLQ, before, Limit.limit().count(batchSize)).orEmpty()
+            val deleted = if (old.isEmpty()) 0L else streams.delete(RESULTS_DLQ, *old.map { it.id }.toTypedArray()) ?: 0L
+            total += deleted
+        } while (old.size == batchSize && deleted > 0)
+        return total
     }
 
     companion object {

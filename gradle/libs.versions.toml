@@ -1,11 +1,11 @@
 # Centralised versions — used by the core and by ALL plugins (plugins are
 # subprojects of this build, so they see this catalogue as `libs`).
-# Before the first build, check the latest patch of each line.
+# Spring Boot 4.1 pairs with the Spring Cloud 2025.1 train (2026.0 requires Boot 4.2).
 [versions]
-kotlin = "2.2.21"
-spring-boot = "4.0.9"
-spring-modulith = "2.0.9"
-spring-cloud = "2025.1.4"
+kotlin = "2.4.21"
+spring-boot = "4.1.3"
+spring-modulith = "2.1.3"
+spring-cloud = "2025.1.5"
 archunit = "1.4.1"
 json-schema-validator = "3.0.8"
 kover = "0.9.11"
@@ -42,6 +42,7 @@ spring-modulith-starter-jdbc = { module = "org.springframework.modulith:spring-m
 spring-modulith-starter-test = { module = "org.springframework.modulith:spring-modulith-starter-test" }
 jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
 jackson-dataformat-yaml = { module = "tools.jackson.dataformat:jackson-dataformat-yaml" }
+checker-qual = { module = "org.checkerframework:checker-qual", version = "3.55.1" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
 flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 postgresql = { module = "org.postgresql:postgresql" }

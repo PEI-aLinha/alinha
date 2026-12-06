@@ -19,15 +19,14 @@ class CatalogueLoaderTest {
 
     @Test
     fun `loads the real catalogues in the repo`() {
-        // Tests run from backend/core, so the repo's frameworks folder is two levels up.
-        val catalogues = CatalogueLoader(Path.of("../../frameworks")).loadAll()
+        val catalogues = CatalogueLoader(RepoFrameworks.dir).loadAll()
 
         assertThat(catalogues).anyMatch { it.framework == "nis2-qnrcs" && it.version == 1 }
     }
 
     @Test
     fun `the real SOC-CMM catalogue resolves level 0 and its label`() {
-        val soc = CatalogueLoader(Path.of("../../frameworks")).loadAll().single { it.framework == "soc-cmm" }
+        val soc = CatalogueLoader(RepoFrameworks.dir).loadAll().single { it.framework == "soc-cmm" }
 
         assertThat(soc.levelIndex("0")).isZero()
         assertThat(soc.levels.first().label).isEqualTo("Inexistente")
@@ -93,7 +92,7 @@ class CatalogueLoaderTest {
 
     @Test
     fun `the repo's RELEASES file matches the repo's catalogues`() {
-        val loader = CatalogueLoader(Path.of("../../frameworks"))
+        val loader = CatalogueLoader(RepoFrameworks.dir)
 
         assertThat(loader.released(loader.loadAll())).anyMatch { it.framework == "nis2-qnrcs" && it.version == 1 }
     }
@@ -357,7 +356,7 @@ class CatalogueLoaderTest {
 
     @Test
     fun `the real soc-cmm catalogue accepts the answers at every maturity until evidence can be attached`() {
-        val socCmm = CatalogueLoader(Path.of("../../frameworks")).loadAll().single { it.framework == "soc-cmm" }
+        val socCmm = CatalogueLoader(RepoFrameworks.dir).loadAll().single { it.framework == "soc-cmm" }
 
         // ADR 0008: the bars for 4 and 5 come with the version that has evidence upload.
         assertThat(socCmm.levels.map { it.requiredStrength to it.requiredStrengthTechnical }.toSet())

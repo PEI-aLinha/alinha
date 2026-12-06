@@ -10,6 +10,8 @@ export interface FrameLink {
   icon?: ComponentType<{ className?: string; strokeWidth?: number }>
   /** Active only on this exact path (e.g. the portfolio, which is the parent of every client page). */
   end?: boolean
+  /** Position in the mobile tab bar (lower first); entries without one follow in menu order. */
+  mobileOrder?: number
   /** Header buttons only: the plugin's count hook (`NavItem.useBadge`), e.g. unread notifications. */
   useBadge?: () => HeaderBadge
 }

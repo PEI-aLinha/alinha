@@ -140,6 +140,13 @@ class JobResultConsumer(
         val limit = properties.results.maxResultBytes
         log.warn("Job result {} larger than {} bytes, dead-lettered without it", record.id, limit)
         streams.deadLetter(record, "result larger than $limit bytes", dropResult = true)
+        val failed = try {
+            handler.failTooLarge(record.value[RESULT], "result larger than $limit bytes")
+        } catch (e: RuntimeException) {
+            log.error("Could not fail the job of oversized result {}, the watchdog will (#86)", record.id, e)
+            false
+        }
+        if (!failed) log.warn("Job of oversized result {} not failed: no open job matches it", record.id)
         streams.ack(record.id)
         return true
     }

@@ -32,6 +32,10 @@ chain can be traced in the logs (`[correlation-id]` in each log line).
 - In a listener, wrap the work in `tenantContext.runAs(event) { ... }`: it sets the event's tenant **and**
   its correlation id, so the events you publish there continue the same chain. See `docs/tenancy.md`, rule 4.
 - A job without an event uses `runAs(tenantId) { ... }`, which gives the whole block one new id.
+- `dispatch()` keeps the id of the request that called it (`core.job_outbox.correlation_id`). `JobCompleted` and
+  `JobFailed` carry that id, whoever ends the job (a worker result, the watchdog, the dead-job notifier), so a request
+  can be traced through its job to the result. A job stored before the column existed gets a new id. The id is not
+  in the job envelope (`contracts/jobs/*.v1` is frozen, and workers do not need it): add it in a v2 if a worker must log it.
 - It is for tracing only. Never use it for access decisions: a caller can choose it, so two requests may
   share an id on purpose.
 - Not covered: async MVC dispatches (`DeferredResult`, SSE) and the `/error` page run after the request's scope,

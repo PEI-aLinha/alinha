@@ -19,7 +19,7 @@ export default function LoginVerifyEmail({ kcContext, i18n, doUseDefaultCss, Tem
           {user?.email ? msg('alinhaVerifyLead', user.email) : msg('alinhaVerifyLeadNoEmail')}
         </p>
       </div>
-      <p className="text-[0.875rem] text-ink-soft">
+      <p className="text-[0.8125rem] text-ink-soft">
         {msg('alinhaVerifyResend')} <TextLink href={url.loginAction}>{msg('alinhaVerifyResendLink')}</TextLink>.
       </p>
     </Template>
