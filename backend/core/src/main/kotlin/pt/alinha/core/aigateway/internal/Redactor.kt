@@ -52,6 +52,8 @@ class Redactor {
             val name = key.toString()
             val value = when (SensitiveKeys.kind(name)) {
                 KeyKind.NAME -> mask(child, NAME_PLACEHOLDER, names)
+                // The organization's size (`employees: 120`) is kept; anything else there may be names.
+                KeyKind.HEADCOUNT -> if (child is Number) redactNumber(child, names) else mask(child, NAME_PLACEHOLDER, names)
                 KeyKind.SECRET -> mask(child, SECRET_PLACEHOLDER, names)
                 KeyKind.PLAIN -> redactValue(child, names)
             }

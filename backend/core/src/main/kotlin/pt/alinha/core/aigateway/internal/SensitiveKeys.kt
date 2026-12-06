@@ -2,8 +2,11 @@ package pt.alinha.core.aigateway.internal
 
 import java.text.Normalizer
 
-/** What a context key says about its value: a person's name, a secret, or nothing in particular. */
-internal enum class KeyKind { NAME, SECRET, PLAIN }
+/**
+ * What a context key says about its value: a person's name, a secret, how many people there are, or nothing in
+ * particular.
+ */
+internal enum class KeyKind { NAME, SECRET, HEADCOUNT, PLAIN }
 
 /**
  * Classifies a map key by its words, whatever the spelling: camelCase, snake_case, kebab-case, upper case, accents
@@ -29,6 +32,13 @@ internal object SensitiveKeys {
     private val ADDRESS_WORDS = setOf("address", "addresses")
     /** A `packageManager` is a tool, not a person. */
     private val MANAGER_WORDS = setOf("manager", "managers")
+    /** People as a group: `employees`, `numberOfEmployees` or `totalColaboradores` is the organization's size. */
+    private val GROUP_WORDS = setOf(
+        "employees", "funcionarios", "colaboradores", "trabalhadores", "workers", "staff", "people", "pessoas",
+        "headcount",
+    )
+    /** What may stand next to [GROUP_WORDS] in a head count key; "number" alone (`employeeNumber`) is an identifier. */
+    private val COUNT_WORDS = setOf("count", "total", "number", "numero", "of", "de", "num", "n")
     /** The name of something: a person's, unless the key has one of [THING_WORDS] and none of [CONTACT_WORDS]. */
     private val NAME_WORDS = setOf("name", "names", "nome", "nomes")
     private val CONTACT_WORDS = setOf("contact", "contacto", "user", "utilizador")
@@ -51,6 +61,7 @@ internal object SensitiveKeys {
         val words = words(key)
         return when {
             namesASecret(words) -> KeyKind.SECRET
+            countsPeople(words) -> KeyKind.HEADCOUNT
             words.any { isAboutAPerson(it, words) } -> KeyKind.NAME
             words.any { it in NAME_WORDS } && namesAPerson(words) -> KeyKind.NAME
             else -> KeyKind.PLAIN
@@ -63,6 +74,10 @@ internal object SensitiveKeys {
             // Only the second word of a pair can be plural: "access" must keep its own "s".
             words.zipWithNext().any { it in SECRET_PAIRS || (it.first to it.second.removeSuffix("s")) in SECRET_PAIRS }
     }
+
+    /** Only group and count words, with at least one group word: `employees`, `employeesCount`, `numeroDeFuncionarios`. */
+    private fun countsPeople(words: List<String>): Boolean =
+        words.any { it in GROUP_WORDS } && words.all { it in GROUP_WORDS || it in COUNT_WORDS }
 
     /** A word about a person, in the singular or the plural (`contactos`, `moradas`). */
     private fun isAboutAPerson(word: String, words: List<String>): Boolean = when {

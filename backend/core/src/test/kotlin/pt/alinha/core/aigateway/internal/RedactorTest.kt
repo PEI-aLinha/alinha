@@ -175,6 +175,29 @@ class RedactorTest {
         )
     }
 
+    @Test
+    fun `a head count stays a number, names and identifiers under person keys do not`() {
+        val out = redactor.redact(
+            mapOf(
+                "employees" to 120, "numberOfEmployees" to 120L, "totalColaboradores" to 12, "headcount" to 30.0,
+                "numero_de_funcionarios" to 45, "staff" to 912345678,
+                "employees#list" to listOf("Rui Silva"), "employeeNames" to listOf("Ana Costa"),
+                "employeeNumber" to 4711, "employee" to 7, "manager" to 3, "birthdate" to 19900101,
+                "contactNumber" to 12345, "responsavel" to mapOf("pin" to 1234, "age" to 40),
+            ),
+            emptySet(),
+        )
+        assertThat(out).isEqualTo(
+            mapOf(
+                "employees" to 120, "numberOfEmployees" to 120L, "totalColaboradores" to 12, "headcount" to 30.0,
+                "numero_de_funcionarios" to 45, "staff" to "<phone>",
+                "employees#list" to listOf("<name>"), "employeeNames" to listOf("<name>"),
+                "employeeNumber" to "<name>", "employee" to "<name>", "manager" to "<name>", "birthdate" to "<name>",
+                "contactNumber" to "<name>", "responsavel" to mapOf("pin" to "<name>", "age" to "<name>"),
+            ),
+        )
+    }
+
     @TestFactory
     fun `secret keys are matched by their words`() = listOf(
         "githubToken", "dbPassword", "palavra-passe", "palavra_passe", "api_key", "apiKey", "privateKey", "clientSecret",
