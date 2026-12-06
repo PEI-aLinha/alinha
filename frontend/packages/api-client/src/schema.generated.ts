@@ -375,7 +375,8 @@ export interface paths {
         /**
          * Cancel a task
          * @description Takes the work back from the assignee (organization#39): the task is deleted, audited and `TaskCancelled` is
-         *     published so the plugin that owns the work can react. Permission `task:manage`.
+         *     published so the plugin that owns the work can react. Permission `task:manage`. `409 TASK_ALREADY_DONE` for a
+         *     task that is already done; `404 TASK_NOT_FOUND` for an id that is not one of the organization's tasks.
          */
         delete: operations["cancelTask"];
         options?: never;
@@ -3570,6 +3571,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     updateTask: {
@@ -3603,6 +3605,7 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

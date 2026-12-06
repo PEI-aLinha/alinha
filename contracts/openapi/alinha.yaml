@@ -601,6 +601,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -615,7 +617,8 @@ paths:
       summary: Cancel a task
       description: |
         Takes the work back from the assignee (organization#39): the task is deleted, audited and `TaskCancelled` is
-        published so the plugin that owns the work can react. Permission `task:manage`.
+        published so the plugin that owns the work can react. Permission `task:manage`. `409 TASK_ALREADY_DONE` for a
+        task that is already done; `404 TASK_NOT_FOUND` for an id that is not one of the organization's tasks.
       responses:
         '204':
           description: Cancelled.
@@ -625,6 +628,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /api/organization/tasks/{taskId}/remind:
     parameters:
