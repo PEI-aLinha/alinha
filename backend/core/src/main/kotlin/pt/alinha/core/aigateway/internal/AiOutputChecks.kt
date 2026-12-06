@@ -1,5 +1,6 @@
 package pt.alinha.core.aigateway.internal
 
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftItem
@@ -115,9 +116,15 @@ class AiOutputChecks(
         item.sources.any { normaliseReference(it) !in listed } ||
             (citations(item.rationale) + linkTexts(item.rationale)).any { looksLikeReference(it) && it !in listed }
 
-    /** Never the draft or the validator's message in the exception: the reason and the provenance only. */
-    private fun reject(body: Map<String, Any?>, reason: AiDraftRejection): Nothing =
+    /** Never the draft or the validator's message in the exception or the log: the reason and the provenance only. */
+    private fun reject(body: Map<String, Any?>, reason: AiDraftRejection): Nothing {
+        log.warn("AI draft rejected: {}", reason)
         throw AiDraftRejectedException(reason, body["model"] as? String, body["promptVersion"] as? String)
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(AiOutputChecks::class.java)
+    }
 }
 
 private val CITATION = Regex("\\[([^\\[\\]]+)]")
