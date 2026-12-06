@@ -38,6 +38,7 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | A status or category | `Badge`; risk and criticality: `RiskBadge`, `CriticalityBadge` |
 | Likelihood × impact heat map | `RiskMatrix` (scales and bands from `GET /risk-matrix`); the level of a score: `levelForScore` |
 | Content drafted by AI | `AIBadge` (mandatory, AI Act) |
+| AI suggestions missing or still coming (the page carries on, #35) | `AiUnavailableNotice` (with `isAiUnavailable` from the SDK) |
 | A list of records | `DataTable` (sorting, row click, selection, cards on small screens) |
 | Who changed what, and when | `HistoryList` (a timeline; the page resolves names with `useUserNames` and formats dates) |
 | Sections on one page | `Tabs` |

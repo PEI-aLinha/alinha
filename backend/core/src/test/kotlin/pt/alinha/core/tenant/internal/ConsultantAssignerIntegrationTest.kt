@@ -50,8 +50,13 @@ class FakeConsultantIdentity : ConsultantIdentity {
     /** Emails by subject; a consultant missing here has no email. */
     val emails: MutableMap<String, String> = Collections.synchronizedMap(linkedMapOf())
 
+    /** Emergency phones by subject (FR34); a consultant missing here has none. */
+    val phones: MutableMap<String, String> = Collections.synchronizedMap(linkedMapOf())
+
     override fun consultants(): List<Consultant> {
-        val listed = synchronized(pool) { pool.map { (subject, tenants) -> Consultant(subject, tenants.toSet(), emails[subject]) } }
+        val listed = synchronized(pool) {
+            pool.map { (subject, tenants) -> Consultant(subject, tenants.toSet(), emails[subject], phones[subject]) }
+        }
         afterListing()
         return listed
     }

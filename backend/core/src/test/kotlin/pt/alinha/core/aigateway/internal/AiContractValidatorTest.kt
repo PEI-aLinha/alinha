@@ -10,6 +10,8 @@ import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import pt.alinha.core.contracts.ContractExamples
 import pt.alinha.core.contracts.violations
+import org.springframework.core.io.ClassPathResource
+import tools.jackson.dataformat.yaml.YAMLMapper
 import tools.jackson.databind.json.JsonMapper
 
 /** The core's side of contracts/ai, checked against the examples the AI Service tests also use. */
@@ -33,6 +35,16 @@ class AiContractValidatorTest {
                 assertThat(violations(example.contract.schemaName, e.message)).isEqualTo(example.expectedErrors)
             }
         }
+    }
+
+    @Test
+    fun `the action limits checked before sending are the contract's`() {
+        // The AI Service tests its own constants against the same keywords (test_structured.py).
+        val contract = ClassPathResource("contracts/ai/ai-service.v1.yaml").inputStream.use { YAMLMapper.builder().build().readTree(it) }
+        val actions = contract.at("/components/schemas/DraftRequest/properties/context/properties/actions")
+
+        assertThat(actions.at("/maxItems").asInt()).isEqualTo(MAX_ACTIONS)
+        assertThat(actions.at("/items/properties/id/maxLength").asInt()).isEqualTo(MAX_ACTION_ID_CHARS)
     }
 
     @Test

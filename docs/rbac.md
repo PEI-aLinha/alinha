@@ -155,14 +155,19 @@ Served by the BFF or public, so not in the generated table:
 | `invitation:accept` | no | no | no | yes | 2 | 2 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
+| `notification:edit` | yes | yes | yes | no | 2 | none |
+| `notification:read` | yes | yes | yes | no | 4 | 2 |
 | `organization-summary:read` | yes | yes | yes | no | 1 | none |
 | `organization:edit` | yes | yes | no | no | 3 | none |
 | `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
-| `plugins:read` | yes | yes | yes | yes | 5 | 1 |
+| `plugins:read` | yes | yes | yes | yes | 1 | 1 |
 | `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
+| `risk:read-draft` | yes | no | no | no | none | none |
+| `roadmap:edit` | yes | no | no | no | 1 | none |
+| `roadmap:read` | yes | no | no | no | 2 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:manage` | no | yes | no | no | 4 | none |
 | `task:read` | no | yes | yes | no | 2 | none |
@@ -184,7 +189,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer` | `assessment:answer-assigned` | no | no | yes | no |
 | `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
-| `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/assessment/roadmap` | `roadmap:read` | yes | no | no | no |
+| `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
+| `GET /api/assessment/roadmaps` | `roadmap:read` | yes | no | no | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
 | `DELETE /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
@@ -196,7 +203,6 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/code-repository/github-app/installation` | `code-repository:connect` | yes | yes | yes | no |
 | `POST /api/code-repository/github-app/installations` | `code-repository:connect` | yes | yes | yes | no |
 | `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
-| `GET /api/dashboard-reports/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/dashboard-reports/portfolio` | `portfolio:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
@@ -206,7 +212,12 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/notifications/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/notifications` | `notification:read` | yes | yes | yes | no |
+| `GET /api/notifications/portfolio` | `notification:read` | yes | yes | yes | no |
+| `GET /api/notifications/portfolio/unread-count` | `notification:read` | yes | yes | yes | no |
+| `POST /api/notifications/read-all` | `notification:edit` | yes | yes | yes | no |
+| `GET /api/notifications/unread-count` | `notification:read` | yes | yes | yes | no |
+| `POST /api/notifications/{id}/read` | `notification:edit` | yes | yes | yes | no |
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
@@ -234,7 +245,6 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
 | `GET /api/risk-assets/export` | `asset:read` | yes | yes | yes | no |
-| `GET /api/risk-assets/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risks` | `risk:read` | yes | yes | no | no |
@@ -249,3 +259,8 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/users/names` | `user:read` | yes | yes | yes | no |
 | `GET /internal/me` (BFF only) | `session:read` | yes | yes | yes | yes |
 <!-- rbac:generated:end -->
+
+`POST`/`PUT /api/risk-assets/risks` with a non-empty `proposedActions` also adds actions to the roadmap (audited as
+`roadmap.action.propose`), so it needs `roadmap:edit` as well as `risk:edit`, checked in code
+(`core.access.Permissions`); without it, `403` and nothing is saved. Linking existing actions (`actionIds`) needs only
+`risk:edit`.
