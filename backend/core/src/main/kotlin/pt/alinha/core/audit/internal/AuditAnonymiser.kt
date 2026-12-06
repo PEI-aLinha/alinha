@@ -27,6 +27,7 @@ internal fun anonymisationCutoff(now: Instant, after: Duration): Instant =
  * `alinha.audit.anonymisation`. [pepper] is a secret that stays outside the database (OpenBao or an environment
  * variable): without it, the pseudonyms could be matched against a list of subs. Blank = nothing is anonymised.
  * [after] is never under a year: the database function refuses it too (see [anonymisationCutoff]).
+ * `poll-interval-ms` (daily by default) is read only by the `@Scheduled` on [AuditAnonymiser.poll].
  */
 @ConfigurationProperties("alinha.audit.anonymisation")
 data class AuditAnonymisationProperties(
@@ -34,14 +35,13 @@ data class AuditAnonymisationProperties(
     val pepper: String = "",
     val after: Duration = Duration.ofDays(365),
     val batchSize: Int = 1000,
-    val pollIntervalMs: Long = 86_400_000,
 ) {
     init {
         require(after >= Duration.ofDays(365)) { "alinha.audit.anonymisation.after must be at least one year (RNF15)" }
         require(pepper.isBlank() || pepper.length >= MIN_PEPPER_LENGTH) {
             "alinha.audit.anonymisation.pepper must have at least $MIN_PEPPER_LENGTH characters (or be blank: off)"
         }
-        require(batchSize > 0 && pollIntervalMs > 0) { "Invalid alinha.audit.anonymisation settings" }
+        require(batchSize > 0) { "Invalid alinha.audit.anonymisation settings" }
     }
 }
 
