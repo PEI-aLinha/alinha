@@ -31,6 +31,7 @@ LOCAL_LLM_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1"})
 # sets to false.
 DEV_LLM_HOSTS: frozenset[str] = frozenset({"api.anthropic.com"})
 ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com"
+ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-5-5"
 
 
 class Settings(BaseSettings):
@@ -88,6 +89,13 @@ class Settings(BaseSettings):
             return self.llm_base_url
         return ANTHROPIC_DEFAULT_BASE_URL if self.llm_provider == "anthropic" else ""
 
+    @property
+    def effective_llm_model(self) -> str:
+        """LLM_MODEL, or ANTHROPIC_DEFAULT_MODEL for LLM_PROVIDER=anthropic when it is not set."""
+        if self.llm_model:
+            return self.llm_model
+        return ANTHROPIC_DEFAULT_MODEL if self.llm_provider == "anthropic" else ""
+
     @model_validator(mode="after")
     def _check(self) -> "Settings":
         # Every provider needs OpenBao: the service token the AI Gateway sends is read there.
@@ -108,9 +116,11 @@ class Settings(BaseSettings):
                 "set ALLOW_DEV_LLM=true to use it"
             )
 
-        # anthropic falls back to ANTHROPIC_DEFAULT_BASE_URL (effective_llm_base_url).
-        base_url = () if is_dev else (("LLM_BASE_URL", self.llm_base_url),)
-        required = (*base_url, ("LLM_MODEL", self.llm_model))
+        # anthropic has defaults for both (effective_llm_base_url, effective_llm_model).
+        required = () if is_dev else (
+            ("LLM_BASE_URL", self.llm_base_url),
+            ("LLM_MODEL", self.llm_model),
+        )
         missing = [name for name, value in required if not value]
         if missing:
             raise ValueError(f"LLM_PROVIDER={self.llm_provider} requires: {', '.join(missing)}")

@@ -4,7 +4,7 @@ import httpx2
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from ai_service.config import ANTHROPIC_DEFAULT_BASE_URL, Settings
+from ai_service.config import ANTHROPIC_DEFAULT_BASE_URL, ANTHROPIC_DEFAULT_MODEL, Settings
 from ai_service.providers import build_provider
 from ai_service.providers.anthropic_dev import JSON_INSTRUCTION, AnthropicDevProvider
 from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated
@@ -163,9 +163,14 @@ def test_anthropic_defaults_to_the_anthropic_api():
     assert settings.effective_llm_base_url == ANTHROPIC_DEFAULT_BASE_URL
 
 
-def test_anthropic_needs_a_model():
-    with pytest.raises(ValidationError, match="LLM_MODEL"):
-        anthropic_settings(llm_model=None)
+def test_anthropic_defaults_to_sonnet():
+    settings = anthropic_settings(llm_model=None)
+
+    assert settings.effective_llm_model == ANTHROPIC_DEFAULT_MODEL == "claude-sonnet-5-5"
+
+
+def test_llm_model_overrides_the_default():
+    assert anthropic_settings(llm_model="claude-opus-5-5").effective_llm_model == "claude-opus-5-5"
 
 
 @pytest.mark.parametrize(

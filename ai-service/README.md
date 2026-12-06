@@ -39,11 +39,12 @@ starts only with `ALLOW_DEV_LLM=true`, which the Dockerfile sets to `false`, and
 
 ```bash
 cd ai-service
-LLM_PROVIDER=anthropic ALLOW_DEV_LLM=true LLM_MODEL=claude-opus-5-5 BAO_TOKEN=dev-ai-token \
+LLM_PROVIDER=anthropic ALLOW_DEV_LLM=true BAO_TOKEN=dev-ai-token \
   uv run uvicorn ai_service.main:app --port 8000
 ```
 
-`LLM_BASE_URL` is optional (default `https://api.anthropic.com`). The adapter (`providers/anthropic_dev.py`)
+`LLM_MODEL` is optional (default `claude-sonnet-5-5`; set `claude-opus-5-5` for the harder cases) and so is
+`LLM_BASE_URL` (default `https://api.anthropic.com`). The adapter (`providers/anthropic_dev.py`)
 uses the official `anthropic` SDK with no retries (the AI Gateway owns them). Claude takes no JSON mode
 without a schema, so structured tasks ask for one JSON object in the system prompt; `structured.py` checks
 the answer as for any provider.
@@ -161,7 +162,7 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 | Variable | Required | Default |
 |---|---|---|
 | `LLM_PROVIDER` | always (`fake`, `openai_compat`, or `anthropic` in dev) | none: a missing value stops startup |
-| `LLM_BASE_URL`, `LLM_MODEL` | with `openai_compat`; `LLM_MODEL` with `anthropic` | — (`anthropic`: `https://api.anthropic.com`) |
+| `LLM_BASE_URL`, `LLM_MODEL` | with `openai_compat` | — (`anthropic`: `https://api.anthropic.com` and `claude-sonnet-5-5`) |
 | `LLM_TIMEOUT_SECONDS` | no | `120` (a 28-action roadmap takes 50-100 s; the core waits 125 s) |
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
 | `ALLOW_DEV_LLM` | with `anthropic` (dev only) | `false`; without it `LLM_PROVIDER=anthropic` stops startup |
