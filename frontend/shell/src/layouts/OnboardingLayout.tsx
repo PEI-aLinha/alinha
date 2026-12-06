@@ -1,8 +1,9 @@
 import { Suspense, useState, useSyncExternalStore } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { errorMessage, useHost } from '@alinha/plugin-sdk'
-import { buttonClass, initialsOf, Logo, PanelSteps, Stepper } from '@alinha/ui'
+import { BrandBackdrop, buttonClass, initialsOf, Logo, PanelSteps, Stepper } from '@alinha/ui'
 import { AppearanceMenu } from '../appearance/AppearanceMenu'
+import { useAppearance, type ResolvedTheme } from '../appearance/AppearanceProvider'
 import { HostProvider } from '../host'
 import { plugins } from '../plugins.generated'
 import { LoadingPage, StatusPage } from '../pages/StatusPages'
@@ -56,6 +57,8 @@ const FLOW_LABEL = 'Passos do registo'
 // Always the last step: /onboarding is only reachable after Keycloak's account and security steps are done.
 const CURRENT_STEP = 2
 /** Someone invited joins a team that already exists: their last step is the team, not registering an organization. */
+/** Colour of what sits on the brand panel, as --color-white in @alinha/ui theme.css: dark ink on the light dark-mode panel. */
+const ON_BRAND: Record<ResolvedTheme, string> = { light: '#ffffff', dark: '#0d1716' }
 const stepsFor = (pathname: string) =>
   ['Conta', 'Segurança', pathname.startsWith('/onboarding/invitation') ? 'Equipa' : 'Organização']
 
@@ -68,6 +71,7 @@ const stepsFor = (pathname: string) =>
 export function OnboardingLayout() {
   const { me } = useSession()
   const { pathname } = useLocation()
+  const { resolvedTheme } = useAppearance()
   const steps = stepsFor(pathname)
   const onboarding = needsOnboarding(me.roles, me.organizations)
   const reauthenticated = useSyncExternalStore(reauthentication.subscribe, () => reauthentication.recent())
@@ -82,9 +86,12 @@ export function OnboardingLayout() {
           Saltar para o conteúdo
         </a>
         <aside className="sticky top-0 flex h-dvh w-[420px] shrink-0 flex-col justify-between overflow-hidden bg-brand-deep bg-gradient-to-br from-brand-deep via-brand/90 to-signal/75 px-11 pb-28 pt-14 max-lg:hidden">
-          <Logo className="h-10 bg-white" />
-          <p aria-hidden className="text-[3.5rem] font-extrabold leading-[0.98] tracking-[-0.03em] text-white">Tudo<br />alinhado.</p>
-          <PanelSteps labels={steps} current={CURRENT_STEP} label={FLOW_LABEL} />
+          <BrandBackdrop color={ON_BRAND[resolvedTheme]} />
+          <Logo className="relative h-10 bg-white" />
+          <p aria-hidden className="relative text-[3.5rem] font-extrabold leading-[0.98] tracking-[-0.03em] text-white">Tudo<br />alinhado.</p>
+          <div className="relative">
+            <PanelSteps labels={steps} current={CURRENT_STEP} label={FLOW_LABEL} />
+          </div>
         </aside>
         <div className="flex min-w-0 flex-1 flex-col px-10 pb-16 pt-6 max-md:px-5">
           <header className="flex items-center justify-between gap-4 lg:justify-end">

@@ -30,7 +30,8 @@ function expectKeyboardReachable(button: HTMLElement) {
 
 describe('OnboardingLayout sign-out (#191)', () => {
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })))
+    // Reduced motion: the brand panel draws its still network, as jsdom has no canvas for the particles.
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('reduce'), addEventListener: () => {}, removeEventListener: () => {} })))
   })
 
   afterEach(() => {
