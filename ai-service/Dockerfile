@@ -40,6 +40,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     ALLOW_LOCAL_LLM=false \
+    ALLOW_DEV_LLM=false \
     ALLOW_FAKE_LLM=false \
     HF_HOME=/app/models \
     HF_HUB_OFFLINE=1 \

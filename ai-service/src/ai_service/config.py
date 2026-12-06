@@ -7,7 +7,7 @@ Secrets are not configured here: the LLM API key is read from OpenBao
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -26,6 +26,12 @@ EU_LLM_HOSTS: frozenset[str] = frozenset({
 # to false. Plain http and any port are allowed here, since the traffic stays on the machine.
 LOCAL_LLM_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1"})
 
+# Hosts outside the EU, used by the team during development with demo data only (never client
+# data). Accepted only with LLM_PROVIDER=anthropic and ALLOW_DEV_LLM=true, which the Dockerfile
+# sets to false.
+DEV_LLM_HOSTS: frozenset[str] = frozenset({"api.anthropic.com"})
+ANTHROPIC_DEFAULT_BASE_URL = "https://api.anthropic.com"
+
 
 class Settings(BaseSettings):
     # Validation errors must never echo the env values: BAO_TOKEN would end up in the logs.
@@ -33,7 +39,7 @@ class Settings(BaseSettings):
 
     # Which adapter to use. Required, with no default: a production image that forgets it
     # must fail to start, not serve fake drafts. "fake" never calls a real model (dev/tests).
-    llm_provider: Literal["fake", "openai_compat"]
+    llm_provider: Literal["fake", "openai_compat", "anthropic"]
     llm_base_url: str | None = None  # host must be in EU_LLM_HOSTS
     llm_model: str | None = None
     # A 28-action roadmap or explanation is 1,600-3,000 output tokens: 50-100 s at 30-60 tokens/s
@@ -43,6 +49,8 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=120.0, gt=0)
     # Dev only: lets LLM_BASE_URL point at a model on this machine (see LOCAL_LLM_HOSTS).
     allow_local_llm: bool = False
+    # Dev only: lets LLM_PROVIDER=anthropic reach a host outside the EU (see DEV_LLM_HOSTS).
+    allow_dev_llm: bool = False
     # Dev/tests only: "fake" serves placeholder drafts that look real (aiGenerated, provenance),
     # so it needs this explicit opt-in. The Dockerfile sets it to false.
     allow_fake_llm: bool = False
@@ -73,6 +81,13 @@ class Settings(BaseSettings):
     # Shared with the core's AI Gateway, which sends it as "Authorization: Bearer ...".
     bao_service_token_field: str = "service.token"
 
+    @property
+    def effective_llm_base_url(self) -> str:
+        """LLM_BASE_URL, or Anthropic's API for LLM_PROVIDER=anthropic when it is not set."""
+        if self.llm_base_url:
+            return self.llm_base_url
+        return ANTHROPIC_DEFAULT_BASE_URL if self.llm_provider == "anthropic" else ""
+
     @model_validator(mode="after")
     def _check(self) -> "Settings":
         # Every provider needs OpenBao: the service token the AI Gateway sends is read there.
@@ -86,23 +101,36 @@ class Settings(BaseSettings):
                     "LLM_PROVIDER=fake is for dev and tests; set ALLOW_FAKE_LLM=true to use it"
                 )
             return self
+        is_dev = self.llm_provider == "anthropic"
+        if is_dev and not self.allow_dev_llm:
+            raise ValueError(
+                "LLM_PROVIDER=anthropic is for development with demo data; "
+                "set ALLOW_DEV_LLM=true to use it"
+            )
 
-        missing = [
-            name
-            for name, value in (("LLM_BASE_URL", self.llm_base_url), ("LLM_MODEL", self.llm_model))
-            if not value
-        ]
+        # anthropic falls back to ANTHROPIC_DEFAULT_BASE_URL (effective_llm_base_url).
+        base_url = () if is_dev else (("LLM_BASE_URL", self.llm_base_url),)
+        required = (*base_url, ("LLM_MODEL", self.llm_model))
+        missing = [name for name, value in required if not value]
         if missing:
             raise ValueError(f"LLM_PROVIDER={self.llm_provider} requires: {', '.join(missing)}")
-        assert self.llm_base_url  # checked above; narrows the type
-        _check_llm_url(self.llm_base_url, allow_local=self.allow_local_llm)
+        _check_llm_url(self.effective_llm_base_url, allow_local=self.allow_local_llm, allow_dev=is_dev)
         return self
 
 
-def _check_llm_url(url: str, *, allow_local: bool) -> None:
-    """The API key and client context go to this URL, so it must be an approved EU host over TLS."""
+def _check_llm_url(url: str, *, allow_local: bool, allow_dev: bool = False) -> None:
+    """The API key and client context go to this URL, so it must be an approved EU host over TLS.
+
+    With ``allow_dev`` (LLM_PROVIDER=anthropic, already gated by ALLOW_DEV_LLM) only DEV_LLM_HOSTS
+    are accepted.
+    """
     parts = urlsplit(url)
     host = (parts.hostname or "").lower()
+    if allow_dev:
+        if host not in DEV_LLM_HOSTS:
+            raise ValueError(f"LLM_BASE_URL host '{host}' is not in DEV_LLM_HOSTS (config.py)")
+        _check_remote_url(parts, host)
+        return
     local = host in LOCAL_LLM_HOSTS
     if local and not allow_local:
         raise ValueError(
@@ -116,19 +144,29 @@ def _check_llm_url(url: str, *, allow_local: bool) -> None:
     if parts.username is not None or parts.password is not None:
         raise ValueError("LLM_BASE_URL must not contain credentials; the API key comes from OpenBao")
 
-    if local:
-        # Plain HTTP only where the traffic never leaves the machine.
-        if parts.scheme not in ("http", "https"):
-            raise ValueError("LLM_BASE_URL must use http or https")
-    elif parts.scheme != "https":
-        raise ValueError(f"LLM_BASE_URL must use https for '{host}'")
+    if not local:
+        _check_remote_url(parts, host)
+        return
+    # Plain HTTP only where the traffic never leaves the machine.
+    if parts.scheme not in ("http", "https"):
+        raise ValueError("LLM_BASE_URL must use http or https")
+    _port(parts)
 
+
+def _check_remote_url(parts: SplitResult, host: str) -> None:
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("LLM_BASE_URL must not contain credentials; the API key comes from OpenBao")
+    if parts.scheme != "https":
+        raise ValueError(f"LLM_BASE_URL must use https for '{host}'")
+    if _port(parts) not in (None, 443):
+        raise ValueError(f"LLM_BASE_URL must use the default https port for '{host}'")
+
+
+def _port(parts: SplitResult) -> int | None:
     try:
-        port = parts.port
+        return parts.port
     except ValueError:
         raise ValueError("LLM_BASE_URL has an invalid port") from None
-    if not local and port not in (None, 443):
-        raise ValueError(f"LLM_BASE_URL must use the default https port for '{host}'")
 
 
 @lru_cache
