@@ -50,7 +50,7 @@ class AiRequestRetrier(
     private val worker: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "ai-retry").apply { isDaemon = true } }
     private val running = AtomicBoolean(false)
 
-    @Scheduled(fixedDelayString = "\${alinha.ai.retry.poll-interval-ms:5000}")
+    @Scheduled(fixedDelayString = "\${alinha.ai-service.retry.poll-interval-ms:5000}")
     fun poll() {
         if (!properties.retry.enabled || !running.compareAndSet(false, true)) return
         worker.execute {

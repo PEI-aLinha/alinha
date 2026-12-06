@@ -19,7 +19,10 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 - **Text the user sees is European Portuguese, plain and non-technical.** Components that have their own text
   (`Fechar`, `Escolher…`, `A carregar…`, `Tentar de novo`) already use it.
 - **One `h1` per page:** `PageHeader`. Use `h2` for sections, and give `EmptyState` the right `headingLevel`.
-- The shell imports `@alinha/ui/theme.css` and mounts `ToastProvider`. Plugins import neither.
+- The shell imports `@alinha/ui/theme.css` and mounts `ToastProvider` and `ErrorDescriberProvider`. Plugins use
+  none of them.
+- This package does not depend on `@alinha/plugin-sdk`: pages pass the error to `ErrorState`, and the shell's
+  describer turns it into words.
 
 ## Components
 
@@ -28,6 +31,7 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | Page title, subtitle and actions | `PageHeader` |
 | An action | `Button` (`primary`, `secondary`, `ghost`, `link`, `danger`); a link that looks like a button: `buttonClass()` |
 | A form field with label, hint and error | `Field` + `TextInput` / `TextArea` / `Select` |
+| A date | `DateInput`: always `dd/mm/aaaa`, ISO (`yyyy-mm-dd`) in and out. Never a native `type="date"`, which shows `mm/dd/yyyy` in an English browser |
 | Yes/no | `Checkbox` |
 | One of a few options | `RadioGroup` |
 | A box of content, a number with a caption, a notice | `Card`, `StatCard`, `Note` |
@@ -36,8 +40,10 @@ import { Button, DataTable, Field, PageHeader, TextInput, useToast } from '@alin
 | Content drafted by AI | `AIBadge` (mandatory, AI Act) |
 | AI suggestions missing or still coming (the page carries on, #35) | `AiUnavailableNotice` (with `isAiUnavailable` from the SDK) |
 | A list of records | `DataTable` (sorting, row click, selection, cards on small screens) |
+| Who changed what, and when | `HistoryList` (a timeline; the page resolves names with `useUserNames` and formats dates) |
 | Sections on one page | `Tabs` |
 | A multi-step flow | `Stepper` |
+| What happens next, as a checklist | `NextSteps` (the current step's action is the page's own link or button) |
 | A question or short form on top of the page | `Modal`; detail or editing at the side: `Drawer` |
 | "Saved" / "Could not save" | `useToast().show(message, 'success' \| 'error')` |
 | Loading, nothing yet, failed | `SkeletonRows`, `EmptyState`, `ErrorState` |

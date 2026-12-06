@@ -26,12 +26,22 @@ export interface NavItem {
   path: string
   area: NavArea
   icon?: ComponentType<{ className?: string }>
-  /** RBAC resource required to see the entry (e.g. 'asset'); checked as `<resource>:<action>`. */
+  /**
+   * RBAC resource required to see the entry (e.g. 'asset'); checked as `<resource>:<action>`. Without it every role
+   * of the area sees the entry, so set it: the shell's tests require it on every plugin entry and route, except the
+   * pages they allow-list as open to every role (alinha#209).
+   */
   resource?: string
   /** Defaults to 'read'. Use the same action as the route's `handle.action`, so menu and page agree. */
   action?: string
   /** Menu order (lower first). */
   order?: number
+  /**
+   * `menu` (default): an entry of the side menu. `header`: an icon button at the top of every page of the area, for
+   * something each person checks from anywhere (the notifications bell). A header entry needs an `icon`; `label`
+   * names the button for screen readers and its tooltip.
+   */
+  placement?: 'menu' | 'header'
 }
 
 /**
@@ -92,22 +102,35 @@ export interface Problem {
   errors?: FieldProblem[]
 }
 
+/** What else the error response said, beyond its status and Problem Details body. */
+export interface ApiErrorResponse {
+  /** `Retry-After` in seconds. */
+  retryAfter?: number
+  /** It had a body that is not Problem Details (a gateway or framework page): the status alone explains nothing. */
+  hasForeignBody?: boolean
+}
+
 /**
  * A failed call to /api. `status` is the HTTP status (403: no permission, 404: not found, ...).
  * `problem` is the response's Problem Details body, when it had one; read `problem.detail` to show the server's
- * message. `message` is always `HTTP <status> on <path>`, for logs, never for the user.
+ * message. `message` is always `HTTP <status> on <path>`, for logs, never for the user. `retryAfter` is the
+ * response's `Retry-After` in seconds, when it had one; `errorMessage` says it for a plain 429 or 503.
  */
 export class ApiError extends Error {
   readonly status: number
   readonly path: string
   readonly problem?: Problem
+  readonly retryAfter?: number
+  readonly hasForeignBody?: boolean
 
-  constructor(status: number, path: string, message?: string, problem?: Problem) {
+  constructor(status: number, path: string, message?: string, problem?: Problem, response: ApiErrorResponse = {}) {
     super(message ?? `HTTP ${status} on ${path}`)
     this.name = 'ApiError'
     this.status = status
     this.path = path
     this.problem = problem
+    this.retryAfter = response.retryAfter
+    this.hasForeignBody = response.hasForeignBody
   }
 }
 
@@ -164,7 +187,9 @@ export {
   type UserName,
   type UserNameKind,
 } from './userNames'
-export { errorMessage, fieldErrors, isAiUnavailable, AI_UNAVAILABLE, ERROR_MESSAGES, NetworkError } from './errors'
+export {
+  errorMessage, fieldErrors, isAiUnavailable, AI_UNAVAILABLE, isPermissionRefusal, isStalePage, ERROR_MESSAGES, NetworkError,
+} from './errors'
 export { rememberReturnPath, takeReturnPath, peekReturnPath, forgetReturnPath, RESUME_PATH, RESUME_MAX_AGE_MS } from './resume'
 export {
   formatDate,

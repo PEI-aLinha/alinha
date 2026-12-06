@@ -125,7 +125,7 @@ class AiProvenanceIntegrationTest {
         assertThat(row["entity_type"]).isEqualTo("roadmap")
         assertThat(row["details"] as String).contains("\"task\"").contains("\"roadmap\"").doesNotContain("Rascunho")
         assertThat(row["ai_model"]).isEqualTo("stub")
-        assertThat(row["ai_prompt_version"]).isEqualTo("roadmap.v2")
+        assertThat(row["ai_prompt_version"]).isEqualTo("roadmap.v3")
         assertThat(row["ai_sources"] as String).contains(StubAiService.SOURCE)
         assertThat((row["ai_generated_at"] as Timestamp).toInstant()).isEqualTo(draft.generatedAt)
         assertThat(businessRows(id)).isEqualTo(1)

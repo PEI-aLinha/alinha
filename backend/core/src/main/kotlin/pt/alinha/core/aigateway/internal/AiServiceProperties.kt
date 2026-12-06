@@ -4,11 +4,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 import java.time.Duration
 
 /**
- * Where the AI Service is and the shared service token it expects (contracts/ai/ai-service.v1.yaml). [token] comes
- * from OpenBao (`ai-service.token` in secret/alinha/app), never from configuration files. It is checked on each call,
- * not at start-up: an environment without an AI Service still starts.
+ * Where the AI Service is and how the AI Gateway authenticates to it (contracts/ai/ai-service.v1.yaml). [token] comes
+ * from OpenBao (`secret/alinha/app`, key `ai-service.token`, the same value as the AI Service's `service.token`),
+ * never from configuration files. It is checked on each call, not at start-up: without it every draft fails with
+ * `not_configured`, and an environment without an AI Service still runs everything else.
  */
-@ConfigurationProperties("alinha.ai")
+@ConfigurationProperties("alinha.ai-service")
 data class AiServiceProperties(
     val baseUrl: String = "http://localhost:8000",
     val token: String = "",
@@ -34,7 +35,7 @@ data class AiServiceProperties(
     init {
         // A request still being sent must not be claimed again by another instance.
         require(retry.lease > connectTimeout + readTimeout) {
-            "alinha.ai.retry.lease must be longer than connect-timeout + read-timeout"
+            "alinha.ai-service.retry.lease must be longer than connect-timeout + read-timeout"
         }
     }
 
@@ -59,10 +60,10 @@ data class AiServiceProperties(
         val circuitOpenDeadline: Duration = Duration.ofHours(1),
     ) {
         init {
-            require(pollIntervalMs > 0 && batchSize > 0 && maxAttempts >= 1) { "Invalid alinha.ai.retry settings" }
-            require(circuitOpenDeadline.isPositive) { "alinha.ai.retry.circuit-open-deadline must be positive" }
-            require(backoffBase.isPositive) { "alinha.ai.retry.backoff-base must be positive" }
-            require(backoffMax >= backoffBase) { "alinha.ai.retry.backoff-max must be >= backoff-base" }
+            require(pollIntervalMs > 0 && batchSize > 0 && maxAttempts >= 1) { "Invalid alinha.ai-service.retry settings" }
+            require(circuitOpenDeadline.isPositive) { "alinha.ai-service.retry.circuit-open-deadline must be positive" }
+            require(backoffBase.isPositive) { "alinha.ai-service.retry.backoff-base must be positive" }
+            require(backoffMax >= backoffBase) { "alinha.ai-service.retry.backoff-max must be >= backoff-base" }
         }
     }
 }

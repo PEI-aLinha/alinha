@@ -72,6 +72,8 @@ Never commit one.
   on the lockfile, check out its branch, run `pnpm install` and push the lockfile there.
 - CI (`check-submodules.sh`) fails if a pointer refers to a commit that is not on the plugin's `main`. Never commit
   pointers to local or unmerged branches. The only exception is the coordinated `plugin-api` change below.
+  The same check fails if a pointer no longer contains the one on the base branch, or if a migration of that
+  commit was removed, renamed or edited (intentional cases: `scripts/migration-exceptions.txt`).
 - `git status` at the root shows a submodule as `modified (new commits)` or `(modified content)`. Do not
   `git add plugins/...` to "clean" this unless the task is a pointer update.
 - Do not run `git submodule update --remote`, `git submodule sync` or anything else that moves pointers unless the
@@ -103,7 +105,7 @@ Avoid this unless the task needs it. Before starting, say so explicitly and list
 
   **Never `.internal`.** No cycles. `backend/app/src/test/.../ModularityTest.kt` (`modules.verify()`) checks this.
   When it fails, fix the dependency. Do not weaken the test, and do not add `@NamedInterface` just to make it pass.
-- Plugin-to-plugin communication: synchronous through `api/` only; asynchronous through `DomainEvent`
+- Plugin-to-plugin communication: synchronous through `api/` only (ADR 0012); asynchronous through `DomainEvent`
   (Spring `ApplicationEventPublisher`, persisted by the Modulith event publication registry).
 - **Frontend boundaries:** plugin code imports only `@alinha/plugin-sdk`, `@alinha/ui` and `@alinha/api-client`,
   never another plugin or the shell (ESLint rule `alinha/plugin-boundaries` in `eslint-rules/`). Each plugin
@@ -111,6 +113,9 @@ Avoid this unless the task needs it. Before starting, say so explicitly and list
 - **Data:** one PostgreSQL schema per plugin (the core uses `core` and `audit`). Flyway migrations go in
   `db/migration/<pkg>/V<yyyyMMddHHmmss>__<pkg>_<description>.sql`. The timestamp prevents collisions between repos.
   **Never edit a migration that has been merged.** Add a new one instead.
+  Flyway applies a late-merged older version out of order (ADR 0014), so **a migration may not depend on one that
+  sorts after it, and stays within its own schema**. CI's `db-upgrade` job checks that an upgraded database ends with
+  the schema of a fresh one.
 - **Every request:**
   - The tenant comes from the token through `TenantContext`, **never from the body or query** (RNF03).
     A consultant picks one of the organizations in the token's `tenants` claim with the `X-Alinha-Tenant`
@@ -172,7 +177,12 @@ Avoid this unless the task needs it. Before starting, say so explicitly and list
 ## Don't
 
 - Don't edit `frontend/shell/src/plugins.generated.ts`. It is generated.
-- Don't add dependencies between plugins, or from the core to a plugin.
+- Don't add plugin dependencies outside another plugin's `api`/`events`, and never from the core to a plugin
+  (ADR 0012, `docs/adr/0012-plugin-to-plugin-api-dependencies.md`). A plugin that uses another declares it in Gradle
+  (`implementation(project(":<id>"))`) and in its `plugin.yaml` (as a `# uses` comment until the key is modelled),
+  never in a cycle (break one with a core interface injected with `ObjectProvider`, e.g.
+  `core.compliance.RoadmapActions`), and keeps working when the other plugin is absent or fails. `ModularityTest`
+  enforces the boundaries.
 - Don't commit secrets or `.env*` files (`.env.example` is allowed). Dev credentials live only in
   `deploy/docker-compose.dev.yml` and `deploy/openbao/init.sh`. Runtime secrets come from OpenBao
   (`secret/alinha/app`); per-tenant provider credentials go through `TenantSecretStore`

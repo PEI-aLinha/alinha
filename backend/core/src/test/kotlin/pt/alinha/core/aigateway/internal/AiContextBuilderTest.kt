@@ -8,15 +8,11 @@ import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.aigateway.ClientData
 import pt.alinha.core.aigateway.ClientDataKind.DOCUMENT
 import pt.alinha.core.aigateway.ClientDataKind.PROFILE
-import pt.alinha.core.compliance.Catalogue
-import pt.alinha.core.compliance.Control
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.compliance.ControlStatus.COMPLIANT
 import pt.alinha.core.compliance.ControlStatus.GAP
 import pt.alinha.core.compliance.ControlStatus.PARTIAL
-import pt.alinha.core.compliance.Requirement
-import pt.alinha.core.tenant.TenantContext
-import pt.alinha.pluginapi.DomainEvent
+import pt.alinha.core.compliance.Evaluation
 import pt.alinha.pluginapi.TenantId
 import java.util.UUID
 
@@ -25,41 +21,42 @@ class AiContextBuilderTest {
     private val tenantB = TenantId(UUID.randomUUID())
     private val builder = AiContextBuilder(FixedTenant(tenantA))
 
-    private val catalogue = Catalogue(
-        framework = "nis2-qnrcs",
-        version = 1,
-        title = "NIS2",
-        sources = listOf("Decreto-Lei n.º 125/2025"),
-        requirements = listOf(
-            Requirement("R-1", "Ref R-1", "Texto R-1", controls = listOf("C-2")),
-            Requirement("R-2", "Ref R-2", "Texto R-2", controls = listOf("C-1", "C-3")),
-        ),
-        controls = listOf("C-1", "C-2", "C-3").map { Control(it, "Título $it", BASIC, false, emptyList(), emptyList()) },
-    )
-
     private fun request(
         statuses: Map<String, ControlStatus> = mapOf("C-1" to COMPLIANT, "C-2" to GAP),
         clientData: List<ClientData> = emptyList(),
-    ) = AiRequest(
-        task = AiTask.ROADMAP,
-        catalogue = catalogue,
-        evaluation = evaluationOf(statuses),
-        clientData = clientData,
-    )
+        evaluation: Evaluation = aiEvaluation(statuses),
+    ) = AiRequest(AiTask.ROADMAP, AI_CATALOGUE, evaluation, clientData)
 
-    @Suppress("UNCHECKED_CAST")
     @Test
-    fun `gaps hold only partial and gap controls, with title, level, status and requirement references`() {
+    fun `actions are the gaps, in the contract's shape, with the control id as id`() {
         val ctx = builder.build(request(statuses = mapOf("C-1" to COMPLIANT, "C-2" to GAP, "C-3" to PARTIAL)))
 
-        val gaps = ctx["gaps"] as List<Map<String, Any?>>
-        assertThat(gaps.map { it["controlId"] }).containsExactly("C-2", "C-3")
-        assertThat(gaps[0])
-            .containsEntry("status", "gap")
-            .containsEntry("level", "basic")
-            .containsEntry("title", "Título C-2")
-        assertThat(gaps[0]["requirements"]).isEqualTo(listOf(mapOf("reference" to "Ref R-1", "text" to "Texto R-1")))
-        assertThat(gaps[1]).containsEntry("status", "partial")
+        assertThat(ctx["actions"]).isEqualTo(
+            listOf(
+                mapOf("id" to "C-2", "title" to "Título C-2", "status" to "gap", "level" to "basic", "reference" to "Ref R-1"),
+                mapOf("id" to "C-3", "title" to "Título C-3", "status" to "partial", "level" to "basic", "reference" to "Ref R-2"),
+            ),
+        )
+    }
+
+    @Test
+    fun `a gap with several requirements joins their references, and one with none has no reference`() {
+        val evaluation = aiEvaluation(mapOf("C-1" to GAP, "C-2" to GAP)).let { e ->
+            e.copy(gaps = listOf(e.gaps[0].copy(requirementIds = listOf("R-1", "R-2")), e.gaps[1].copy(requirementIds = emptyList())))
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val actions = builder.build(request(evaluation = evaluation))["actions"] as List<Map<String, Any?>>
+
+        assertThat(actions[0]["reference"]).isEqualTo("Ref R-1; Ref R-2")
+        assertThat(actions[1]).doesNotContainKey("reference")
+    }
+
+    @Test
+    fun `the status comes from the Compliance Engine's gaps, not from the client`() {
+        val evaluation = aiEvaluation(mapOf("C-1" to COMPLIANT, "C-2" to COMPLIANT)).copy(gaps = emptyList())
+
+        assertThat(builder.build(request(evaluation = evaluation))["actions"]).isEqualTo(emptyList<Any>())
     }
 
     @Test
@@ -80,7 +77,7 @@ class AiContextBuilderTest {
     fun `client data goes only under untrusted, grouped by kind`() {
         val ctx = builder.build(request(clientData = listOf(ClientData(tenantA, DOCUMENT, mapOf("body" to "x")))))
 
-        assertThat(ctx.keys).containsExactly("assessment", "gaps", "untrusted")
+        assertThat(ctx.keys).containsExactly("assessment", "actions", "untrusted")
         assertThat(ctx["untrusted"]).isEqualTo(mapOf("documents" to listOf(mapOf("body" to "x"))))
     }
 
@@ -98,14 +95,14 @@ class AiContextBuilderTest {
     }
 
     @Test
-    fun `a control in the evaluation that is not in the catalogue is refused`() {
+    fun `a gap whose control is not in the catalogue is refused`() {
         assertThrows<IllegalArgumentException> { builder.build(request(statuses = mapOf("C-9" to GAP))) }
     }
-}
 
-/** Always the same tenant; runAs is not used by the builder. */
-internal class FixedTenant(private val tenant: TenantId) : TenantContext {
-    override fun current() = tenant
-    override fun <T> runAs(tenantId: TenantId, block: () -> T): T = error("not used")
-    override fun <T> runAs(event: DomainEvent, block: () -> T): T = error("not used")
+    @Test
+    fun `an evaluation of another catalogue version is refused`() {
+        assertThrows<IllegalArgumentException> {
+            builder.build(request(evaluation = aiEvaluation(mapOf("C-2" to GAP)).copy(catalogueVersion = 2)))
+        }
+    }
 }

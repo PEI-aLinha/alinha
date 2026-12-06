@@ -38,7 +38,7 @@ import java.util.UUID
 @SpringBootTest(
     classes = [AiProvenanceTestApplication::class],
     webEnvironment = SpringBootTest.WebEnvironment.NONE,
-    properties = ["alinha.ai.retry.max-attempts=2"],
+    properties = ["alinha.ai-service.retry.max-attempts=2"],
 )
 @RecordApplicationEvents
 class AiRequestQueueIntegrationTest {
@@ -81,7 +81,7 @@ class AiRequestQueueIntegrationTest {
     fun clean() {
         jdbc.update("delete from core.ai_request")
         stub.requests.clear()
-        stub.response = { StubAiService.validDraft() }
+        stub.response = { StubAiService.validDraft(it) }
     }
 
     private fun queue(
@@ -286,7 +286,7 @@ class AiRequestQueueIntegrationTest {
         val id = queue()
         retrier.runOnce()
 
-        stub.response = { StubAiService.validDraft() }
+        stub.response = { StubAiService.validDraft(it) }
         makeDue(id)
         retrier.runOnce()
 
@@ -335,7 +335,7 @@ class AiRequestQueueIntegrationTest {
 
     @Test
     fun `a draft that fails the checks is not retried`() {
-        stub.response = { StubAiService.validDraft(sources = emptyList()) }
+        stub.response = { StubAiService.validDraft(it, sources = emptyList()) }
         val id = queue()
 
         retrier.runOnce()

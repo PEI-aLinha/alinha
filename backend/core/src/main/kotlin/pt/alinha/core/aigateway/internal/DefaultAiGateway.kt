@@ -15,7 +15,8 @@ import java.util.UUID
 
 /**
  * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
- * limits, the call, then the output checks; and the draft's provenance in the Audit Trail (RNF14). Client content is
+ * limits, the call ([AiServiceClient]), then the output checks, items included; and the draft's provenance in the
+ * Audit Trail (RNF14). Client content is
  * only ever sent under `context.untrusted`, and the task (which picks the AI Service's prompt) comes from [AiTask],
  * never from client text (prompt injection).
  */
@@ -102,7 +103,9 @@ class DefaultAiGateway(
      */
     internal fun prepare(request: AiRequest): Map<String, Any?> {
         val context = contextBuilder.build(request)
-        require((context["gaps"] as List<*>).isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
+        val gaps = (context["actions"] as List<*>).size
+        require(gaps > 0) { "nothing to draft: the evaluation has no gaps" }
+        require(gaps <= MAX_ACTIONS) { "$gaps gaps, over the AI Service's limit of $MAX_ACTIONS: draft one level at a time" }
 
         // Limits first, on the raw context: redacting text that will be refused anyway is wasted work.
         requireWithinLimits(mapOf("task" to request.task.wireName, "context" to context))
@@ -112,8 +115,16 @@ class DefaultAiGateway(
         return body
     }
 
-    /** Sends a body made by [prepare] and checks the answer. Never in a transaction. */
-    internal fun send(body: Map<String, Any?>): AiDraft = checks.check(client.createDraft(body))
+    /**
+     * Sends a body made by [prepare] and checks the answer against the task and the actions in that body. Never in a
+     * transaction.
+     */
+    internal fun send(body: Map<String, Any?>): AiDraft {
+        val task = AiTask.entries.first { it.wireName == body["task"] }
+        @Suppress("UNCHECKED_CAST")
+        val sent = ((body["context"] as Map<String, Any?>)["actions"] as List<Map<String, Any?>>).map { it["id"] as String }
+        return checks.check(client.createDraft(body), task, sent)
+    }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */
     internal fun markIssued(draft: AiDraft) {
@@ -144,6 +155,8 @@ class DefaultAiGateway(
 
         /** The first insert, and one more when the open request it conflicted with ended in between. */
         private const val INSERT_TRIES = 2
+        /** The AI Service's limit on `context.actions` (ai_service/structured.py): beyond it it answers 422. */
+        const val MAX_ACTIONS = 100
         /** contracts/ai/ai-service.v1.yaml: `context` nests at most 20 objects/arrays (the AI Service answers 422). */
         const val MAX_CONTEXT_DEPTH = 20
         /** The AI Service's MAX_REQUEST_BYTES default, 256 KiB (it answers 413). */

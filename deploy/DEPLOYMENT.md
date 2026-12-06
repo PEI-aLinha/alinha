@@ -53,6 +53,33 @@ a second run waits for the first instead of starting halfway through its `up`.
 migration was added since that version: migrations are forward-only, and an older `app` refuses to start against
 a schema it does not know (Flyway validation). If one was, roll forward instead: fix it in a new release.
 
+**Which release production's database has seen.** Once the deploy job is over (success, failure or cancel), the
+**Record the deployed release** job adds a GitHub deployment record: environment `production-release`, ref `vX.Y.Z`,
+status `success` or `failure`. CI's `db-upgrade` job reads these records and checks that the databases of every
+release attempted since the last successful one, and of the latest tag, upgrade to the PR. With no successful record
+it fails. To record a release by hand (the first time, or if the record job itself failed), with the tag production
+actually runs:
+
+```bash
+id=$(gh api -X POST repos/PEI-aLinha/alinha/deployments --jq .id --input - <<< '{"ref": "vX.Y.Z",
+  "environment": "production-release", "auto_merge": false, "required_contexts": [], "production_environment": true}')
+gh api -X POST repos/PEI-aLinha/alinha/deployments/$id/statuses -f state=success
+```
+
+**Rolling back a plugin pointer** (`git revert` of the pointer commit) fails the *Submodule pointers* check, which
+refuses pointers that go backwards. In the same PR, add `pointer <submodule path> <full sha of the target commit>` to
+`scripts/migration-exceptions.txt`, with the reason above it. The check prints the exact line. If the rollback also
+takes migrations out, it lists them next: add those paths only after confirming that no database worth keeping has
+applied them (otherwise roll forward). Delete the lines once the pointer has moved forward again.
+
+Two checks guard a release (alinha#203):
+- `publish.yml` runs `scripts/check-submodules.sh --release` before building: it fails, listing the commits, when a
+  plugin pointer is behind its plugin's `main`. On pull requests the same condition is only a warning.
+- `deploy.yml` runs `deploy/smoke-test.sh` against `ALINHA_PUBLIC_URL` after `up --wait`: `/` serves the shell,
+  `/api/me` answers 401 (the BFF reaches the app) and `/kc/realms/alinha` answers 200. A failing smoke test fails the
+  deploy job; roll back by running the workflow with the previous tag. A Playwright login with a demo account is not
+  part of it.
+
 ## Secrets and variables (environment `production`)
 
 Generate each secret with `openssl rand -hex 24` and set it with `gh secret set <NAME> --env production`.
@@ -201,6 +228,26 @@ make staging-clean   # stop and delete the volumes
 
 Staging has the four test personas of `deploy/keycloak/README.md`, with the password `ALINHA_TEST_USER_PASSWORD`
 from `deploy/.env.staging`. Production has no test users: its realm only keeps the provisioner's service account.
+
+## Demo (personas and demo organizations)
+
+The demo is staging as its own compose project (`alinha-demo`, its own volumes), with the `demo` profile that seeds
+the demo organizations (`backend/app/src/main/resources/db/demo`). It can run next to staging.
+
+```sh
+make demo-env        # deploy/.env.demo with random secrets (port 8089, Mailpit 8027)
+make demo-build
+make demo            # http://localhost:8089, personas as in staging
+make demo-reset      # demo organizations back to their seed state (scripts/reset-demo.sh), then restart app
+make demo-down
+```
+
+`make demo-reset RESET_ARGS=--keycloak` also re-imports the realm. The demo's Keycloak keeps it in the `keycloak`
+database, which the script drops and creates again: accounts created during the demo are lost, and every persona
+enrols TOTP again.
+
+`deploy/docker-compose.demo.yml` sets `alinha.demo.allow-in-deployment=true`, the only way `DemoProfileGuard` lets
+the `demo` profile start on a database that is not on localhost. Never layer it on production.
 
 ## OpenBao
 

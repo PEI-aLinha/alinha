@@ -136,6 +136,12 @@ jobs:
           TRUSTED_PROXY_CIDR: ${{ vars.TRUSTED_PROXY_CIDR }}
         run: ${{ env.PROD_COMPOSE }} up -d --remove-orphans --wait --wait-timeout 600
 
+      # `up --wait` only proves each container is healthy. This opens the public URL (alinha#203).
+      - name: Smoke test the public URL
+        env:
+          ALINHA_PUBLIC_URL: ${{ vars.ALINHA_PUBLIC_URL }}
+        run: sh -c 'bash deploy/smoke-test.sh "$ALINHA_PUBLIC_URL"'
+
       - name: Clean old images
         run: |
           echo "Pruning this repository's unused images"
@@ -146,3 +152,31 @@ jobs:
       - name: Save logs on failure
         if: failure()
         run: sh deploy/save-logs.sh 2000 "deploy-${{ github.run_id }}"
+
+  # Which release production's database has seen, for CI's db-upgrade job: a deployment record (environment
+  # production-release, ref vX.Y.Z) per attempt, written only once the deploy job is over. A failed or cancelled
+  # attempt is recorded too: Flyway may have migrated before the app failed, so CI checks the upgrade from every
+  # release attempted since the last successful one. Deployment records do not expire, unlike run logs.
+  record:
+    name: Record the deployed release
+    runs-on: ubuntu-latest
+    needs: [resolve, deploy]
+    # Not when the deploy never started (not main, or not approved).
+    if: always() && needs.resolve.result == 'success' && needs.deploy.result != 'skipped'
+    permissions:
+      deployments: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_TAG: ${{ needs.resolve.outputs.image_tag }}
+          RESULT: ${{ needs.deploy.result }}
+        run: |
+          state=failure
+          if [ "$RESULT" = success ]; then state=success; fi
+          id=$(jq -n --arg ref "v$IMAGE_TAG" \
+              '{ref: $ref, environment: "production-release", auto_merge: false, required_contexts: [],
+                production_environment: true, description: "Release production database has been migrated to"}' \
+            | gh api -X POST "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          gh api -X POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state="$state" \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+          echo "Recorded v$IMAGE_TAG: $state (deployment $id)"
