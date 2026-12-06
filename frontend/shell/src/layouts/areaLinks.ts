@@ -25,5 +25,5 @@ export function areaLinks(plugins: readonly FrontendPlugin[], area: NavArea, can
 
 /** Header buttons of an area under `base` (e.g. the notifications bell at /org/acme/notifications). */
 export function headerLinks(plugins: readonly FrontendPlugin[], area: NavArea, can: Can, base: string): FrameLink[] {
-  return headerNav(plugins, area, can).map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon }))
+  return headerNav(plugins, area, can).map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon, useBadge: n.useBadge }))
 }

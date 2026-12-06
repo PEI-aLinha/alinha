@@ -64,3 +64,12 @@ export type ApiResponse<P extends keyof paths, M extends HttpMethod = 'get'> =
 /** JSON request body of an operation in the contract, e.g. `ApiRequestBody<'/api/x', 'post'>`. */
 export type ApiRequestBody<P extends keyof paths, M extends HttpMethod = 'post'> =
   paths[P][M] extends { requestBody?: { content: { 'application/json': infer B } } } ? B : never
+
+/** GET /api/notifications, /api/notifications/portfolio: one notice to the caller (`link` from the app's root). */
+export type NotificationDto = components['schemas']['Notification']
+
+/** GET /api/notifications: one page of the caller's notices, newest first. */
+export type NotificationPageDto = components['schemas']['NotificationPage']
+
+/** GET /api/notifications/unread-count and /portfolio/unread-count: the bell's badge. */
+export type UnreadCountDto = components['schemas']['UnreadCount']
