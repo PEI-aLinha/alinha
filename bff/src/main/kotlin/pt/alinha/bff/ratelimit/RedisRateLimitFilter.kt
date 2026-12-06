@@ -20,6 +20,7 @@ import pt.alinha.bff.problem.BffProblem
 import pt.alinha.bff.problem.writeProblem
 import pt.alinha.bff.session.AppClient
 import reactor.core.publisher.Mono
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -89,10 +90,12 @@ class RedisRateLimitFilter(
         }
 
     /**
-     * The organization the call is for: the `X-Alinha-Tenant` header only when the token's tenants list it, otherwise
-     * the token's first one. A client-supplied header must not open a fresh bucket (quota evasion) or make another
-     * organization pay. The list comes from `/internal/me`, which validates the access token: the realm keeps
-     * `tenants` and `tenant_id` out of the ID token on purpose (`check-dev-env.mjs`), so the [OidcUser] has neither.
+     * The organization the call is for: the `X-Alinha-Tenant` header when the token's tenants list it, the token's
+     * first one when no header is sent. A client-supplied header must not open a fresh bucket (quota evasion) or make
+     * another organization pay: a header the token does not list names no tenant here, so only the per-user bucket
+     * applies (the app answers it 403 anyway, and that must not spend an organization's quota). The list comes from
+     * `/internal/me`, which validates the access token: the realm keeps `tenants` and `tenant_id` out of the ID token
+     * on purpose (`check-dev-env.mjs`), so the [OidcUser] has neither.
      * The authorized-client manager renews an expired access token before the call, so an aged session keeps its
      * tenant bucket instead of dropping to [NO_TENANT]. The timeout covers that renewal too: a slow identity provider
      * must not hold the request, it falls back like any other lookup failure. When the tenant cannot be resolved the
@@ -108,13 +111,12 @@ class RedisRateLimitFilter(
                 .build(),
         )
             .flatMap { app.internalMe(it.accessToken.tokenValue) }
-            // The app parses the header with `UUID.fromString(raw.trim())`, so case and padding are the same org; the
-            // bucket key is the token's own spelling, never the header's, or `ai-tenant:ORG` would open a second one.
+            // The app parses the header with `UUID.fromString(raw.trim())`, which accepts more spellings than a string
+            // compare (case, padding, a group without leading zeros): compare parsed ids, and keep the bucket key on
+            // the token's own spelling, never the header's, or `ai-tenant:ORG` would open a second one.
             .map { me ->
-                val requested = header?.trim()
-                me.tenants.firstOrNull { it.equals(requested, ignoreCase = true) }
-                    ?: me.tenants.firstOrNull()
-                    ?: NO_TENANT
+                if (header != null) me.tenants.firstOrNull { sameTenant(it, header) } ?: NO_TENANT
+                else me.tenants.firstOrNull() ?: NO_TENANT
             }
             .doOnNext { if (tenantLookupFailed.compareAndSet(true, false)) log.info("Assistant tenant lookup available again") }
             .timeout(props.appTimeout)
@@ -128,6 +130,14 @@ class RedisRateLimitFilter(
                 }
                 Mono.just(NO_TENANT)
             }
+    }
+
+    /** Same organization as the app sees it: `UUID.fromString` when both parse, the trimmed text otherwise. */
+    private fun sameTenant(one: String, other: String): Boolean {
+        val left = runCatching { UUID.fromString(one.trim()) }.getOrNull()
+        val right = runCatching { UUID.fromString(other.trim()) }.getOrNull()
+        return if (left != null && right != null) left == right
+        else one.trim().equals(other.trim(), ignoreCase = true)
     }
 
     /** The quota lookup could not renew the token: only this filter's own handler answers it. */

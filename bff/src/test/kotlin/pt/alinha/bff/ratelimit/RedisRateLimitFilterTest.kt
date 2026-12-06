@@ -292,8 +292,9 @@ class RedisRateLimitFilterTest {
         )
     }
 
+    /** The app answers a header the token does not hold with 403, so it must not spend an organization's quota. */
     @Test
-    fun `a tenant header the token does not list is ignored`() {
+    fun `a tenant header the token does not list spends no tenant bucket`() {
         redisAnswers(0)
         signedInAs("org-2")
         val oidc = mock(OidcUser::class.java)
@@ -306,11 +307,8 @@ class RedisRateLimitFilterTest {
 
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
-        verify(redis).execute(
-            Mockito.any<RedisScript<Long>>(),
-            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-2")),
-            Mockito.anyList<Any>(),
-        )
+        verifyNoTenantBucket()
+        verify(chain).filter(exchange)
     }
 
     @Test
