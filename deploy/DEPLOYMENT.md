@@ -93,7 +93,7 @@ Generate each secret with `openssl rand -hex 24` and set it with `gh secret set 
 | `BFF_CLIENT_SECRET` | client `bff` in the realm and the BFF |
 | `KEYCLOAK_PROVISIONER_SECRET` | client `alinha-provisioner` in the realm and the app (through OpenBao) |
 | `BAO_APP_TOKEN` | the app's OpenBao token |
-| `BAO_SEED_TOKEN` | the `openbao-seed` job's token: can only write `secret/alinha/{app,ai-service}` and `secret/providers/+` |
+| `BAO_SEED_TOKEN` | the `openbao-seed` job's token: can only write `secret/alinha/{app,ai-service,bff}` and `secret/providers/+` |
 | `BAO_AI_TOKEN` | the AI Service's OpenBao token: can only read `secret/alinha/ai-service` |
 | `AI_SERVICE_TOKEN` | shared secret the AI Gateway sends to the AI Service; the seed job writes it to `secret/alinha/app` (`ai-service.token`) and `secret/alinha/ai-service` (`service.token`) |
 | `AUDIT_ANONYMISATION_PEPPER` | random, at least 16 characters (`openssl rand -hex 32`); keys the pseudonyms of audit actors older than a year (RNF15). The seed job writes it to `secret/alinha/app` (`audit.anonymisation-pepper`). **Set once and never change it** (docs/audit.md). Needed before the first deploy that includes it, or the deploy stops. It reaches Postgres as a bind parameter of `audit.anonymise_actors`, so **keep parameter logging off**: the `postgres:17` defaults do (`log_statement = none`, `log_min_duration_statement = -1`, `log_parameter_max_length_on_error = 0`, no `auto_explain`); if you turn any of them on, also set `log_parameter_max_length = 0` and `log_parameter_max_length_on_error = 0` for `alinha_app` (`ALTER ROLE alinha_app SET ...` as `alinha`) |
