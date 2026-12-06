@@ -81,7 +81,7 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
   - `POST /api/ai/assistant/ask`: its own, tighter buckets *instead of* the per-user one — per user and per tenant
     (`BFF_RATE_LIMIT_AI_USER_REQUESTS`, `BFF_RATE_LIMIT_AI_TENANT_REQUESTS`), because each call is a paid LLM
     request. The tenant is the `X-Alinha-Tenant` header when the token lists it (case and padding do not make
-    another organization), otherwise the token's first one.
+    another organization), otherwise the token's only one.
 
 ## What the frontend shell expects (issue #14)
 

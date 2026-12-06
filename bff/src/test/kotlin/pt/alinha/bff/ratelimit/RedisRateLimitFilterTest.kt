@@ -273,7 +273,7 @@ class RedisRateLimitFilterTest {
     }
 
     @Test
-    fun `without a tenant header the token's first tenant is the bucket`() {
+    fun `without a tenant header the token's only tenant is the bucket`() {
         redisAnswers(0)
         signedInAs("org-2")
         val oidc = mock(OidcUser::class.java)
@@ -303,6 +303,24 @@ class RedisRateLimitFilterTest {
             path = "/api/ai/assistant/ask",
             principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
             tenant = "someone-else",
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verifyNoTenantBucket()
+        verify(chain).filter(exchange)
+    }
+
+    /** A multi-tenant consultant without the header gets a 400 from the app, so no organization pays for the call. */
+    @Test
+    fun `several tenants and no header spend no tenant bucket`() {
+        redisAnswers(0)
+        signedInAs("org-1", "org-2")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
         )
 
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
@@ -350,6 +368,28 @@ class RedisRateLimitFilterTest {
         verify(redis).execute(
             Mockito.any<RedisScript<Long>>(),
             Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-2")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
+    /** Production ids are UUIDs: `UUID.fromString` accepts a group without its leading zero, a string compare does not. */
+    @Test
+    fun `a tenant header is the same tenant in another UUID spelling`() {
+        redisAnswers(0)
+        signedInAs("0f2b8c1e-1b2a-4c3d-8e9f-0a1b2c3d4e5f")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+            tenant = " f2b8c1e-1b2a-4c3d-8e9f-0a1b2c3d4e5f ",
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:0f2b8c1e-1b2a-4c3d-8e9f-0a1b2c3d4e5f")),
             Mockito.anyList<Any>(),
         )
     }

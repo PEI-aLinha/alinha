@@ -31,8 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * a per-tenant one, shared by the whole client organization: a single user or tenant cannot run up the model bill
  * (#279). On that path they replace the shared bucket rather than stack on it — 10/min is already below 120 — and
  * every other route keeps the shared one. The tenant is the one the call is for — the `X-Alinha-Tenant` header when
- * the token holds it, the first one when it does not — and it is only counted when the user is still under their own
- * quota.
+ * the token holds it, the token's one when it holds exactly one and no header is sent — and it is only counted when
+ * the user is still under their own quota.
  */
 @Component
 @Order(-50)
@@ -91,16 +91,18 @@ class RedisRateLimitFilter(
 
     /**
      * The organization the call is for: the `X-Alinha-Tenant` header when the token's tenants list it, the token's
-     * first one when no header is sent. A client-supplied header must not open a fresh bucket (quota evasion) or make
-     * another organization pay: a header the token does not list names no tenant here, so only the per-user bucket
-     * applies (the app answers it 403 anyway, and that must not spend an organization's quota). The list comes from
-     * `/internal/me`, which validates the access token: the realm keeps `tenants` and `tenant_id` out of the ID token
-     * on purpose (`check-dev-env.mjs`), so the [OidcUser] has neither.
+     * only one when no header is sent (a consultant with several must send it: the app answers 400 otherwise, so
+     * there is no organization to charge). A client-supplied header must not open a fresh bucket (quota evasion) or
+     * make another organization pay: a header the token does not list names no tenant here, so only the per-user
+     * bucket applies (the app answers it 403 anyway, and that must not spend an organization's quota). The list comes
+     * from `/internal/me`, which validates the access token: the realm keeps `tenants` and `tenant_id` out of the ID
+     * token on purpose (`check-dev-env.mjs`), so the [OidcUser] has neither.
      * The authorized-client manager renews an expired access token before the call, so an aged session keeps its
      * tenant bucket instead of dropping to [NO_TENANT]. The timeout covers that renewal too: a slow identity provider
-     * must not hold the request, it falls back like any other lookup failure. When the tenant cannot be resolved the
-     * per-user bucket is the only guard and the aggregate quota does not apply until the lookup recovers: that is
-     * logged once, and it cannot lock other organizations out of the assistant.
+     * must not hold the request, it falls back like any other lookup failure. Cancelling a renewal cannot strand the
+     * session, because the realm does not revoke a rotated refresh token (`revokeRefreshToken: false`). When the
+     * tenant cannot be resolved the per-user bucket is the only guard and the aggregate quota does not apply until
+     * the lookup recovers: that is logged once, and it cannot lock other organizations out of the assistant.
      */
     private fun tenantOf(exchange: ServerWebExchange, auth: Authentication): Mono<String> {
         val header = exchange.request.headers.getFirst(TENANT_HEADER)?.takeIf { it.isNotBlank() }
@@ -116,7 +118,8 @@ class RedisRateLimitFilter(
             // the token's own spelling, never the header's, or `ai-tenant:ORG` would open a second one.
             .map { me ->
                 if (header != null) me.tenants.firstOrNull { sameTenant(it, header) } ?: NO_TENANT
-                else me.tenants.firstOrNull() ?: NO_TENANT
+                // A consultant's list of several is not a choice: the app answers a missing header with 400.
+                else me.tenants.singleOrNull() ?: NO_TENANT
             }
             .doOnNext { if (tenantLookupFailed.compareAndSet(true, false)) log.info("Assistant tenant lookup available again") }
             .timeout(props.appTimeout)
