@@ -307,6 +307,21 @@ class AiAssistantControllerTest {
     }
 
     @Test
+    fun `a rejection keeps only reference-shaped model and prompt values`() {
+        // Nothing in a rejected body passed the contract: whatever it names must not reach the INSERT-only audit table
+        // or the log unbounded.
+        gateway.answer = {
+            throw AiDraftRejectedException(AiDraftRejection.INVALID_FORMAT, "x".repeat(300) + "\nDROP", "<script>")
+        }
+
+        ask("Que medidas técnicas tenho de tomar?").andExpect { status { isOk() } }
+
+        val record = audit.records.single()
+        assertThat(record.details["model"]).isNull()
+        assertThat(record.details["promptVersion"]).isNull()
+    }
+
+    @Test
     fun `a catalogue version without a framework is a 422`() {
         mockMvc.post(PATH) {
             header("Authorization", "Bearer analyst")

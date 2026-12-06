@@ -126,8 +126,10 @@ class AiAssistantController(
     private fun recordRejection(rejected: AiDraftRejectedException) = transactions.executeWithoutResult {
         // INVALID_FORMAT and NOT_LABELLED mean the AI Service broke its own contract, unlike "the law does not cover
         // the question": a WARN so the outage is visible, not just a row in the audit trail.
+        val model = safeReference(rejected.model)
+        val promptVersion = safeReference(rejected.promptVersion)
         if (rejected.reason in BROKEN_SERVICE) {
-            log.warn("The AI Service's answer is unusable: {} (model {}, prompt {})", rejected.reason, rejected.model, rejected.promptVersion)
+            log.warn("The AI Service's answer is unusable: {} (model {}, prompt {})", rejected.reason, model, promptVersion)
         }
         audit.record(
             ASSISTANT_REJECTED,
@@ -135,12 +137,20 @@ class AiAssistantController(
             UUID.randomUUID().toString(),
             mapOf(
                 "reason" to rejected.reason.name.lowercase(),
-                "model" to rejected.model,
-                "promptVersion" to rejected.promptVersion,
+                "model" to model,
+                "promptVersion" to promptVersion,
             ),
             null,
         )
     }
+
+    /**
+     * A rejected body is the one case where nothing in it passed the contract, so [model] and the prompt version are
+     * whatever the AI Service sent. They go into an INSERT-only audit table and the log: only a short, reference-shaped
+     * value is kept, anything else becomes null.
+     */
+    private fun safeReference(value: String?): String? =
+        value?.trim()?.takeIf { it.length <= MAX_REFERENCE_CHARS && REFERENCE.matches(it) }
 
     /**
      * The current tenant's consultant: the first address when the organization has several. Falls back to the
@@ -190,6 +200,11 @@ class AiAssistantController(
         ProblemDetail.forStatusAndDetail(status, detail).apply { setProperty("code", code) }
 
     private companion object {
+        /** A model or prompt reference: letters, digits and `._:/@+-\` only, and short. */
+        val REFERENCE = Regex("[A-Za-z0-9][A-Za-z0-9._:/@+-]*")
+        const val MAX_REFERENCE_CHARS = 100
+
+
         const val MAX_QUESTION_CHARS = 1000
         const val ASSISTANT_ANSWERED = "ai.assistant-answered"
         const val ASSISTANT_REJECTED = "ai.assistant-rejected"
