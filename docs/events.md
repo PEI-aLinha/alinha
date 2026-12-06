@@ -58,14 +58,14 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 | Event | Published by | Consumed by | Planned consumers | Fields | Issue |
 |---|---|---|---|---|---|
 | `OrganizationRegistered` | organization | organization (automatic consultant assignment) | | `organizationId` | organization #2, #5 |
-| `ConsultantAssigned` | organization | dashboard-reports (read models, dashboard-reports #2) | notifications (e-mail to the consultant and the Designated Officer, notifications #3) | `organizationId`, `consultantId` | organization #5, notifications #3 |
-| `TaskAssigned` | organization | none yet | notifications (assignment e-mail; also sent on a new due date, notifications #3) | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #7, notifications #3 |
-| `TaskCompleted` | organization | none yet | | `taskId`, `type`, `reference`, `assigneeId` | organization #7 |
+| `ConsultantAssigned` | organization | notifications (e-mail and in-app notice to the consultant and the Designated Officer, notifications #3, #4), dashboard-reports (read models, dashboard-reports #2) | | `organizationId`, `consultantId` | organization #5, notifications #3 |
+| `TaskAssigned` | organization | notifications (e-mail and in-app notice to the assignee only; also on a new due date, notifications #4; the deadline for its reminder, notifications #5) | | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #7, notifications #3 |
+| `TaskCompleted` | organization | notifications (a done task gets no deadline reminder, notifications #5) | | `taskId`, `type`, `reference`, `assigneeId` | organization #7 |
 | `AssetRegistered` | risk-assets | none yet | | `assetId` | risk-assets #2 |
 | `RiskRegistered` | risk-assets | dashboard-reports (read models, dashboard-reports #2) | | `riskId` | risk-assets #4, dashboard-reports #2 |
-| `AssessmentSubmitted` | assessment | none yet | notifications (e-mail to the consultant, notifications #4) | `assessmentId` | assessment #5, notifications #4 |
+| `AssessmentSubmitted` | assessment | notifications (e-mail and in-app notice to the organization's consultants, notifications #4) | | `assessmentId` | assessment #5, notifications #4 |
 | `AssessmentEvaluated` | assessment | dashboard-reports (read models, dashboard-reports #2) | | `assessmentId`, `framework`, `catalogueVersion`, `coverage`, `openGaps`, `engineVersion` (`coverage`, `openGaps` and `engineVersion` nullable, each on its own) | assessment #5, assessment #50 (the three figures), dashboard-reports #2 |
-| `RoadmapValidated` | assessment (defined with the roadmap; published by the validation step, assessment #8) | none yet | dashboard-reports (dashboard-reports #31), notifications (warns the Designated Officer, notifications #4) | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4 |
+| `RoadmapValidated` | assessment (defined with the roadmap; published by the validation step, assessment #8) | notifications (e-mail and in-app notice to the Designated Officer, notifications #4) | dashboard-reports (dashboard-reports #31) | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4 |
 | `EvidenceCollected` | code-repository, external-surface | dashboard-reports (read models and the traceability view's evidence, dashboard-reports #2) | assessment (verifies or pre-fills answers, assessment #10) | `provider`, `evidenceId`, `controlIds`, `outcome`, `strength` | code-repository #1, external-surface #1, assessment #10 |
 | `JobCompleted` / `JobFailed` | core (`core.jobs`) | code-repository, external-surface (each the plugin that dispatched the job: filter by `requestedBy`) | | `jobId`, `type`, `requestedBy`, `attempt` (+ `error` on `JobFailed`) | alinha #13 |
 | `CatalogueVersionPublished` | core (`core.compliance`) | none yet | | `framework`, `version`, `title` | alinha #21 |
