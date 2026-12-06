@@ -18,6 +18,8 @@ jobs:
       - run: sh deploy/test-compose.sh
       # Production's OpenBao path: a real server, bootstrap, then the seed job with the narrow alinha-seed token.
       - run: sh deploy/openbao/test-seed.sh
+      # The runtime role of the production database: its password, no superuser, no way to change the audit trail.
+      - run: sh deploy/postgres/test-roles.sh
 
   images:
     name: Image ${{ matrix.image }} (build, no push)
@@ -39,6 +41,9 @@ jobs:
             file: deploy/Dockerfile.keycloak
           - image: job-consumer
             file: workers/job_consumer/Dockerfile
+          - image: ai-service
+            file: ai-service/Dockerfile
+            context: ai-service
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +52,7 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8  # v6.19.2
         with:
-          context: .
+          context: ${{ matrix.context || '.' }}
           file: ${{ matrix.file }}
           platforms: linux/arm64
           build-args: ${{ matrix.build-args }}
@@ -203,6 +208,12 @@ jobs:
           path: ai-service/coverage.xml
           retention-days: 1
       - run: docker build -t alinha-ai-service:ci .
+      # The image goes to production with client context passing through it: no fixable HIGH or CRITICAL finding.
+      - name: Trivy scan
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" aquasec/trivy:0.58.2 image \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --ignorefile /trivyignore.yaml alinha-ai-service:ci
   workers:
     name: Workers (job consumer)
     runs-on: ubuntu-latest
@@ -293,6 +304,15 @@ jobs:
         with:
           fetch-depth: 0
       - run: ./scripts/check-immutable-frameworks.sh
+
+  migration-order:
+    name: Flyway migration order
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: ./scripts/check-migration-order.sh
 
   db-upgrade:
     name: Database upgrade from the deployed release

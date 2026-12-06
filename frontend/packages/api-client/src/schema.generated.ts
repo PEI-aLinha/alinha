@@ -573,7 +573,8 @@ export interface paths {
         post?: never;
         /**
          * Delete an asset
-         * @description Deletes an asset. An id of another organization is `404` (`code` = `ASSET_NOT_FOUND`). Permission
+         * @description Deletes an asset. An id of another organization is `404` (`code` = `ASSET_NOT_FOUND`). Risks that point at
+         *     the asset stay, without an asset (`assetId` becomes null; each change is audited as `risk.updated`). Permission
          *     `asset:delete` (Designated Officer).
          */
         delete: operations["deleteAsset"];
@@ -2560,8 +2561,8 @@ export interface components {
         RiskInput: {
             /**
              * Format: uuid
-             * @description The asset at risk, or null for a risk to the whole organization. Not checked against the asset
-             *     inventory yet (risk-assets#2).
+             * @description The asset at risk, or null for a risk to the whole organization. It must be an asset of the
+             *     organization: another organization's asset and one that does not exist are the same `422` on `assetId`.
              */
             assetId?: string | null;
             /** @description What could happen (e.g. `Ransomware cifra o servidor de ficheiros`). */

@@ -38,4 +38,11 @@ describe('RadioGroup', () => {
     expect(screen.getByRole('group', { name: 'Dimensão' })).toHaveAccessibleDescription('Escolha uma opção')
     expect(screen.getByRole('alert')).toHaveTextContent('Escolha uma opção')
   })
+
+  it('puts options side by side from the md breakpoint, not sm (alinha#214)', () => {
+    render(<RadioGroup name="size" legend="Dimensão" value={null} onChange={() => {}} options={options} columns={2} />)
+    const grid = screen.getByRole('radio', { name: 'Pequena' }).closest('.grid')
+    expect(grid).toHaveClass('md:grid-cols-2')
+    expect(grid).not.toHaveClass('sm:grid-cols-2')
+  })
 })

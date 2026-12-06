@@ -28,6 +28,12 @@ data class BffProperties(
      * does not refresh twice.
      */
     val meTokenMaxAge: Duration = Duration.ofSeconds(10),
+    /**
+     * How long an organization's name is kept after it was read (#123). `/api/me` is asked on every page load and
+     * would otherwise ask the application for every organization each time. A renamed organization shows its new name
+     * after this time at most; zero asks every time.
+     */
+    val organizationNameTtl: Duration = Duration.ofMinutes(1),
     /** False only for local http development (the `dev` profile). */
     val cookieSecure: Boolean = true,
     val rateLimit: RateLimit = RateLimit(),

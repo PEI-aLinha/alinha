@@ -74,7 +74,7 @@ describe('each persona sees the menu of the prototype', () => {
     // "As minhas tarefas" is analyst-only in the prototype, but a Designated Officer holds task:read and every
     // analyst permission, so no permission can hide it until the grants change (alinha#223).
     expect(await navLabels()).toEqual([
-      'Início', 'As minhas tarefas', 'Organização', 'Equipa', 'Avaliação', 'Ativos', 'Riscos', 'Integrações',
+      'Início', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Ativos', 'Riscos', 'Integrações', 'Equipa', 'Definições',
     ])
   })
 

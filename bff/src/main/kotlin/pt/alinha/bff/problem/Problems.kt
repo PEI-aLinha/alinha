@@ -17,6 +17,7 @@ enum class BffProblem(val status: HttpStatus, val detail: String) {
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "A sua sessão terminou. Entre novamente para continuar."),
     CSRF_INVALID(HttpStatus.FORBIDDEN, "A página está desatualizada. Recarregue a página e tente de novo."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "Não tem permissão para fazer isto."),
+    LOGOUT_TOKEN_INVALID(HttpStatus.BAD_REQUEST, "O pedido de fim de sessão não é válido."),
     TOO_MANY_REQUESTS(
         HttpStatus.TOO_MANY_REQUESTS,
         "Fez muitos pedidos seguidos. Aguarde um pouco e tente de novo.",

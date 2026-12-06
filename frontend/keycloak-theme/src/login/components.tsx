@@ -23,7 +23,7 @@ const ALERT_STYLE: Record<MessageType, { cls: string; Icon: typeof Info }> = {
 export function Alert({ type, summary }: { type: MessageType; summary: string }) {
   const { cls, Icon } = ALERT_STYLE[type]
   return (
-    <div role={type === 'error' ? 'alert' : 'status'} className={cn('flex items-start gap-2.5 rounded-[10px] px-3.5 py-2.5 text-[0.875rem] font-semibold', cls)}>
+    <div role={type === 'error' ? 'alert' : 'status'} className={cn('flex items-start gap-2.5 rounded-[10px] px-3.5 py-2.5 text-[0.8125rem] font-semibold', cls)}>
       <Icon className="mt-[2px] size-4 shrink-0" aria-hidden />
       <span className="min-w-0" dangerouslySetInnerHTML={{ __html: kcSanitize(summary) }} />
     </div>

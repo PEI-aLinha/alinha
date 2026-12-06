@@ -22,7 +22,13 @@ function TabFace({ icon: Icon = Circle, label, active }: { icon?: FrameLink['ico
 }
 
 /** Bottom navigation on small screens (the side navigation is hidden there). */
-export function MobileTabBar({ links }: { links: FrameLink[] }) {
+export function tabOrder(links: readonly FrameLink[]): FrameLink[] {
+  // Array#sort is stable: entries without a mobile position keep the menu order.
+  return [...links].sort((a, b) => (a.mobileOrder ?? Infinity) - (b.mobileOrder ?? Infinity))
+}
+
+export function MobileTabBar({ links: menu }: { links: FrameLink[] }) {
+  const links = tabOrder(menu)
   const { pathname } = useLocation()
   const [moreOpen, setMoreOpen] = useState(false)
   if (links.length === 0) return null

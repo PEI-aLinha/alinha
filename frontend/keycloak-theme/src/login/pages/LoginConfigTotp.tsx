@@ -51,7 +51,7 @@ export default function LoginConfigTotp({ kcContext, i18n, doUseDefaultCss, Temp
                 <span aria-hidden>1. </span>
                 {msg('alinhaTotpStep1')}
               </h2>
-              <p className="text-[0.875rem] text-ink-soft">{msg('alinhaTotpStep1Body', apps)}</p>
+              <p className="text-[0.8125rem] text-ink-soft">{msg('alinhaTotpStep1Body', apps)}</p>
             </section>
           </li>
 
@@ -73,7 +73,7 @@ export default function LoginConfigTotp({ kcContext, i18n, doUseDefaultCss, Temp
                   />
                 )}
                 <div className="flex min-w-0 flex-col gap-2">
-                  {!manual && <p className="text-[0.875rem] text-ink-soft">{msg('alinhaTotpCantScan')}</p>}
+                  {!manual && <p className="text-[0.8125rem] text-ink-soft">{msg('alinhaTotpCantScan')}</p>}
                   <code className="w-fit break-all rounded-[10px] bg-paper-soft px-3 py-2 font-mono text-[0.9375rem] tracking-[0.08em] text-ink">
                     {totp.totpSecretEncoded}
                   </code>
