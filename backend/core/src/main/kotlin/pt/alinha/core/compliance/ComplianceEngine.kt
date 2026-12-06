@@ -1,5 +1,6 @@
 package pt.alinha.core.compliance
 
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonProperty
 
 /**
@@ -49,7 +50,10 @@ data class Evaluation(
     val controls: List<ControlEvaluation>,
     val framework: String,
     val catalogueVersion: Int,
-    /** Current level per domain, in catalogue order of first appearance. [currentLevel] is the lowest of them. */
+    /**
+     * Current level per domain, in catalogue order of first appearance, over the levels that domain has controls at
+     * only: a domain without controls at the target level stops at its own highest level.
+     */
     val domains: List<DomainEvaluation>,
     /** Every control that is not compliant, in catalogue order. */
     val gaps: List<Gap>,
@@ -90,17 +94,17 @@ data class Gap(
     val reason: GapReason,
 )
 
-/** Why a control is a gap. */
+/** Why a control is a gap. Lower case in JSON, like [ControlStatus] (alinha#235); the old names are still read. */
 enum class GapReason {
-    ANSWERED_NO,
-    ANSWERED_UNKNOWN,
-    ANSWERED_PARTIAL,
+    @JsonProperty("answered-no") @JsonAlias("ANSWERED_NO") ANSWERED_NO,
+    @JsonProperty("answered-unknown") @JsonAlias("ANSWERED_UNKNOWN") ANSWERED_UNKNOWN,
+    @JsonProperty("answered-partial") @JsonAlias("ANSWERED_PARTIAL") ANSWERED_PARTIAL,
 
     /** Answered yes, but the evidence is weaker than the control's level requires. */
-    WEAK_EVIDENCE,
+    @JsonProperty("weak-evidence") @JsonAlias("WEAK_EVIDENCE") WEAK_EVIDENCE,
 
     /** Evidence technically verified or stronger shows the control is not in place. */
-    EVIDENCE_FAILED,
+    @JsonProperty("evidence-failed") @JsonAlias("EVIDENCE_FAILED") EVIDENCE_FAILED,
 }
 
 /** How far evidence can be trusted, weakest first. */

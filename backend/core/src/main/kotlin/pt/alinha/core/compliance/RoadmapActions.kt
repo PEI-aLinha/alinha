@@ -45,9 +45,14 @@ interface RoadmapActions {
         throw UnsupportedOperationException("${javaClass.name} cannot add roadmap actions")
 
     /**
-     * Whether the consultant has validated the current tenant's latest roadmap (`RoadmapValidated`). Until then the
-     * client sees neither the roadmap nor the risk register built on it (alinha#240). False with no roadmap, and in
-     * the default implementation.
+     * Whether the consultant has validated the current tenant's current **default** roadmap (`RoadmapValidated`): the
+     * NIS2/QNRCS one when the tenant has it, else its newest of any framework, as `GET /roadmap` shows. Until then the
+     * client sees neither the roadmap nor the risk register built on it (alinha#240). Another framework's roadmap never
+     * gates it (a SOC-CMM submit does not hide a validated NIS2/QNRCS register, ADR 0007), but a new submit of the
+     * default framework plans a new draft roadmap and so hides the register again until that one is validated.
+     *
+     * Fails closed: false with no roadmap, and in the default implementation. So a test double or wiring without the
+     * assessment plugin hides the register from everyone without the draft permission; that is intended, not a bug.
      *
      * The answer is for the tenant of the call, as [find]: read it from [pt.alinha.core.tenant.TenantContext] every
      * time. Never cache it across requests or tenants, and use `runAs` on another thread (RNF03).
