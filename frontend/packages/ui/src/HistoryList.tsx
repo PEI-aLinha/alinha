@@ -1,42 +1,66 @@
+import type { ReactNode } from 'react'
 import { Bot, Sparkles } from 'lucide-react'
-import { Avatar } from './Brand'
+import { Avatar, initialsOf } from './Brand'
+import { AIBadge } from './Badge'
+
+/** `person`: someone named; `system`: a job or an automatic step; `ai`: the platform's AI. */
+export type HistoryActorKind = 'person' | 'system' | 'ai'
 
 export interface HistoryItem {
   id: string
-  /** The person, for `actorType` «user». */
-  who: { name: string; initials: string } | null
-  actorType: 'user' | 'system' | 'ai'
-  /** What changed, starting with a capital letter («Alterou a morada»); it is shown after the actor's name. */
-  summary: string
-  /** ISO 8601. */
-  createdAt: string
-  context?: string
+  /** Who did it: a person's name (already resolved, never an id) or the label of the system or AI. */
+  actor: { name: string; kind: HistoryActorKind }
+  /** What was done, as a sentence of its own ("Alterou um risco", "A avaliação foi analisada"). */
+  summary: ReactNode
+  /** More about it, under the summary ("Nível: Médio → Alto"). */
+  details?: ReactNode
+  /** When, as ISO 8601: goes to `<time dateTime>`. */
+  at: string
+  /** When, as the page shows it (e.g. "5 dez 2026, 14:03"): the list does not format dates. */
+  when: string
+  /** Where it happened or on what, after the date ("Registo de riscos"). */
+  context?: ReactNode
+  /** The change carries content written by AI (AI Act): shown with a label. */
+  aiGenerated?: boolean
 }
 
-const DATE_TIME = new Intl.DateTimeFormat('pt-PT', { dateStyle: 'short', timeStyle: 'short' })
+export interface HistoryListProps {
+  items: readonly HistoryItem[]
+  /** Accessible name of the list. */
+  label?: string
+  empty?: ReactNode
+}
 
-/** Change history as a timeline: who, when, what. */
-export function HistoryList({ items }: { items: readonly HistoryItem[] }) {
-  if (items.length === 0) return <p className="text-[0.8125rem] text-muted">Ainda não há alterações registadas.</p>
+const MARKER = 'relative z-10 grid size-7 shrink-0 place-items-center rounded-full ring-4 ring-paper'
+
+function Marker({ actor }: { actor: HistoryItem['actor'] }) {
+  if (actor.kind === 'person') {
+    return <span className="relative z-10 shrink-0 rounded-full ring-4 ring-paper"><Avatar initials={initialsOf(actor.name)} size={28} /></span>
+  }
+  const Icon = actor.kind === 'ai' ? Sparkles : Bot
+  return <span className={`${MARKER} bg-brand-deep text-signal-soft`}><Icon className="size-3.5" aria-hidden /></span>
+}
+
+/**
+ * A change history as a timeline (FR29): who, what and when, newest first as given. The page resolves names and
+ * formats dates; the list only lays them out.
+ */
+export function HistoryList({ items, label = 'Histórico de alterações', empty = 'Ainda não há alterações registadas.' }: HistoryListProps) {
+  if (items.length === 0) return <p className="text-[0.8125rem] text-muted">{empty}</p>
   return (
-    <ol className="relative flex flex-col gap-4 before:absolute before:bottom-2 before:left-[13px] before:top-2 before:w-px before:bg-line-soft">
-      {items.map((h) => (
-        <li key={h.id} className="relative flex gap-3">
-          {h.actorType === 'user' && h.who ? (
-            <span className="relative z-10 rounded-full ring-4 ring-paper"><Avatar initials={h.who.initials} size={28} /></span>
-          ) : (
-            <span className="relative z-10 grid size-7 place-items-center rounded-full bg-brand-deep text-signal-soft ring-4 ring-paper">
-              {h.actorType === 'ai' ? <Sparkles className="size-3.5" aria-hidden /> : <Bot className="size-3.5" aria-hidden />}
-            </span>
-          )}
+    <ol aria-label={label} className="relative flex flex-col gap-4 before:absolute before:bottom-2 before:left-[13px] before:top-2 before:w-px before:bg-line-soft">
+      {items.map((item) => (
+        <li key={item.id} className="relative flex gap-3">
+          <Marker actor={item.actor} />
           <div className="min-w-0 flex-1 pt-0.5">
-            <p className="text-[0.8125rem]">
-              <span className="font-bold">{h.actorType === 'ai' ? 'IA do aLinha' : h.actorType === 'system' ? 'Sistema' : (h.who?.name ?? 'Utilizador')}</span>{' '}
-              <span className="text-ink-soft">{h.summary.charAt(0).toLowerCase() + h.summary.slice(1)}</span>
-            </p>
-            <p className="mt-0.5 text-[0.75rem] text-muted">
-              <time dateTime={h.createdAt}>{DATE_TIME.format(new Date(h.createdAt))}</time>
-              {h.context && <> · {h.context}</>}
+            <p className="text-[0.9375rem] font-semibold leading-snug text-ink">{item.summary}</p>
+            {item.details && <p className="mt-0.5 text-[0.8125rem] text-ink-soft">{item.details}</p>}
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.75rem] text-muted">
+              <span className="font-bold text-ink-soft">{item.actor.name}</span>
+              <span aria-hidden>·</span>
+              <time dateTime={item.at}>{item.when}</time>
+              {item.context && <><span aria-hidden>·</span>{item.context}</>}
+              {item.aiGenerated && <AIBadge kind="generated" />}
             </p>
           </div>
         </li>

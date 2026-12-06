@@ -21,6 +21,7 @@ bao kv put secret/alinha/app \
   smtp.password="${SMTP_PASSWORD:?}" \
   identity.provisioner-secret="${KEYCLOAK_PROVISIONER_SECRET:?}" \
   ai-service.token="${AI_SERVICE_TOKEN:?}" \
+  audit.anonymisation-pepper="${AUDIT_ANONYMISATION_PEPPER:?}" \
   "$@"
 
 # The BFF's Keycloak client secret (spring.cloud.vault, context alinha/bff): the property it becomes in the BFF.

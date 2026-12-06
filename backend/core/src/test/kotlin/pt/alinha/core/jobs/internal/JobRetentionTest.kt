@@ -92,7 +92,10 @@ class JobRetentionTest {
                 .`in`(RESULTS_DLQ).withId(RecordId.of("${now - ageDays * 86_400_000}-0")).ofMap(mapOf("reason" to "x")),
         )
         add(30)
-        add(8)
+        add(20)
+        add(12)
+        add(10)
+        add(8) // five old entries, batch size 2: three rounds
         val recent = add(2)
 
         retention.purgeOnce()

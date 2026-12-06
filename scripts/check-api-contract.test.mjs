@@ -25,7 +25,6 @@ test('the contract keeps the v1 conventions', () => {
   assert.equal(contract.openapi, '3.1.0')
   assert.ok(contract.paths['/api/me'])
   assert.ok(contract.paths['/api/plugins'])
-  assert.ok(contract.paths['/api/{plugin}/ping'])
 
   const problem = contract.components.schemas.Problem
   assert.deepEqual(problem.required, ['type', 'title', 'status'])
@@ -70,15 +69,14 @@ test('no tenant or organization is part of a path or query', () => {
   }
 })
 
-test('the temporary ping documents its tenant and session errors', () => {
-  const responses = contract.paths['/api/{plugin}/ping'].get.responses
-  for (const status of ['200', '400', '401', '403']) {
-    assert.ok(responses[status], status)
-  }
+test('the walking-skeleton ping is gone (alinha#222)', () => {
+  assert.equal(contract.paths['/api/{plugin}/ping'], undefined)
+  assert.equal(contract.components.schemas.Ping, undefined)
+  assert.ok(!generated.includes('pingPlugin'))
 })
 
 test('the generated api-client exposes the v1 operations', () => {
-  for (const expected of ['getMe', 'listPlugins', 'pingPlugin', 'PluginManifest']) {
+  for (const expected of ['getMe', 'listPlugins', 'PluginManifest']) {
     assert.ok(generated.includes(expected), expected)
   }
 })

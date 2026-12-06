@@ -38,16 +38,12 @@ browser ─► reverse proxy (TLS, PROXY_NETWORK) ─► web (alias alinha-web)
 ## Release and deploy
 
 1. Merge to `main` with CI green.
-2. `gh release create vX.Y.Z --generate-notes` (the tag triggers `publish.yml`; wait for the 5 images). Before building,
-   `publish.yml` runs `scripts/check-submodules.sh --release`: it fails and lists the missing commits when a plugin
-   pointer is behind that plugin's `main`. Update the pointers first (`plugins: update <id>`), then tag again.
+2. `gh release create vX.Y.Z --generate-notes` (the tag triggers `publish.yml`; wait for the 5 images).
 3. If the release changes a policy (`deploy/openbao/*.hcl`) or adds an OpenBao token (e.g. `BAO_WORKER_TOKEN`),
    run `bootstrap.sh` on the VM first (**OpenBao**, "Changing a policy file"). Until then `openbao-seed` is refused
    (403) and the deploy fails, and the job consumer's collectors fail with `secrets_unavailable`.
 4. Actions → **Deploy to Production VM** → Run workflow on `main`. Empty `image_tag` = latest release. A reviewer approves
    the `production` environment, then the runner pulls the images and runs `up -d --wait`.
-   After `up --wait`, `scripts/smoke-test.sh` opens `ALINHA_PUBLIC_URL`: `/` must be the shell, `/api/me` must answer
-   401 and `/kc/realms/alinha` 200. A BFF that cannot reach the app (502) fails the deploy there.
 5. If it fails, the job prints the last logs. **Get Production Logs** dumps the logs of every container at any time.
 
 Only one of **Deploy**, **Get Production Logs** and **Clean** runs on the VM at a time (`concurrency: prod-vm`);
@@ -56,6 +52,33 @@ a second run waits for the first instead of starting halfway through its `up`.
 **Rolling back** = running the deploy again with the previous version as `image_tag`. That works only if no Flyway
 migration was added since that version: migrations are forward-only, and an older `app` refuses to start against
 a schema it does not know (Flyway validation). If one was, roll forward instead: fix it in a new release.
+
+**Which release production's database has seen.** Once the deploy job is over (success, failure or cancel), the
+**Record the deployed release** job adds a GitHub deployment record: environment `production-release`, ref `vX.Y.Z`,
+status `success` or `failure`. CI's `db-upgrade` job reads these records and checks that the databases of every
+release attempted since the last successful one, and of the latest tag, upgrade to the PR. With no successful record
+it fails. To record a release by hand (the first time, or if the record job itself failed), with the tag production
+actually runs:
+
+```bash
+id=$(gh api -X POST repos/PEI-aLinha/alinha/deployments --jq .id --input - <<< '{"ref": "vX.Y.Z",
+  "environment": "production-release", "auto_merge": false, "required_contexts": [], "production_environment": true}')
+gh api -X POST repos/PEI-aLinha/alinha/deployments/$id/statuses -f state=success
+```
+
+**Rolling back a plugin pointer** (`git revert` of the pointer commit) fails the *Submodule pointers* check, which
+refuses pointers that go backwards. In the same PR, add `pointer <submodule path> <full sha of the target commit>` to
+`scripts/migration-exceptions.txt`, with the reason above it. The check prints the exact line. If the rollback also
+takes migrations out, it lists them next: add those paths only after confirming that no database worth keeping has
+applied them (otherwise roll forward). Delete the lines once the pointer has moved forward again.
+
+Two checks guard a release (alinha#203):
+- `publish.yml` runs `scripts/check-submodules.sh --release` before building: it fails, listing the commits, when a
+  plugin pointer is behind its plugin's `main`. On pull requests the same condition is only a warning.
+- `deploy.yml` runs `deploy/smoke-test.sh` against `ALINHA_PUBLIC_URL` after `up --wait`: `/` serves the shell,
+  `/api/me` answers 401 (the BFF reaches the app) and `/kc/realms/alinha` answers 200. A failing smoke test fails the
+  deploy job; roll back by running the workflow with the previous tag. A Playwright login with a demo account is not
+  part of it.
 
 ## Secrets and variables (environment `production`)
 
@@ -73,6 +96,7 @@ Generate each secret with `openssl rand -hex 24` and set it with `gh secret set 
 | `BAO_SEED_TOKEN` | the `openbao-seed` job's token: can only write `secret/alinha/{app,ai-service}` and `secret/providers/+` |
 | `BAO_AI_TOKEN` | the AI Service's OpenBao token: can only read `secret/alinha/ai-service` |
 | `AI_SERVICE_TOKEN` | shared secret the AI Gateway sends to the AI Service; the seed job writes it to `secret/alinha/app` (`ai-service.token`) and `secret/alinha/ai-service` (`service.token`) |
+| `AUDIT_ANONYMISATION_PEPPER` | random, at least 16 characters (`openssl rand -hex 32`); keys the pseudonyms of audit actors older than a year (RNF15). The seed job writes it to `secret/alinha/app` (`audit.anonymisation-pepper`). **Set once and never change it** (docs/audit.md). Needed before the first deploy that includes it, or the deploy stops. It reaches Postgres as a bind parameter of `audit.anonymise_actors`, so **keep parameter logging off**: the `postgres:17` defaults do (`log_statement = none`, `log_min_duration_statement = -1`, `log_parameter_max_length_on_error = 0`, no `auto_explain`); if you turn any of them on, also set `log_parameter_max_length = 0` and `log_parameter_max_length_on_error = 0` for `alinha_app` (`ALTER ROLE alinha_app SET ...` as `alinha`) |
 | `ALINHA_LLM_PROVIDER`, `ALINHA_LLM_MODEL` (variables) | the AI Service's adapter (`openai_compat`, `anthropic_vertex`, `gemini_vertex`) and model; see "AI Service" |
 | `ALINHA_LLM_BASE_URL`, `ALINHA_LLM_GCP_PROJECT`, `ALINHA_LLM_REGION` (variables) | with `openai_compat`: the base URL (an `EU_LLM_HOSTS` host); with Vertex: the Google project and an `EU_LLM_REGIONS` region |
 | `ALINHA_LLM_API_KEY`, `ALINHA_GCP_SERVICE_ACCOUNT` (secrets) | the provider's API key (`openai_compat`) or the Google service account JSON (Vertex), written to OpenBao, never to the VM |

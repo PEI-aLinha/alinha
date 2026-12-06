@@ -44,7 +44,6 @@ shell already uses (`MeDto`, `OrganizationRefDto`, `Role`).
 5. Follow the coordinated multi-repo rule in the main `README.md`: branch with the same name here and in
    every affected plugin, merge the plugin PRs, then merge this PR (plugin first, pointer second). The
    plugin imports the types from `@alinha/api-client`; the generated file is part of this PR.
-6. Remove the temporary `/api/{plugin}/ping` path once the plugin has a real endpoint.
 
 Example for a plugin's first list endpoint:
 

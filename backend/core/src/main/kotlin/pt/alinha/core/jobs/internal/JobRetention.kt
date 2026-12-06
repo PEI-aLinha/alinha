@@ -35,7 +35,7 @@ class JobRetention(
         } while (batch == settings.batchSize)
         if (deleted > 0) log.info("Job retention deleted {} finished job(s) older than {}", deleted, settings.finishedAfter)
         try {
-            val trimmed = streams.trimDeadLetters(Instant.now().minus(settings.deadLettersAfter))
+            val trimmed = streams.trimDeadLetters(Instant.now().minus(settings.deadLettersAfter), settings.batchSize)
             if (trimmed > 0) log.info("Job retention removed {} dead letter(s) older than {}", trimmed, settings.deadLettersAfter)
         } catch (e: DataAccessException) {
             log.warn("Could not trim the results dead-letter stream, retrying next round: {}", e.message)

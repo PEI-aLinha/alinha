@@ -49,8 +49,12 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
 ## Sessions and tokens
 
 - Cookie `ALINHA_SESSION` (`HttpOnly`, `SameSite=Lax`, 8 h) holds only the session id; the tokens live in Redis.
-- CSRF is Spring's double-submit cookie: the BFF sets `XSRF-TOKEN` (readable), the shell echoes it in
-  `X-XSRF-TOKEN` on writes. The shell does this in `withCsrf` (`frontend/shell/src/http.ts`).
+- The CSRF token is bound to the session (`SessionCsrfTokenRepository`, #222): it is kept in the Redis session and
+  checked only against it. The BFF also writes it to a readable `XSRF-TOKEN` cookie, which the shell echoes in
+  `X-XSRF-TOKEN` on writes (`withCsrf` in `frontend/shell/src/http.ts`). A token from another session, or a
+  cookie/header pair the BFF never issued, gets 403 `CSRF_INVALID`. The token is created on the first signed-in
+  request (`/api/me`); anonymous calls such as health probes start no session. If the cookie goes missing, the next
+  request writes it again.
 - `POST /auth/logout` (CSRF-protected) clears the session and ends the Keycloak SSO session (RP-initiated logout).
   The redirect names the client with `client_id` and never carries the ID token (`id_token_hint`), so no token ends
   up in the address bar, the history or proxy logs; Keycloak asks the person to confirm the logout instead.

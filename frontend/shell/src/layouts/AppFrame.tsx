@@ -20,6 +20,8 @@ interface AppFrameProps {
   sections: FrameSection[]
   /** Under the person's name: their organization or their role. */
   subtitle: string
+  /** Icon buttons at the top of every page (the plugins' header entries, e.g. the notifications bell). */
+  actions?: FrameLink[]
   /** Extra controls under the logo (e.g. the consultant's client switcher). Desktop only: on mobile the tab bar reaches the same places. */
   tools?: ReactNode
   children: ReactNode
@@ -29,7 +31,7 @@ interface AppFrameProps {
  * Side navigation (232 px) and centred content on desktop; top bar and tab bar on mobile.
  * Layout and spacing from the MS3 prototype (frontend-prototype/src/app/AppShell.tsx).
  */
-export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps) {
+export function AppFrame({ sections, subtitle, actions = [], tools, children }: AppFrameProps) {
   const { me } = useSession()
   const { pathname } = useLocation()
   const initials = initialsOf(me.user.name)
@@ -49,7 +51,11 @@ export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps)
           <Link to="/" aria-label="aLinha, página inicial" className="rounded-[8px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand">
             <Logo />
           </Link>
-          <span className="flex items-center"><HelpMenu /><AppearanceMenu /></span>
+          <div className="flex items-center gap-0.5">
+            {actions.map((link) => <HeaderLink key={link.to} link={link} active={isLinkActive(link, pathname)} />)}
+            <HelpMenu />
+            <AppearanceMenu />
+          </div>
         </div>
         {tools && <div className="mt-6">{tools}</div>}
         <button
@@ -90,6 +96,7 @@ export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps)
           <button type="button" aria-label="Procurar" onClick={() => search.setOpen(true)} className="grid size-11 place-items-center rounded-full text-ink-soft hover:text-ink">
             <Search className="size-5" aria-hidden />
           </button>
+          {actions.map((link) => <HeaderLink key={link.to} link={link} active={isLinkActive(link, pathname)} />)}
           <HelpMenu compact />
           <AppearanceMenu account={{ initials, name: me.user.name, subtitle }} onSignOut={() => signOut(plugins)} />
         </div>
@@ -104,6 +111,26 @@ export function AppFrame({ sections, subtitle, tools, children }: AppFrameProps)
       <MobileTabBar links={sections.flatMap((s) => s.links)} />
       <CommandMenu open={search.open} onOpenChange={search.setOpen} sections={sections} plugins={plugins} />
     </div>
+  )
+}
+
+/** An icon button of the header: `label` names it for screen readers and shows as its tooltip. */
+function HeaderLink({ link, active }: { link: FrameLink; active: boolean }) {
+  const Icon = link.icon
+  return (
+    <Link
+      to={link.to}
+      aria-label={link.label}
+      title={link.label}
+      aria-current={active ? 'page' : undefined}
+      className={cn(
+        'grid size-10 place-items-center rounded-full transition-colors duration-150',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+        active ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-paper-deep/60 hover:text-ink',
+      )}
+    >
+      {Icon ? <Icon className="size-5" aria-hidden /> : <span className="text-[0.75rem] font-bold">{link.label.slice(0, 1)}</span>}
+    </Link>
   )
 }
 
