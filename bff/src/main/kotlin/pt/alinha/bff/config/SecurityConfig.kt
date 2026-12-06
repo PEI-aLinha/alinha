@@ -37,6 +37,7 @@ import org.springframework.web.server.WebFilterChain
 import org.springframework.web.util.UriComponentsBuilder
 import pt.alinha.bff.BffProperties
 import pt.alinha.bff.auth.SessionRevokingLogoutHandler
+import pt.alinha.bff.auth.SignUpAuthorizationRequestResolver
 import pt.alinha.bff.auth.endSession
 import pt.alinha.bff.auth.isRejectedRefreshToken
 import pt.alinha.bff.problem.BffProblem
@@ -77,6 +78,8 @@ class SecurityConfig(private val props: BffProperties) {
                 it.accessDeniedHandler { exchange, _ -> exchange.writeProblem(BffProblem.FORBIDDEN) }
             }
             .oauth2Login {
+                // `?signup` opens Keycloak's registration page (ADR 0007: an invitee has a link, not an account).
+                it.authorizationRequestResolver(SignUpAuthorizationRequestResolver(registrations))
                 it.authenticationSuccessHandler(RedirectServerAuthenticationSuccessHandler(props.afterLoginUri))
                 // Links each login to its Keycloak session (`sid`), for the back-channel logout below.
                 it.oidcSessionRegistry(oidcSessions)
