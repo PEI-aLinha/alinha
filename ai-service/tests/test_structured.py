@@ -4,10 +4,11 @@ import hashlib
 import json
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from fakes import TEST_LEGISLATION, contract_validator, items_answer
+from fakes import CONTRACT, TEST_LEGISLATION, contract_validator, items_answer
 
 from ai_service.drafts import build_queries
 from ai_service.main import create_app
@@ -15,6 +16,7 @@ from ai_service.prompts import EXPLANATION_V1, ROADMAP_V3, TEMPLATES
 from ai_service.providers.fake import FakeProvider
 from ai_service.structured import (
     MAX_ACTIONS,
+    MAX_ID_CHARS,
     InvalidContext,
     InvalidDraft,
     actions_of,
@@ -320,6 +322,14 @@ def test_an_actions_reference_already_found_by_search_is_not_repeated():
 
     [(_, user)] = provider.calls
     assert [e["reference"] for e in json.loads(user)["legislation"]].count(ARTICLE_42) == 1
+
+
+def test_the_action_limits_are_the_contracts():
+    # The core checks the same limits before sending (DefaultAiGateway.actionIdsOf): both test against the contract.
+    actions = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))["components"]["schemas"]["DraftRequest"]
+    actions = actions["properties"]["context"]["properties"]["actions"]
+    assert MAX_ACTIONS == actions["maxItems"]
+    assert MAX_ID_CHARS == actions["items"]["properties"]["id"]["maxLength"]
 
 
 def test_each_action_gets_its_own_legislation_search():
