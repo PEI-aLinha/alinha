@@ -88,7 +88,7 @@ class ConsultantAssignmentTestConfig {
     // Short, so the timeout test does not wait the default 15 s; still well above the concurrent test's 300 ms.
     properties = ["alinha.tenant.consultant-assignment.lock-timeout=3s"],
 )
-@Import(ConsultantAssignmentTestConfig::class, ConsultantAssigner::class)
+@Import(ConsultantAssignmentTestConfig::class, ConsultantAssigner::class, ConsultantContactsService::class)
 class ConsultantAssignerIntegrationTest {
     companion object {
         @DynamicPropertySource

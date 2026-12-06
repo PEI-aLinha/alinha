@@ -41,4 +41,7 @@ class ConsultantContactsService(
                 .map { ConsultantContact(it.subject, it.email, it.emergencyPhone) }
         }
     }
+
+    /** Drops [tenant]'s list: called when this platform changes who holds the organization. */
+    fun evict(tenant: TenantId) = cache.invalidate(tenant)
 }
