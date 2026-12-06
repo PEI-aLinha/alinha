@@ -86,6 +86,51 @@ The Docker image downloads the model at build time and runs with `HF_HUB_OFFLINE
 no network. The service does not start when the index is missing or was built with another model or
 revision (run `ingest.py` again). Tests never load the model: they use a fake embedder.
 
+## Prompts and structured drafts
+
+Each task has a versioned prompt in `src/ai_service/prompts.py`. The version is returned as `promptVersion`
+(RNF14). A published text is never edited: a change is a new version, and the tests pin the hash of every
+published text.
+
+| Task | Current version | Answer |
+|---|---|---|
+| `roadmap` | `roadmap.v3` (v1 and v2 were free text) | `items`: every action ranked 1..n, with a short rationale |
+| `explanation` | `explanation.v1` | `items`: per action, what it is, why it matters for the company, and a first step |
+
+Both read `context.actions`, a list of `{id, title, status, level?, reference?}`. The `id` is opaque: a
+roadmap action id or a control id. They answer in plain European Portuguese, cite only the legislation
+excerpts, and ask the provider for JSON (`response_format: json_object`). `ai_service.structured` checks the
+answer before it leaves the service:
+
+- It refuses the whole answer with **502 `invalid_draft`** when the answer is not JSON, invents, repeats or
+  leaves out an action, or (for `roadmap`) has ranks that are not 1..n without ties. Neither the error nor the
+  log quotes the answer.
+- Each item's `sources` come from its own bracketed citations, among the excerpts the model was given, never
+  from the model's word. `text` holds the same items as plain text.
+- Without a non-empty `context.actions` (unique string ids, at most 100) the request gets **422** and the model
+  is not called.
+
+### Evaluation on Rui's assessment
+
+`eval/rui-componentes-agueda.json` is the roadmap request for Componentes Águeda (Rui's factory, the demo
+tenant). It holds the 28 basic controls that the demo answers of #42 leave as gap or partial.
+`eval/rui-roadmap.expectations.yaml` says what a good answer must show:
+
+- the inventories near the top;
+- backups, the policy, two factors and the incident plan in the first half;
+- dependencies in order;
+- European Portuguese, acronyms explained, short sentences, and citations only from the knowledge base.
+
+With a real model configured (`LLM_PROVIDER=openai_compat` and its key in OpenBao):
+
+```bash
+uv run python scripts/eval_roadmap.py --save   # writes eval/out/; prints the ranking and every failed check; exit 1 on a failure
+```
+
+CI never calls a model: `tests/test_eval_rui.py` tests the fixture and the checks, and sends a hand-written
+reference answer (`eval/rui-roadmap.reference.json`) through the real endpoint. Do not loosen an expectation
+to make a model pass: change the prompt (a new version) instead, and read the drafts, not only the checks.
+
 ## Configuration (env)
 
 | Variable | Required | Default |
@@ -95,7 +140,7 @@ revision (run `ingest.py` again). Tests never load the model: they use a fake em
 | `LLM_TIMEOUT_SECONDS` | no | `30` |
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
-| `LLM_MAX_OUTPUT_TOKENS` | no | `4096` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
+| `LLM_MAX_OUTPUT_TOKENS` | no | `24576` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |
 | `KNOWLEDGE_DIR` | no | `knowledge/index` next to `src/` (`/app/knowledge/index` in the image) |
 | `KNOWLEDGE_TOP_K` | no | `8` (max `50`): least legislation excerpts sent to the LLM per draft (2 per gap, up to 24, when there are more gaps) |

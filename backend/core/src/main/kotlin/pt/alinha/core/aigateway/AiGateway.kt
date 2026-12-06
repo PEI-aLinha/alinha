@@ -23,9 +23,15 @@ import java.time.Instant
  */
 interface AiGateway {
     /**
-     * Call it outside a transaction: the AI Service can take a while, and no database connection is held meanwhile.
+     * Drafts [AiRequest.task] about the gaps of [AiRequest.evaluation]: one [AiDraft.items] entry per gap, whose
+     * [AiDraftItem.actionId] is the gap's control id. Call it outside a transaction: the AI Service can take a while,
+     * and no database connection is held meanwhile.
+     *
      * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
-     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached, is not configured or answers with
+     * an error. Never retried here: the caller decides (a roadmap can be drafted again later).
+     * @throws IllegalArgumentException when the request itself is wrong (no gaps, more than 100, a context over the
+     * AI Service's limits): a bug in the caller, not an AI Service failure. Nothing is sent.
      */
     fun draft(request: AiRequest): AiDraft
 
@@ -38,16 +44,27 @@ interface AiGateway {
     fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
 }
 
-/** What to draft. Selects the AI Service's prompt: never taken from text the client wrote. */
-enum class AiTask(val wireName: String) {
-    ROADMAP("roadmap"),
+/**
+ * What to draft. Selects the AI Service's prompt: never taken from text the client wrote. Both tasks answer with one
+ * item per gap; [ranked] says whether the items carry a rank 1..n.
+ */
+enum class AiTask(val wireName: String, val ranked: Boolean) {
+    /** The order in which to close the gaps, each with a short rationale (FR21). */
+    ROADMAP("roadmap", ranked = true),
+
+    /** What each gap is and why it matters, in plain European Portuguese (FR22). */
+    EXPLANATION("explanation", ranked = false),
 }
 
 data class AiRequest(
     val task: AiTask,
     /** The catalogue version the assessment was made with. */
     val catalogue: Catalogue,
-    /** The Compliance Engine's result: the source of truth for every control's status (RNF05). */
+    /**
+     * The Compliance Engine's result: the source of truth for every control's status (RNF05). Its [Evaluation.gaps]
+     * are what the draft is about, at most 100 (the AI Service's limit): to draft one level at a time, pass
+     * `evaluation.copy(gaps = evaluation.gaps.filter { it.level == level })`.
+     */
     val evaluation: Evaluation,
     val clientData: List<ClientData> = emptyList(),
     /** Names and other identifiers the plugin knows belong to people (e.g. the responsible person): redacted. */
@@ -74,7 +91,7 @@ enum class ClientDataKind(val key: String) {
 }
 
 /**
- * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
+ * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14, [AiGateway.recordProvenance]).
  * Nothing client-facing is published without a consultant's approval (RNF12);
  * in the MVP that approval is the roadmap validation (RoadmapValidated).
  */
@@ -86,9 +103,22 @@ data class AiDraft(
     val generatedAt: Instant,
     val aiGenerated: Boolean = true,          // mandatory labelling (AI Act)
     val requiresHumanReview: Boolean = true,
+    /** One per gap of the request, each exactly once; ordered by rank for [AiTask.ROADMAP]. */
+    val items: List<AiDraftItem> = emptyList(),
 ) {
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
+
+/**
+ * One gap of a draft. [actionId] is the gap's control id. [rank] is the suggested position (1 first) for
+ * [AiTask.ROADMAP] and null for [AiTask.EXPLANATION]. [sources] are the legislation references [rationale] cites.
+ */
+data class AiDraftItem(
+    val actionId: String,
+    val rank: Int?,
+    val rationale: String,
+    val sources: List<String>,
+)
 
 enum class AiDraftRejection {
     INVALID_FORMAT,
@@ -99,6 +129,9 @@ enum class AiDraftRejection {
 
     /** The text cites, in brackets, something shaped like a legal reference that is not a source (alinha#237). */
     CITATION_NOT_A_SOURCE,
+
+    /** The items are not the gaps that were sent, each exactly once, or their ranks are not 1..n without ties. */
+    ITEMS_MISMATCH,
 }
 
 /** The AI Service's answer failed a check. The message never contains the draft. */
@@ -107,8 +140,9 @@ class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException(
 /**
  * The AI Service could not be reached or answered with an error. The message never contains the response body.
  *
- * [code] is the AI Service's own (contract `Error.code`) or one of the gateway's, listed in [GATEWAY_CODES]. A caller
- * that lists the reasons it falls back on must expect all of them, and treat an unknown code as unavailable too.
+ * [code] is the AI Service's own (contract `Error.code`: `invalid_draft`, `provider_timeout`, `draft_truncated`, ...)
+ * or one of the gateway's, listed in [GATEWAY_CODES]. A caller that lists the reasons it falls back on must expect
+ * all of them, and treat an unknown code as unavailable too.
  */
 class AiServiceUnavailableException(val status: Int?, val code: String?) :
     RuntimeException("AI Service unavailable (status=$status, code=$code)") {

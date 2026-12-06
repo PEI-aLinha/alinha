@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     llm_provider: Literal["fake", "openai_compat"]
     llm_base_url: str | None = None  # host must be in EU_LLM_HOSTS
     llm_model: str | None = None
-    # The core's alinha.ai.read-timeout (35 s, backend/app application.yml) sits a margin above
+    # The core's alinha.ai-service.read-timeout (35 s, backend/app application.yml) sits a margin above
     # this, so a slow LLM ends here as 504 provider_timeout first. Change the two together.
     llm_timeout_seconds: float = Field(default=30.0, gt=0)
     # Dev only: lets LLM_BASE_URL point at a model on this machine (see LOCAL_LLM_HOSTS).
@@ -44,9 +44,13 @@ class Settings(BaseSettings):
     # Dev/tests only: "fake" serves placeholder drafts that look real (aiGenerated, provenance),
     # so it needs this explicit opt-in. The Dockerfile sets it to false.
     allow_fake_llm: bool = False
-    # Caps the paid output of each completion. ~4096 tokens is about 3000 words of Portuguese,
-    # enough for a roadmap; raise it once the roadmap prompts (#34) show the real length.
-    llm_max_output_tokens: int = Field(default=4096, gt=0, le=32768)
+    # Caps the paid output of each completion. Sized for the largest structured draft accepted
+    # (structured.MAX_ACTIONS = 100) with explanation.v1, 3-5 sentences per action: about 200 tokens
+    # each with its JSON, so 20,000. Estimated from characters (about 3 per token in Portuguese), not
+    # yet measured on a real model. For scale: the hand-written roadmap.v3 reference for the 28 actions
+    # of eval/rui-componentes-agueda.json has rationales of 134 characters on average (197 at most),
+    # and the whole demo roadmap (basic and substantial) has 70 actions.
+    llm_max_output_tokens: int = Field(default=24576, gt=0, le=32768)
 
     # Safety net against huge bodies sent to a paid LLM (413). Generous on purpose: the full
     # assessment of every framework is estimated at ~150 KB. The real per-model budget belongs

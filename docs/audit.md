@@ -19,10 +19,25 @@ fun rename(id: UUID, name: String) {
 - `record` outside a transaction throws `IllegalTransactionStateException`.
 - Never pass the tenant or the user: the tenant comes from `TenantContext`, the actor from the token
   (`sub`, or `system` for jobs and event listeners running under `TenantContext.runAs`).
+  `system` is reserved (`UserDirectory.SYSTEM_SUBJECT`): the API rejects a token whose `sub` is `system` with 401,
+  so an entry with that actor was always written by the platform, never by a person (#79). Which job or listener
+  acted goes in `details`, not in the actor.
 - `action` is `<entity>.<verb>` (`assessment.answer`, `roadmap.validate`).
 - `details` holds ids and the names of changed fields. **Never** secrets, tokens, document content or
   personal data beyond ids. It is returned as-is by `GET /api/audit/events` to everyone with `audit:read`,
   including the client's Designated Officer, so treat it as visible to the client.
+
+## What is not audited: read models
+
+A plugin that keeps read models built from other plugins' domain events (dashboard-reports#2: `assessment_summary`,
+`risk_entry`, `evidence_entry`, `consultant_assignment`) does **not** record its projections in the audit trail:
+
+- the write that produced the event was already audited, in the same transaction, by the plugin that published it;
+- a projection carries no user input: it copies ids, dates and figures from the event;
+- the rows are derived data that a replay of the events can rebuild, so they are not a record of their own.
+
+Any other write of such a plugin (a setting, a decision, anything a person does) is audited as usual. The exemption
+is stated in the projector's KDoc (`ReadModelProjector`), so a reviewer can check that nothing else uses it.
 
 ## AI-generated content (NFR14)
 
@@ -38,13 +53,33 @@ The model, prompt version, sources and generation date are stored in their own c
 
 - Inside the backend: `pt.alinha.core.audit.AuditHistory.find(filter, pageable)`, current tenant only.
 - HTTP: `GET /api/audit/events?entityType=&entityId=&actor=&from=&to=&page=&pageSize=` (`audit:read`,
-  consultant and Designated Officer; `listAuditEvents` in `contracts/openapi/alinha.yaml`). `from`/`to` are
+  consultant and Designated Officer; `listAuditEvents` in `contracts/openapi/alinha.yaml`). With `audit:read`
+  alone (Designated Officer) both `entityType` and `entityId` are required: the history of one record whose id the
+  caller knows. The whole trail, or every record of a type, also needs `audit:read-all` (consultant only).
+  Without it, a request missing either parameter is a 403 (#222).
+  **Known gap:** the endpoint does not ask the owning plugin whether the caller may see that record. A Designated
+  Officer who knows or guesses an id can read its history, such as a risk before the roadmap is validated, or
+  entries with predictable ids (`provider_credential` uses the provider id), even without the plugin permission (#319).
+  `from`/`to` are
   ISO-8601 instants (`from` inclusive, `to` exclusive), `from` after `to` is a 400. Newest first, `pageSize`
   20 by default and at most 100, like every list in the contract.
 - `actor` is a `sub` or `system`, never a name. To show who did it, resolve the actors of the page with
   `pt.alinha.core.identity.UserDirectory.names(...)` in the backend, or `useUserNames` from `@alinha/plugin-sdk`
   (`POST /api/users/names`) in the frontend: `system` is "Sistema", a deleted account or anyone outside the
   organization is "Utilizador removido" (#204).
+
+### Who sees which history (#222)
+
+- **Per-record history** ("Histórico" tab of a record's drawer, e.g. a risk or an asset): everyone with `audit:read`,
+  so the consultant and, in the client area, the Designated Officer. Show the tab only when
+  `useHost().can('audit', 'read')`; the analyst never sees it. Query one record
+  (`?entityType=<type>&entityId=<id>`), and only for a record the page already got from its own plugin endpoint, so
+  the UI follows the plugin's visibility rules (a risk's history only once the register is released to the client).
+- **The full "Histórico" page** (every change in the organization, filters by person and date; US09) is
+  **consultant-only**: a consultant menu entry, never in the client area.
+- The backend enforces the split between the two: listing needs `audit:read-all` (consultant only), and `audit:read`
+  alone must name one record. It does not check that the caller may see that record, so the visibility rule above is
+  the UI's only: a Designated Officer who knows or guesses an id can still read its history (known gap, #319).
 
 ## Append-only guarantees
 

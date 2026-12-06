@@ -74,9 +74,16 @@ function visibleNav(plugins: readonly FrontendPlugin[], area: NavArea, can: Can)
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.label.localeCompare(b.label, 'pt'))
 }
 
+const inHeader = (n: NavItem) => n.placement === 'header'
+
 /** Side menu entries for one area. Integrations are left out: they are reached through the "Integrações" page. */
 export function pluginNav(plugins: readonly FrontendPlugin[], area: NavArea, can: Can): NavItem[] {
-  return visibleNav(plugins, area, can).filter((n) => !isIntegration(n))
+  return visibleNav(plugins, area, can).filter((n) => !inHeader(n) && !isIntegration(n))
+}
+
+/** Header buttons for one area (`placement: 'header'`, e.g. the notifications bell). */
+export function headerNav(plugins: readonly FrontendPlugin[], area: NavArea, can: Can): NavItem[] {
+  return visibleNav(plugins, area, can).filter(inHeader)
 }
 
 /** Entries under `integrations/` (evidence providers) that the user may see, for the "Integrações" page. */

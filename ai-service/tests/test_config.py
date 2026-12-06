@@ -2,6 +2,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from ai_service.config import Settings
+from ai_service.structured import MAX_ACTIONS
 
 
 def real(**overrides):
@@ -48,7 +49,8 @@ def test_fake_opt_in_does_not_affect_real_providers(monkeypatch):
 
 
 def test_max_output_tokens_default_and_bounds():
-    assert Settings().llm_max_output_tokens == 4096
+    # The largest structured draft accepted must fit: about 200 tokens per explained action (config.py).
+    assert Settings().llm_max_output_tokens >= MAX_ACTIONS * 200
     for bad in (0, -1, 32769):
         with pytest.raises(ValidationError):
             Settings(llm_max_output_tokens=bad)

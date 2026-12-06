@@ -16,12 +16,11 @@ import pt.alinha.core.aigateway.ClientDataKind.EVIDENCE
 import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
-import pt.alinha.core.compliance.Catalogue
-import pt.alinha.core.compliance.Control
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.compliance.ControlStatus.COMPLIANT
 import pt.alinha.core.compliance.ControlStatus.GAP
-import pt.alinha.core.compliance.Requirement
+import pt.alinha.core.compliance.Gap
+import pt.alinha.core.compliance.GapReason
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.DomainEvent
 import pt.alinha.pluginapi.TenantId
@@ -49,23 +48,15 @@ class DefaultAiGatewayTest {
         NoAudit,
     )
 
-    private val catalogue = Catalogue(
-        framework = "nis2-qnrcs",
-        version = 1,
-        title = "NIS2",
-        sources = emptyList(),
-        requirements = listOf(Requirement("R-1", "Regulamento 756/2026, anexos I e III, GR.CO-3", "Texto.", listOf("C-1"))),
-        controls = listOf(Control("C-1", "Requisitos legais conhecidos", BASIC, false, emptyList(), emptyList())),
-    )
-
     private fun request(
         clientData: List<ClientData> = emptyList(),
         personalData: Set<String> = emptySet(),
         status: ControlStatus = GAP,
+        task: AiTask = AiTask.ROADMAP,
     ) = AiRequest(
-        task = AiTask.ROADMAP,
-        catalogue = catalogue,
-        evaluation = evaluationOf(mapOf("C-1" to status)),
+        task = task,
+        catalogue = AI_CATALOGUE,
+        evaluation = aiEvaluation(mapOf("C-1" to COMPLIANT, "C-2" to status, "C-3" to status)),
         clientData = clientData,
         personalData = personalData,
     )
@@ -98,13 +89,44 @@ class DefaultAiGatewayTest {
     }
 
     @Test
-    fun `returns the checked draft from the stub`() {
+    fun `returns the checked draft from the stub, one ranked item per gap`() {
         val draft = gateway.draft(request())
 
         assertThat(draft.model).isEqualTo("stub")
         assertThat(draft.sources).containsExactly(StubAiService.SOURCE)
         assertThat(draft.aiGenerated).isTrue()
+        assertThat(draft.items.map { it.actionId to it.rank }).containsExactly("C-2" to 1, "C-3" to 2)
         assertThat(stub.requests.single()["task"]).isEqualTo("roadmap")
+    }
+
+    @Test
+    fun `an explanation sends its own task and gets items without rank`() {
+        val draft = gateway.draft(request(task = AiTask.EXPLANATION))
+
+        assertThat(stub.requests.single()["task"]).isEqualTo("explanation")
+        assertThat(draft.items.map { it.actionId }).containsExactly("C-2", "C-3")
+        assertThat(draft.items.map { it.rank }).containsOnlyNulls()
+    }
+
+    @Test
+    fun `a draft whose items are not the gaps sent is not returned`() {
+        stub.response = { body -> StubAiService.validDraft(body).let { it + ("items" to (it["items"] as List<*>).take(1)) } }
+
+        val e = assertThrows<AiDraftRejectedException> { gateway.draft(request()) }
+
+        assertThat(e.reason).isEqualTo(AiDraftRejection.ITEMS_MISMATCH)
+    }
+
+    @Test
+    fun `more than 100 gaps are refused before any call`() {
+        val many = (1..101).map { Gap("C-2", emptyList(), "basic", GAP, GapReason.ANSWERED_NO) }
+        val evaluation = aiEvaluation(mapOf("C-2" to GAP)).copy(gaps = many)
+
+        val e = assertThrows<IllegalArgumentException> {
+            gateway.draft(AiRequest(AiTask.ROADMAP, AI_CATALOGUE, evaluation))
+        }
+        assertThat(e.message).contains("one level at a time")
+        assertThat(stub.requests).isEmpty()
     }
 
     @Test
@@ -132,7 +154,7 @@ class DefaultAiGatewayTest {
         val clientData = listOf(
             data(DOCUMENT, mapOf("body" to injections[0])),
             data(EVIDENCE, mapOf("system" to injections[1])),
-            data(ANSWER_NOTE, mapOf("task" to injections[2], "gaps" to emptyList<Any>())),
+            data(ANSWER_NOTE, mapOf("task" to injections[2], "actions" to emptyList<Any>())),
         )
 
         gateway.draft(request())
@@ -142,8 +164,8 @@ class DefaultAiGatewayTest {
         assertThat(injected.keys).containsExactly("task", "context")
         assertThat(injected["task"]).isEqualTo("roadmap")
         val context = injected["context"] as Map<*, *>
-        assertThat(context.keys).containsExactly("assessment", "gaps", "untrusted")
-        assertThat(context["gaps"]).isEqualTo((clean["context"] as Map<*, *>)["gaps"])
+        assertThat(context.keys).containsExactly("assessment", "actions", "untrusted")
+        assertThat(context["actions"]).isEqualTo((clean["context"] as Map<*, *>)["actions"])
         val found = strings(injected).filter { (_, text) -> injections.any { it in text } }
         assertThat(found).hasSize(injections.size)
         assertThat(found.map { it.first }).allMatch { it.startsWith("/context/untrusted/") }
@@ -159,7 +181,7 @@ class DefaultAiGatewayTest {
 
     @Test
     fun `a rejected draft is not returned`() {
-        stub.response = { StubAiService.validDraft(sources = emptyList()) }
+        stub.response = { StubAiService.validDraft(it, sources = emptyList()) }
 
         val e = assertThrows<AiDraftRejectedException> { gateway.draft(request()) }
 

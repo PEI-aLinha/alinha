@@ -14,7 +14,8 @@ import tools.jackson.databind.json.JsonMapper
 
 /**
  * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
- * limits, the call, then the output checks; and the draft's provenance in the Audit Trail (RNF14). Client content is
+ * limits, the call ([AiServiceClient]), then the output checks, items included; and the draft's provenance in the
+ * Audit Trail (RNF14). Client content is
  * only ever sent under `context.untrusted`, and the task (which picks the AI Service's prompt) comes from [AiTask],
  * never from client text (prompt injection).
  */
@@ -38,7 +39,9 @@ class DefaultAiGateway(
             "call AiGateway.draft() outside a transaction: it holds the database connection while the LLM runs"
         }
         val context = contextBuilder.build(request)
-        require((context["gaps"] as List<*>).isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
+        val gaps = (context["actions"] as List<*>).size
+        require(gaps > 0) { "nothing to draft: the evaluation has no gaps" }
+        require(gaps <= MAX_ACTIONS) { "$gaps gaps, over the AI Service's limit of $MAX_ACTIONS: draft one level at a time" }
 
         // Limits first, on the raw context: redacting text that will be refused anyway is wasted work.
         requireWithinLimits(mapOf("task" to request.task.wireName, "context" to context))
@@ -47,7 +50,9 @@ class DefaultAiGateway(
         validator.validate("DraftRequest", body)
 
         val tenant = tenants.current()
-        return checks.check(client.createDraft(body)).also { issued.add(it, tenant) }
+        @Suppress("UNCHECKED_CAST")
+        val sent = ((body["context"] as Map<String, Any?>)["actions"] as List<Map<String, Any?>>).map { it["id"] as String }
+        return checks.check(client.createDraft(body), request.task, sent).also { issued.add(it, tenant) }
     }
 
     private fun requireWithinLimits(body: Map<String, Any?>) {
@@ -67,6 +72,8 @@ class DefaultAiGateway(
 
     companion object {
         const val DRAFT_CREATED = "ai.draft.created"
+        /** The AI Service's limit on `context.actions` (ai_service/structured.py): beyond it it answers 422. */
+        const val MAX_ACTIONS = 100
         /** contracts/ai/ai-service.v1.yaml: `context` nests at most 20 objects/arrays (the AI Service answers 422). */
         const val MAX_CONTEXT_DEPTH = 20
         /** The AI Service's MAX_REQUEST_BYTES default, 256 KiB (it answers 413). */

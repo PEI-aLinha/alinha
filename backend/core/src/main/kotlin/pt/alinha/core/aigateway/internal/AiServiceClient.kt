@@ -124,7 +124,8 @@ class HttpAiServiceClient internal constructor(
         /** Codes the AI Service sends with one of [OUTAGE_STATUSES] for a failure of this one request only. */
         val ONE_REQUEST_CODES = setOf("draft_truncated")
 
-        val SAFE_CODE = Regex("[a-z_]{1,40}")
+        /** The contract's Error.code: a short snake_case word, never free text. */
+        val SAFE_CODE = Regex("[a-z][a-z0-9_]{0,63}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}
     }
 }

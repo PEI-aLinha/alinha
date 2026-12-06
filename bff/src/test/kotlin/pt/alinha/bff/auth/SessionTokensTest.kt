@@ -77,7 +77,8 @@ class SessionTokensTest {
             .apply(springSecurity())
             .apply(mockOidcLogin())
             .build()
-        val csrfToken = client.get().uri("/actuator/health/liveness").exchange()
+        // The CSRF token is bound to the session (#222), so it must come from this same session.
+        val csrfToken = client.get().uri("/actuator/health/liveness").cookie("ALINHA_SESSION", session.id).exchange()
             .returnResult(String::class.java)
             .responseCookies.getFirst("XSRF-TOKEN")!!
             .value

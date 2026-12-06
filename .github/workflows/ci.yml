@@ -79,10 +79,30 @@ jobs:
         with:
           submodules: recursive
           token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}   # read-only PAT for the plugin repos
+          fetch-depth: 0             # full history: the base below can be several commits back
+      # Pull request: HEAD^1 of the merge commit is the base branch. Push: main before the push (github.event.before),
+      # so a pointer regression in an earlier commit of a multi-commit push is caught too. A new branch (all-zeros
+      # before) or a force push whose previous tip is gone falls back to HEAD^1.
+      - name: Pick the pointer base
+        id: pointer-base
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT" == push && "$BEFORE" =~ ^[0-9a-f]{40}$ && ! "$BEFORE" =~ ^0+$ ]] &&
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "ref=$BEFORE" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=HEAD^1" >> "$GITHUB_OUTPUT"
+          fi
       - run: ./scripts/check-submodules.sh
+        env:
+          POINTER_BASE: ${{ steps.pointer-base.outputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: check-submodules.sh and smoke-test.sh tests
+        run: node --test scripts/check-submodules.test.mjs deploy/smoke-test.test.mjs
       - name: Every consumer in docs/events.md has a listener (alinha#217)
         run: node scripts/check-event-consumers.mjs
 
@@ -100,6 +120,20 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a  # v4.4.3
       - run: ./gradlew build koverXmlReport koverVerify
+      # koverVerify sets the 70% bar for the whole merged report; the security-critical core packages need more
+      # (#41, README "Tests"). A package bar covers its subpackages.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Higher coverage bar for the critical core packages (#41)
+        env:
+          CRITICAL_PACKAGES: >-
+            --package pt/alinha/core/compliance=90
+            --package pt/alinha/core/tenant=90
+            --package pt/alinha/core/access=90
+            --package pt/alinha/core/audit=90
+            --package pt/alinha/core/aigateway=90
+        run: node scripts/check-coverage.mjs build/reports/kover/report.xml $CRITICAL_PACKAGES
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: coverage-backend
@@ -259,6 +293,59 @@ jobs:
         with:
           fetch-depth: 0
       - run: ./scripts/check-immutable-frameworks.sh
+
+  db-upgrade:
+    name: Database upgrade from the deployed release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      deployments: read   # deploy.yml records each release it deployed (environment production-release)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0       # release tags
+          submodules: recursive
+      # Production's database may lag behind the latest release (a failed deploy leaves the previous one running) or
+      # carry migrations of a failed attempt. So: every release deploy.yml attempted since its last successful one,
+      # back to and including it, plus the latest tag. Not knowing production's release fails the job: checking only
+      # the latest tag would miss the very lag this job is for.
+      - name: Releases to upgrade from
+        id: from
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Newest first. Each record has one status, written by deploy.yml's record job. An API error stops here.
+          records=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production-release&per_page=100" \
+            --jq '.[] | "\(.id) \(.ref)"')
+          deployed=""
+          found=false
+          while read -r id ref; do
+            [ -n "$id" ] || continue
+            state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
+            deployed="$deployed $ref"
+            if [ "$state" = success ]; then found=true; break; fi
+          done <<< "$records"
+          if [ "$found" != true ]; then
+            echo "::error::No successful deploy recorded (deployments, environment production-release): cannot tell which release production runs. See deploy/DEPLOYMENT.md."
+            exit 1
+          fi
+          latest=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
+          tags=""
+          for tag in $deployed $latest; do
+            if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::'$tag' is not a release tag (vX.Y.Z)"
+              exit 1
+            fi
+            [[ " $tags " == *" $tag "* ]] || tags="$tags $tag"
+          done
+          echo "Upgrading from:$tags"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - env:
+          TAGS: ${{ steps.from.outputs.tags }}
+        run: |
+          read -ra tags <<< "$TAGS"
+          ./scripts/check-db-upgrade.sh "${tags[@]}"
 
   contract-compat:
     name: Contract compatibility (jobs and AI Service)
