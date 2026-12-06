@@ -9,6 +9,14 @@
  */
 export const LOGIN_PATH = '/oauth2/authorization/keycloak'
 
+/**
+ * The onboarding area is only for accounts that have no organization yet. Without a session, whoever opens one of its
+ * pages (an invitation link above all) most likely has no account: the BFF opens Keycloak's registration page
+ * (`?signup`), which still links to the login (ADR 0007).
+ */
+const SIGN_UP_AREA = '/onboarding/'
+const loginPathFor = (returnTo: string) => (returnTo.startsWith(SIGN_UP_AREA) ? `${LOGIN_PATH}?signup` : LOGIN_PATH)
+
 const ATTEMPT_KEY = 'alinha.login-attempt'
 const RETURN_KEY = 'alinha.return-to'
 const ATTEMPT_WINDOW_MS = 60_000
@@ -65,7 +73,7 @@ export const login = {
     } else {
       shared?.removeItem(RETURN_KEY)
     }
-    window.location.assign(LOGIN_PATH)
+    window.location.assign(loginPathFor(returnTo))
   },
 
   /** Address saved before the login in the last 30 minutes, if any. Read-only, so it is safe to call during render. */
