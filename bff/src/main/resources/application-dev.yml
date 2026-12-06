@@ -1,12 +1,5 @@
-# Local development only (SPRING_PROFILES_ACTIVE=dev): the Keycloak client from deploy/keycloak and plain http.
-spring:
-  security:
-    oauth2:
-      client:
-        registration:
-          keycloak:
-            client-secret: ${BFF_CLIENT_SECRET:dev-bff-secret}
-
+# Local development only (SPRING_PROFILES_ACTIVE=dev): plain http. The Keycloak client secret still comes from OpenBao
+# (dev seed: deploy/openbao/init.sh), like everywhere else.
 alinha:
   bff:
     cookie-secure: ${BFF_COOKIE_SECURE:false}

@@ -99,7 +99,7 @@ class OpenBaoTenantSecretStoreAuditTest {
         "select action from audit.audit_event where tenant_id = ? and entity_type = 'provider_credential' " +
             "and entity_id = ? order by occurred_at, id",
         String::class.java, tenant.value, provider,
-    )
+    ).requireNoNulls()
 
     @Test
     fun `put and delete commit their audit entries through the transactional proxy`() {

@@ -6,6 +6,7 @@ import { AppearanceMenu } from '../appearance/AppearanceMenu'
 import { useAppearance, type ResolvedTheme } from '../appearance/AppearanceProvider'
 import { HostProvider } from '../host'
 import { plugins } from '../plugins.generated'
+import { RouteAnnouncer } from './RouteAnnouncer'
 import { LoadingPage, StatusPage } from '../pages/StatusPages'
 import { reauthentication } from '../session/login'
 import { useSession } from '../session/SessionGate'
@@ -82,6 +83,7 @@ export function OnboardingLayout() {
   return (
     <HostProvider organization={null}>
       <div className="flex min-h-dvh bg-paper text-ink">
+        <RouteAnnouncer />
         <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[10px] focus:bg-brand focus:px-4 focus:py-2 focus:text-white">
           Saltar para o conteúdo
         </a>
@@ -97,7 +99,7 @@ export function OnboardingLayout() {
           <header className="flex items-center justify-between gap-4 lg:justify-end">
             <Logo className="h-8 lg:hidden" />
             <div className="flex items-center gap-2">
-              <span className="text-[0.8125rem] font-bold max-sm:hidden">{me.user.name}</span>
+              <span className="text-sm font-bold max-sm:hidden">{me.user.name}</span>
               {/* The avatar opens the account menu, as on mobile in the app frame: appearance and sign-out (#191). */}
               <AppearanceMenu account={{ initials: initialsOf(me.user.name), name: me.user.name }} onSignOut={() => signOut(plugins)} />
             </div>

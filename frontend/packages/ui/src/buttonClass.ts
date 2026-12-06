@@ -20,7 +20,7 @@ const VARIANT: Record<Variant, string> = {
 
 const SIZE: Record<Size, string> = {
   md: 'px-6 py-[13px] text-[0.9375rem] rounded-[10px]',
-  sm: 'px-3.5 py-2 text-[0.8125rem] rounded-[9px]',
+  sm: 'px-3.5 py-2 text-sm rounded-[9px]',
 }
 
 /** The button look, for elements that navigate instead of acting (a `Link` to the next step). */

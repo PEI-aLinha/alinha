@@ -57,7 +57,7 @@ export function AppearanceMenu({ compact, account, onSignOut }: { compact?: bool
               <Avatar initials={account.initials} size={36} />
               <span className="min-w-0">
                 <span className="block truncate text-[0.9375rem] font-bold">{account.name}</span>
-                {account.subtitle && <span className="block truncate text-[0.8125rem] text-ink-soft">{account.subtitle}</span>}
+                {account.subtitle && <span className="block truncate text-sm text-ink-soft">{account.subtitle}</span>}
               </span>
             </div>
           )}

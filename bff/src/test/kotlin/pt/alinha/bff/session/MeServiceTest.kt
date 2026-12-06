@@ -65,6 +65,9 @@ class MeServiceTest {
 
     private val service = MeService(app, clients, refresher, BffProperties(meTokenMaxAge = Duration.ofSeconds(10)))
 
+    /** Asks the application every time, for the tests that count its answers. */
+    private val uncached = MeService(app, clients, refresher, BffProperties(organizationNameTtl = Duration.ZERO))
+
     private fun user(vararg claims: Pair<String, Any>): DefaultOidcUser {
         val idToken = OidcIdToken.withTokenValue("id")
             .issuer("http://keycloak/realms/alinha")
@@ -246,12 +249,57 @@ class MeServiceTest {
         try {
             answers.forEach { answer ->
                 Mockito.`when`(app.organization(token, tenant)).thenReturn(answer)
-                StepVerifier.create(service.me(exchange, authentication, user())).expectNextCount(1).verifyComplete()
+                StepVerifier.create(uncached.me(exchange, authentication, user())).expectNextCount(1).verifyComplete()
             }
         } finally {
             logger.detachAppender(appender)
         }
         return appender.list.count { it.level == Level.WARN }
+    }
+
+    @Test
+    fun `asks the application for an organization's name once while it is fresh`() {
+        givenSession()
+        val tenant = UUID.randomUUID().toString()
+        Mockito.`when`(app.internalMe(token)).thenReturn(Mono.just(InternalMe(listOf("responsible"), emptyList(), listOf(tenant))))
+        Mockito.`when`(app.organization(token, tenant)).thenReturn(Mono.just(AppOrganization("Componentes Águeda")))
+
+        repeat(3) {
+            StepVerifier.create(service.me(exchange, authentication, user()))
+                .assertNext { me -> assertThat(me.organizations.map { it.name }).containsExactly("Componentes Águeda") }
+                .verifyComplete()
+        }
+
+        Mockito.verify(app, Mockito.times(1)).organization(token, tenant)
+    }
+
+    @Test
+    fun `asks again when the name is no longer fresh, so a renamed organization shows its new name`() {
+        val noCache = MeService(app, clients, refresher, BffProperties(organizationNameTtl = Duration.ZERO))
+        givenSession()
+        val tenant = UUID.randomUUID().toString()
+        Mockito.`when`(app.internalMe(token)).thenReturn(Mono.just(InternalMe(listOf("responsible"), emptyList(), listOf(tenant))))
+        Mockito.`when`(app.organization(token, tenant))
+            .thenReturn(Mono.just(AppOrganization("Nome antigo")), Mono.just(AppOrganization("Nome novo")))
+
+        StepVerifier.create(noCache.me(exchange, authentication, user())).expectNextCount(1).verifyComplete()
+        StepVerifier.create(noCache.me(exchange, authentication, user()))
+            .assertNext { me -> assertThat(me.organizations.map { it.name }).containsExactly("Nome novo") }
+            .verifyComplete()
+    }
+
+    @Test
+    fun `does not keep the neutral name of an organization whose profile could not be read`() {
+        givenSession()
+        val tenant = UUID.randomUUID().toString()
+        Mockito.`when`(app.internalMe(token)).thenReturn(Mono.just(InternalMe(listOf("responsible"), emptyList(), listOf(tenant))))
+        Mockito.`when`(app.organization(token, tenant))
+            .thenReturn(Mono.error(RuntimeException("down")), Mono.just(AppOrganization("Componentes Águeda")))
+
+        StepVerifier.create(service.me(exchange, authentication, user())).expectNextCount(1).verifyComplete()
+        StepVerifier.create(service.me(exchange, authentication, user()))
+            .assertNext { me -> assertThat(me.organizations.map { it.name }).containsExactly("Componentes Águeda") }
+            .verifyComplete()
     }
 
     @Test

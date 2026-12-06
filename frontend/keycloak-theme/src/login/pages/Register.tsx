@@ -42,7 +42,7 @@ export default function Register({ kcContext, i18n, doUseDefaultCss, Template, c
         </p>
       }
     >
-      <p className="-mt-3 text-[0.875rem] text-ink-soft">{msg('alinhaRegisterLead')}</p>
+      <p className="-mt-3 text-[0.8125rem] text-ink-soft">{msg('alinhaRegisterLead')}</p>
       <form id="kc-register-form" action={url.registrationAction} method="post" onSubmit={() => setSubmitting(true)} className="flex flex-col gap-5">
         <div className="grid items-start gap-5 md:grid-cols-2">
           <Field label={msg('alinhaFirstName')} error={error('firstName')}>

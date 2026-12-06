@@ -26,7 +26,7 @@ export function PanelSteps({ labels, current, label, status = PT_STATUS }: Panel
         const active = i === current
         return (
           <li key={text} aria-current={active ? 'step' : undefined} className="flex items-center gap-3">
-            <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[0.8125rem] font-bold',
+            <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold',
               done ? 'bg-white/90 text-brand' : active ? 'bg-signal text-white' : 'border border-white/50 text-white/75')}>
               {done ? <Check className="size-3.5" strokeWidth={3} /> : i + 1}
             </span>

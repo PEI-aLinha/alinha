@@ -17,6 +17,10 @@ import org.springframework.web.ErrorResponseException
 /**
  * Announces that a catalogue version is available. Not tenant-specific: a catalogue applies to every
  * tenant. Consumers must be idempotent, since every version is announced again on each startup.
+ *
+ * Consumers run without a tenant, because the event belongs to no organization: a listener that writes data of an
+ * organization must open its scope itself (`TenantContext.runAs`). A `@ApplicationModuleListener` is recorded by the
+ * event publication registry, one row per version and listener on every start, so a restart adds a few rows.
  */
 data class CatalogueVersionPublished(
     val framework: String,
@@ -54,6 +58,7 @@ class CatalogueRegistry(
     // Unset (null) follows the folder: plugin test fixtures have no RELEASES file and are offered everything.
     @Value("\${alinha.frameworks.released-only:#{null}}") private val releasedOnly: Boolean? = null,
 ) {
+    private val frameworksPath = Path.of(frameworksDir).toAbsolutePath().normalize()
     private val loader = CatalogueLoader(Path.of(frameworksDir))
 
     @Volatile
@@ -67,6 +72,11 @@ class CatalogueRegistry(
     @PostConstruct
     fun onStartup() {
         val loaded = loader.loadAll()
+        if (loaded.isEmpty()) {
+            // The folder exists but holds no catalogue (a wrong FRAMEWORKS_DIR, an empty volume): every assessment would
+            // fail later with "no catalogue", so say it at the start, with the folder that was read.
+            log.warn("No catalogue found in {}: no framework can be offered (check FRAMEWORKS_DIR)", frameworksPath)
+        }
         val offered = if (releasedOnly ?: loader.hasReleasesFile()) loader.released(loaded) else loaded
         (loaded - offered.toSet()).forEach {
             log.info("Catalogue {}/v{} is not in RELEASES: not offered to new assessments", it.framework, it.version)
@@ -78,6 +88,10 @@ class CatalogueRegistry(
      * Publishes [CatalogueVersionPublished] for every version loaded at startup, once all listeners
      * are registered. It publishes inside a transaction because `@ApplicationModuleListener` only
      * runs after a commit: without one, those listeners would be skipped in silence.
+     *
+     * A plain `@EventListener` runs here, inside that transaction and after the port is open: if it throws, the
+     * application stops. A consumer that can fail must be an `@ApplicationModuleListener`, whose failure is kept for a
+     * retry instead.
      */
     @EventListener(ApplicationReadyEvent::class)
     fun onReady() {

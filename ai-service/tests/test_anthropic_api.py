@@ -6,7 +6,7 @@ from pydantic import SecretStr, ValidationError
 
 from ai_service.config import ANTHROPIC_DEFAULT_BASE_URL, ANTHROPIC_DEFAULT_MODEL, Settings
 from ai_service.providers import build_provider
-from ai_service.providers.anthropic_dev import JSON_INSTRUCTION, AnthropicDevProvider
+from ai_service.providers.anthropic_api import JSON_INSTRUCTION, AnthropicApiProvider
 from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated
 
 MODEL = "claude-opus-5-5"
@@ -36,7 +36,7 @@ def provider_answering(handler, **overrides):
         "max_output_tokens": 100,
         "http_client": client,
     } | overrides
-    return AnthropicDevProvider(**values)
+    return AnthropicApiProvider(**values)
 
 
 def answer(status=200, body=None):
@@ -138,21 +138,21 @@ def anthropic_settings(**overrides):
     values = {
         "llm_provider": "anthropic",
         "llm_model": MODEL,
-        "allow_dev_llm": True,
+        "allow_non_eu_llm": True,
         "bao_token": SecretStr("t"),
     } | overrides
     return Settings(**values)
 
 
 def test_anthropic_needs_the_dev_opt_in():
-    with pytest.raises(ValidationError, match="ALLOW_DEV_LLM=true"):
-        anthropic_settings(allow_dev_llm=False)
+    with pytest.raises(ValidationError, match="ALLOW_NON_EU_LLM=true"):
+        anthropic_settings(allow_non_eu_llm=False)
 
 
 def test_dev_opt_in_is_off_by_default(monkeypatch):
-    monkeypatch.delenv("ALLOW_DEV_LLM", raising=False)
+    monkeypatch.delenv("ALLOW_NON_EU_LLM", raising=False)
 
-    with pytest.raises(ValidationError, match="ALLOW_DEV_LLM=true"):
+    with pytest.raises(ValidationError, match="ALLOW_NON_EU_LLM=true"):
         Settings(llm_provider="anthropic", llm_model=MODEL, bao_token=SecretStr("t"))
 
 
@@ -176,7 +176,7 @@ def test_llm_model_overrides_the_default():
 @pytest.mark.parametrize(
     "url",
     [
-        "https://api.mistral.ai/v1",  # anthropic speaks only to DEV_LLM_HOSTS
+        "https://api.mistral.ai/v1",  # anthropic speaks only to NON_EU_LLM_HOSTS
         "http://api.anthropic.com",
         "https://api.anthropic.com:8443",
         "https://user:pw@api.anthropic.com",
@@ -194,7 +194,7 @@ def test_dev_opt_in_does_not_open_anthropic_to_openai_compat():
             llm_provider="openai_compat",
             llm_base_url="https://api.anthropic.com/v1",
             llm_model=MODEL,
-            allow_dev_llm=True,
+            allow_non_eu_llm=True,
             bao_token=SecretStr("t"),
         )
 
@@ -206,4 +206,4 @@ def test_build_provider_builds_the_anthropic_adapter(monkeypatch):
 
     provider = build_provider(anthropic_settings())
 
-    assert isinstance(provider, AnthropicDevProvider)
+    assert isinstance(provider, AnthropicApiProvider)

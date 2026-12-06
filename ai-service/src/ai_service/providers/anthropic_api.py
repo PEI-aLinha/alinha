@@ -1,7 +1,8 @@
-"""Adapter for the Claude Messages API (Anthropic), for development only.
+"""Adapter for the Claude Messages API (Anthropic), for environments with demo data only.
 
-Anthropic is not in EU_LLM_HOSTS, so this provider starts only with ALLOW_DEV_LLM=true,
-which the Dockerfile sets to false. Use it with demo data only, never with client data.
+Anthropic is not in EU_LLM_HOSTS, so this provider starts only with ALLOW_NON_EU_LLM=true,
+which the Dockerfile sets to false. Never use it with client data: for that, anthropic_vertex
+runs Claude in an EU region.
 """
 
 import anthropic
@@ -25,7 +26,7 @@ JSON_INSTRUCTION = (
 MAX_CHARS_PER_TOKEN = 8
 
 
-class AnthropicDevProvider:
+class AnthropicApiProvider:
     def __init__(
         self,
         *,

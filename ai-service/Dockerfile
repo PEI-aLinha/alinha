@@ -27,6 +27,11 @@ RUN HF_HOME=/app/models /app/.venv/bin/python -c \
 # --- runtime: only the venv and the code, no uv, no build tools, non-root ---
 FROM python:3.12-slim
 
+# Debian fixes the python image does not ship yet (the Trivy scan in CI refuses fixable HIGH and CRITICAL findings).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends --only-upgrade libssl3t64 libzstd1 openssl openssl-provider-legacy \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --system --uid 10001 --no-create-home app
 
 COPY --from=build /app/.venv /app/.venv
@@ -40,7 +45,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     ALLOW_LOCAL_LLM=false \
-    ALLOW_DEV_LLM=false \
+    ALLOW_NON_EU_LLM=false \
     ALLOW_FAKE_LLM=false \
     HF_HOME=/app/models \
     HF_HUB_OFFLINE=1 \

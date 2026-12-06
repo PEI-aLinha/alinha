@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, NetworkError } from '@alinha/plugin-sdk'
+import { ApiError, errorMessage, fieldErrors, NetworkError } from '@alinha/plugin-sdk'
 import type { MeDto } from '@alinha/api-client'
 import { createApi, createReauthenticate, REFRESH_PATH, retryUnlessClientError, TENANT_HEADER } from './host'
 import { login, reauthentication } from './session/login'
@@ -195,6 +195,26 @@ describe('createApi', () => {
       status: 400, headers: { 'Content-Type': 'application/problem+json' },
     }))('/x').catch((e: unknown) => e)
     expect((malformed as ApiError).problem?.errors).toBeUndefined()
+  })
+
+  // alinha#118: the whole path, from the response to what a page shows.
+  it('shows the server detail and the per-field messages of a 422 Problem Details body', async () => {
+    const body = {
+      code: 'VALIDATION_FAILED',
+      detail: 'Há dados por corrigir.',
+      errors: [{ field: 'nif', message: 'O NIF não é válido.' }, { field: 'email', message: 'Indique um email.' }],
+    }
+    const error = await api(null, async () => problem(422, body))('/x').catch((e: unknown) => e)
+
+    expect(errorMessage(error)).toBe('Há dados por corrigir.')
+    expect(fieldErrors(error)).toEqual({ nif: 'O NIF não é válido.', email: 'Indique um email.' })
+  })
+
+  it('falls back to the message of the HTTP status when the Problem body has no code', async () => {
+    const error = await api(null, async () => problem(422, { detail: 'Technical detail in English' }))('/x').catch((e: unknown) => e)
+
+    expect(errorMessage(error)).toBe('Alguns dados não estão corretos. Reveja-os e tente de novo.')
+    expect(fieldErrors(error)).toEqual({})
   })
 })
 

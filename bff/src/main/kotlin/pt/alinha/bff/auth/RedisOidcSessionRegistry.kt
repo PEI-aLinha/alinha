@@ -36,7 +36,7 @@ class RedisOidcSessionRegistry(private val redis: ReactiveStringRedisTemplate) :
         val writes = listOfNotNull(
             redis.opsForValue().set(sessionKey(info.sessionId), encode(info), SESSION_MAX_AGE).then(),
             info.principal.getClaimAsString(SID_CLAIM)?.let { index(sidKey(it), info.sessionId) },
-            index(subKey(info.principal.subject), info.sessionId),
+            index(subKey(subjectOf(info)), info.sessionId),
         )
         return Flux.concat(writes).then()
     }
@@ -47,7 +47,8 @@ class RedisOidcSessionRegistry(private val redis: ReactiveStringRedisTemplate) :
             .flatMap { info -> unindex(info).thenReturn(info) }
 
     override fun removeSessionInformation(logoutToken: OidcLogoutToken): Flux<OidcSessionInformation> {
-        val index = logoutToken.sessionId?.let(::sidKey) ?: subKey(logoutToken.subject)
+        // A logout token carries a `sid`, a `sub`, or both. With neither there is nothing to look up.
+        val index = logoutToken.sessionId?.let(::sidKey) ?: logoutToken.subject?.let(::subKey) ?: return Flux.empty()
         return redis.opsForSet().members(index).concatMap { clientSessionId ->
             redis.opsForValue().get(sessionKey(clientSessionId))
                 .map(::decode)
@@ -56,12 +57,16 @@ class RedisOidcSessionRegistry(private val redis: ReactiveStringRedisTemplate) :
         }
     }
 
+    /** An ID token always has a `sub`; the types only say it may be null. */
+    private fun subjectOf(info: OidcSessionInformation): String =
+        checkNotNull(info.principal.subject) { "The OIDC session's ID token has no subject" }
+
     private fun index(key: String, clientSessionId: String): Mono<Void> =
         redis.opsForSet().add(key, clientSessionId).then(redis.expire(key, SESSION_MAX_AGE)).then()
 
     private fun unindex(info: OidcSessionInformation): Mono<Void> {
         val sid = info.principal.getClaimAsString(SID_CLAIM)
-        val keys = listOfNotNull(sid?.let(::sidKey), subKey(info.principal.subject))
+        val keys = listOfNotNull(sid?.let(::sidKey), subKey(subjectOf(info)))
         return Flux.fromIterable(keys).concatMap { redis.opsForSet().remove(it, info.sessionId) }.then()
     }
 
