@@ -91,13 +91,23 @@ class DemoSeedIntegrationTest {
 
     @Test
     fun `the persona users only see demo tenants`() {
-        val tenants = jdbc.queryForList("select id::text from core.tenant", String::class.java)
-        for (user in listOf("rui.santos@compagueda.pt", "pedro.almeida@tiagueda.pt", "joao.pereira@alinha.pt")) {
-            val attributes = realmUser(user)["attributes"]
-            val claims = (attributes["tenant_id"] ?: attributes["tenants"]).strings()
-            assertThat(tenants).describedAs(user).containsAll(claims)
-        }
+        val demoTenants = jdbc.queryForList("select id::text from core.tenant where owner_subject like 'demo-seed:%'", String::class.java)
+        assertThat(demoTenants).hasSize(12)
+
+        // Every realm user with a tenant claim, so a persona added later is checked too.
+        val claimsByUser =
+            realm()["users"]
+                .associate { it["username"].asString() to tenantClaims(it) }
+                .filterValues { it.isNotEmpty() }
+
+        claimsByUser.forEach { (user, claims) -> assertThat(demoTenants).describedAs(user).containsAll(claims) }
+        assertThat(claimsByUser["rui.santos@compagueda.pt"]).containsExactly(COMPONENTES_AGUEDA)
+        assertThat(claimsByUser["pedro.almeida@tiagueda.pt"]).containsExactly(COMPONENTES_AGUEDA)
+        assertThat(claimsByUser["joao.pereira@alinha.pt"]).containsExactly(METALURGICA_AVEIRO)
     }
+
+    private fun tenantClaims(user: JsonNode): List<String> =
+        listOf("tenant_id", "tenants").flatMap { user["attributes"]?.get(it)?.strings().orEmpty() }
 
     @Test
     fun `the factory has a draft NIS2 assessment answering exactly its questionnaire, ready to submit`() {
@@ -158,10 +168,9 @@ class DemoSeedIntegrationTest {
         assertThat(scope["employees"]).isEqualTo(employees)
     }
 
-    private fun realmUser(username: String): JsonNode {
-        val realm = JsonMapper().readTree(Files.readString(repoRoot().resolve("deploy/keycloak/alinha-realm.json")))
-        return realm["users"].first { it["username"].asString() == username }
-    }
+    private fun realmUser(username: String): JsonNode = realm()["users"].first { it["username"].asString() == username }
+
+    private fun realm(): JsonNode = JsonMapper().readTree(Files.readString(repoRoot().resolve("deploy/keycloak/alinha-realm.json")))
 
     private fun JsonNode.strings(): List<String> = (0 until size()).map { get(it).asString() }
 
