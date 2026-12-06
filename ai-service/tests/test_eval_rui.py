@@ -6,6 +6,8 @@ hand-written reference answer goes through the real endpoint, so a change that b
 
 import copy
 import json
+import re
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
@@ -31,6 +33,9 @@ from ai_service.structured import actions_of
 
 AI = Path(__file__).resolve().parents[1]
 CATALOGUE = AI.parent / "frameworks" / "nis2-qnrcs" / "v1" / "catalogue.yaml"
+DEMO_SEED = AI.parent / "backend" / "app" / "src" / "main" / "resources" / "db" / "demo" / "R__demo_assessment.sql"
+# ('GR.CO-4-B-Q1', 'PARTIAL') in the seed's answers: a basic control's id and the answer.
+_SEED_ANSWER = re.compile(r"\('([A-Z]{2}\.[A-Z]{2}-\d+-B)-Q\d+', '([A-Z]+)'\)")
 REFERENCE = json.loads((AI / "eval" / "rui-roadmap.reference.json").read_text(encoding="utf-8"))
 TOKEN = "test-service-token"
 
@@ -68,6 +73,21 @@ def test_fixture_actions_are_basic_controls_of_the_catalogue_with_their_referenc
         assert action["level"] == control["level"] == "basic"
         assert action["status"] in {"gap", "partial"}
         assert action["reference"] in REFERENCES  # so the search and the citations can find it
+
+
+def test_fixture_actions_are_the_gaps_and_partials_of_the_demo_seed():
+    # derivedFrom's rule over the basic answers of R__demo_assessment.sql: the fixture must not drift from the seed.
+    answers: dict[str, list[str]] = defaultdict(list)
+    for control, value in _SEED_ANSWER.findall(DEMO_SEED.read_text(encoding="utf-8")):
+        answers[control].append(value)
+
+    def status(values: list[str]) -> str | None:
+        if any(v in {"NO", "UNKNOWN"} for v in values):
+            return "gap"
+        return "partial" if "PARTIAL" in values else None
+
+    expected = {control: status(values) for control, values in answers.items() if status(values)}
+    assert {a["id"]: a["status"] for a in CONTEXT["actions"]} == expected
 
 
 def test_expectations_name_only_actions_of_the_fixture():
