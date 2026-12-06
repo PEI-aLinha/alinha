@@ -123,6 +123,18 @@ components:
             Without a non-empty list of actions with unique string ids (at most 100) they have
             nothing to answer about: 422 invalid_request, and the LLM is not called.
           additionalProperties: true
+          properties:
+            actions:
+              type: array
+              description: >
+                The limits the AI Service enforces (422 invalid_request) and the core checks before sending
+                or queueing: at most 100 actions, each id non-blank and at most 200 characters. Both sides
+                test their constants against maxItems and maxLength here.
+              maxItems: 100
+              items:
+                type: object
+                properties:
+                  id: { type: string, minLength: 1, maxLength: 200 }
 
     AiDraft:
       description: >

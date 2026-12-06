@@ -9,6 +9,7 @@ from ingest import (
     CATALOGUES,
     FRAMEWORKS_DIR,
     INDEX_DIR,
+    REFERENCES_FILE,
     SOURCES_DIR,
     collect_chunks,
     model_limit,
@@ -88,6 +89,9 @@ def test_main_builds_an_index_that_fits_the_model(tmp_path, capsys):
     [hit] = kb.search("medida número 59", k=1, min_score=0.0)
     assert "número 59" in hit.text  # the end of a long article is searchable
     assert "chunks from" in capsys.readouterr().out
+    references = json.loads((index / REFERENCES_FILE).read_text(encoding="utf-8"))
+    assert references == sorted(set(references))
+    assert "Decreto-Lei n.º 125/2025, artigo 28.º" in references
 
 
 def test_index_is_up_to_date():
@@ -104,6 +108,13 @@ def test_index_has_every_chunk_whole():
     assert manifest["model"].startswith("sentence-transformers/")
     # The model drops every token past max_tokens: a longer chunk could never be found by its end.
     assert 0 < manifest["max_chunk_tokens"] <= manifest["max_tokens"]
+
+
+def test_references_json_lists_every_reference_in_the_index():
+    lines = (INDEX_DIR / "chunks.jsonl").read_text(encoding="utf-8").splitlines()
+    references = {json.loads(line)["reference"] for line in lines}
+    listed = json.loads((INDEX_DIR / REFERENCES_FILE).read_text(encoding="utf-8"))
+    assert listed == sorted(references), "run: uv run python scripts/ingest.py"
 
 
 def test_ingest_paths_point_inside_ai_service():
