@@ -53,6 +53,19 @@ a second run waits for the first instead of starting halfway through its `up`.
 migration was added since that version: migrations are forward-only, and an older `app` refuses to start against
 a schema it does not know (Flyway validation). If one was, roll forward instead: fix it in a new release.
 
+**Which release production's database has seen.** Once the deploy job is over (success, failure or cancel), the
+**Record the deployed release** job adds a GitHub deployment record: environment `production-release`, ref `vX.Y.Z`,
+status `success` or `failure`. CI's `db-upgrade` job reads these records and checks that the databases of every
+release attempted since the last successful one, and of the latest tag, upgrade to the PR. With no successful record
+it fails. To record a release by hand (the first time, or if the record job itself failed), with the tag production
+actually runs:
+
+```bash
+id=$(gh api -X POST repos/PEI-aLinha/alinha/deployments --jq .id --input - <<< '{"ref": "vX.Y.Z",
+  "environment": "production-release", "auto_merge": false, "required_contexts": [], "production_environment": true}')
+gh api -X POST repos/PEI-aLinha/alinha/deployments/$id/statuses -f state=success
+```
+
 **Rolling back a plugin pointer** (`git revert` of the pointer commit) fails the *Submodule pointers* check, which
 refuses pointers that go backwards. In the same PR, add `pointer <submodule path> <full sha of the target commit>` to
 `scripts/migration-exceptions.txt`, with the reason above it. The check prints the exact line. If the rollback also

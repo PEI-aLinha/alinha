@@ -20,18 +20,17 @@ describe('the 7 plugins in the shell', () => {
   })
 
   it('mounts the client menu and lands on the dashboard', async () => {
-    // Every entry names a permission (alinha#209); each persona's full menu is in personaMenus.test.tsx.
+    // Permissions a Designated Officer has (docs/rbac.md); each persona's full menu is in personaMenus.test.tsx.
     const me = meFor('responsible', { permissions: ['task:read', 'organization:edit', 'assessment:start', 'asset:read', 'risk:read', 'external-surface:read'] })
     const { router } = renderApp({ url: '/org/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/dashboard'))
     // Evidence providers (integrations/*) are grouped under the shell's own "Integrações" entry.
-    expect(await navLabels()).toEqual([
-      'Início', 'As minhas tarefas', 'Organização', 'Avaliação', 'Ativos', 'Riscos', 'Integrações',
-    ])
+    expect(await navLabels()).toEqual(['Início', 'As minhas tarefas', 'Organização', 'Avaliação', 'Ativos', 'Riscos', 'Integrações'])
   })
 
   it('calls the API with the organization', async () => {
     const notRegistered = { status: 404, code: 'ORGANIZATION_NOT_REGISTERED' }
+    // The page needs organization:edit, like its menu entry (organization#209).
     const me = meFor('responsible', { permissions: ['organization:edit'] })
     const { calls } = renderApp({ url: '/org/acme/organization', plugins, me, api: async () => json(notRegistered, 404) })
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/organization/profile'))).toBe(true))

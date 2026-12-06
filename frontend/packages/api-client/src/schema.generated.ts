@@ -800,6 +800,10 @@ export interface paths {
          *     caller (an open `assessment-question` task, as in `GET .../assigned-questions/{questionId}`); otherwise
          *     `404` (`code` = `QUESTION_NOT_ASSIGNED`) and nothing is saved. Permission `assessment:answer-assigned`
          *     (analyst).
+         *
+         *     The same stale-save check applies (`409`, `code` = `ANSWER_CHANGED`). Because the response is the same
+         *     `SavedAnswer`, it carries the assessment's `progress`: the caller learns how many questions are answered and
+         *     how many there are, never another question or answer.
          */
         put: operations["saveAssignedAnswer"];
         post?: never;
@@ -4450,13 +4454,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`). */
+            /**
+             * @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`), or the answer changed
+             *     since the `version` sent (`code` = `ANSWER_CHANGED`, an `AnswerChangedProblem` with the saved
+             *     answer).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["AnswerChangedProblem"] | components["schemas"]["AssessmentNotEditableProblem"];
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
