@@ -40,6 +40,7 @@ import java.util.UUID
     JobWatchdog::class,
     JobRetention::class,
     JobMetrics::class,
+    JobsOutboxHealth::class,
     OutboxJobResults::class,
     JobResultHandler::class,
     JobResultConsumer::class,

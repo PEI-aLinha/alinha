@@ -194,7 +194,10 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
               """.trimIndent(),
         ).param("millis", olderThanMillis).param("limit", limit).update()
 
-    /** Counts across every tenant: no tenant data leaves it, only numbers. */
+    /**
+     * Counts across every tenant: no tenant data leaves it, only numbers. Only the statuses it counts are read, so the
+     * finished rows kept for `retention.finished-after` are skipped through job_outbox_stats_idx.
+     */
     fun queueStats(): QueueStats =
         jdbc.sql(
             """
@@ -204,6 +207,7 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
                      count(*) filter (where status = 'pending' and publish_failures > 0) as failing,
                      coalesce(extract(epoch from now() - min(created_at) filter (where status = 'pending')), 0) as oldest
               from core.job_outbox
+              where status in ('pending', 'published', 'dead')
               """.trimIndent(),
         ).query { rs, _ ->
             QueueStats(

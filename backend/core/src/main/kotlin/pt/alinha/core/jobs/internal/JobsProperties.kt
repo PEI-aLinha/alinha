@@ -9,6 +9,7 @@ data class JobsProperties(
     val results: Results = Results(),
     val watchdog: Watchdog = Watchdog(),
     val retention: Retention = Retention(),
+    val monitoring: Monitoring = Monitoring(),
     /** How long a published job may wait for its result, per job type (`alinha.jobs.timeouts.<type>`). */
     val timeouts: Map<String, Duration> = emptyMap(),
     val defaultMaxAttempts: Int = 3,
@@ -36,6 +37,13 @@ data class JobsProperties(
         init {
             require(pollIntervalMs > 0 && batchSize > 0) { "Invalid alinha.jobs.retention settings" }
             require(finishedAfter.isPositive && deadLettersAfter.isPositive) { "alinha.jobs.retention periods must be positive" }
+        }
+    }
+
+    /** `/actuator/health` reports `jobsOutbox` DOWN when a due job has waited longer than [maxPendingAge] (#87). */
+    data class Monitoring(val maxPendingAge: Duration = Duration.ofMinutes(10)) {
+        init {
+            require(maxPendingAge.isPositive) { "alinha.jobs.monitoring.max-pending-age must be positive" }
         }
     }
 

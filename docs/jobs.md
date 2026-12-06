@@ -190,11 +190,8 @@ fun on(event: JobCompleted) {
   older than `retention.dead-letters-after` leave `alinha:jobs:results:dead`. The audit trail keeps the history of a
   deleted job; `JobResults.find` answers null for it. Jobs in flight, and a `dead` job whose `JobFailed` has not been
   emitted, are never deleted. The runtime role has `DELETE` on the outbox for this.
-- **Metrics** (`JobMetrics`, Micrometer): `alinha.jobs{status=pending|published|dead}`, `alinha.jobs.publish.failing`
-  (pending jobs whose publish has failed) and `alinha.jobs.pending.oldest.age` (seconds). Alert on the last one: a
-  pending job that old means the relay cannot reach Redis. Not trimmed yet: the job streams `alinha:jobs:<type>:v<n>`
-  (needs the worker group, #28), and there is no health indicator, because a `DOWN` health would restart the app for a
-  Redis problem it cannot fix.
+- **Metrics** and the `jobsOutbox` health check: see [Monitoring](#monitoring-87). Not trimmed yet: the job streams
+  `alinha:jobs:<type>:v<n>` (needs the worker group, #28).
 - **Recovery**: each round first claims entries left unacknowledged for `claim-min-idle` (an instance died, or the
   database was down while applying them), with `XPENDING` + `XCLAIM`.
 - **Attempts**: `max-deliveries` counts the times the core actually tried to apply an entry, kept in the hash
@@ -217,6 +214,26 @@ fun on(event: JobCompleted) {
   collected evidence. The dead-letter stream is not trimmed yet (#87). Each app start uses a new consumer name
   unless `results.consumer-name` is set; old names stay in the group with nothing pending.
 
+## Monitoring (#87)
+
+- Gauges (`JobMetrics`, Micrometer): `alinha.jobs{status=pending|published|dead}`, `alinha.jobs.publish.failing`
+  (pending jobs whose publish has failed) and `alinha.jobs.pending.oldest.age` (seconds since the oldest pending job
+  was created; it grows while Redis is down). Alert on `alinha.jobs{status=dead} > 0` and on the age above
+  `monitoring.max-pending-age` (10 min by default, the same threshold as the health check). One query (`queueStats()`, served by `job_outbox_stats_idx` without reading finished rows) answers every
+  gauge and the health check, cached for 5 s; a failed read is kept for those 5 s too, so a database outage is not
+  queried again on every gauge.
+- `/actuator/health` has `jobsOutbox`: DOWN when the oldest pending job is older than `monitoring.max-pending-age`,
+  UNKNOWN when the outbox cannot be read. The age comes from `created_at`: `next_attempt_at` moves forward on every
+  failed publish, so it would never show an outage.
+- `jobsOutbox` is **excluded from the `runtime` health group** (`management.endpoint.health.group.runtime.exclude` in
+  `application.yml`), which the container healthcheck reads. That exclusion is what stops the container from
+  restart-looping while Redis is down: a restart does not bring Redis back, and the jobs wait safely in the outbox.
+  Keep it there if the group changes.
+- Its consumer is the **`jobs` health group**: `/actuator/health/jobs` (no login, like every health group) returns 503
+  while `jobsOutbox` is DOWN. Point the uptime monitor or alerting at it, not at the container healthcheck. The
+  gauges above say the same for Prometheus/Grafana.
+- Not done yet: trimming the job streams once the worker group acknowledged them (`XTRIM MINID`).
+
 ## Configuration (`alinha.jobs.*`)
 
 | Property | Default | |
@@ -236,6 +253,7 @@ fun on(event: JobCompleted) {
 | `watchdog.enabled` | `true` | `false` in tests that call `checkOnce()` by hand |
 | `watchdog.poll-interval-ms` / `watchdog.batch-size` | `30000` / `50` | |
 | `watchdog.default-timeout` | `30m` | how long a `published` job may wait for its result |
+| `monitoring.max-pending-age` | `10m` | `/actuator/health` `jobsOutbox` is DOWN when the oldest pending job is older |
 | `retention.enabled` | `true` | `false` in tests that call `purgeOnce()` by hand |
 | `retention.poll-interval-ms` / `retention.batch-size` | `3600000` / `500` | |
 | `retention.finished-after` | `90d` | finished jobs older than this are deleted, with their idempotency keys: dispatching the same key later creates a new job |
