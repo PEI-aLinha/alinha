@@ -13,6 +13,7 @@ import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
+import java.util.UUID
 
 /**
  * A job stays `published` forever if the worker dies after taking it, or if its result is lost (alinha#86). Past its
@@ -36,23 +37,36 @@ class JobWatchdog(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /**
+     * Jobs that could not be expired in the last round. They sit out the next one, so jobs that fail every time (a
+     * tenant `runAs` refuses, a broken row) cannot fill every batch and keep the others waiting; then they are tried
+     * again. Rounds run one at a time (fixed delay), so a plain reference is enough.
+     */
+    @Volatile private var failedLastRound: Set<UUID> = emptySet()
+
     @Scheduled(fixedDelayString = "\${alinha.jobs.watchdog.poll-interval-ms:30000}")
     fun poll() {
         if (properties.watchdog.enabled) checkOnce()
     }
 
-    /** @return jobs retried or failed in this round. A job that fails is looked at again next round. */
+    /** @return jobs retried or failed in this round. A job that fails sits out the next round, then is tried again. */
     fun checkOnce(): Int {
         val timeouts = properties.timeouts.mapValues { it.value.toMillis() }
-        val stale = outbox.findTimedOut(timeouts, properties.watchdog.defaultTimeout.toMillis(), properties.watchdog.batchSize)
-        return stale.count { job ->
+        val stale = outbox.findTimedOut(
+            timeouts, properties.watchdog.defaultTimeout.toMillis(), properties.watchdog.batchSize, skip = failedLastRound,
+        )
+        val failed = mutableSetOf<UUID>()
+        val expired = stale.count { job ->
             try {
                 tenants.runAs(TenantId(job.tenantId)) { tx.execute { expire(job) } == true }
             } catch (e: RuntimeException) {
-                log.error("Could not time out job {} ({}), retrying next round", job.id, job.type, e)
+                log.error("Could not time out job {} ({}), trying again after the next round", job.id, job.type, e)
+                failed += job.id
                 false
             }
         }
+        failedLastRound = failed
+        return expired
     }
 
     private fun expire(seen: OutboxJob): Boolean {
