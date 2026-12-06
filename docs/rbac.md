@@ -77,6 +77,9 @@ PluginManifest(
 
 `GET /api/plugins` returns every manifest with `nav` limited to the entries the caller may see: in an area its roles open (`consultant` → consultant, `responsible`/`analyst` → client, `registrant` → onboarding, as the shell routes them; the onboarding has no menu) and behind a permission it holds. Role mappings stay on the server.
 
+A permission on a menu entry or a page (#209) only hides it: what protects the data is the permission on the endpoint.
+The question page names none, since it serves both the Designated Officer and the analyst.
+
 Analysts follow least privilege: never grant them global results or roadmap permissions. An analyst sees only the
 tasks assigned to them (PRODUCT.md, #223): no organization profile or scope (only its name, `organization-summary:read`,
 for the session), no external surface, and in an assessment only the questions delegated to them as tasks
@@ -136,7 +139,7 @@ Served by the BFF or public, so not in the generated table:
 | `asset:create` | no | yes | yes | no | 1 | none |
 | `asset:delete` | no | yes | no | no | 1 | none |
 | `asset:edit` | no | yes | yes | no | 1 | none |
-| `asset:read` | yes | yes | yes | no | 2 | none |
+| `asset:read` | yes | yes | yes | no | 3 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
 | `audit:read-all` | yes | no | no | no | none | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
@@ -152,13 +155,17 @@ Served by the BFF or public, so not in the generated table:
 | `invitation:accept` | no | no | no | yes | 1 | 1 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
+| `organization-summary:read` | yes | yes | yes | no | 1 | none |
 | `organization:edit` | yes | yes | no | no | 3 | none |
-| `organization:read` | yes | yes | yes | no | 2 | none |
+| `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
-| `plugins:read` | yes | yes | yes | yes | 6 | 1 |
-| `portfolio:read` | yes | no | no | no | none | none |
+| `plugins:read` | yes | yes | yes | yes | 1 | 1 |
+| `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
+| `risk:read-draft` | yes | no | no | no | none | none |
+| `roadmap:edit` | yes | no | no | no | 1 | none |
+| `roadmap:read` | yes | no | no | no | 2 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:read` | no | yes | yes | no | 1 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
@@ -180,7 +187,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/validate` | `assessment:review` | yes | no | no | no |
-| `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/assessment/roadmap` | `roadmap:read` | yes | no | no | no |
+| `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
+| `GET /api/assessment/roadmaps` | `roadmap:read` | yes | no | no | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
 | `DELETE /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
@@ -192,7 +201,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/code-repository/github-app/installation` | `code-repository:connect` | yes | yes | yes | no |
 | `POST /api/code-repository/github-app/installations` | `code-repository:connect` | yes | yes | yes | no |
 | `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
-| `GET /api/dashboard-reports/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/portfolio` | `portfolio:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
 | `POST /api/external-surface/collections` | `external-surface:manage` | yes | yes | no | no |
@@ -201,20 +210,19 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/external-surface/monitoring` | `external-surface:read` | yes | yes | no | no |
 | `PUT /api/external-surface/monitoring` | `external-surface:activate` | no | yes | no | no |
 | `DELETE /api/external-surface/monitoring` | `external-surface:manage` | yes | yes | no | no |
-| `GET /api/notifications/ping` | `plugins:read` | yes | yes | yes | no |
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
 | `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
-| `GET /api/organization/ping` | `plugins:read` | yes | yes | yes | no |
-| `GET /api/organization/profile` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/profile` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
-| `GET /api/organization/scope` | `organization:read` | yes | yes | yes | no |
+| `GET /api/organization/scope` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
 | `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
+| `GET /api/organization/summary` | `organization-summary:read` | yes | yes | yes | no |
 | `GET /api/organization/tasks/mine` | `task:read` | no | yes | yes | no |
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
@@ -222,7 +230,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
-| `GET /api/risk-assets/ping` | `plugins:read` | yes | yes | yes | no |
+| `GET /api/risk-assets/export` | `asset:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risks` | `risk:read` | yes | yes | no | no |
@@ -237,3 +245,8 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/users/names` | `user:read` | yes | yes | yes | no |
 | `GET /internal/me` (BFF only) | `session:read` | yes | yes | yes | yes |
 <!-- rbac:generated:end -->
+
+`POST`/`PUT /api/risk-assets/risks` with a non-empty `proposedActions` also adds actions to the roadmap (audited as
+`roadmap.action.propose`), so it needs `roadmap:edit` as well as `risk:edit`, checked in code
+(`core.access.Permissions`); without it, `403` and nothing is saved. Linking existing actions (`actionIds`) needs only
+`risk:edit`.

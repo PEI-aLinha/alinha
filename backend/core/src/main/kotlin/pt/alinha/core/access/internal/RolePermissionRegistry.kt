@@ -1,11 +1,12 @@
 package pt.alinha.core.access.internal
 
 import org.springframework.stereotype.Component
+import pt.alinha.core.access.Permissions
 import pt.alinha.pluginapi.NavArea
 
 /** Role -> permission map built from the plugin manifests, already validated by the Module Registry. */
 @Component
-class RolePermissionRegistry(plugins: ValidatedManifests) {
+class RolePermissionRegistry(plugins: ValidatedManifests) : Permissions {
     /** Every permission that exists: declared by a plugin or owned by the core. */
     val knownPermissions: Set<String> = knownPermissions(plugins.manifests)
 
@@ -18,6 +19,8 @@ class RolePermissionRegistry(plugins: ValidatedManifests) {
 
     /** Permissions of the caller of the current request. */
     fun permissionsOfCurrentUser(): Set<String> = permissionsFor(currentRoles())
+
+    override fun has(resource: String, action: String): Boolean = "$resource:$action" in permissionsOfCurrentUser()
 
     /** Shell areas the caller of the current request may open. */
     fun areasOfCurrentUser(): Set<NavArea> = Roles.areasFor(currentRoles())
