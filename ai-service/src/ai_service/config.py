@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     llm_base_url: str | None = None  # host must be in EU_LLM_HOSTS
     llm_model: str | None = None
     # A 28-action roadmap or explanation is 1,600-3,000 output tokens: 50-100 s at 30-60 tokens/s
-    # (measured for #312). The core's alinha.ai.read-timeout (125 s, backend/app application.yml)
+    # (measured for #312). The core's alinha.ai-service.read-timeout (125 s, backend/app application.yml)
     # sits a margin above this, so a slow LLM ends here as 504 provider_timeout first. Change the
     # two together.
     llm_timeout_seconds: float = Field(default=120.0, gt=0)

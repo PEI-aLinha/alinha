@@ -150,7 +150,7 @@ def test_url_errors_do_not_echo_credentials():
 
 def test_the_llm_timeout_fits_a_measured_structured_draft(monkeypatch):
     # A 28-action roadmap or explanation is 1,600-3,000 output tokens: 50-100 s at 30-60 tokens/s (measured, #312).
-    # The core's alinha.ai.read-timeout (125 s) waits a margin above this.
+    # The core's alinha.ai-service.read-timeout (125 s) waits a margin above this.
     monkeypatch.setenv("LLM_PROVIDER", "fake")
     monkeypatch.setenv("ALLOW_FAKE_LLM", "true")
     monkeypatch.setenv("BAO_TOKEN", "t")

@@ -11,7 +11,7 @@ order), so when the AI Service is slow or down the page shows that result and ca
 | Background retry | `AiGateway.requestDraft`, `AiRequestRetrier`, table `core.ai_request` | A draft that can come later is queued and sent by the core, with backoff, while the user carries on. |
 | UI message | `AiUnavailableNotice` (`@alinha/ui`), `isAiUnavailable` (`@alinha/plugin-sdk`) | The page says that AI suggestions are missing or still coming, in plain Portuguese, next to the deterministic result. |
 
-Settings live under `alinha.ai.*` (`AiServiceProperties`): `connect-timeout`, `read-timeout`, `failure-threshold`,
+Settings live under `alinha.ai-service.*` (`AiServiceProperties`): `connect-timeout`, `read-timeout`, `failure-threshold`,
 `open-for`, and `retry.*` (`enabled`, `poll-interval-ms`, `batch-size`, `max-attempts`, `backoff-base`,
 `backoff-max`, `lease`, `circuit-open-deadline`).
 

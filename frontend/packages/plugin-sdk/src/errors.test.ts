@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { AI_UNAVAILABLE, ERROR_MESSAGES, errorMessage, isAiUnavailable, isPermissionRefusal, isStalePage, fieldErrors, NetworkError } from './errors'
+import {
+  AI_UNAVAILABLE, ERROR_MESSAGES, errorMessage, fieldErrors, isAiUnavailable, isPermissionRefusal, isStalePage, NetworkError,
+} from './errors'
 import { ApiError, type Problem } from './index'
 
 /** An ApiError carrying a Problem Details body, already checked by the shell (`readProblem`). */

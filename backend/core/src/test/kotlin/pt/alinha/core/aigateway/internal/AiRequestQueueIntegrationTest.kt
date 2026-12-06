@@ -38,7 +38,7 @@ import java.util.UUID
 @SpringBootTest(
     classes = [AiProvenanceTestApplication::class],
     webEnvironment = SpringBootTest.WebEnvironment.NONE,
-    properties = ["alinha.ai.retry.max-attempts=2"],
+    properties = ["alinha.ai-service.retry.max-attempts=2"],
 )
 @RecordApplicationEvents
 class AiRequestQueueIntegrationTest {
