@@ -1,41 +1,106 @@
 package pt.alinha.core.aigateway
 
 import pt.alinha.core.audit.AiProvenance
+import pt.alinha.core.compliance.Catalogue
+import pt.alinha.core.compliance.Evaluation
+import pt.alinha.pluginapi.TenantId
 import java.time.Instant
+import java.util.UUID
 
 /**
- * Single entry point to the AI Service (RNF11). Returns drafts — never decisions.
+ * Single entry point to the AI Service (RNF11). Before leaving the core, the context is built for the current
+ * tenant only and goes through Redaction (RNF13); the response is checked before it is trusted. Returns drafts —
+ * never decisions.
  *
- * Redaction of the context (RNF13) and the audit of the draft's provenance (RNF14) are not done by the gateway yet
- * (#33): until then the caller must pass an already redacted context and record the provenance.
+ * Use it in two steps:
+ * ```
+ * val draft = aiGateway.draft(AiRequest(AiTask.ROADMAP, catalogue, evaluation, clientData))   // no transaction
+ * transactions.executeWithoutResult {
+ *     val id = roadmaps.save(draft)                                                          // your write
+ *     aiGateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", id.toString())            // same transaction
+ * }
+ * ```
+ * Nothing AI-generated reaches the client before a consultant approves it (RNF12).
+ *
+ * The AI never blocks a task (#35). When [draft] throws [AiServiceUnavailableException], show the deterministic
+ * result (e.g. the Compliance Engine's order) and the "AI unavailable" notice; the user carries on. When the draft
+ * can come later, use [requestDraft] instead: the core retries it in the background and publishes [AiDraftReady]
+ * or [AiDraftFailed].
  */
 interface AiGateway {
     /**
-     * Asks the AI Service for a draft (contracts/ai/ai-service.v1.yaml). [task] selects the prompt: "roadmap" ranks
-     * and "explanation" explains the actions in `context["actions"]` (a list of `{id, title, status, level?,
-     * reference?}`), and both answer with [AiDraft.items], one per action.
-     *
-     * @throws AiServiceException when the AI Service cannot give a usable draft. Never retried here: the caller
-     * decides (a roadmap can be drafted again later).
-     * @throws IllegalArgumentException when the request itself is wrong (a context that cannot be written as JSON,
-     * or, for "roadmap" and "explanation", no actions, more than 100, or an action without a unique id of at most 200
-     * characters): a bug in the caller, not an
-     * AI Service failure, so it is not an [AiServiceException]. Nothing is sent.
+     * Call it outside a transaction: the AI Service can take a while, and no database connection is held meanwhile.
+     * Fails at once, without waiting for a timeout, while the AI Service keeps failing (circuit breaker, #35).
+     * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
      */
-    fun draft(task: String, context: Map<String, Any?>): AiDraft
+    fun draft(request: AiRequest): AiDraft
+
+    /**
+     * Queues [request] and returns its id at once (#35). Call it inside the caller's transaction (MANDATORY): it is
+     * queued only if that commits. The context is built, checked and redacted now (RNF13), so only the redacted
+     * request is stored; it is deleted once the request ends. The core then sends it, retrying with backoff while
+     * the AI Service is unavailable, and publishes [AiDraftReady] (read it with [AiDrafts.find]) or [AiDraftFailed].
+     *
+     * While a request for the same ([requestedBy], [entityType], [entityId], task) is still open in this tenant,
+     * that request's id is returned and no second one is queued. A different context replaces the one it holds, even
+     * if it is already being sent: that run is discarded and the request is sent again, so the draft announced for it
+     * is for the newest context.
+     * @param requestedBy the calling plugin's id, for filtering the events. Never take it from a request.
+     * @throws IllegalArgumentException when the request is invalid (same checks as [draft]).
+     */
+    fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID
+
+    /**
+     * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
+     * next to the write that stores the draft, so both commit or roll back together (RNF04).
+     * @throws IllegalArgumentException when [draft] is not the object [draft] returned to the current tenant (a copy,
+     * changed or not, is refused): only a checked draft gets provenance (alinha#237).
+     */
+    fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
+}
+
+/** What to draft. Selects the AI Service's prompt: never taken from text the client wrote. */
+enum class AiTask(val wireName: String, val ranked: Boolean) {
+    /** Ranks the actions in `context.actions` and gives each a short rationale: items carry ranks 1..n. */
+    ROADMAP("roadmap", ranked = true),
+
+    /** Explains each action in plain language: items carry no rank. */
+    EXPLANATION("explanation", ranked = false),
+}
+
+data class AiRequest(
+    val task: AiTask,
+    /** The catalogue version the assessment was made with. */
+    val catalogue: Catalogue,
+    /** The Compliance Engine's result: the source of truth for every control's status (RNF05). */
+    val evaluation: Evaluation,
+    val clientData: List<ClientData> = emptyList(),
+    /** Names and other identifiers the plugin knows belong to people (e.g. the responsible person): redacted. */
+    val personalData: Set<String> = emptySet(),
+)
+
+/**
+ * Anything the client wrote or that was collected from them. Always untrusted (prompt injection): sent only as data,
+ * never as instructions. [tenantId] must be the current tenant, or the request is refused. It is the caller's own
+ * label, so the check catches mistakes only: the gateway cannot tell whether [content] was read with a tenant filter.
+ * Filtering every query by tenant (RNF03) stays the plugin's job.
+ */
+data class ClientData(
+    val tenantId: TenantId,
+    val kind: ClientDataKind,
+    val content: Map<String, Any?>,
+)
+
+enum class ClientDataKind(val key: String) {
+    PROFILE("profile"),
+    ANSWER_NOTE("answerNotes"),
+    DOCUMENT("documents"),
+    EVIDENCE("evidence"),
 }
 
 /**
- * The AI Service gave no usable draft. [code] is the contract's Error code when the AI Service sent one
- * (`invalid_draft`, `provider_timeout`, `draft_truncated`, ...), or one of the gateway's own: `unavailable` (no
- * answer), `invalid_response` (an answer the contract or the request's actions refuse) and `not_configured` (no
- * service token). The message never carries the context or the draft.
- */
-class AiServiceException(val code: String, val status: Int? = null, cause: Throwable? = null) :
-    RuntimeException("AI Service gave no usable draft: $code" + (status?.let { " (HTTP $it)" } ?: ""), cause)
-
-/**
- * AI-generated draft. Its provenance belongs in the Audit Trail (RNF14, see [AiGateway]).
+ * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14, see [AiGateway.recordProvenance]).
  * Nothing client-facing is published without a consultant's approval (RNF12);
  * in the MVP that approval is the roadmap validation (RoadmapValidated).
  */
@@ -47,14 +112,65 @@ data class AiDraft(
     val generatedAt: Instant,
     val aiGenerated: Boolean = true,          // mandatory labelling (AI Act)
     val requiresHumanReview: Boolean = true,
-    /** One per action of the request's `context["actions"]` for structured tasks; empty for free-text ones. */
+    /** One per action sent to the AI Service (`context.actions`: the evaluation's gaps, id = control id). */
     val items: List<AiDraftItem> = emptyList(),
 ) {
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
 
+enum class AiDraftRejection {
+    INVALID_FORMAT,
+    NOT_LABELLED,
+    NO_SOURCES,
+    UNKNOWN_SOURCE,
+    SOURCE_NOT_CITED,
+
+    /** The text cites, in brackets, something shaped like a legal reference that is not a source (alinha#237). */
+    CITATION_NOT_A_SOURCE,
+}
+
+/** The AI Service's answer failed a check. The message never contains the draft. */
+class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
+
 /**
- * One action of a structured draft. [actionId] is always one of the ids sent in `context["actions"]`. [rank] is the
+ * The AI Service could not be reached or answered with an error. The message never contains the response body.
+ *
+ * [code] is the AI Service's own (contract `Error.code`) or one of the gateway's, listed in [GATEWAY_CODES]. A caller
+ * that lists the reasons it falls back on must expect all of them, and treat an unknown code as unavailable too.
+ */
+class AiServiceUnavailableException(
+    val status: Int?,
+    val code: String?,
+    /** How long the AI Service asked to wait (`Retry-After` on a 429 or 503), or the tenant's remaining pause. */
+    val retryAfter: java.time.Duration? = null,
+) : RuntimeException("AI Service unavailable (status=$status, code=$code)") {
+
+    companion object {
+        /** No service token: AI is switched off in this deployment. Retrying does not help. */
+        const val NOT_CONFIGURED = "not_configured"
+
+        /** Not called: the circuit is open after repeated outages (#35). Try again after a while. */
+        const val CIRCUIT_OPEN = "circuit_open"
+
+        /** No answer: connection refused or timed out. */
+        const val UNREACHABLE = "unreachable"
+
+        /** An answer that is not a JSON object. */
+        const val INVALID_BODY = "invalid_body"
+
+        /**
+         * Not called: the AI Service answered this organization 429 a moment ago, and it still waits ([retryAfter]).
+         * Other organizations are not affected (#318).
+         */
+        const val TENANT_RATE_LIMITED = "tenant_rate_limited"
+
+        /** Every code the gateway itself sets, as opposed to the AI Service's own. */
+        val GATEWAY_CODES: Set<String> = setOf(NOT_CONFIGURED, CIRCUIT_OPEN, UNREACHABLE, INVALID_BODY, TENANT_RATE_LIMITED)
+    }
+}
+
+/**
+ * One action of a structured draft. [actionId] is always one of the ids sent in `context.actions`. [rank] is the
  * suggested position (1 first) for "roadmap" and null for "explanation". [sources] are the legislation references
  * [rationale] cites.
  */

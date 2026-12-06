@@ -1,0 +1,137 @@
+package pt.alinha.core.aigateway.internal
+
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Component
+import pt.alinha.core.aigateway.AiDraft
+import pt.alinha.core.aigateway.AiDraftItem
+import pt.alinha.core.aigateway.AiDraftRejectedException
+import pt.alinha.core.aigateway.AiDraftRejection
+import java.time.Instant
+
+/**
+ * Checks the AI Service's answer before it is trusted (#33): it is a separate process, and its text comes from an LLM.
+ * In order: the AI-generated label, the contract, then the sources — there is at least one (free text only, see
+ * [check]), each is a known legislation reference, each is cited in the text in brackets, and every bracketed citation
+ * shaped like a legal reference (see [looksLikeReference]) is one of the sources, the text of a Markdown link included
+ * (`[Lei 99/2099](url)` would still show a made-up reference). The same holds for each item's rationale. Other
+ * brackets — a placeholder (`[Nome da empresa]`), a numbered note (`[1]`), a date (`[até 06/2026]`), a checklist box
+ * (`[ ]`, `[x]`) or a link text that is not a reference — are left alone: refusing them would throw away a good draft.
+ * A link's text never counts as citing a source. Same rules as the AI Service's `cited_references` and
+ * `invented_citations`.
+ * Unknown response fields are ignored (contract v1). Each refusal is logged with its reason only.
+ */
+@Component
+class AiOutputChecks(
+    private val validator: AiContractValidator,
+    private val known: KnownSources,
+) {
+    /**
+     * [actionIds]: for a structured task, the ids sent in `context.actions`: the answer's items must name each exactly
+     * once, and no other. Null for a free-text draft, which must have no items.
+     * [ranked]: the items must carry the ranks 1..n without ties; otherwise no rank at all.
+     *
+     * A free-text draft must cite at least one source (NO_SOURCES). A structured one may cite none: its prompt allows
+     * "the platform's legislation does not cover it", and a catalogue whose references are not in the knowledge index
+     * (SOC-CMM) would otherwise always be refused. Whatever it does cite must still be a listed, known source.
+     */
+    fun check(body: Map<String, Any?>, actionIds: Collection<String>? = null, ranked: Boolean = true): AiDraft {
+        if (body["aiGenerated"] != true) reject(AiDraftRejection.NOT_LABELLED)
+        try {
+            validator.validate("AiDraft", body)
+        } catch (_: IllegalArgumentException) {
+            reject(AiDraftRejection.INVALID_FORMAT)
+        }
+
+        val text = body["text"] as String
+        val sources = (body["sources"] as List<*>).map { it as String }
+        if (sources.isEmpty() && actionIds == null) reject(AiDraftRejection.NO_SOURCES)
+        if (!sources.all(known::contains)) reject(AiDraftRejection.UNKNOWN_SOURCE)
+        val cited = citations(text)
+        if (!sources.all { normaliseReference(it) in cited }) reject(AiDraftRejection.SOURCE_NOT_CITED)
+        // Every reference cited must be a source, so none is made up or slipped past the known list (alinha#237).
+        val listed = sources.map(::normaliseReference).toSet()
+        if ((cited + linkTexts(text)).any { looksLikeReference(it) && it !in listed }) {
+            reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        }
+
+        val items = itemsOf(body)
+        // Item sources and bracketed references in a rationale follow the same rule as the text (alinha#237).
+        if (items.any { item -> cites(item, listed) }) reject(AiDraftRejection.CITATION_NOT_A_SOURCE)
+        // One item per action sent, each once, and no other: a free-text draft has no items.
+        if (items.map { it.actionId }.sorted() != actionIds.orEmpty().sorted()) reject(AiDraftRejection.INVALID_FORMAT)
+        val ranks = items.mapNotNull { it.rank }.sorted()
+        if (ranks != if (ranked) (1..items.size).toList() else emptyList()) reject(AiDraftRejection.INVALID_FORMAT)
+
+        return AiDraft(
+            text = text,
+            items = java.util.List.copyOf(items),
+            model = body["model"] as String,
+            promptVersion = body["promptVersion"] as String,
+            sources = java.util.List.copyOf(sources), // what was checked is what gets recorded
+            generatedAt = Instant.parse(body["generatedAt"] as String),
+        )
+    }
+
+    /** [body] has passed the contract's schema, so every item has its fields with their types. */
+    private fun itemsOf(body: Map<String, Any?>): List<AiDraftItem> =
+        (body["items"] as List<*>?).orEmpty().map { raw ->
+            val item = raw as Map<*, *>
+            AiDraftItem(
+                actionId = item["actionId"] as String,
+                rank = (item["rank"] as Number?)?.toInt(),
+                rationale = item["rationale"] as String,
+                sources = java.util.List.copyOf((item["sources"] as List<*>).map { it as String }),
+            )
+        }
+
+    /**
+     * Whether [item] names or cites a reference that is not one of the draft's [listed] sources: in its sources, in a
+     * bracket of its rationale, or as the text of a Markdown link in it (same rule as the draft's text).
+     */
+    private fun cites(item: AiDraftItem, listed: Set<String>): Boolean =
+        item.sources.any { normaliseReference(it) !in listed } ||
+            (citations(item.rationale) + linkTexts(item.rationale)).any { looksLikeReference(it) && it !in listed }
+
+    /** Never the draft or the validator's message in the exception or the log: the reason only. */
+    private fun reject(reason: AiDraftRejection): Nothing {
+        log.warn("AI draft rejected: {}", reason)
+        throw AiDraftRejectedException(reason)
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(AiOutputChecks::class.java)
+    }
+}
+
+private val CITATION = Regex("\\[([^\\[\\]]+)]")
+
+/** `[text](url)`: a Markdown link, whose text is not a citation. */
+private val MARKDOWN_LINK = Regex("\\[([^\\[\\]]*)]\\([^()\\s]*\\)")
+
+/**
+ * An act number after the kind of act (`DL 125/2025`, `Regulamento (UE) 2016/679`, `Lei n.º 46/2018`), or an article
+ * or annex: what every legal reference has and a placeholder has not. The kind of act is required so that a date such
+ * as `06/2026` is not taken for an act number. Every repetition is bounded, so matching stays linear in the length of
+ * a citation (LLM output): a long bracket cannot make it backtrack polynomially.
+ */
+private val REFERENCE_SHAPE = Regex(
+    "(?<!\\p{L})(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|resolução|portaria|despacho|n\\.º)(?!\\p{L})" +
+        "[^/\\d]{0,40}\\d{1,6}/\\d{2,4}" +
+        "|(?<!\\p{L})(?:art\\.|artigos?(?!\\p{L})|anexos?(?!\\p{L}))",
+)
+
+/** Whether a normalised citation is shaped like a legal reference, so it must be one of the draft's sources. */
+internal fun looksLikeReference(citation: String): Boolean = REFERENCE_SHAPE.containsMatchIn(citation)
+
+/**
+ * Every bracketed citation outside Markdown links, split on ";" ("[A; B]" cites A and B), normalised. Equality with a
+ * source, not a substring test: "art. 27.º" must not count when only "art. 27.º, n.º 1" is cited. Same split and
+ * equality as the AI Service's `cited_references`.
+ */
+private fun citations(text: String): Set<String> = parts(CITATION.findAll(MARKDOWN_LINK.replace(text, "$1")))
+
+/** The text of every Markdown link, split and normalised like [citations]: it must not show a made-up reference. */
+private fun linkTexts(text: String): Set<String> = parts(MARKDOWN_LINK.findAll(text))
+
+private fun parts(matches: Sequence<MatchResult>): Set<String> =
+    matches.flatMap { it.groupValues[1].split(";") }.map(::normaliseReference).toSet()

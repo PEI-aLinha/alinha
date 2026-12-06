@@ -86,6 +86,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-alinha}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alinha}
       ALINHA_APP_DB_PASSWORD: ${ALINHA_APP_DB_PASSWORD:-alinha_app}
+      # Optional: a dev GitHub App for the code-repository plugin (README, "Code repository locally"). Empty = token only.
+      GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
     volumes: [./openbao:/init:ro]
     restart: "no"
 
