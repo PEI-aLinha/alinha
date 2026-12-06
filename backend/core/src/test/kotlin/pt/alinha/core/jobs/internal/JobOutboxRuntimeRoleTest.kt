@@ -67,7 +67,6 @@ class JobOutboxRuntimeRoleTest {
             repo.markFailed(id, "{}", "worker: failed")
             repo.markCompleted(id, "{}")
             assertThat(repo.findState(id, tenant)?.status).isEqualTo("completed")
-            assertThat(repo.stats().pending).isGreaterThanOrEqualTo(0) // monitoring (#87)
 
             // Watchdog, retention and metrics (alinha#86, #87): reads, and DELETE, which the role must have.
             repo.findTimedOut(mapOf(TYPE to 1L), 1L, 10)
