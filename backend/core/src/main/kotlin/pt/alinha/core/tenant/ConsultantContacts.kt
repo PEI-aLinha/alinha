@@ -24,8 +24,9 @@ interface ConsultantContacts {
      * event listener) in their `tenants`, by token `sub`. A consultant whose account has no e-mail is left out. Empty
      * when the organization has no consultant yet.
      *
-     * Calls the identity provider (bounded at about 10 s); a failure there throws, so a listener's publication stays
-     * incomplete instead of reading as "nobody to tell".
+     * Calls the identity provider (bounded at about 10 s), cached per tenant for a short time, so a screen or the legal
+     * assistant can ask it on demand. A failure there throws, so a listener's publication stays incomplete instead of
+     * reading as "nobody to tell".
      */
     fun consultantEmails(): Map<String, String>
 

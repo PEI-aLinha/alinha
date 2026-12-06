@@ -14,7 +14,7 @@ data class Catalogue(
     val requirements: List<Requirement>,
     val controls: List<Control>,
     /**
-     * The framework's own level scale, lowest first (ADR 0007). Controls point at a level id of this scale and levels
+     * The framework's own level scale, lowest first (ADR 0013). Controls point at a level id of this scale and levels
      * are compared by position, never across catalogues. A v1 catalogue has none and gets the QNRCS compliance levels.
      */
     val levels: List<Level> = QNRCS_LEVELS,

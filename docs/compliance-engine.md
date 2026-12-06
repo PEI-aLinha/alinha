@@ -4,9 +4,9 @@
 assessment's answers into control statuses, coverage, gaps and a current level per domain. Deterministic and
 versioned (RNF05): never an LLM, no clock or randomness, output in catalogue order. Every result carries
 `engineVersion`, `framework` and `catalogueVersion`; callers store it with them and do not recompute on read. The
-engine writes nothing: the caller stores, audits and checks permissions. Words and scales: ADR 0007.
+engine writes nothing: the caller stores, audits and checks permissions. Words and scales: ADR 0013.
 
-- **Levels** are ids of the catalogue's own level scale (`Catalogue.levels`, ADR 0007), compared by position.
+- **Levels** are ids of the catalogue's own level scale (`Catalogue.levels`, ADR 0013), compared by position.
 - **Input:** the catalogue, the **target level** (`maxLevel`, chosen by the caller, e.g. from the NIS2
   classification in the assessment plugin) and the answers (question id → yes, partial, no, unknown). Controls above
   the target are not evaluated; answers to other questions are ignored. Every question of the evaluated controls must
@@ -71,7 +71,7 @@ domain's. So a client-facing "below the target" comes from the domain's gaps, ne
 the target. When the lowest level is not compliant the current level is `null` (QNRCS: not even
 basic).
 
-A compliance level (QNRCS) and a maturity level (SOC-CMM) are different scales and are never compared (ADR 0007).
+A compliance level (QNRCS) and a maturity level (SOC-CMM) are different scales and are never compared (ADR 0013).
 
 ## Coverage
 
@@ -93,7 +93,7 @@ Componentes Águeda, 120 employees, CAE 29320: important entity, target substant
 ## SOC-CMM (maturity, #23)
 
 `frameworks/soc-cmm/v1/catalogue.yaml`: our own plain wording based on SOC-CMM v3, **unreviewed** (not in
-`frameworks/RELEASES`). Its own framework and its own assessment, never compared with QNRCS (ADR 0007). "The SOC" is
+`frameworks/RELEASES`). Its own framework and its own assessment, never compared with QNRCS (ADR 0013). "The SOC" is
 whoever runs the company's security operations: its own staff, an outside company or aLinha.
 
 - **Maturity levels:** 0 Inexistente, 1 Inicial, 2 Gerido, 3 Definido, 4 Medido, 5 Otimizado, all declared in the

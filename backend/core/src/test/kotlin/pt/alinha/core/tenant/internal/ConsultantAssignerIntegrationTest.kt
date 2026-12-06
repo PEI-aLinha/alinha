@@ -53,7 +53,11 @@ class FakeConsultantIdentity : ConsultantIdentity {
     /** Emergency phones by subject (FR34); a consultant missing here has none. */
     val phones: MutableMap<String, String> = Collections.synchronizedMap(linkedMapOf())
 
+    /** How many times the group was listed, for the callers that cache it. */
+    val listings = java.util.concurrent.atomic.AtomicInteger()
+
     override fun consultants(): List<Consultant> {
+        listings.incrementAndGet()
         val listed = synchronized(pool) {
             pool.map { (subject, tenants) -> Consultant(subject, tenants.toSet(), emails[subject], phones[subject]) }
         }

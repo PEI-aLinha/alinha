@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component
  * - Evidence then applies (#26): failing evidence technically verified or stronger makes the control a gap
  *   ([GapReason.EVIDENCE_FAILED]); a would-be compliant control whose strongest passing evidence is below its level's
  *   bar is partial ([GapReason.WEAK_EVIDENCE]).
- * - Levels are ids of the catalogue's own scale, compared by position (ADR 0007).
+ * - Levels are ids of the catalogue's own scale, compared by position (ADR 0013).
  * - The current level is the highest level whose controls, and those of every level below, are all compliant.
  *   A level without controls is skipped, so it is never reported as reached from nothing. Per domain the same,
  *   over the levels that domain has controls at: a domain never reports a level it was not evaluated on

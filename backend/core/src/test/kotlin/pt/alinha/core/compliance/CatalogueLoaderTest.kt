@@ -35,7 +35,7 @@ class CatalogueLoaderTest {
     @Test
     fun `releases only the versions listed in RELEASES`() {
         write("nis2-qnrcs", "v1", validCatalogue())
-        // v2 is a draft, so it declares its level scale (ADR 0007).
+        // v2 is a draft, so it declares its level scale (ADR 0013).
         write(
             "nis2-qnrcs",
             "v2",

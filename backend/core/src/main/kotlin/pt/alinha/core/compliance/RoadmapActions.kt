@@ -12,7 +12,7 @@ import java.util.UUID
  * "no roadmap".
  *
  * There is one roadmap per assessment, and so one current roadmap **per framework** (the newest roadmap of an assessment
- * of that framework): a SOC-CMM submit never hides the NIS2/QNRCS roadmap (ADR 0007: maturity and compliance are never
+ * of that framework): a SOC-CMM submit never hides the NIS2/QNRCS roadmap (ADR 0013: maturity and compliance are never
  * compared). Where no framework is given, the default is the NIS2/QNRCS roadmap when the tenant has one, else its
  * newest roadmap of any framework (the behaviour before roadmaps were per framework).
  */
@@ -48,7 +48,7 @@ interface RoadmapActions {
      * Whether the consultant has validated the current tenant's current **default** roadmap (`RoadmapValidated`): the
      * NIS2/QNRCS one when the tenant has it, else its newest of any framework, as `GET /roadmap` shows. Until then the
      * client sees neither the roadmap nor the risk register built on it (alinha#240). Another framework's roadmap never
-     * gates it (a SOC-CMM submit does not hide a validated NIS2/QNRCS register, ADR 0007), but a new submit of the
+     * gates it (a SOC-CMM submit does not hide a validated NIS2/QNRCS register, ADR 0013), but a new submit of the
      * default framework plans a new draft roadmap and so hides the register again until that one is validated.
      *
      * Fails closed: false with no roadmap, and in the default implementation. So a test double or wiring without the

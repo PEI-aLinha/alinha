@@ -35,14 +35,14 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         .build()
 
     /**
-     * `framework/vN` versions published before ADR 0007, listed in `<frameworksDir>/RELEASES`. Only they may omit the
+     * `framework/vN` versions published before ADR 0013, listed in `<frameworksDir>/RELEASES`. Only they may omit the
      * level scale: [Catalogue.levels] defaults to the QNRCS scale for the released v1 catalogues, which cannot be
-     * edited, and any other catalogue must declare its own (ADR 0007).
+     * edited, and any other catalogue must declare its own (ADR 0013).
      *
      * Null only for a folder with no RELEASES file, which in practice is a plugin test fixture root: the application
      * defaults `alinha.frameworks.released-only` to true, and a deployed folder without RELEASES stops startup in
      * `CatalogueRegistry` (`released`) before any catalogue is offered, as `deploy/DEPLOYMENT.md` says. Being strict
-     * here would reject every plugin's test fixtures, which predate ADR 0007. The warning in [loadAll] keeps the
+     * here would reject every plugin's test fixtures, which predate ADR 0013. The warning in [loadAll] keeps the
      * fallback visible, and the CI check (`scripts/validate-frameworks.sh`) enforces the rule on what we publish. An
      * unreadable file is a load error.
      */
@@ -68,7 +68,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         if (released == null) {
             // Not fatal (a fixture folder, or a volume that carries only the catalogues), but never silent.
             log.warn(
-                "{} has no {}: catalogues without 'levels' fall back to the QNRCS scale (ADR 0007)",
+                "{} has no {}: catalogues without 'levels' fall back to the QNRCS scale (ADR 0013)",
                 frameworksDir.toAbsolutePath().normalize(),
                 RELEASES_FILE,
             )
@@ -185,7 +185,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
 
     /**
      * A catalogue that does not declare `levels` silently gets the QNRCS scale. That is only right for the v1
-     * catalogues published before ADR 0007 (they are immutable and listed in RELEASES); every other one must say
+     * catalogues published before ADR 0013 (they are immutable and listed in RELEASES); every other one must say
      * which scale it uses, or a SOC-CMM-shaped typo would be evaluated against basic/substantial/high.
      */
     private fun checkDeclaredLevels(catalogue: Catalogue, declared: Map<String, Any?>): List<String> {
@@ -194,7 +194,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         val id = "${catalogue.framework}/v${catalogue.version}"
         return if (!declared.containsKey("levels") && id !in released) {
             listOf(
-                "has no 'levels': only a released v1 catalogue may omit the level scale (ADR 0007); " +
+                "has no 'levels': only a released v1 catalogue may omit the level scale (ADR 0013); " +
                     "declare levels: [{id, label}, ...]",
             )
         } else {
