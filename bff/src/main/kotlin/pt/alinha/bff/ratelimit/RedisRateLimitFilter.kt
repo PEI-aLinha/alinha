@@ -71,10 +71,10 @@ class RedisRateLimitFilter(
             .defaultIfEmpty(0L)
             .flatMap { wait -> if (wait == 0L) chain.filter(exchange) else guard.tooManyRequests(exchange, wait) }
             // The token-relay filter that maps this to 401 runs later in the chain (LOWEST_PRECEDENCE), so it never
-            // sees an error raised here: end the session and answer 401 in place.
+            // sees an error raised here: answer the same way in place, and end the session on a refused refresh token.
             .onErrorResume(OAuth2AuthorizationException::class.java) { error ->
-                if (!isRejectedRefreshToken(error)) return@onErrorResume Mono.error(error)
-                endSession(exchange).then(Mono.defer { exchange.writeProblem(BffProblem.UNAUTHENTICATED) })
+                val ended = if (isRejectedRefreshToken(error)) endSession(exchange) else Mono.empty()
+                ended.then(Mono.defer { exchange.writeProblem(BffProblem.UNAUTHENTICATED) })
             }
     }
 
