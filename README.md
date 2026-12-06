@@ -100,6 +100,31 @@ The shell logs in through the BFF (`/oauth2/authorization/keycloak`); in dev, Vi
 VITE_DEV_ROLE=consultant pnpm dev
 ```
 
+### Code repository locally (optional)
+
+Connecting a repository only starts a collection: the result (or a refused token, a wrong organisation…) appears once
+the **job consumer** has run the code-repository collector. Without it the connection stays "A recolher…". Run it
+next to the backend, with the worker's read-only OpenBao token:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e workers/job_consumer -e plugins/provider/code-repository/worker
+BAO_ADDR=http://localhost:8200 BAO_TOKEN=dev-worker-token alinha-job-consumer
+```
+
+Connecting with a token (GitHub or GitLab) needs nothing else. To try the **GitHub App** too, register your own App
+on your GitHub account with the settings in [deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md) ("GitHub App"), but with the
+Callback URL `http://localhost:5173/resume`. Then:
+
+1. In `deploy/.env` set `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_SECRET` and `GITHUB_APP_PRIVATE_KEY` (the whole `.pem`,
+   in double quotes; see `deploy/.env.example`), and re-seed OpenBao:
+   `docker compose -f deploy/docker-compose.dev.yml up -d openbao-init`.
+2. Start the backend with the App's public values:
+   `GITHUB_APP_SLUG=<slug> GITHUB_APP_CLIENT_ID=<client id> BAO_TOKEN=dev-app-token ./gradlew :app:bootRun`.
+3. Restart the job consumer, so it reads the App's key.
+
+The page then offers "Instalar a aplicação do GitHub" before the token form.
+
 ### Optional: the `alinha` CLI
 
 [`alinha-cli`](https://github.com/PEI-aLinha/alinha-cli) wraps these steps and shows the state of every plugin. It needs [uv](https://docs.astral.sh/uv/).
