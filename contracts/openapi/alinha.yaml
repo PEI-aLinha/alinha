@@ -584,6 +584,150 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+
+  /api/organization/tasks:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [organization]
+      operationId: listTasks
+      summary: Every task of the current organization
+      description: |
+        For the Designated Officer's team page (organization#39): every member's tasks, in the same order as
+        `GET /tasks/mine` (open first by due date, then done). Not paginated, for the same reason. Permission
+        `task:manage` (Designated Officer).
+      responses:
+        '200':
+          description: The organization's tasks.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Task'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/organization/tasks/{taskId}:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [organization]
+      operationId: updateTask
+      summary: Give an open task a new due date
+      description: |
+        Permission `task:manage`. A new due date publishes `TaskAssigned`, so the assignee learns it (notifications#3).
+        The same date changes nothing. `409 TASK_ALREADY_DONE` for a done task; `404 TASK_NOT_FOUND` for an id that is
+        not one of the organization's tasks.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskUpdate'
+      responses:
+        '200':
+          description: The task as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [organization]
+      operationId: cancelTask
+      summary: Cancel a task
+      description: |
+        Takes the work back from the assignee (organization#39): the task is deleted, audited and `TaskCancelled` is
+        published so the plugin that owns the work can react. Permission `task:manage`.
+      responses:
+        '204':
+          description: Cancelled.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/organization/tasks/{taskId}/remind:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [organization]
+      operationId: remindTask
+      summary: Remind the assignee of an open task
+      description: |
+        Publishes `TaskReminderRequested` for a reminder e-mail (organization#39). At most once a day per task:
+        `409 TASK_REMINDED_RECENTLY` otherwise, `409 TASK_ALREADY_DONE` for a done task. Permission `task:manage`.
+      responses:
+        '200':
+          description: The task as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/organization/tasks/{taskId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: taskId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [organization]
+      operationId: completeMyTask
+      summary: Mark one of the caller's own tasks as done
+      description: |
+        "Marcar como feita" (organization#40). Only the assignee, on their own task: anyone else's task answers `404`,
+        so its existence is not given away. Done already: unchanged, `200`. Publishes `TaskCompleted` the first time.
+        Permission `task:read`.
+      responses:
+        '200':
+          description: The task as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/organization/scope:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2757,6 +2901,15 @@ components:
               type: integer
               minimum: 0
               description: The `version` that was read.
+
+    TaskUpdate:
+      type: object
+      description: A new due date for an open task (organization#39); null removes it.
+      required: [dueDate]
+      properties:
+        dueDate:
+          type: [string, 'null']
+          format: date
 
     Task:
       type: object
