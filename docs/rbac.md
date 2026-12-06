@@ -77,6 +77,9 @@ PluginManifest(
 
 `GET /api/plugins` returns every manifest with `nav` limited to the entries the caller may see: in an area its roles open (`consultant` → consultant, `responsible`/`analyst` → client, `registrant` → onboarding, as the shell routes them; the onboarding has no menu) and behind a permission it holds. Role mappings stay on the server.
 
+A permission on a menu entry or a page (#209) only hides it: what protects the data is the permission on the endpoint.
+The question page names none, since it serves both the Designated Officer and the analyst.
+
 Analysts follow least privilege: never grant them global results or roadmap permissions. An analyst sees only the
 tasks assigned to them (PRODUCT.md, #223): no organization profile or scope (only its name, `organization-summary:read`,
 for the session), no external surface, and in an assessment only the questions delegated to them as tasks
@@ -127,8 +130,9 @@ Served by the BFF or public, so not in the generated table:
 
 | Permission | Consultant | Designated Officer | Analyst | Registrant | Endpoints | `@TenantAgnostic` |
 |---|---|---|---|---|---|---|
-| `assessment:answer` | no | yes | yes | no | 1 | none |
-| `assessment:read` | yes | yes | yes | no | 2 | none |
+| `assessment:answer` | no | yes | no | no | 1 | none |
+| `assessment:answer-assigned` | no | no | yes | no | 2 | none |
+| `assessment:read` | yes | yes | no | no | 2 | none |
 | `assessment:review` | yes | no | no | no | 1 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
 | `assessment:submit` | no | yes | no | no | 1 | none |
@@ -173,10 +177,12 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 
 | Endpoint | Permission | Consultant | Designated Officer | Analyst | Registrant |
 |---|---|---|---|---|---|
-| `GET /api/assessment/assessments` | `assessment:read` | yes | yes | yes | no |
+| `GET /api/assessment/assessments` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments` | `assessment:start` | no | yes | no | no |
-| `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | yes | no |
-| `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | yes | no |
+| `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | no | no |
+| `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | no | no |
+| `GET /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}` | `assessment:answer-assigned` | no | no | yes | no |
+| `PUT /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer` | `assessment:answer-assigned` | no | no | yes | no |
 | `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
 | `GET /api/assessment/ping` | `plugins:read` | yes | yes | yes | no |

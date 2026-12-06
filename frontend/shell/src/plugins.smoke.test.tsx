@@ -20,14 +20,12 @@ describe('the 7 plugins in the shell', () => {
   })
 
   it('mounts the client menu and lands on the dashboard', async () => {
-    // Permissions a Designated Officer has (docs/rbac.md), for the entries that name one (alinha#209).
+    // Permissions a Designated Officer has (docs/rbac.md); each persona's full menu is in personaMenus.test.tsx.
     const me = meFor('responsible', { permissions: ['task:read', 'organization:edit', 'assessment:start', 'asset:read', 'risk:read', 'external-surface:read'] })
     const { router } = renderApp({ url: '/org/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/dashboard'))
     // Evidence providers (integrations/*) are grouped under the shell's own "Integrações" entry.
-    expect(await navLabels()).toEqual([
-      'Início', 'As minhas tarefas', 'Organização', 'Avaliação', 'Ativos', 'Riscos', 'Integrações', 'Notificações',
-    ])
+    expect(await navLabels()).toEqual(['Início', 'As minhas tarefas', 'Organização', 'Avaliação', 'Ativos', 'Riscos', 'Integrações'])
   })
 
   it('calls the API with the organization', async () => {
