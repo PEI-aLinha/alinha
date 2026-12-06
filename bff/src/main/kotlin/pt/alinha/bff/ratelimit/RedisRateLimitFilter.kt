@@ -2,6 +2,7 @@ package pt.alinha.bff.ratelimit
 
 import org.slf4j.LoggerFactory
 import org.springframework.core.annotation.Order
+import org.springframework.http.HttpMethod
 import org.springframework.security.core.Authentication
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
@@ -13,6 +14,7 @@ import org.springframework.web.server.WebFilterChain
 import org.springframework.web.util.pattern.PathPattern
 import org.springframework.web.util.pattern.PathPatternParser
 import pt.alinha.bff.BffProperties
+import pt.alinha.bff.auth.isRejectedRefreshToken
 import pt.alinha.bff.session.AppClient
 import reactor.core.publisher.Mono
 import java.util.concurrent.atomic.AtomicBoolean
@@ -49,7 +51,8 @@ class RedisRateLimitFilter(
         }
         // Matched like the route itself (decoded segments, path parameters ignored): `/api/ai/assistant/%61sk`
         // and `/api/ai/assistant/ask;x=1` reach the controller, so they must count against the assistant buckets.
-        val assistant = ASSISTANT_ROUTE.matches(exchange.request.path.pathWithinApplication())
+        val assistant = exchange.request.method == HttpMethod.POST &&
+            ASSISTANT_ROUTE.matches(exchange.request.path.pathWithinApplication())
         return exchange.getPrincipal<Authentication>()
             // `sub` is stable; the OIDC name is preferred_username, which a person can change.
             .map { auth -> auth to (auth.principal as? OidcUser)?.subject.orEmpty().ifEmpty { auth.name } }
@@ -96,11 +99,21 @@ class RedisRateLimitFilter(
                 .build(),
         )
             .flatMap { app.internalMe(it.accessToken.tokenValue) }
-            .map { me -> header?.takeIf { it in me.tenants } ?: me.tenants.firstOrNull() ?: NO_TENANT }
+            // The app parses the header with `UUID.fromString(raw.trim())`, so case and padding are the same org; the
+            // bucket key is the token's own spelling, never the header's, or `ai-tenant:ORG` would open a second one.
+            .map { me ->
+                val requested = header?.trim()
+                me.tenants.firstOrNull { it.equals(requested, ignoreCase = true) }
+                    ?: me.tenants.firstOrNull()
+                    ?: NO_TENANT
+            }
             .doOnNext { if (tenantLookupFailed.compareAndSet(true, false)) log.info("Assistant tenant lookup available again") }
             .timeout(props.appTimeout)
             .defaultIfEmpty(NO_TENANT)
             .onErrorResume { error ->
+                // A refused refresh token is not an outage: the client is already gone and every later call would
+                // retry it. Let it through, so the token-relay filter ends the session and answers 401.
+                if (isRejectedRefreshToken(error)) return@onErrorResume Mono.error(error)
                 if (tenantLookupFailed.compareAndSet(false, true)) {
                     log.warn("Cannot resolve the assistant quota tenant, the per-user limit is the only guard: {}", error.message)
                 }

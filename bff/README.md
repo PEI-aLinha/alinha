@@ -43,6 +43,7 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
 | `BFF_COOKIE_SECURE` | `true` (`false` in `dev`) | `false` only for local http |
 | `BFF_RATE_LIMIT_ENABLED` / `BFF_RATE_LIMIT_REQUESTS` / `BFF_RATE_LIMIT_WINDOW` | `true` / `120` / `1m` | fixed-window limit per user, and per address on the login |
 | `BFF_RATE_LIMIT_IP_API_REQUESTS` | `1200` | per-address limit on `/api/**` + `/auth/**` (one office NAT shares it) |
+| `BFF_RATE_LIMIT_AI_USER_REQUESTS` / `BFF_RATE_LIMIT_AI_TENANT_REQUESTS` | `10` / `30` | the AI assistant route: per user, and per tenant (an organization shares the second) |
 
 ## Sessions and tokens
 
@@ -73,6 +74,10 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
   - `/api/**` + `/auth/**`: per address in a separate, higher bucket (`BFF_RATE_LIMIT_IP_API_REQUESTS`, since a
     whole office NAT shares it and a forged session cookie must still be counted), and per user (token `sub`,
     `BFF_RATE_LIMIT_REQUESTS`) once authenticated.
+  - `POST /api/ai/assistant/ask`: its own, tighter buckets *instead of* the per-user one — per user and per tenant
+    (`BFF_RATE_LIMIT_AI_USER_REQUESTS`, `BFF_RATE_LIMIT_AI_TENANT_REQUESTS`), because each call is a paid LLM
+    request. The tenant is the `X-Alinha-Tenant` header when the token lists it (case and padding do not make
+    another organization), otherwise the token's first one.
 
 ## What the frontend shell expects (issue #14)
 

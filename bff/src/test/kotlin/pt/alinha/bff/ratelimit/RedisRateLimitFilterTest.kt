@@ -23,6 +23,9 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.core.AuthorizationGrantType
 import org.springframework.security.oauth2.core.OAuth2AccessToken
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException
+import org.springframework.security.oauth2.core.OAuth2Error
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes
 import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.web.server.WebFilterChain
 import pt.alinha.bff.BffProperties
@@ -80,7 +83,11 @@ class RedisRateLimitFilterTest {
         principal: Any = UsernamePasswordAuthenticationToken("rui", null, emptyList()),
         tenant: String? = null,
     ) = MockServerWebExchange.builder(
-        MockServerHttpRequest.get(path).apply { tenant?.let { header("X-Alinha-Tenant", it) } }.build(),
+        // The assistant route only exists as a POST; every other test path is a plain GET.
+        MockServerHttpRequest.method(
+            if (path.startsWith("/api/ai/assistant/")) HttpMethod.POST else HttpMethod.GET,
+            URI.create(path),
+        ).apply { tenant?.let { header("X-Alinha-Tenant", it) } }.build(),
     )
         .principal(principal as org.springframework.security.core.Authentication)
         .build()
@@ -327,6 +334,28 @@ class RedisRateLimitFilterTest {
         )
     }
 
+    /** The app parses the header as a `UUID.fromString(raw.trim())`, so case and padding are not a different org. */
+    @Test
+    fun `a tenant header differing only in case or padding is the same tenant`() {
+        redisAnswers(0)
+        signedInAs("org-1", "org-2")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+            tenant = " ORG-2 ",
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-tenant:org-2")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
     @Test
     fun `a tenant header listed among several is the bucket, not the first one`() {
         redisAnswers(0)
@@ -420,6 +449,56 @@ class RedisRateLimitFilterTest {
         verify(chain).filter(exchange)
     }
 
+    /**
+     * A refused refresh token is not a lookup outage: the authorized client is already gone, so falling back would let
+     * every later call try the dead session again. It propagates, and the token-relay filter ends the session with a 401.
+     */
+    @Test
+    fun `a refused refresh token fails instead of running on the per-user bucket`() {
+        redisAnswers(0)
+        Mockito.`when`(clients.authorize(Mockito.any())).thenReturn(
+            Mono.error(OAuth2AuthorizationException(OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT))),
+        )
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = exchange(
+            path = "/api/ai/assistant/ask",
+            principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
+        )
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyError(OAuth2AuthorizationException::class.java)
+
+        verifyNoTenantBucket()
+        verify(chain, never()).filter(exchange)
+    }
+
+    /** Only the POST costs an LLM call: a GET on the same path must not spend the assistant buckets. */
+    @Test
+    fun `a GET on the assistant path keeps the shared bucket`() {
+        redisAnswers(0)
+        signedInAs("org-1")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = MockServerWebExchange.builder(
+            MockServerHttpRequest.get("/api/ai/assistant/ask").build(),
+        )
+            .principal(UsernamePasswordAuthenticationToken(oidc, null, emptyList()))
+            .build()
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:user:stable-sub")),
+            Mockito.anyList<Any>(),
+        )
+        verify(redis, never()).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
     /** The route matches decoded segments and ignores `;params`, so the assistant buckets must too. */
     @Test
     fun `an encoded or parameterised assistant path still matches the assistant route`() {
@@ -431,7 +510,7 @@ class RedisRateLimitFilterTest {
             val oidc = mock(OidcUser::class.java)
             Mockito.`when`(oidc.subject).thenReturn("stable-sub")
             // Built from a URI: the String overload of MockServerHttpRequest re-encodes `%`, hiding the case.
-            val exchange = MockServerWebExchange.builder(MockServerHttpRequest.method(HttpMethod.GET, uri).build())
+            val exchange = MockServerWebExchange.builder(MockServerHttpRequest.method(HttpMethod.POST, uri).build())
                 .principal(UsernamePasswordAuthenticationToken(oidc, null, emptyList()))
                 .build()
 

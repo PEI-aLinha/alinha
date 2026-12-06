@@ -38,8 +38,8 @@ data class BffProperties(
         /** Per address on the API and `/auth`, shared by everyone behind one NAT. */
         val ipApiRequests: Long = 1200,
         /**
-         * The AI assistant route costs an LLM call per request, so it gets its own, tighter buckets on top of the API
-         * one: per user, and per tenant (a whole organization shares the second). #279.
+         * The AI assistant route costs an LLM call per request, so it gets its own, tighter buckets instead of the
+         * shared API one: per user, and per tenant (a whole organization shares the second). #279.
          */
         val aiUserRequests: Long = 10,
         val aiTenantRequests: Long = 30,
