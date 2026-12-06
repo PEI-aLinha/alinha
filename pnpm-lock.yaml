@@ -154,6 +154,9 @@ importers:
         specifier: ^1.61.0
         version: 1.77.0(@types/react@19.3.0)(react@19.3.1)
     devDependencies:
+      '@alinha/api-client':
+        specifier: workspace:*
+        version: link:../api-client
       '@testing-library/jest-dom':
         specifier: ^7.0.1
         version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.1.1)

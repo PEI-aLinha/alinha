@@ -1,3 +1,4 @@
+import type { components } from '@alinha/api-client'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { LegalAssistant, type AssistantAnswer } from './Assistant'
@@ -120,5 +121,13 @@ describe('LegalAssistant', () => {
     await act(async () => { release(ANSWER) })
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Enviar' })).toBeEnabled())
+  })
+
+  it('keeps its answer type assignable to the contract’s', () => {
+    // The panel keeps its own type (the design system imports nothing at runtime); this compile-time check fails when
+    // the contract moves, e.g. `consultantEmail` stops being required and nullable.
+    const fromContract: components['schemas']['AssistantAnswer'] = ANSWER
+    const fromPanel: AssistantAnswer = fromContract
+    expect(fromPanel).toBe(ANSWER)
   })
 })
