@@ -20,9 +20,10 @@ private fun control(id: String, level: String, questions: Int = 1) = Control(
     questions = (1..questions).map { Question("$id-Q$it", "?", "", "", Answer.entries) },
 )
 
-/** Two basic controls (B1 with two questions), one substantial (S1) and one high (H1). */
+/** Two basic controls (B1 with two questions), one substantial (S1) and one high (H1); no evidence bars. */
 private val CATALOGUE = Catalogue(
     framework = "test", version = 1, title = "Test", sources = emptyList(), requirements = emptyList(),
+    levels = TestCatalogues.PLAIN_LEVELS,
     controls = listOf(control("B1", BASIC, questions = 2), control("B2", BASIC), control("S1", SUBSTANTIAL), control("H1", HIGH)),
 )
 
@@ -163,7 +164,7 @@ class ControlRulesTest {
     }
 
     @Test
-    fun `each domain has its own level and the overall level is the lowest, domains in catalogue order`() {
+    fun `each domain has its own level, domains in catalogue order`() {
         val catalogue = domains(
             control("PR.1-B", BASIC), control("PR.1-S", SUBSTANTIAL),
             control("GR.1-B", BASIC), control("GR.1-S", SUBSTANTIAL),
@@ -185,22 +186,74 @@ class ControlRulesTest {
 
         val result = rules.evaluate(catalogue, SUBSTANTIAL, yes(catalogue) + ("GR.1-B-Q1" to UNKNOWN))
 
-        assertEquals(listOf(null, SUBSTANTIAL), result.domains.map { it.currentLevel })
+        // PR has only a basic control: basic is as far as it was evaluated.
+        assertEquals(listOf(null, BASIC), result.domains.map { it.currentLevel })
         assertNull(result.currentLevel)
     }
 
     @Test
-    fun `a level with no controls in a domain counts as met there, but a level with none at all is skipped`() {
+    fun `a domain only reaches levels it has controls for, and a level with none at all is skipped`() {
         val catalogue = domains(
             control("GR.1-B", BASIC), control("GR.1-E", HIGH), control("PR.1-B", BASIC), control("PR.1-S", SUBSTANTIAL),
         )
 
         val result = rules.evaluate(catalogue, HIGH, yes(catalogue))
 
-        assertEquals(listOf(HIGH, HIGH), result.domains.map { it.currentLevel })
+        // PR has no high control: it reaches substantial, the highest level it was evaluated on.
+        assertEquals(listOf(HIGH, SUBSTANTIAL), result.domains.map { it.currentLevel })
         assertEquals(HIGH, result.currentLevel)
         val noSubstantial = catalogue.copy(controls = catalogue.controls.filterNot { it.level == SUBSTANTIAL })
         assertEquals(listOf(BASIC, BASIC), rules.evaluate(noSubstantial, SUBSTANTIAL, yes(noSubstantial)).domains.map { it.currentLevel })
+    }
+
+    @Test
+    fun `a domain never reports a level it has no controls at (alinha#235)`() {
+        val catalogue = domains(
+            control("GR.1-B", BASIC), control("GR.1-E", HIGH), control("PR.1-B", BASIC), control("PR.1-S", SUBSTANTIAL),
+        )
+
+        val result = rules.evaluate(catalogue, HIGH, yes(catalogue) + ("GR.1-E-Q1" to NO))
+
+        // GR has nothing at substantial: its gap at high leaves it at basic, not at the unevaluated substantial.
+        assertEquals(listOf(BASIC, SUBSTANTIAL), result.domains.map { it.currentLevel })
+        assertEquals(SUBSTANTIAL, result.currentLevel)
+    }
+
+    @Test
+    fun `gap reasons are written and read back in lower case`() {
+        val json = tools.jackson.databind.json.JsonMapper.builder().build()
+        val names = mapOf(
+            GapReason.ANSWERED_NO to "\"answered-no\"",
+            GapReason.ANSWERED_UNKNOWN to "\"answered-unknown\"",
+            GapReason.ANSWERED_PARTIAL to "\"answered-partial\"",
+            GapReason.WEAK_EVIDENCE to "\"weak-evidence\"",
+            GapReason.EVIDENCE_FAILED to "\"evidence-failed\"",
+        )
+        assertEquals(GapReason.entries.toSet(), names.keys)
+        names.forEach { (reason, written) ->
+            assertEquals(written, json.writeValueAsString(reason))
+            assertEquals(reason, json.readValue(written, GapReason::class.java))
+        }
+    }
+
+    @Test
+    fun `gap reasons stored under the old upper case names are still read`() {
+        val json = tools.jackson.databind.json.JsonMapper.builder().build()
+
+        GapReason.entries.forEach { assertEquals(it, json.readValue("\"${it.name}\"", GapReason::class.java)) }
+    }
+
+    @Test
+    fun `a domain with controls only above the first level reports its own level, or none`() {
+        val catalogue = domains(control("PR.1-B", BASIC), control("GR.1-E", HIGH))
+
+        val met = rules.evaluate(catalogue, HIGH, yes(catalogue) + ("PR.1-B-Q1" to NO))
+        val unmet = rules.evaluate(catalogue, HIGH, yes(catalogue) + ("GR.1-E-Q1" to NO))
+
+        assertEquals(listOf(null, HIGH), met.domains.map { it.currentLevel })
+        assertNull(met.currentLevel)
+        assertEquals(listOf(BASIC, null), unmet.domains.map { it.currentLevel })
+        assertEquals(BASIC, unmet.currentLevel)
     }
 
     @Test
@@ -244,6 +297,47 @@ class ControlRulesTest {
         val error = assertThrows<IllegalArgumentException> { rules.evaluate(catalogue, HIGH, yes(catalogue)) }
 
         assertTrue("BUS.2" in error.message.orEmpty(), error.message)
+    }
+
+    @Test
+    fun `a target below the first level with controls, like SOC-CMM 0 Inexistente, is refused`() {
+        val maturity = listOf(Level("0", "Inexistente"), Level("1", "Inicial"), Level("2", "Gerido"))
+        val catalogue = domains(control("BUS.1", "1"), control("BUS.2", "2")).copy(levels = maturity)
+
+        val error = assertThrows<IllegalArgumentException> { rules.evaluate(catalogue, "0", yes(catalogue)) }
+
+        assertEquals(true, error.message?.contains("'0'"))
+    }
+
+    @Test
+    fun `a lowest level with no controls is reported when the first level with controls is not met`() {
+        val maturity = listOf(Level("0", "Inexistente"), Level("1", "Inicial"), Level("2", "Gerido"))
+        val catalogue = domains(control("BUS.1", "1"), control("BUS.2", "2"), control("PEO.1", "1"))
+            .copy(levels = maturity)
+
+        val result = rules.evaluate(catalogue, "2", yes(catalogue) + ("PEO.1-Q1" to PARTIAL))
+
+        assertEquals(listOf(DomainEvaluation("BUS", "2", "2"), DomainEvaluation("PEO", "0", "2")), result.domains)
+        assertEquals("0", result.currentLevel)
+    }
+
+    @Test
+    fun `an unknown level-1 control puts its domain at 0, and the control says why`() {
+        val maturity = listOf(Level("0", "Inexistente"), Level("1", "Inicial"))
+        val catalogue = domains(control("BUS.1", "1"), control("PEO.1", "1")).copy(levels = maturity)
+
+        val result = rules.evaluate(catalogue, "1", yes(catalogue) + ("PEO.1-Q1" to UNKNOWN))
+
+        assertEquals(listOf("1", "0"), result.domains.map { it.currentLevel })
+        assertEquals(GapReason.ANSWERED_UNKNOWN, result.controls.single { it.controlId == "PEO.1" }.reason)
+    }
+
+    @Test
+    fun `a scale whose lowest level has controls never reports a floor`() {
+        val numbered = listOf(Level("1", "Inicial"), Level("2", "Gerido"))
+        val catalogue = domains(control("BUS.1", "1"), control("BUS.2", "2")).copy(levels = numbered)
+
+        assertNull(rules.evaluate(catalogue, "2", yes(catalogue) + ("BUS.1-Q1" to NO)).currentLevel)
     }
 
     private fun domains(vararg controls: Control) = CATALOGUE.copy(controls = controls.toList())

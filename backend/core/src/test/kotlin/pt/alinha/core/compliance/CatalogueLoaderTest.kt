@@ -26,6 +26,14 @@ class CatalogueLoaderTest {
     }
 
     @Test
+    fun `the real SOC-CMM catalogue resolves level 0 and its label`() {
+        val soc = CatalogueLoader(Path.of("../../frameworks")).loadAll().single { it.framework == "soc-cmm" }
+
+        assertThat(soc.levelIndex("0")).isZero()
+        assertThat(soc.levels.first().label).isEqualTo("Inexistente")
+    }
+
+    @Test
     fun `releases only the versions listed in RELEASES`() {
         write("nis2-qnrcs", "v1", validCatalogue())
         // v2 is a draft, so it declares its level scale (ADR 0007).
@@ -261,6 +269,7 @@ class CatalogueLoaderTest {
 
         val catalogue = CatalogueLoader(frameworksDir).loadAll().single()
 
+        // No evidence bar until evidence can be attached (ADR 0008).
         assertThat(catalogue.levels).containsExactly(
             Level("basic", "Básico"), Level("substantial", "Substancial"), Level("high", "Elevado"),
         )
@@ -316,6 +325,43 @@ class CatalogueLoaderTest {
         assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
             .isInstanceOf(InvalidCatalogueException::class.java)
             .hasMessageContaining("levels must not be empty")
+    }
+
+    @Test
+    fun `a v2 level declares its evidence bar, which defaults to self-reported`() {
+        write("soc-cmm", "v1", v2Catalogue().replace(
+            "  - { id: \"3\", label: \"Definido\" }",
+            "  - { id: \"3\", label: \"Definido\", requiredStrength: DOCUMENT_VERIFIED }",
+        ))
+
+        val levels = CatalogueLoader(frameworksDir).loadAll().single().levels
+
+        assertThat(levels[0].requiredStrength).isEqualTo(EvidenceStrength.SELF_REPORTED)
+        assertThat(levels[0].requiredStrengthTechnical).isEqualTo(EvidenceStrength.SELF_REPORTED)
+        assertThat(levels[2].requiredStrength).isEqualTo(EvidenceStrength.DOCUMENT_VERIFIED)
+        // The technical bar is the same as the plain one unless declared.
+        assertThat(levels[2].requiredStrengthTechnical).isEqualTo(EvidenceStrength.DOCUMENT_VERIFIED)
+    }
+
+    @Test
+    fun `rejects a technical bar weaker than the plain one`() {
+        write("soc-cmm", "v1", v2Catalogue().replace(
+            "  - { id: \"3\", label: \"Definido\" }",
+            "  - { id: \"3\", label: \"Definido\", requiredStrength: DOCUMENT_VERIFIED, requiredStrengthTechnical: SELF_REPORTED }",
+        ))
+
+        assertThatThrownBy { CatalogueLoader(frameworksDir).loadAll() }
+            .isInstanceOf(InvalidCatalogueException::class.java)
+            .hasMessageContaining("level '3' requiredStrengthTechnical must not be weaker than requiredStrength")
+    }
+
+    @Test
+    fun `the real soc-cmm catalogue accepts the answers at every maturity until evidence can be attached`() {
+        val socCmm = CatalogueLoader(Path.of("../../frameworks")).loadAll().single { it.framework == "soc-cmm" }
+
+        // ADR 0008: the bars for 4 and 5 come with the version that has evidence upload.
+        assertThat(socCmm.levels.map { it.requiredStrength to it.requiredStrengthTechnical }.toSet())
+            .containsExactly(EvidenceStrength.SELF_REPORTED to EvidenceStrength.SELF_REPORTED)
     }
 
     private fun v2Catalogue() = """

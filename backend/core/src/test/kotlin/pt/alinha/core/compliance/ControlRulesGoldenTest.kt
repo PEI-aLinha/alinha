@@ -14,7 +14,8 @@ import tools.jackson.module.kotlin.readValue
 /**
  * Golden tests: a real catalogue and a fixed set of answers must give exactly the stored result (RNF05).
  * On a mismatch the actual result is written to build/golden-actual-<name>.json: review it and, when the change is
- * intended, copy it over the stored result (and bump ControlRules.VERSION once main has the old one).
+ * intended, copy it over the stored result and bump ControlRules.VERSION: stored evaluations carry it as
+ * engineVersion, so results from different rules must not share a version.
  */
 class ControlRulesGoldenTest {
 
@@ -22,6 +23,7 @@ class ControlRulesGoldenTest {
         val description: String,
         val targetLevel: String,
         val answers: Map<String, Answer>,
+        val evidence: List<Evidence> = emptyList(),
     )
 
     private val mapper =
@@ -31,13 +33,16 @@ class ControlRulesGoldenTest {
     private val catalogues = CatalogueLoader(Path.of("../../frameworks")).loadAll()
 
     @ParameterizedTest
-    @CsvSource("nis2-qnrcs, 1, nis2-qnrcs-v1-rui", "nis2-qnrcs, 1, nis2-qnrcs-v1-basic-gap")
+    @CsvSource(
+        "nis2-qnrcs, 1, nis2-qnrcs-v1-rui", "nis2-qnrcs, 1, nis2-qnrcs-v1-basic-gap",
+        "nis2-qnrcs, 1, nis2-qnrcs-v1-essential", "soc-cmm, 1, soc-cmm-v1-rui",
+    )
     fun `evaluation matches the stored result`(framework: String, version: Int, name: String) {
         val catalogue = catalogues.single { it.framework == framework && it.version == version }
         val fixture: Fixture = mapper.readValue(resource("$name.answers.json"))
 
         val actual = mapper.writeValueAsString(
-            ControlRules().evaluate(catalogue, fixture.targetLevel, fixture.answers),
+            ControlRules().evaluate(catalogue, fixture.targetLevel, fixture.answers, fixture.evidence),
         )
 
         val expected = javaClass.getResource("/compliance/golden/$name.result.json")?.readText()

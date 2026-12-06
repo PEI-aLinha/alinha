@@ -34,6 +34,9 @@ CONTEXT = {"organization": {"sector": "saúde", "size": "pequena"}, "gaps": ["MF
 
 
 TOKEN = "test-service-token"
+ROADMAP_V2_SHA256 = "88efcd2c77256373ee74477dc9a3d97d46d49018e4046ed20be923429137ac2e"
+# These tests cover the free-text path and what every draft shares; see the text_roadmap fixture.
+pytestmark = pytest.mark.usefixtures("text_roadmap")
 
 
 def post(provider, body, headers=None, knowledge=None):
@@ -426,8 +429,13 @@ def test_roadmap_v1_text_unchanged():
     )
 
 
+def test_roadmap_v2_text_unchanged():
+    # Published (served as the roadmap prompt until roadmap.v3): never edited.
+    assert ROADMAP_V2.version == "roadmap.v2" and ROADMAP_V2.output == "text"
+    assert hashlib.sha256(ROADMAP_V2.system.encode()).hexdigest() == ROADMAP_V2_SHA256
+
+
 def test_roadmap_v2_grounds_on_legislation():
-    assert TEMPLATES["roadmap"] is ROADMAP_V2
     assert '"legislation"' in ROADMAP_V2.system
     assert "never cite articles" in ROADMAP_V2.system
 

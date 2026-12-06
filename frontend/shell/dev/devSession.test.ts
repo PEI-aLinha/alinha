@@ -55,6 +55,12 @@ describe('devSession (pnpm dev only)', () => {
     expect(request('POST', '/api/me').next).toHaveBeenCalled()
   })
 
+  it('lets only the dev consultant read the whole audit trail', () => {
+    expect(devMe('consultant').permissions).toEqual(expect.arrayContaining(['audit:read', 'audit:read-all']))
+    expect(devMe('responsible').permissions).not.toContain('audit:read-all')
+    expect(devMe('analyst').permissions).not.toContain('audit:read-all')
+  })
+
   it('gives the consultant several organizations and a client user one', () => {
     expect(devMe('consultant').organizations.length).toBeGreaterThan(1)
     expect(devMe('responsible').organizations).toHaveLength(1)
@@ -67,6 +73,8 @@ describe('devSession (pnpm dev only)', () => {
     expect(analyst).not.toContain('asset:delete')
     expect(consultant).toContain('roadmap:validate')
     expect(responsible).not.toContain('roadmap:validate')
+    expect(consultant).toContain('roadmap:edit')
+    expect(responsible).not.toContain('roadmap:read') // docs/rbac.md: the client sees the roadmap only after validation
     for (const p of [...responsible, ...analyst, ...consultant]) expect(p).toMatch(/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/) // ManifestValidation.kt's PERMISSION
   })
 })

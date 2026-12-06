@@ -38,11 +38,12 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
      * level scale: [Catalogue.levels] defaults to the QNRCS scale for the released v1 catalogues, which cannot be
      * edited, and any other catalogue must declare its own (ADR 0007).
      *
-     * Null when the folder has no RELEASES file: a test fixture folder, or a volume that only carries the catalogues.
-     * Being strict there would turn a missing file into an outage, and it would also reject every plugin's test
-     * fixtures, which predate ADR 0007. The warning in [loadAll] keeps it visible, and the CI check
-     * (`scripts/validate-frameworks.sh`) enforces the rule on the catalogues we publish. An unreadable file is a load
-     * error.
+     * Null only for a folder with no RELEASES file, which in practice is a plugin test fixture root: the application
+     * defaults `alinha.frameworks.released-only` to true, and a deployed folder without RELEASES stops startup in
+     * `CatalogueRegistry` (`released`) before any catalogue is offered, as `deploy/DEPLOYMENT.md` says. Being strict
+     * here would reject every plugin's test fixtures, which predate ADR 0007. The warning in [loadAll] keeps the
+     * fallback visible, and the CI check (`scripts/validate-frameworks.sh`) enforces the rule on what we publish. An
+     * unreadable file is a load error.
      */
     private val released: Set<String>? by lazy {
         val file = frameworksDir.resolve(RELEASES_FILE)
@@ -187,6 +188,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
      * which scale it uses, or a SOC-CMM-shaped typo would be evaluated against basic/substantial/high.
      */
     private fun checkDeclaredLevels(catalogue: Catalogue, declared: Map<String, Any?>): List<String> {
+        // No RELEASES file: a fixture root (see [released]); the app stops at startup without one.
         val released = this.released ?: return emptyList()
         val id = "${catalogue.framework}/v${catalogue.version}"
         return if (!declared.containsKey("levels") && id !in released) {
@@ -205,6 +207,9 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
         catalogue.levels.forEach { level ->
             if (!LEVEL_ID_PATTERN.matches(level.id)) problems += "level id '${level.id}' does not match level id pattern"
             if (level.label.isBlank()) problems += "level '${level.id}' label must not be blank"
+            if (level.requiredStrengthTechnical < level.requiredStrength) {
+                problems += "level '${level.id}' requiredStrengthTechnical must not be weaker than requiredStrength"
+            }
         }
         duplicates(catalogue.levels.map { it.id }).forEach { problems += "duplicate level '$it'" }
         return problems

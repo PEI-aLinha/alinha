@@ -1,6 +1,6 @@
 import { Plug } from 'lucide-react'
 import type { FrontendPlugin, NavArea, NavItem } from '@alinha/plugin-sdk'
-import { INTEGRATIONS_PATH, integrationNav, pluginNav } from '../routing/plugins'
+import { headerNav, INTEGRATIONS_PATH, integrationNav, pluginNav } from '../routing/plugins'
 import type { Can } from '../session/permissions'
 import type { FrameLink } from './frameLinks'
 
@@ -21,4 +21,9 @@ export function areaLinks(plugins: readonly FrontendPlugin[], area: NavArea, can
     entries.splice(at === -1 ? entries.length : at, 0, hub)
   }
   return entries.map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon }))
+}
+
+/** Header buttons of an area under `base` (e.g. the notifications bell at /org/acme/notifications). */
+export function headerLinks(plugins: readonly FrontendPlugin[], area: NavArea, can: Can, base: string): FrameLink[] {
+  return headerNav(plugins, area, can).map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon }))
 }

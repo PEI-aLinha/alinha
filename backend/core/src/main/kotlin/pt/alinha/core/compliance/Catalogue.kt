@@ -24,10 +24,25 @@ data class Catalogue(
 }
 
 /** One level of a catalogue's scale: e.g. `substantial` "Substancial" (QNRCS) or `3` "Definido" (SOC-CMM). */
-data class Level(val id: String, val label: String)
+data class Level(
+    val id: String,
+    val label: String,
+    /** The weakest evidence that lets a control of this level be met (#26). */
+    val requiredStrength: EvidenceStrength = EvidenceStrength.SELF_REPORTED,
+    /** The same, for a technical control. */
+    val requiredStrengthTechnical: EvidenceStrength = requiredStrength,
+)
 
-/** Compliance levels of Regulation 756/2026: the scale of every v1 catalogue. */
-val QNRCS_LEVELS = listOf(Level("basic", "Básico"), Level("substantial", "Substancial"), Level("high", "Elevado"))
+/**
+ * Compliance levels of Regulation 756/2026: the scale of every v1 catalogue. Every level accepts the answers: an
+ * organization cannot attach evidence yet, so a bar at high would cap every essential entity at substantial
+ * (ADR 0008). The catalogue that comes with evidence upload declares the bars for high (#26).
+ */
+val QNRCS_LEVELS = listOf(
+    Level("basic", "Básico"),
+    Level("substantial", "Substancial"),
+    Level("high", "Elevado"),
+)
 
 /** What the law asks for, pointing to the canonical controls that satisfy it. */
 data class Requirement(
