@@ -30,7 +30,8 @@ function expectKeyboardReachable(button: HTMLElement) {
 
 describe('OnboardingLayout sign-out (#191)', () => {
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} })))
+    // Reduced motion: the brand panel draws its still network, as jsdom has no canvas for the particles.
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query.includes('reduce'), addEventListener: () => {}, removeEventListener: () => {} })))
   })
 
   afterEach(() => {
@@ -53,6 +54,28 @@ describe('OnboardingLayout sign-out (#191)', () => {
 
     expect(signOut).toHaveBeenCalledOnce()
     expect(signOut).toHaveBeenCalledWith(generatedPlugins)
+  })
+
+  it('shows the registration steps with the organization as the current one (#216)', async () => {
+    renderApp({ url: '/onboarding/registration', plugins, me: registrant(), api: () => json({}) })
+    await screen.findByRole('heading', { name: 'Registar a organização' })
+
+    const steps = within(screen.getByRole('list', { name: 'Passos do registo' })).getAllByRole('listitem')
+    expect(steps.map((s) => s.textContent)).toEqual(['Conta (concluído)', 'Segurança (concluído)', '3Organização (passo atual)'])
+  })
+
+  it('ends an invited person\'s steps at the team, not at registering an organization (#216)', async () => {
+    const invited = [definePlugin({
+      id: 'test',
+      name: 'Test',
+      routes: { onboarding: [{ path: 'invitation', Component: () => <h1>Juntar-se à equipa</h1> }] },
+    })]
+    renderApp({ url: '/onboarding/invitation', plugins: invited, me: registrant(), api: () => json({}) })
+    await screen.findByRole('heading', { name: 'Juntar-se à equipa' })
+
+    const panel = screen.getByRole('list', { name: 'Passos do registo' })
+    expect(panel).toHaveTextContent('Equipa (passo atual)')
+    expect(panel).not.toHaveTextContent('Organização')
   })
 
   it('lets someone stuck on "Quase pronto" sign out', async () => {
