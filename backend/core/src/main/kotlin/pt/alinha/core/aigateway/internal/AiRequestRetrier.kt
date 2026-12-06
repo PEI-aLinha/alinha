@@ -98,11 +98,11 @@ class AiRequestRetrier(
     }
 
     private fun send(request: ClaimedAiRequest): Outcome = try {
-        Outcome.Drafted(gateway.send(json.readValue<Map<String, Any?>>(request.body)))
+        Outcome.Drafted(gateway.send(json.readValue<Map<String, Any?>>(request.body), TenantId(request.tenantId)))
     } catch (e: AiDraftRejectedException) {
         Outcome.Rejected(e.reason.name)
     } catch (e: AiServiceUnavailableException) {
-        Outcome.Unavailable(e.code ?: "http_${e.status}")
+        Outcome.Unavailable(e.code ?: "http_${e.status}", e.status, e.retryAfter)
     } catch (_: InvalidAiRequestException) {
         // A body the gateway will not send (queued before context.actions, or an unknown task): it never would be.
         log.warn("AI request {} cannot be sent, failing it", request.id)
@@ -116,11 +116,26 @@ class AiRequestRetrier(
     private fun finish(request: ClaimedAiRequest, outcome: Outcome): Boolean = when (outcome) {
         is Outcome.Drafted -> completed(request, outcome.draft)
         is Outcome.Rejected -> failed(request, AiDraftFailure.REJECTED, "rejected:${outcome.reason}", counted = true)
-        is Outcome.Unavailable -> unavailable(request, outcome.code)
+        is Outcome.Unavailable -> unavailable(request, outcome)
         is Outcome.Failed -> failed(request, outcome.failure, outcome.error, counted = false)
     }
 
-    private fun unavailable(request: ClaimedAiRequest, code: String): Boolean = when {
+    private fun unavailable(request: ClaimedAiRequest, outcome: Outcome.Unavailable): Boolean {
+        val code = outcome.code
+        // A 429 is the AI Service pacing this organization (#318): wait what it asked, without counting it against the
+        // request, but not for ever, like an open circuit.
+        if (outcome.status == HTTP_TOO_MANY_REQUESTS) {
+            return if (request.ageMillis >= properties.retry.circuitOpenDeadline.toMillis()) {
+                failed(request, AiDraftFailure.UNAVAILABLE, code, counted = false)
+            } else {
+                val delay = outcome.retryAfter ?: properties.retry.backoffBase
+                requests.retryLater(request.id, request.claim, code, delay.toMillis(), counted = false)
+            }
+        }
+        return unavailableOther(request, code)
+    }
+
+    private fun unavailableOther(request: ClaimedAiRequest, code: String): Boolean = when {
         code == NOT_CONFIGURED -> failed(request, AiDraftFailure.NOT_CONFIGURED, code, counted = false)
         // The circuit is open because of other calls: wait for it without counting it against this request, but not
         // for ever, or a circuit kept open by other traffic would leave this one pending with no event.
@@ -188,13 +203,14 @@ class AiRequestRetrier(
     private sealed interface Outcome {
         data class Drafted(val draft: AiDraft) : Outcome
         data class Rejected(val reason: String) : Outcome
-        data class Unavailable(val code: String) : Outcome
+        data class Unavailable(val code: String, val status: Int? = null, val retryAfter: Duration? = null) : Outcome
         data class Failed(val failure: AiDraftFailure, val error: String) : Outcome
     }
 
     private companion object {
         /** last_error of a request whose runs kept being lost until it used up its attempts. */
         const val LEASE_EXPIRED = "lease_expired"
+        const val HTTP_TOO_MANY_REQUESTS = 429
 
         /** last_error of a stored request the gateway will not send (see [InvalidAiRequestException]). */
         const val INVALID_REQUEST = "invalid_request"

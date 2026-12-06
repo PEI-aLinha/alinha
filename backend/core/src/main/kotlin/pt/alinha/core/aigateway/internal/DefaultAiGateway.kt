@@ -10,6 +10,9 @@ import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.tenant.TenantContext
+import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.TENANT_RATE_LIMITED
+import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
 
@@ -36,11 +39,14 @@ class DefaultAiGateway(
     /** [recordProvenance] accepts only these, for the same tenant (alinha#237). */
     private val issued = IssuedDrafts()
 
+    /** One organization's 429 pauses only that organization (#318). */
+    internal val backoff = TenantBackoff()
+
     override fun draft(request: AiRequest): AiDraft {
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
             "call AiGateway.draft() outside a transaction: it holds the database connection while the LLM runs"
         }
-        val draft = send(prepare(request))
+        val draft = send(prepare(request), tenants.current())
         markIssued(draft)
         return draft
     }
@@ -114,17 +120,28 @@ class DefaultAiGateway(
     }
 
     /**
-     * Sends a body made by [prepare] and checks the answer. Never in a transaction.
+     * Sends a body made by [prepare] for [tenant] and checks the answer. Never in a transaction. While [tenant] waits
+     * after a 429 the service is not called ([AiServiceUnavailableException.TENANT_RATE_LIMITED]); a new 429 starts the
+     * wait the service asked for.
      *
      * @throws InvalidAiRequestException when [body] is not one [prepare] makes now (an unknown task, or a request
      *   queued before `context.actions` existed): it would never succeed, so it is not sent.
      */
-    internal fun send(body: Map<String, Any?>): AiDraft {
+    internal fun send(body: Map<String, Any?>, tenant: TenantId): AiDraft {
         val task = AiTask.entries.firstOrNull { it.wireName == body["task"] }
             ?: throw InvalidAiRequestException("AI request with an unknown task")
         val context = body["context"] as? Map<*, *> ?: throw InvalidAiRequestException("AI request without a context")
         val actionIds = actionIdsOf(context) // before the call: a body that cannot be checked is not sent
-        return checks.check(client.createDraft(body), actionIds, task.ranked)
+        backoff.remaining(tenant)?.let { throw AiServiceUnavailableException(HTTP_TOO_MANY_REQUESTS, TENANT_RATE_LIMITED, it) }
+        val answer = try {
+            client.createDraft(body)
+        } catch (e: AiServiceUnavailableException) {
+            if (e.status == HTTP_TOO_MANY_REQUESTS) {
+                throw AiServiceUnavailableException(e.status, e.code, backoff.limited(tenant, e.retryAfter))
+            }
+            throw e
+        }
+        return checks.check(answer, actionIds, task.ranked)
     }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */
@@ -148,6 +165,7 @@ class DefaultAiGateway(
     }
 
     companion object {
+        private const val HTTP_TOO_MANY_REQUESTS = 429
         const val DRAFT_CREATED = "ai.draft.created"
         const val DRAFT_REQUESTED = "ai.draft.requested"
         const val DRAFT_FAILED = "ai.draft.failed"

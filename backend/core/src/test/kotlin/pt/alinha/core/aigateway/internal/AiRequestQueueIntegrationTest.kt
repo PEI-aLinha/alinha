@@ -342,6 +342,38 @@ class AiRequestQueueIntegrationTest {
     }
 
     @Test
+    fun `finished requests older than the retention are deleted, open and recent ones stay (#318)`() {
+        val old = queue("old")
+        retrier.runOnce()
+        val recent = queue("recent")
+        retrier.runOnce()
+        val open = queue("open")
+        jdbc.update("update core.ai_request set finished_at = now() - interval '181 days' where id = ?", old)
+        jdbc.update("update core.ai_request set created_at = now() - interval '200 days' where id = ?", open)
+
+        val deleted = AiRequestRetention(org.springframework.jdbc.core.simple.JdbcClient.create(jdbc), AiServiceProperties()).purgeOnce()
+
+        assertThat(deleted).isEqualTo(1)
+        assertThat(jdbc.queryForObject("select count(*) from core.ai_request where id = ?", Long::class.java, old)).isZero()
+        assertThat(row(recent)).containsEntry("status", "completed")
+        assertThat(row(open)).containsEntry("status", "pending")
+    }
+
+    @Test
+    fun `a 429 waits the time the AI Service asked, without counting a failure (#318)`() {
+        stub.response = { throw AiServiceUnavailableException(429, "rate_limited", java.time.Duration.ofMinutes(5)) }
+        val id = queue()
+
+        retrier.runOnce()
+
+        assertThat(row(id)).containsEntry("status", "pending").containsEntry("failures", 0)
+            .containsEntry("last_error", "rate_limited").containsEntry("waiting", true)
+        assertThat(jdbc.queryForObject(
+            "select next_attempt_at > now() + interval '4 minutes' from core.ai_request where id = ?", Boolean::class.java, id,
+        )).isTrue()
+    }
+
+    @Test
     fun `a circuit kept open past the deadline fails the request as unavailable`() {
         unavailable("circuit_open", status = null)
         val id = queue()

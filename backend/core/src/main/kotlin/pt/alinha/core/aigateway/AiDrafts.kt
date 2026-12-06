@@ -10,7 +10,9 @@ interface AiDrafts {
     /**
      * @param requestedBy the calling plugin's id, the same it passed to [AiGateway.requestDraft]. Never take it from
      * a request: a plugin reads only its own drafts, even though any plugin can see the request ids in the events.
-     * @return null when the request does not exist in the current tenant (TenantContext) or another plugin queued it.
+     * @return null when the request does not exist in the current tenant (TenantContext) or another plugin queued it,
+     * or it finished more than `alinha.ai-service.retention` (180 days) ago and was deleted (#318): copy what you keep when
+     * `AiDraftReady` arrives.
      * A [AiDraftRequest.draft] read here was checked by the gateway, so [AiGateway.recordProvenance] accepts it in this
      * tenant.
      */

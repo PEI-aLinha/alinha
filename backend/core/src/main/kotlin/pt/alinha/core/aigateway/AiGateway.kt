@@ -138,8 +138,12 @@ class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException(
  * [code] is the AI Service's own (contract `Error.code`) or one of the gateway's, listed in [GATEWAY_CODES]. A caller
  * that lists the reasons it falls back on must expect all of them, and treat an unknown code as unavailable too.
  */
-class AiServiceUnavailableException(val status: Int?, val code: String?) :
-    RuntimeException("AI Service unavailable (status=$status, code=$code)") {
+class AiServiceUnavailableException(
+    val status: Int?,
+    val code: String?,
+    /** How long the AI Service asked to wait (`Retry-After` on a 429 or 503), or the tenant's remaining pause. */
+    val retryAfter: java.time.Duration? = null,
+) : RuntimeException("AI Service unavailable (status=$status, code=$code)") {
 
     companion object {
         /** No service token: AI is switched off in this deployment. Retrying does not help. */
@@ -154,8 +158,14 @@ class AiServiceUnavailableException(val status: Int?, val code: String?) :
         /** An answer that is not a JSON object. */
         const val INVALID_BODY = "invalid_body"
 
+        /**
+         * Not called: the AI Service answered this organization 429 a moment ago, and it still waits ([retryAfter]).
+         * Other organizations are not affected (#318).
+         */
+        const val TENANT_RATE_LIMITED = "tenant_rate_limited"
+
         /** Every code the gateway itself sets, as opposed to the AI Service's own. */
-        val GATEWAY_CODES: Set<String> = setOf(NOT_CONFIGURED, CIRCUIT_OPEN, UNREACHABLE, INVALID_BODY)
+        val GATEWAY_CODES: Set<String> = setOf(NOT_CONFIGURED, CIRCUIT_OPEN, UNREACHABLE, INVALID_BODY, TENANT_RATE_LIMITED)
     }
 }
 

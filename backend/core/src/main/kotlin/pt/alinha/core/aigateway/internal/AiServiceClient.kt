@@ -16,6 +16,9 @@ import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.NOT_CONF
 import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.UNREACHABLE
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
+import java.time.Duration
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 /** The AI Service's `POST /v1/drafts`, body in and body out. Checking both bodies is the gateway's job. */
 interface AiServiceClient {
@@ -31,7 +34,7 @@ interface AiServiceClient {
 class HttpAiServiceClient internal constructor(
     private val properties: AiServiceProperties,
     restClientBuilder: RestClient.Builder,
-    clock: Clock = Clock.systemUTC(),
+    private val clock: Clock = Clock.systemUTC(),
 ) : AiServiceClient {
 
     /** With the application's observation registry, so the calls get `http.client.requests` metrics and traces. */
@@ -94,7 +97,9 @@ class HttpAiServiceClient internal constructor(
                 .exchange { _, response ->
                     val status = response.statusCode.value()
                     if (!response.statusCode.is2xxSuccessful) {
-                        throw AiServiceUnavailableException(status, errorCode(response.body.readNBytes(MAX_ERROR_BYTES)))
+                        throw AiServiceUnavailableException(
+                            status, errorCode(response.body.readNBytes(MAX_ERROR_BYTES)), retryAfter(response.headers.getFirst(RETRY_AFTER)),
+                        )
                     }
                     try {
                         response.bodyTo(BODY) ?: throw AiServiceUnavailableException(status, INVALID_BODY)
@@ -110,6 +115,15 @@ class HttpAiServiceClient internal constructor(
         }
     }
 
+    /** `Retry-After` in seconds (the AI Service's form) or as an HTTP date; null when absent or unreadable. */
+    private fun retryAfter(value: String?): Duration? {
+        val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        text.toLongOrNull()?.let { return if (it >= 0) Duration.ofSeconds(it) else null }
+        return runCatching {
+            Duration.between(clock.instant(), ZonedDateTime.parse(text, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant())
+        }.getOrNull()?.takeIf { !it.isNegative }
+    }
+
     private fun errorCode(bytes: ByteArray): String? = try {
         json.readTree(bytes).get("code")?.takeIf { it.isString }?.asString()?.takeIf { SAFE_CODE.matches(it) }
     } catch (_: Exception) {
@@ -119,6 +133,7 @@ class HttpAiServiceClient internal constructor(
     private companion object {
         const val DRAFTS = "/v1/drafts"
         const val MAX_ERROR_BYTES = 4096
+        const val RETRY_AFTER = "Retry-After"
         val OUTAGE_STATUSES = setOf(502, 503, 504)
 
         /** Codes the AI Service sends with one of [OUTAGE_STATUSES] for a failure of this one request only. */
