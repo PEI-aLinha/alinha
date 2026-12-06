@@ -139,7 +139,7 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 |---|---|---|
 | `LLM_PROVIDER` | always (`fake` or `openai_compat`) | none: a missing value stops startup |
 | `LLM_BASE_URL`, `LLM_MODEL` | with `openai_compat` | — |
-| `LLM_TIMEOUT_SECONDS` | no | `30` |
+| `LLM_TIMEOUT_SECONDS` | no | `120` (a 28-action roadmap takes 50-100 s; the core waits 125 s) |
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
 | `LLM_MAX_OUTPUT_TOKENS` | no | `24576` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |

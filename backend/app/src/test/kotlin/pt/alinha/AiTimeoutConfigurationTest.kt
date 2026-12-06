@@ -12,10 +12,10 @@ import java.time.Duration
 class AiTimeoutConfigurationTest {
 
     @Test
-    fun `the application waits 35 seconds for the AI Service, a margin above its 30 second LLM timeout`() {
+    fun `the application waits 125 seconds for the AI Service, a margin above its 120 second LLM timeout`() {
         val sources = YamlPropertySourceLoader().load("application", ClassPathResource("application.yml"))
         val binder = Binder(ConfigurationPropertySources.from(sources))
 
-        assertThat(binder.bind("alinha.ai.read-timeout", Duration::class.java).get()).isEqualTo(Duration.ofSeconds(35))
+        assertThat(binder.bind("alinha.ai.read-timeout", Duration::class.java).get()).isEqualTo(Duration.ofSeconds(125))
     }
 }

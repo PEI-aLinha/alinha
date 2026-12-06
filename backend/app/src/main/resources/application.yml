@@ -134,9 +134,10 @@ alinha:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
     token: ${ai-service.token:}
     connect-timeout: 2s
-    # The AI Service's LLM_TIMEOUT_SECONDS (30 s) plus a margin for its retrieval: the core must not give up before the
-    # AI Service does (it would keep spending tokens, and the core would log "unreachable", not its 504). Change both.
-    read-timeout: 35s
+    # The AI Service's LLM_TIMEOUT_SECONDS (120 s: a 28-action roadmap takes 50-100 s) plus a margin for its retrieval:
+    # the core must not give up before the AI Service does (it would keep spending tokens, and the core would log
+    # "unreachable", not its 504). Change both.
+    read-timeout: 125s
   identity:
     # Admin access to Keycloak for tenant provisioning (ADR 0004). The secret comes from OpenBao.
     base-url: ${KEYCLOAK_URL:http://localhost:8180}
