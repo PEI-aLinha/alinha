@@ -3,6 +3,8 @@ package pt.alinha.core.aigateway.internal
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
@@ -46,6 +48,9 @@ class DefaultAiGatewayTest {
         stub,
         AiOutputChecks(AiContractValidator(json), KnownSources(setOf(StubAiService.SOURCE))),
         NoAudit,
+        // draft() never touches the queue: a data source that is never connected is enough.
+        AiRequestRepository(JdbcClient.create(DriverManagerDataSource())),
+        AiServiceProperties(),
     )
 
     private fun request(

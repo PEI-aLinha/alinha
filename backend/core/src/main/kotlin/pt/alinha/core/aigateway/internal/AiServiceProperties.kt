@@ -30,7 +30,40 @@ data class AiServiceProperties(
      */
     val failureThreshold: Int = 3,
     val openFor: Duration = Duration.ofSeconds(60),
+    val retry: Retry = Retry(),
 ) {
+    init {
+        // A request still being sent must not be claimed again by another instance.
+        require(retry.lease > connectTimeout + readTimeout) {
+            "alinha.ai-service.retry.lease must be longer than connect-timeout + read-timeout"
+        }
+    }
+
     /** Blank, or the `none` placeholder deployments use for "no AI Service" (alinha#237). */
     val isConfigured: Boolean get() = token.isNotBlank() && !token.trim().equals("none", ignoreCase = true)
+
+    /**
+     * Drafts queued with `AiGateway.requestDraft` (#35). poll-interval-ms is read by @Scheduled directly. A request
+     * whose call failed (unreachable, 5xx, timeout) waits [backoffBase] doubled per failure, up to [backoffMax], and
+     * fails for good after [maxAttempts] such failures. While the circuit is open it waits [openFor] without counting,
+     * until [circuitOpenDeadline] after it was queued: then it fails as unavailable. A request whose run was lost (its
+     * instance died, or storing the outcome failed) is claimed again after [lease], and that counts as a failure.
+     */
+    data class Retry(
+        val enabled: Boolean = true,
+        val pollIntervalMs: Long = 5_000,
+        val batchSize: Int = 10,
+        val maxAttempts: Int = 5,
+        val backoffBase: Duration = Duration.ofSeconds(30),
+        val backoffMax: Duration = Duration.ofMinutes(15),
+        val lease: Duration = Duration.ofMinutes(2),
+        val circuitOpenDeadline: Duration = Duration.ofHours(1),
+    ) {
+        init {
+            require(pollIntervalMs > 0 && batchSize > 0 && maxAttempts >= 1) { "Invalid alinha.ai-service.retry settings" }
+            require(circuitOpenDeadline.isPositive) { "alinha.ai-service.retry.circuit-open-deadline must be positive" }
+            require(backoffBase.isPositive) { "alinha.ai-service.retry.backoff-base must be positive" }
+            require(backoffMax >= backoffBase) { "alinha.ai-service.retry.backoff-max must be >= backoff-base" }
+        }
+    }
 }

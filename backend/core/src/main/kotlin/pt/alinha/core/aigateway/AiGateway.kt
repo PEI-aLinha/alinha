@@ -5,6 +5,7 @@ import pt.alinha.core.compliance.Catalogue
 import pt.alinha.core.compliance.Evaluation
 import pt.alinha.pluginapi.TenantId
 import java.time.Instant
+import java.util.UUID
 
 /**
  * Single entry point to the AI Service (RNF11). Before leaving the core, the context is built for the current
@@ -20,12 +21,19 @@ import java.time.Instant
  * }
  * ```
  * Nothing AI-generated reaches the client before a consultant approves it (RNF12).
+ *
+ * The AI never blocks a task (#35). When [draft] throws [AiServiceUnavailableException], show the deterministic
+ * result (e.g. the Compliance Engine's order) and the "AI unavailable" notice; the user carries on. When the draft
+ * can come later, use [requestDraft] instead: the core retries it in the background and publishes [AiDraftReady]
+ * or [AiDraftFailed].
  */
 interface AiGateway {
     /**
      * Drafts [AiRequest.task] about the gaps of [AiRequest.evaluation]: one [AiDraft.items] entry per gap, whose
      * [AiDraftItem.actionId] is the gap's control id. Call it outside a transaction: the AI Service can take a while,
      * and no database connection is held meanwhile.
+     *
+     * Fails at once, without waiting for a timeout, while the AI Service keeps failing (circuit breaker, #35).
      *
      * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
      * @throws AiServiceUnavailableException when the AI Service cannot be reached, is not configured or answers with
@@ -34,6 +42,21 @@ interface AiGateway {
      * AI Service's limits): a bug in the caller, not an AI Service failure. Nothing is sent.
      */
     fun draft(request: AiRequest): AiDraft
+
+    /**
+     * Queues [request] and returns its id at once (#35). Call it inside the caller's transaction (MANDATORY): it is
+     * queued only if that commits. The context is built, checked and redacted now (RNF13), so only the redacted
+     * request is stored; it is deleted once the request ends. The core then sends it, retrying with backoff while
+     * the AI Service is unavailable, and publishes [AiDraftReady] (read it with [AiDrafts.find]) or [AiDraftFailed].
+     *
+     * While a request for the same ([requestedBy], [entityType], [entityId], task) is still open in this tenant,
+     * that request's id is returned and no second one is queued. A different context replaces the one it holds, even
+     * if it is already being sent: that run is discarded and the request is sent again, so the draft announced for it
+     * is for the newest context.
+     * @param requestedBy the calling plugin's id, for filtering the events. Never take it from a request.
+     * @throws IllegalArgumentException when the request is invalid (same checks as [draft]).
+     */
+    fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID
 
     /**
      * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
