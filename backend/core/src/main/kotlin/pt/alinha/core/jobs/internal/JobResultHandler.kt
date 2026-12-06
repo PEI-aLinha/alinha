@@ -11,6 +11,7 @@ import pt.alinha.core.tenant.CorrelationContext
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.TenantId
 import tools.jackson.core.JacksonException
+import tools.jackson.core.JsonToken
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.readValue
 import java.time.Instant
@@ -72,16 +73,42 @@ class JobResultHandler(
     /**
      * A result over max-result-bytes was dropped, unread. Fail its job with [JobError.RESULT_TOO_LARGE] instead of
      * leaving it to the watchdog, so the plugin hears the real reason (alinha#86). The entry is untrusted and too large
-     * to parse, so only its first fields are read, the ones the core's own contract puts before the worker's payload
-     * (`jobId`, `type`, `version`, `tenantId`, `attempt`), and they must match the job's row like any other result.
+     * to load, so only its top-level `jobId`, `type`, `version`, `tenantId` and `attempt` are read, in any order, and
+     * they must match the job's row like any other result. Never throws: anything it cannot read leaves the job alone.
      * @return true when the job was failed.
      */
     fun failTooLarge(raw: String?, reason: String): Boolean {
-        val head = LEADING_FIELDS.find(raw?.take(HEAD_CHARS) ?: return false) ?: return false
-        val (jobId, type, version, tenantId, attempt) = head.destructured
-        val tenant = UUID.fromString(tenantId)
-        if (tenant == NIL) return false
-        return failOpenJob(tenant, UUID.fromString(jobId), type, version.toInt(), attempt.toInt(), JobError.RESULT_TOO_LARGE_ERROR, reason)
+        val head = raw?.let(::readHead) ?: return false
+        if (head.tenantId == NIL) return false
+        return failOpenJob(head.tenantId, head.jobId, head.type, head.version, head.attempt, JobError.RESULT_TOO_LARGE_ERROR, reason)
+    }
+
+    /**
+     * The identifying fields of a result, read with a streaming parser: nested values (the worker's payload) are
+     * skipped, never built, and reading stops once all five are found. Null when one is missing, of the wrong JSON
+     * type or not valid (a UUID that does not parse, a number out of range).
+     */
+    private fun readHead(raw: String): ResultHead? = try {
+        json.createParser(raw).use { parser ->
+            if (parser.nextToken() != JsonToken.START_OBJECT) return null
+            val found = HashMap<String, String>()
+            while (found.size < HEAD_FIELDS.size && parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                val name = parser.currentName()
+                val value = parser.nextToken()
+                if (HEAD_FIELDS[name] == value) found[name] = parser.string else parser.skipChildren()
+            }
+            ResultHead(
+                jobId = UUID.fromString(found["jobId"] ?: return null),
+                type = found["type"]?.takeIf { it.length <= MAX_TYPE_LENGTH } ?: return null,
+                version = found["version"]?.toIntOrNull() ?: return null,
+                tenantId = UUID.fromString(found["tenantId"] ?: return null),
+                attempt = found["attempt"]?.toIntOrNull() ?: return null,
+            )
+        }
+    } catch (e: JacksonException) {
+        null
+    } catch (e: IllegalArgumentException) {
+        null
     }
 
     /**
@@ -180,6 +207,9 @@ class JobResultHandler(
         else -> value
     }
 
+    /** The fields of a result that identify its job, read without the rest. */
+    private class ResultHead(val jobId: UUID, val type: String, val version: Int, val tenantId: UUID, val attempt: Int)
+
     /** Field access is safe only after the schema check. */
     private class WorkerResult(val document: Map<String, Any?>) {
         val jobId: UUID get() = UUID.fromString(document["jobId"] as String)
@@ -207,13 +237,15 @@ class JobResultHandler(
         val OPEN_STATUSES = setOf("pending", "published")
         val NIL = UUID(0, 0)
 
-        /** How much of an oversized entry [failTooLarge] looks at: the leading fields are well under 1 KiB. */
-        const val HEAD_CHARS = 1024
-        private const val UUID_TEXT = "[0-9a-fA-F-]{36}"
-        val LEADING_FIELDS = Regex(
-            """^\{\s*"jobId"\s*:\s*"($UUID_TEXT)"\s*,\s*"type"\s*:\s*"([^"\\]{1,200})"\s*,\s*"version"\s*:\s*(\d{1,9})""" +
-                """\s*,\s*"tenantId"\s*:\s*"($UUID_TEXT)"\s*,\s*"attempt"\s*:\s*(\d{1,9})""",
+        /** The fields [failTooLarge] reads; `jobId`, `type` and `tenantId` are strings, `version` and `attempt` integers. */
+        val HEAD_FIELDS = mapOf(
+            "jobId" to JsonToken.VALUE_STRING,
+            "type" to JsonToken.VALUE_STRING,
+            "version" to JsonToken.VALUE_NUMBER_INT,
+            "tenantId" to JsonToken.VALUE_STRING,
+            "attempt" to JsonToken.VALUE_NUMBER_INT,
         )
+        const val MAX_TYPE_LENGTH = 200
         const val NUL = '\u0000'
         const val REPLACEMENT = '\uFFFD'
     }
