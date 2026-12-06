@@ -113,7 +113,7 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
         <div className="flex items-center gap-2.5 border-t border-line-soft pt-4">
           <Avatar initials={initials} size={36} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[0.8125rem] font-bold">{me.user.name}</p>
+            <p className="truncate text-sm font-bold">{me.user.name}</p>
             <p className="truncate text-[0.75rem] text-muted">{subtitle}</p>
           </div>
           <button type="button" onClick={() => signOut(plugins)} aria-label="Terminar sessão" title="Terminar sessão"

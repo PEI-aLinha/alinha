@@ -99,7 +99,7 @@ export function OnboardingLayout() {
           <header className="flex items-center justify-between gap-4 lg:justify-end">
             <Logo className="h-8 lg:hidden" />
             <div className="flex items-center gap-2">
-              <span className="text-[0.8125rem] font-bold max-sm:hidden">{me.user.name}</span>
+              <span className="text-sm font-bold max-sm:hidden">{me.user.name}</span>
               {/* The avatar opens the account menu, as on mobile in the app frame: appearance and sign-out (#191). */}
               <AppearanceMenu account={{ initials: initialsOf(me.user.name), name: me.user.name }} onSignOut={() => signOut(plugins)} />
             </div>

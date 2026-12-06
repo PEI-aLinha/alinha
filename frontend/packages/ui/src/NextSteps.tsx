@@ -45,13 +45,13 @@ export function NextSteps({ title = 'O que fazer a seguir', description, steps }
       <header className="flex items-start justify-between gap-4 border-b border-line-soft px-5 py-3.5">
         <div className="min-w-0">
           <h2 id={titleId} className="section-title">{title}</h2>
-          {description && <p className="mt-0.5 text-[0.8125rem] text-ink-soft">{description}</p>}
+          {description && <p className="mt-0.5 text-sm text-ink-soft">{description}</p>}
         </div>
-        <span className="shrink-0 text-[0.8125rem] font-semibold text-ink-soft">{done} de {steps.length} feitos</span>
+        <span className="shrink-0 text-sm font-semibold text-ink-soft">{done} de {steps.length} feitos</span>
       </header>
       {foldable && (
         <button type="button" aria-expanded={showDone} aria-controls={listId} onClick={() => setShowDone(!showDone)}
-          className="flex w-full items-center gap-3.5 border-b border-line-soft px-5 py-3 text-left text-[0.8125rem] font-semibold text-ink-soft hover:bg-paper-soft">
+          className="flex w-full items-center gap-3.5 border-b border-line-soft px-5 py-3 text-left text-sm font-semibold text-ink-soft hover:bg-paper-soft">
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-signal-soft text-brand"><Check className="size-3.5" strokeWidth={3} aria-hidden /></span>
           <span className="flex-1">{done} {done === 1 ? 'passo concluído' : 'passos concluídos'}</span>
           <ChevronDown className={cn('size-4 transition-transform', showDone && 'rotate-180')} aria-hidden />
@@ -70,9 +70,9 @@ export function NextSteps({ title = 'O que fazer a seguir', description, steps }
               </span>
               <div className="min-w-0 flex-1">
                 <p className={cn('text-[0.9375rem]', step.done ? 'text-ink-soft line-through decoration-line' : 'font-bold')}>{step.label}</p>
-                {step.hint && !step.done && <p className="text-[0.8125rem] text-ink-soft">{step.hint}</p>}
+                {step.hint && !step.done && <p className="text-sm text-ink-soft">{step.hint}</p>}
               </div>
-              {step.meta && <span className="shrink-0 text-[0.8125rem] tabular-nums text-ink-soft max-md:hidden">{step.meta}</span>}
+              {step.meta && <span className="shrink-0 text-sm tabular-nums text-ink-soft max-md:hidden">{step.meta}</span>}
               {current && step.action && <span className="shrink-0">{step.action}</span>}
             </li>
           )
