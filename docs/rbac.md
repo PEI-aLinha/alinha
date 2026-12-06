@@ -163,6 +163,7 @@ Served by the BFF or public, so not in the generated table:
 | `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 2 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
+| `risk:read-draft` | yes | no | no | no | none | none |
 | `roadmap:edit` | yes | no | no | no | 1 | none |
 | `roadmap:read` | yes | no | no | no | 2 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
