@@ -39,12 +39,15 @@ internal object SensitiveKeys {
         "headcount",
     )
     /**
-     * One person of [GROUP_WORDS]: a group only beside a [COUNT_WORDS] word (`employeeCount`, `workerCount`). Alone
-     * (`employee`) or with a number word (`employeeNumber`) it is still about a person.
+     * One person of [GROUP_WORDS]: a group only beside [SINGULAR_COUNT_WORDS] and no number word (`employeeCount`,
+     * `totalColaborador`). Alone (`employee`), with "of"/"de" (`numeroDeFuncionario`: one employee's number) or with a
+     * number word (`employeeNumber`) it is still about a person.
      */
     private val SINGULAR_GROUP_WORDS = setOf(
         "employee", "funcionario", "funcionaria", "colaborador", "trabalhador", "trabalhadora", "worker",
     )
+    /** The count words that make a singular group word a head count: "of" and "de" do not. */
+    private val SINGULAR_COUNT_WORDS = setOf("count", "total")
     /** What may stand next to [GROUP_WORDS] in a head count key, before or after it (`totalStaff`, `employeesCount`). */
     private val COUNT_WORDS = setOf("count", "total", "of", "de")
     /** A count only before the group (`numberOfEmployees`); after it (`staffNumber`, `employeeNumber`) an identifier. */
@@ -87,12 +90,12 @@ internal object SensitiveKeys {
 
     /**
      * Only group and count words, with at least one group word: `employees`, `employeesCount`, `numeroDeFuncionarios`,
-     * and `employeeCount` (the singular counts only beside a count word). A number word must come before the first
+     * and `employeeCount` (the singular counts only beside `count` or `total`). A number word must come before the first
      * group word.
      */
     private fun countsPeople(words: List<String>): Boolean {
-        val hasCountWord = words.any { it in COUNT_WORDS }
-        fun isGroup(word: String) = word in GROUP_WORDS || (hasCountWord && word in SINGULAR_GROUP_WORDS)
+        val singularCounts = words.any { it in SINGULAR_COUNT_WORDS } && words.none { it in NUMBER_WORDS }
+        fun isGroup(word: String) = word in GROUP_WORDS || (singularCounts && word in SINGULAR_GROUP_WORDS)
         val group = words.indexOfFirst(::isGroup)
         return group >= 0 && words.withIndex().all { (i, word) ->
             isGroup(word) || word in COUNT_WORDS || (word in NUMBER_WORDS && i < group)
