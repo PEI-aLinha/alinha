@@ -20,9 +20,12 @@ import org.springframework.security.oauth2.client.endpoint.WebClientReactiveRefr
 import org.springframework.security.oauth2.client.web.DefaultReactiveOAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository
 import org.springframework.security.oauth2.client.web.server.WebSessionServerOAuth2AuthorizedClientRepository
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException
 import org.springframework.security.web.server.SecurityWebFilterChain
+import org.springframework.security.web.server.authentication.RedirectServerAuthenticationFailureHandler
 import org.springframework.security.web.server.authentication.RedirectServerAuthenticationSuccessHandler
+import org.springframework.security.web.server.authentication.ServerAuthenticationFailureHandler
 import org.springframework.security.web.server.authentication.logout.DelegatingServerLogoutHandler
 import org.springframework.security.web.server.authentication.logout.SecurityContextServerLogoutHandler
 import org.springframework.security.web.server.authentication.logout.WebSessionServerLogoutHandler
@@ -81,6 +84,7 @@ class SecurityConfig(private val props: BffProperties) {
                 // `?signup` opens Keycloak's registration page (ADR 0007: an invitee has a link, not an account).
                 it.authorizationRequestResolver(SignUpAuthorizationRequestResolver(registrations))
                 it.authenticationSuccessHandler(RedirectServerAuthenticationSuccessHandler(props.afterLoginUri))
+                it.authenticationFailureHandler(loginFailureHandler())
                 // Links each login to its Keycloak session (`sid`), for the back-channel logout below.
                 it.oidcSessionRegistry(oidcSessions)
             }
@@ -178,6 +182,21 @@ class SecurityConfig(private val props: BffProperties) {
             exchange.response.statusCode = HttpStatus.FOUND
             exchange.response.headers.location = URI.create("/oauth2/authorization/${props.registrationId}")
             exchange.response.setComplete()
+        }
+    }
+
+    /**
+     * A failed login goes back to the app, not to Spring's default `/login?error`, a page the BFF does not have (404).
+     * It happens after a sign-up: the tab left on "verify your email" follows the Keycloak session once the account
+     * is ready in another tab, and comes back with a `state` that tab already used. The app then finds the session
+     * the other tab opened, or starts a new login (Keycloak SSO), and stops a loop after a second failure.
+     */
+    internal fun loginFailureHandler(): ServerAuthenticationFailureHandler {
+        val redirect = RedirectServerAuthenticationFailureHandler(props.afterLoginUri)
+        return ServerAuthenticationFailureHandler { exchange, exception ->
+            val reason = (exception as? OAuth2AuthenticationException)?.error?.errorCode ?: exception.message
+            log.warn("OIDC login failed ({}): back to the app", reason)
+            redirect.onAuthenticationFailure(exchange, exception)
         }
     }
 
