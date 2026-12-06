@@ -152,9 +152,35 @@ This is the only change that touches several repos at once. In this order:
 
 Agree on this in the weekly sync; never do it right before a deadline.
 
+## Tests
+
+Write tests together with the code (RNF19); CI fails below the coverage bars below.
+
+| Kind | Where | Runs with | What it covers |
+|---|---|---|---|
+| Unit (Kotlin) | `*Test.kt` next to the code's package in `src/test` | `./gradlew :<module>:test` | One class with fakes: rules, parsing, mapping. No Spring context |
+| Integration (Kotlin) | `*IntegrationTest.kt` | same | A Spring context on a real PostgreSQL 17 (Testcontainers, see `AuditTestSupport`/`*Database.register`), Redis and OpenBao containers where needed. Endpoints through MockMvc with fake bearer tokens (`role.sub.tenant`); identity provider fakes, never Keycloak |
+| Module boundaries | `backend/app/.../ModularityTest.kt` | `./gradlew :app:test` | Spring Modulith `verify()`; never weaken it |
+| Frontend | `*.test.tsx` next to the component | `pnpm test` (or `pnpm --filter <package> exec vitest run`) | Testing Library on the rendered page, with a fake host (`renderWithHost`); query by role and accessible name |
+| Python | `tests/test_*.py` | `pytest` in `ai-service/`, `workers/job_consumer/`, a provider's `worker/` | Collectors, the job consumer, the AI Service; contract examples in `contracts/` |
+
+Conventions:
+- **Names say the behaviour**, in backticks for Kotlin (`` `an analyst cannot list other people's tasks` ``) and as a sentence for Vitest (`it('says when nothing was assigned yet')`).
+- **Arrange, act, assert**, one behaviour per test. Fakes over mocks; data in `test/fixtures` per package.
+- **Tenant isolation is tested**: every endpoint that reads or writes tenant data has a case with another organization.
+- Integration tests share one database container per module: use random ids (tenants, subjects) instead of cleaning up.
+
+Coverage bars (`scripts/check-coverage.mjs` reads the Kover XML; Vitest and pytest have their own thresholds):
+
+| Scope | Lines |
+|---|---|
+| Core modules (`:plugin-api`, `:core`, `:app`, `:bff`), shell, `@alinha/ui`, `@alinha/plugin-sdk`, AI Service, workers | ≥ 70% |
+| `core.compliance`, `core.tenant`, `core.access`, `core.audit`, `core.aigateway` (the redaction lives there) | ≥ 90% (`CRITICAL_PACKAGES` in `.github/workflows/ci.yml`) |
+| Plugins (backend, frontend, provider worker) | ≥ 70%, enforced per plugin once it passes (`coverage-gate` input of `plugin-ci.yml`) |
+
 ## Architecture rules (checked in CI)
 
-- **Backend:** a plugin only uses other modules' public types — `pt.alinha.<plugin>` (base), `.api`, `.events` and the core's named interfaces (`core.tenant`, `core.access`, `core.audit`, `core.jobs`, `core.compliance`, `core.aigateway`, `core.identity`). Never `internal`. Checked by `ModularityTest`.
+- **Backend:** a plugin only uses other modules' public types — `pt.alinha.<plugin>` (base), `.api`, `.events` and the core's named interfaces (`core.tenant`, `core.access`, `core.audit`, `core.jobs`, `core.compliance`, `core.aigateway`, `core.identity`). Never `internal`, no cycles, and the core never depends on a plugin. Checked by `ModularityTest`. A dependency on another plugin's `api` is declared in Gradle and `plugin.yaml` and needs a fallback when that plugin is absent: [ADR 0012](docs/adr/0012-plugin-to-plugin-api-dependencies.md).
 - **Frontend:** a plugin only imports `@alinha/plugin-sdk`, `@alinha/ui` and `@alinha/api-client`, and never reaches outside its own `frontend/` folder. Checked by the ESLint rule `alinha/plugin-boundaries` (`eslint-rules/`). Data fetching, error messages, pt-PT formatting and UI wording: `docs/ui-text.md`.
 - **Data:** each plugin has its own PostgreSQL schema; migrations in `db/migration/<plugin>/V<yyyyMMddHHmmss>__<plugin>_<description>.sql`.
 - **Requests:** tenant comes from the token (`TenantContext`, rules in `docs/tenancy.md`); endpoints have `@RequiresPermission`; writes go to the Audit Trail in the same transaction.
@@ -177,7 +203,7 @@ Numbering from the technical report (section 3.2).
 | LLM processes data in the EU | `EU_LLM_HOSTS` allowlist in `ai-service/src/ai_service/config.py`, checked at startup | **done** |
 | RNF17 new plugin without touching the core | `settings.gradle.kts` and `gen-frontend-plugins.mjs` discover the submodules; `ModularityTest`; `PluginRegistry` validates the manifests at startup and serves `GET /api/plugins`; `PluginYamlConsistencyTest` | **done** |
 | RNF18 catalogues as data | `frameworks/` read from disk at start-up by `core.compliance.CatalogueRegistry` (`CatalogueLoader`); schema in `contracts/frameworks/`; released versions frozen by `scripts/check-immutable-frameworks.sh` | **done** for loading and versioning; see `frameworks/README.md` |
-| RNF19 coverage ≥ 70% and CI blocks merge | `./gradlew koverVerify` (Kotlin, core modules only; plugin backends are not counted yet), Vitest and pytest fail CI below 70%; reports go to SonarCloud (`sonar-project.properties`, job `sonar`). Each plugin sends its own Kover, Vitest and pytest reports to its SonarCloud project (`.github/workflows/plugin-ci.yml`; only Vitest blocks below 70% there). Missing: branch protection/rulesets, applied in #4 | partial |
+| RNF19 coverage ≥ 70% and CI blocks merge | `./gradlew koverVerify` (Kotlin core modules, 70%) plus `scripts/check-coverage.mjs` for ≥ 90% lines in `core.compliance`, `core.tenant`, `core.access`, `core.audit` and `core.aigateway` (job `backend`); Vitest and pytest fail CI below 70%; reports go to SonarCloud (`sonar-project.properties`, job `sonar`). Plugins: Vitest always blocks below 70%; backend (Kover) and provider worker (pytest) block once the plugin sets `coverage-gate: true` in `plugin-ci.yml`, and print their coverage until then. Conventions in "Tests". Missing: branch protection/rulesets (#4), nightly PIT (#330) | partial |
 | RNF21 whole system starts with one command | `deploy/docker-compose.prod.yml` (Nginx, BFF, app, Keycloak, OpenBao, Postgres, Redis, job consumer): `make staging` locally, `deploy.yml` on the VM; see `deploy/DEPLOYMENT.md` | **done** except the AI Service (not implemented yet) |
 
 ## Deploy

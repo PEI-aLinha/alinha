@@ -1,0 +1,12 @@
+# Demo: the staging stack with the demo organizations (#42, alinha#245), on http://localhost:8089 by default.
+# Layered on docker-compose.prod.yml and docker-compose.staging.yml as its own compose project (alinha-demo), so it
+# never shares a database with staging. Values in deploy/.env.demo, created by `make demo-env`.
+#
+# The staging realm already has the personas (deploy/keycloak/README.md). The `demo` profile seeds db/demo; it
+# refuses a non-local database unless alinha.demo.allow-in-deployment is true (DemoProfileGuard), which is only set
+# here. Never layer this file on a production deployment.
+services:
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      ALINHA_DEMO_ALLOW_IN_DEPLOYMENT: "true"
