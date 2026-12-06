@@ -83,7 +83,7 @@ describe('each persona sees the menu of the prototype', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/dashboard'))
     // Prototype: Visão geral, Resultados e roadmap, Ativos, Riscos, Evidências automáticas, Histórico.
     expect(await navLabels()).toEqual([
-      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Rastreabilidade', 'Riscos', 'Integrações', 'Histórico',
+      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
     ])
   })
 })
