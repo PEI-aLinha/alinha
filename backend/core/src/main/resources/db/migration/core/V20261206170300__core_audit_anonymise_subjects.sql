@@ -38,10 +38,15 @@ $$;
 grant create on schema audit to alinha_audit_admin;
 do $$
 declare
-    temporary boolean := not pg_has_role(current_user, 'alinha_audit_admin', 'usage');
+    -- Acting as the owner needs a membership with SET (to change an owner) and INHERIT (to replace its function). A
+    -- superuser has both. A non-superuser that created the role (CREATEROLE) holds it with ADMIN only, by default, so it
+    -- grants itself one more membership with both options, for this statement only. Revoking just that grant (GRANTED
+    -- BY itself) leaves any membership it had before exactly as it was.
+    temporary boolean := not (pg_has_role(current_user, 'alinha_audit_admin', 'set')
+                              and pg_has_role(current_user, 'alinha_audit_admin', 'usage'));
 begin
     if temporary then
-        execute format('grant alinha_audit_admin to %I', current_user);
+        execute format('grant alinha_audit_admin to %I with inherit true, set true granted by %I', current_user, current_user);
     end if;
     execute $fn$
 create or replace function audit.anonymise_actors(older_than timestamptz, pepper text, batch_size int default 1000)
@@ -92,7 +97,7 @@ end
 $body$
 $fn$;
     if temporary then
-        execute format('revoke alinha_audit_admin from %I', current_user);
+        execute format('revoke alinha_audit_admin from %I granted by %I', current_user, current_user);
     end if;
 end
 $$;
