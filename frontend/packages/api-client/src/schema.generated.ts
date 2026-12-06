@@ -6581,9 +6581,10 @@ export interface operations {
                 };
             };
             /**
-             * @description The AI Service is unavailable, or the request could not be built because its answer broke the
-             *     contract (`code` = `ASSISTANT_UNAVAILABLE`). An answer that fails the *checks* (unsourced, uncited) is
-             *     not a `503`: it is a `200` with `notAnswered` and the platform's own text.
+             * @description The AI Service is unavailable (unreachable, rate-limited, circuit open), or the request could not be
+             *     built within the contract's limits (`code` = `ASSISTANT_UNAVAILABLE`). An answer that fails the
+             *     *checks* (unsourced, uncited) is not a `503`: it is a `200` with `notAnswered` and the platform's own
+             *     text.
              */
             503: {
                 headers: {
