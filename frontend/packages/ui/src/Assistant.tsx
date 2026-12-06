@@ -99,26 +99,32 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
 
         {error && <p role="alert" className="mt-4 text-[0.8125rem] font-semibold text-danger">{error}</p>}
 
-        {answer && (
-          <section aria-live="polite" className="mt-5 flex flex-col gap-3 rounded-[14px] border border-line-soft bg-paper-soft p-4">
-            <AIBadge kind="info" />
-            <p className="whitespace-pre-line text-[0.9375rem] leading-relaxed">{answer.text}</p>
-            {answer.sources.length > 0 && (
-              <div className="flex flex-col gap-1">
-                <p className="text-[0.8125rem] font-semibold text-ink-soft">Fontes</p>
-                <ul aria-label="Fontes da resposta" className="list-disc pl-5 text-[0.8125rem] text-ink-soft">
-                  {answer.sources.map((source) => <li key={source}>{source}</li>)}
-                </ul>
+        {/* Mounted empty from the start: a live region that appears with its content is often not announced. */}
+        <section
+          aria-live="polite"
+          className={answer ? 'mt-5 flex flex-col gap-3 rounded-[14px] border border-line-soft bg-paper-soft p-4' : undefined}
+        >
+          {answer && (
+            <>
+              <AIBadge kind="info" />
+              <p className="whitespace-pre-line text-[0.9375rem] leading-relaxed">{answer.text}</p>
+              {answer.sources.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <p className="text-[0.8125rem] font-semibold text-ink-soft">Fontes</p>
+                  <ul aria-label="Fontes da resposta" className="list-disc pl-5 text-[0.8125rem] text-ink-soft">
+                    {answer.sources.map((source) => <li key={source}>{source}</li>)}
+                  </ul>
+                </div>
+              )}
+              <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
+                <p className="text-[0.8125rem] text-ink-soft">Se precisar de mais ajuda, fale com a equipa de consultoria.</p>
+                {answer.consultantEmail
+                  ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(answer.consultantEmail, asked)}>Perguntar à equipa de consultoria</a>
+                  : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar à equipa de consultoria</Button>}
               </div>
-            )}
-            <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
-              <p className="text-[0.8125rem] text-ink-soft">Se precisar de mais ajuda, fale com a equipa de consultoria.</p>
-              {answer.consultantEmail
-                ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(answer.consultantEmail, asked)}>Perguntar à equipa de consultoria</a>
-                : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar à equipa de consultoria</Button>}
-            </div>
-          </section>
-        )}
+            </>
+          )}
+        </section>
       </Drawer>
     </>
   )

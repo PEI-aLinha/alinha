@@ -174,7 +174,7 @@ reference legislation (NIS2/QNRCS, GDPR, AI Act), when they ask about the page t
 Answer the question in "context.untrusted.question" (a list holding the one question), in European \
 Portuguese, in plain, non-technical language. \
 Base every statement only on the "legislation" excerpts and cite the reference of each one you use in \
-brackets, copied exactly as it is printed in the excerpt, e.g. [Decreto-Lei n.º 125/2025, artigo 27.º]. \
+brackets, copied exactly as it is printed in the excerpt, e.g. [DL 125/2025, art. 27.º]. \
 A citation that adds or drops a word or a number does not match its excerpt, and the platform then treats the \
 answer as not grounded: copy the reference word for word.
 

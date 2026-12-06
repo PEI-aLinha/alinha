@@ -5,6 +5,7 @@ import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.UnknownControlException
 import pt.alinha.core.compliance.Catalogue
 import pt.alinha.core.compliance.CatalogueRegistry
+import pt.alinha.core.compliance.FrameworkNotReleasedException
 
 /**
  * Builds the context of a free-form question (FR21): the question under `untrusted` and the `page` it was asked from.
@@ -21,9 +22,17 @@ class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
 
     fun build(request: AiQuestionRequest): Map<String, Any?> {
         val catalogue = request.framework?.let { framework ->
-            val version = request.catalogueVersion
-            (if (version != null) catalogues.get(framework, version) else catalogues.latest(framework))
-                ?: throw UnknownControlException(framework, request.controlId)
+            when (val version = request.catalogueVersion) {
+                null -> catalogues.latest(framework) ?: throw UnknownControlException(framework, request.controlId)
+                // `get` also resolves versions that are not released (an assessment pinned to one), but new work must
+                // never let the client pick one: the version the page sends has to be offered too.
+                else -> catalogues.all().firstOrNull { it.framework == framework && it.version == version }
+                    ?: throw if (catalogues.get(framework, version) != null) {
+                        FrameworkNotReleasedException(framework)
+                    } else {
+                        UnknownControlException(framework, request.controlId)
+                    }
+            }
         }
         val control = request.controlId?.let { id ->
             catalogue?.control(id) ?: throw UnknownControlException(request.framework, id)

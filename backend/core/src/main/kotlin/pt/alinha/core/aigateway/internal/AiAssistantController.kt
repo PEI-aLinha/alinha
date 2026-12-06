@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import pt.alinha.core.access.RequiresPermission
 import pt.alinha.core.aigateway.AiDraftRejectedException
+import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiGateway
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiServiceUnavailableException
@@ -123,6 +124,11 @@ class AiAssistantController(
 
     /** No provenance: nothing AI-generated reached the client. The model and prompt version are what the service said. */
     private fun recordRejection(rejected: AiDraftRejectedException) = transactions.executeWithoutResult {
+        // INVALID_FORMAT and NOT_LABELLED mean the AI Service broke its own contract, unlike "the law does not cover
+        // the question": a WARN so the outage is visible, not just a row in the audit trail.
+        if (rejected.reason in BROKEN_SERVICE) {
+            log.warn("The AI Service's answer is unusable: {} (model {}, prompt {})", rejected.reason, rejected.model, rejected.promptVersion)
+        }
         audit.record(
             ASSISTANT_REJECTED,
             "assistant",
@@ -192,6 +198,8 @@ class AiAssistantController(
         const val NOT_ANSWERED_TEXT =
             "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
         val LETTER = Regex("\\p{L}")
+        /** The rejections that mean the AI Service is broken, not that the law does not cover the question. */
+        val BROKEN_SERVICE = setOf(AiDraftRejection.INVALID_FORMAT, AiDraftRejection.NOT_LABELLED)
     }
 }
 
