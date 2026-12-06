@@ -214,8 +214,8 @@ fun on(event: JobCompleted) {
 
 - Gauges (`JobMetrics`, Micrometer): `alinha.jobs{status=pending|published|dead}`, `alinha.jobs.publish.failing`
   (pending jobs whose publish has failed) and `alinha.jobs.pending.oldest.age` (seconds since the oldest pending job
-  was created; it grows while Redis is down). Alert on `alinha.jobs{status=dead} > 0` and on the age above a few
-  minutes. One query (`queueStats()`, served by `job_outbox_stats_idx` without reading finished rows) answers every
+  was created; it grows while Redis is down). Alert on `alinha.jobs{status=dead} > 0` and on the age above
+  `monitoring.max-pending-age` (10 min by default, the same threshold as the health check). One query (`queueStats()`, served by `job_outbox_stats_idx` without reading finished rows) answers every
   gauge and the health check, cached for 5 s; a failed read is kept for those 5 s too, so a database outage is not
   queried again on every gauge.
 - `/actuator/health` has `jobsOutbox`: DOWN when the oldest pending job is older than `monitoring.max-pending-age`,
@@ -225,6 +225,9 @@ fun on(event: JobCompleted) {
   `application.yml`), which the container healthcheck reads. That exclusion is what stops the container from
   restart-looping while Redis is down: a restart does not bring Redis back, and the jobs wait safely in the outbox.
   Keep it there if the group changes.
+- Its consumer is the **`jobs` health group**: `/actuator/health/jobs` (no login, like every health group) returns 503
+  while `jobsOutbox` is DOWN. Point the uptime monitor or alerting at it, not at the container healthcheck. The
+  gauges above say the same for Prometheus/Grafana.
 - Not done yet: trimming the job streams once the worker group acknowledged them (`XTRIM MINID`).
 
 ## Configuration (`alinha.jobs.*`)

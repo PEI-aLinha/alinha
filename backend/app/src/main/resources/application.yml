@@ -102,6 +102,10 @@ management:
         runtime:
           include: "*"
           exclude: consultantsGroup,jobsOutbox
+        # What monitoring polls for the job queue (#87, docs/jobs.md): /actuator/health/jobs is 503 while jobs wait in
+        # the outbox longer than alinha.jobs.monitoring.max-pending-age. Alert on it; never restart on it.
+        jobs:
+          include: jobsOutbox
   health:
     mail:
       # SMTP down must not mark the app down: emails stay in the outbox and are retried (RNF02)
