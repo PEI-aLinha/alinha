@@ -35,14 +35,14 @@ export const DEV_PERMISSIONS: Record<DevPersona, readonly string[]> = {
     'asset:read', 'asset:create', 'asset:edit', 'asset:delete', 'asset:import', 'asset:bulk-edit',
     'critical-service:read', 'critical-service:create', 'critical-service:edit', 'critical-service:delete',
     'asset-task:read', 'asset-task:assign', 'asset-comment:read', 'asset-export:read', 'history:read',
-    'audit:read', 'member:read', 'member:manage', 'task:read', 'user:read',
+    'audit:read', 'member:read', 'member:manage', 'task:read', 'user:read', 'dashboard:read',
   ],
   analyst: ['plugins:read', 'asset:read', 'asset:create', 'asset:edit', 'critical-service:read', 'asset-task:read', 'task:read', 'user:read'],
   consultant: [
     'plugins:read', 'scope:read', 'framing:read', 'asset:read', 'critical-service:read',
     'asset-comment:read', 'asset-comment:comment', 'asset-export:read',
     'risk:read', 'risk:create', 'risk:edit', 'risk:link', 'roadmap:read', 'roadmap:edit', 'roadmap:validate', 'roadmap:create',
-    'history:read', 'portfolio:read', 'audit:read', 'audit:read-all', 'traceability:read', 'user:read',
+    'history:read', 'portfolio:read', 'audit:read', 'audit:read-all', 'traceability:read', 'user:read', 'dashboard:read',
   ],
   registrant: ['plugins:read', 'organization:register', 'invitation:accept'],
 }

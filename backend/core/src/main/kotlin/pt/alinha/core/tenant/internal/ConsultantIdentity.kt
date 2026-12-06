@@ -26,8 +26,8 @@ class ConsultantNotEligibleException(subject: String) : RuntimeException("Not an
 /**
  * A consultant: the token's `sub`, the organizations in their `tenants` claim, their e-mail and their emergency phone
  * (FR34; each null when the account has none). Both are personal data: only [ConsultantContactsService] hands them
- * out, to send an e-mail, and [toString] masks them so a log line, exception message or assertion diff never carries
- * them.
+ * out, to send an e-mail or to show the client its consultant's e-mail on the compliance dashboard, and [toString]
+ * masks them so a log line, exception message or assertion diff never carries them.
  */
 data class Consultant(
     val subject: String,

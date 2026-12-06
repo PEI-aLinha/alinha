@@ -1068,6 +1068,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard-reports/summary": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current organization's compliance dashboard
+         * @description What the organization's compliance dashboard shows (dashboard-reports#4, FR27, US25), read from the plugin's
+         *     read models (dashboard-reports#2), which are built from domain events.
+         *     - `frameworks`: for each framework, its **latest validated** evaluation (`RoadmapValidated`, assessment#8).
+         *       A newer evaluation that is not validated yet (a reassessment in progress or waiting for validation) never
+         *       hides it: the entry keeps showing the last validated one. The list is empty only until the first
+         *       validation. `coverage`, `openGaps` and `engineVersion` are the Compliance Engine's (NFR05), as
+         *       `AssessmentEvaluated` carried them (assessment#50); never computed by this plugin. They are null for an
+         *       evaluation whose event did not carry them (published before assessment#50). Each is null on its own: an
+         *       old event has none of the three, and a `coverage` outside 0..1 is left out while `openGaps` and
+         *       `engineVersion` are kept.
+         *     - `evidence`: one entry per evidence provider that collected anything (`EvidenceCollected`), counting only
+         *       that provider's **latest run**: providers mint new evidence ids on every run, so earlier runs are history.
+         *       `EvidenceCollected` has no run id, so a run is **the provider's events that share its latest
+         *       `occurredAt`** (each provider stamps every check of a run with one instant). This assumes one run covers
+         *       all of a provider's checks for the organization (one connection per tenant today); a provider that
+         *       publishes partial runs needs a run or check key on the event. A run that failed, or that collected
+         *       nothing, publishes no event, so it is not reflected: the entry keeps showing the previous run.
+         *     - `consultant`: the consultant currently assigned to the organization, as the core's `ConsultantContacts`
+         *       lists them (alinha#275): every enabled consultant with an e-mail who holds the organization in their
+         *       `tenants` now, so a reassignment shows at once. With several, the one named in the organization's
+         *       `ConsultantAssigned` if still among them, otherwise the lowest `sub`; `ConsultantAssigned` is published
+         *       only for the first assignment, so it is never taken as the current one. **Null when `ConsultantContacts`
+         *       lists nobody**: nobody holds the organization, or its consultant was disabled or has no e-mail. Also null
+         *       when `UserDirectory` answers "Utilizador removido" (the account went away between the two reads). A former
+         *       consultant is never shown as the client's urgent contact, by name or by e-mail. Read from the core on each
+         *       call, never stored: the name through `UserDirectory` (alinha#270), which answers "Utilizador sem nome" for an
+         *       account without one; the work e-mail through `ConsultantContacts`, shown to the client as the contact for
+         *       urgent matters.
+         *
+         *       When the identity provider does not answer, the endpoint still returns the dashboard, but who is assigned
+         *       now is **unknown**. For an organization that has had a consultant (`ConsultantAssigned` in the read model),
+         *       `consultant` is the object with `name` and `email` both null, which the page words as "contact
+         *       unavailable", never naming anyone. For one that never had one, `consultant` is null.
+         *
+         *     **Unknown figures are `null`, never `0`**, and the page shows "—" for them.
+         *
+         *     The page only calls this once an assessment of the organization is `validated` (its own status tells "no
+         *     assessment yet" from "waiting for validation"), so the empty `frameworks` list has one meaning here: nothing
+         *     validated.
+         *
+         *     The roadmap's deadlines and the top risks are not here: the page reads them from the assessment's
+         *     `GET /api/assessment/roadmap` (alinha#198) and Risk & Assets' `GET /api/risk-assets/risks`, with their own
+         *     permissions. Permission `dashboard:read` (Designated Officer, consultant; an analyst does not see the
+         *     dashboard).
+         */
+        get: operations["getDashboardSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/risk-assets/export": {
         parameters: {
             query?: never;
@@ -2183,6 +2253,73 @@ export interface components {
             strength: "SELF_REPORTED" | "DOCUMENT_VERIFIED" | "TECHNICALLY_VERIFIED" | "CONTINUOUSLY_VERIFIED";
             /** Format: date-time */
             collectedAt: string;
+        };
+        ClientDashboard: {
+            /** @description Each framework's latest validated evaluation, one per framework, ordered by `framework`. */
+            frameworks: components["schemas"]["ClientDashboardFramework"][];
+            /** @description One entry per provider that collected evidence (its latest run), ordered by `provider`. */
+            evidence: components["schemas"]["ClientDashboardEvidence"][];
+            /**
+             * @description The consultant currently assigned to the organization; null when the core lists none. The object with
+             *     `name` and `email` both null means "unknown right now" (the identity provider did not answer), not a
+             *     consultant to name.
+             */
+            consultant: components["schemas"]["ClientDashboardConsultant"] | null;
+        };
+        /**
+         * @description `engineVersion`, `coverage` and `openGaps` are always present and null when unknown (the only encoding of an
+         *     unknown figure in this payload).
+         */
+        ClientDashboardFramework: {
+            /** @description Framework id, as in `frameworks/<id>/`, e.g. `nis2-qnrcs`. */
+            framework: string;
+            catalogueVersion: number;
+            /** Format: uuid */
+            assessmentId: string;
+            /**
+             * @description The Compliance Engine rules that produced `coverage` and `openGaps` (docs/compliance-engine.md: every
+             *     result carries it, NFR05), from `AssessmentEvaluated`. Null only for an evaluation whose event did not
+             *     carry it (published before assessment#50); the assessment's results page still has it.
+             */
+            engineVersion: string | null;
+            /** @description Share of the evaluated controls that are compliant; null when not known. */
+            coverage: number | null;
+            /** @description Controls that are a gap or partial; null when not known. */
+            openGaps: number | null;
+            /** Format: date-time */
+            validatedAt: string;
+        };
+        /**
+         * @description One provider's latest run: its `EvidenceCollected` events that share its latest `occurredAt`
+         *     (see `getDashboardSummary`).
+         */
+        ClientDashboardEvidence: {
+            /** @description The provider plugin's id, e.g. `code-repository`. */
+            provider: string;
+            /** @description Checks in that provider's latest run that passed. */
+            satisfied: number;
+            /** @description Checks in that provider's latest run that showed a gap. */
+            notSatisfied: number;
+            /**
+             * Format: date-time
+             * @description The `occurredAt` of that provider's latest run, the instant its events share. A run that failed or found
+             *     nothing publishes no event, so this stays at the previous run's.
+             */
+            lastCollectedAt: string;
+        };
+        ClientDashboardConsultant: {
+            /**
+             * @description From the core's `UserDirectory`: the name, or "Utilizador sem nome" for an account without one. Null only
+             *     when the identity provider did not answer. A "Utilizador removido" answer is never a name here: the whole
+             *     `consultant` is then null.
+             */
+            name: string | null;
+            /**
+             * Format: email
+             * @description The consultant's work e-mail, for an urgent contact, from `ConsultantContacts`. Null only when the
+             *     identity provider did not answer: a consultant without an e-mail is not listed at all.
+             */
+            email: string | null;
         };
         PortfolioSummary: {
             items: components["schemas"]["PortfolioClientSummary"][];
@@ -4896,6 +5033,36 @@ export interface operations {
                     "application/json": components["schemas"]["PortfolioSummary"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getDashboardSummary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dashboard. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientDashboard"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
