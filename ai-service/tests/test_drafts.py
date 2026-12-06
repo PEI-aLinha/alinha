@@ -364,6 +364,16 @@ def test_build_queries_without_gaps_uses_the_whole_context():
     assert build_queries({"n": 1}) == []
 
 
+def test_build_queries_searches_the_question_before_the_page():
+    # The page's requirements come first in key order and can fill MAX_QUERY_CHARS on their own: the question used to
+    # be cut out of the one query, so the search never saw it.
+    context = {
+        "untrusted": {"question": ["O que exige o artigo 27.º?"]},
+        "page": {"controlTitle": "Medidas de gestão de riscos", "requirements": ["requisito " * 100]},
+    }
+    assert build_queries(context)[0] == "O que exige o artigo 27.º?"
+
+
 def test_build_queries_is_bounded():
     assert len(build_queries({"gaps": [f"gap {n}" for n in range(500)]})) == 64
 

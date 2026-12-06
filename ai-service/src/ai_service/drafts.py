@@ -93,14 +93,28 @@ def query_text(value: Any) -> str:
     return " ".join(parts)[:MAX_QUERY_CHARS].strip()
 
 
+def _question_first(context: dict[str, Any]) -> list[str]:
+    """The free-form question as its own query.
+
+    A question context also carries the page's title and the control's requirements, and those come first when the
+    whole context is joined in key order: the question used to be cut at MAX_QUERY_CHARS on the longest pages, so the
+    search never saw it. It is short, so it is searched on its own, ahead of everything else.
+    """
+    untrusted = context.get("untrusted")
+    if not isinstance(untrusted, dict) or "question" not in untrusted:
+        return []
+    return [query_text(untrusted["question"])]
+
+
 def build_queries(context: dict[str, Any]) -> list[str]:
     """What to search the legislation for: one query per item of the context's gaps (or controls).
 
-    A context without those lists gives one query from all its text. Empty and repeated queries are dropped.
+    A context without those lists gives one query from all its text, and a free-form question always gets its own
+    query first. Empty and repeated queries are dropped.
     """
     items = [item for key in QUERY_LISTS if isinstance(context.get(key), list) for item in context[key]]
     queries = [query_text(item) for item in items] if items else [query_text(context)]
-    return list(dict.fromkeys(q for q in queries if q))[:MAX_QUERIES]
+    return list(dict.fromkeys(q for q in _question_first(context) + queries if q))[:MAX_QUERIES]
 
 
 def excerpt_budget(queries: int, top_k: int) -> int:

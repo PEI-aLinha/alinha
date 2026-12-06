@@ -97,8 +97,10 @@ class Redactor {
         val EMAIL = Regex("[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\\.[A-Za-z]{2,63}")
         // 9 digits, optionally in groups of 3; the first digit is one a NIF can start with (4: non-residents,
         // 7: inheritances and other entities). The check digit decides whether it is a NIF at all.
-        val NIF = Regex("(?<![\\d+])([1-9]\\d{2}) ?(\\d{3}) ?(\\d{3})(?!\\d)")
-        val PHONE = Regex("(?:(?:\\+|\\b00)351 ?)?(?<!\\d)[29]\\d{2} ?\\d{3} ?\\d{3}(?!\\d)")
+        // The groups may be separated by a space, a dot, a tab or a hyphen: people write `912 345 678` and
+        // `912.345.678` alike, and a separator left out let the number through unredacted.
+        val NIF = Regex("(?<![\\d+])([1-9]\\d{2})[ .\\t-]?(\\d{3})[ .\\t-]?(\\d{3})(?!\\d)")
+        val PHONE = Regex("(?:(?:\\+|\\b00)351 ?)?(?<!\\d)[29]\\d{2}[ .\\t-]?\\d{3}[ .\\t-]?\\d{3}(?!\\d)")
     }
 }
 
