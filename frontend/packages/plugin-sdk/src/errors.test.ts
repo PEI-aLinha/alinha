@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { ERROR_MESSAGES, errorMessage, isPermissionRefusal, isStalePage, fieldErrors, NetworkError } from './errors'
+import {
+  AI_UNAVAILABLE, ERROR_MESSAGES, errorMessage, fieldErrors, isAiUnavailable, isPermissionRefusal, isStalePage, NetworkError,
+} from './errors'
 import { ApiError, type Problem } from './index'
 
 /** An ApiError carrying a Problem Details body, already checked by the shell (`readProblem`). */
@@ -166,5 +168,21 @@ describe('fieldErrors', () => {
     expect(fieldErrors(withProblem(400, { code: 'X' }))).toEqual({})
     expect(fieldErrors(new ApiError(400, '/x'))).toEqual({})
     expect(fieldErrors(new Error('x'))).toEqual({})
+  })
+})
+
+describe('isAiUnavailable', () => {
+  it('is true for the core\'s 503 AI_UNAVAILABLE', () => {
+    expect(isAiUnavailable(withProblem(503, { code: AI_UNAVAILABLE, detail: 'As sugestões de IA não estão disponíveis.' }))).toBe(true)
+  })
+
+  it.each([
+    ['another 503', withProblem(503, { code: 'OTHER' })],
+    ['a 503 without a problem', new ApiError(503, '/x')],
+    ['the code on another status', withProblem(500, { code: AI_UNAVAILABLE })],
+    ['a network error', new NetworkError('/x')],
+    ['anything else', new Error('x')],
+  ])('is false for %s', (_, error) => {
+    expect(isAiUnavailable(error)).toBe(false)
   })
 })

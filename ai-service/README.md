@@ -51,13 +51,18 @@ read-only index for the excerpts closest to the request's context and sends them
 (`legislation` in the user message, never in `system`). Prompt `roadmap.v2` tells the LLM to cite
 only those excerpts, with the reference in brackets. `sources` (RNF14) lists the references of the
 excerpts the draft cites, not every excerpt it was given; with no relevant excerpt, or none cited,
-`sources` is empty.
+`sources` is empty. The text of a Markdown link (`[texto](url)`) is not a citation. A bracketed citation shaped
+like a legal reference (an act number such as `125/2025`, an article or an annex) that is not one of the excerpts is
+logged as a count only; the core's AI Gateway refuses that draft (`CITATION_NOT_A_SOURCE`). Other brackets, such as
+`[Nome da empresa]` or `[1]`, are left alone on both sides.
 
 **Search:** one query per item of the context's `gaps` (or `controls`), built from its text: ids,
 statuses, levels, answers and UUIDs are left out, and each query is cut at 400 characters, about what
 the model reads. A context without those lists gives one query from all its text. The results are
 merged in turns (the best excerpt of each gap, then the second of each…), at least `KNOWLEDGE_TOP_K`
-excerpts and 2 per gap, at most 24. The search runs in a worker thread, off the event loop.
+excerpts and 2 per gap, at most 24. For a roadmap or an explanation, the excerpts of the actions' own
+`reference`s come first, within that same budget, so citing them is legitimate; the search fills the rest. The search
+runs in a worker thread, off the event loop.
 
 **What goes in** (`scripts/ingest.py`):
 
@@ -154,7 +159,7 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 | `LLM_PROVIDER` | always (`fake`, `openai_compat`, `anthropic_vertex` or `gemini_vertex`) | none: a missing value stops startup |
 | `LLM_BASE_URL`, `LLM_MODEL` | with `openai_compat` | — |
 | `LLM_MODEL`, `LLM_GCP_PROJECT`, `LLM_REGION` | with `anthropic_vertex` or `gemini_vertex` | — |
-| `LLM_TIMEOUT_SECONDS` | no | `30` |
+| `LLM_TIMEOUT_SECONDS` | no | `120` (a 28-action roadmap takes 50-100 s; the core waits 125 s) |
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
 | `LLM_MAX_OUTPUT_TOKENS` | no | `24576` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |

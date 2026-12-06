@@ -39,6 +39,8 @@ import java.util.UUID
         "alinha.jobs.watchdog.default-timeout=10m",
         "alinha.jobs.timeouts[evidence.collect]=2h",
         "alinha.jobs.results.max-result-bytes=2000",
+        // Small, so the starvation tests need only a few jobs.
+        "alinha.jobs.watchdog.batch-size=2",
     ],
 )
 class JobWatchdogTest {
@@ -162,6 +164,41 @@ class JobWatchdogTest {
         assertThat(watchdog.checkOnce()).isEqualTo(1)
 
         assertThat(row(id)["status"]).isEqualTo("pending")
+    }
+
+    @Test
+    fun `a round takes the most overdue jobs of every type, so a busy type does not starve another`() {
+        val collects = (1..3).map { published().also { id -> publishedAgo(id, 180) } } // evidence.collect: 1 h overdue
+        val other = published().also { setType(it, "other.type"); publishedAgo(it, 120) } // default 10 min: 110 min overdue
+
+        assertThat(watchdog.checkOnce()).isEqualTo(2)
+
+        assertThat(row(other)["status"]).isEqualTo("pending")
+        assertThat(collects.count { row(it)["status"] == "pending" }).isEqualTo(1)
+    }
+
+    @Test
+    fun `jobs that fail every round do not hold back the others`() {
+        val poisoned = (1..2).map { published().also { id -> publishedAgo(id, 300) } }
+        val healthy = published().also { publishedAgo(it, 200) }
+        val ids = poisoned.joinToString(",") { "'$it'" }
+        jdbc.execute(
+            """
+            create function core.test_poison() returns trigger language plpgsql as ${'$'}${'$'}
+            begin raise exception 'poisoned job'; end ${'$'}${'$'};
+            create trigger test_poison before update on core.job_outbox
+                for each row when (old.id in ($ids)) execute function core.test_poison();
+            """.trimIndent(),
+        )
+        try {
+            assertThat(watchdog.checkOnce()).isZero() // the two most overdue throw
+            assertThat(watchdog.checkOnce()).isEqualTo(1) // they sit out one round, so the healthy job gets its turn
+
+            assertThat(row(healthy)["status"]).isEqualTo("pending")
+            assertThat(poisoned.map { row(it)["status"] }).containsOnly("published")
+        } finally {
+            jdbc.execute("drop trigger test_poison on core.job_outbox; drop function core.test_poison()")
+        }
     }
 
     @Test

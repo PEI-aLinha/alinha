@@ -3,7 +3,7 @@
 --   - tenant.consultant_assigned: the consultant's sub is `details.consultant`.
 -- audit.anonymise_actors now gives those the same pseudonym as `actor`, so "the consultant assigned here" and "the
 -- consultant who did this" stay the same pseudonym. The guard trigger lets alinha_audit_admin change exactly those
--- two places besides `actor`, and only to a pseudonym; every other column stays as it was.
+-- two places besides `actor`, each only to a pseudonym; every other column stays as it was.
 
 grant update (entity_id, details) on audit.audit_event to alinha_audit_admin;
 
@@ -16,6 +16,8 @@ begin
            is not distinct from
            (old.id, old.tenant_id, old.action, old.entity_type, old.occurred_at,
             old.ai_model, old.ai_prompt_version, old.ai_sources, old.ai_generated_at)
+       -- `actor` may only become a pseudonym (ADR 0013).
+       and (new.actor is not distinct from old.actor or new.actor ~ '^anon-[0-9a-f]{32}$')
        -- The subject of a 'member' entry may become a pseudonym; any other entity_id stays.
        and (new.entity_id is not distinct from old.entity_id
             or (old.entity_type = 'member' and new.entity_id ~ '^anon-[0-9a-f]{32}$'))
@@ -32,14 +34,19 @@ end
 $$;
 
 -- Same signature, owner and grants as before (CREATE OR REPLACE keeps them). Replacing it needs the migration user to
--- act as the owner and the owner to have CREATE on the schema: both only for this statement, as in V20261205152000.
+-- act as the owner and the owner to have CREATE on the schema: both only for this statement, as in V20261206170200.
 grant create on schema audit to alinha_audit_admin;
 do $$
 declare
-    temporary boolean := not pg_has_role(current_user, 'alinha_audit_admin', 'usage');
+    -- Acting as the owner needs a membership with SET (to change an owner) and INHERIT (to replace its function). A
+    -- superuser has both. A non-superuser that created the role (CREATEROLE) holds it with ADMIN only, by default, so it
+    -- grants itself one more membership with both options, for this statement only. Revoking just that grant (GRANTED
+    -- BY itself) leaves any membership it had before exactly as it was.
+    temporary boolean := not (pg_has_role(current_user, 'alinha_audit_admin', 'set')
+                              and pg_has_role(current_user, 'alinha_audit_admin', 'usage'));
 begin
     if temporary then
-        execute format('grant alinha_audit_admin to %I', current_user);
+        execute format('grant alinha_audit_admin to %I with inherit true, set true granted by %I', current_user, current_user);
     end if;
     execute $fn$
 create or replace function audit.anonymise_actors(older_than timestamptz, pepper text, batch_size int default 1000)
@@ -90,7 +97,7 @@ end
 $body$
 $fn$;
     if temporary then
-        execute format('revoke alinha_audit_admin from %I', current_user);
+        execute format('revoke alinha_audit_admin from %I granted by %I', current_user, current_user);
     end if;
 end
 $$;

@@ -24,7 +24,8 @@ create trigger audit_event_no_delete
     before delete on audit.audit_event
     for each row execute function audit.reject_change();
 
--- Everyone's UPDATE is refused, except alinha_audit_admin's, and then only when nothing but `actor` changes.
+-- Everyone's UPDATE is refused, except alinha_audit_admin's, and then only when nothing but `actor` changes, and
+-- `actor` only to a pseudonym (ADR 0013).
 create function audit.guard_update() returns trigger
     language plpgsql as $$
 begin
@@ -34,6 +35,7 @@ begin
            is not distinct from
            (old.id, old.tenant_id, old.action, old.entity_type, old.entity_id, old.details, old.occurred_at,
             old.ai_model, old.ai_prompt_version, old.ai_sources, old.ai_generated_at)
+       and (new.actor is not distinct from old.actor or new.actor ~ '^anon-[0-9a-f]{32}$')
     then
         return new;
     end if;
@@ -87,17 +89,22 @@ $$;
 grant create on schema audit to alinha_audit_admin;
 do $$
 declare
-    temporary boolean := not pg_has_role(current_user, 'alinha_audit_admin', 'set');
+    -- Acting as the owner needs a membership with SET (to change an owner) and INHERIT (to replace its function). A
+    -- superuser has both. A non-superuser that created the role (CREATEROLE) holds it with ADMIN only, by default, so it
+    -- grants itself one more membership with both options, for this statement only. Revoking just that grant (GRANTED
+    -- BY itself) leaves any membership it had before exactly as it was.
+    temporary boolean := not (pg_has_role(current_user, 'alinha_audit_admin', 'set')
+                              and pg_has_role(current_user, 'alinha_audit_admin', 'usage'));
 begin
     if temporary then
-        execute format('grant alinha_audit_admin to %I', current_user);
+        execute format('grant alinha_audit_admin to %I with inherit true, set true granted by %I', current_user, current_user);
     end if;
     alter function audit.anonymise_actors(timestamptz, text, int) owner to alinha_audit_admin;
     -- The grants on the function come before the revoke: only its owner (or a member of it) may change them.
     revoke all on function audit.anonymise_actors(timestamptz, text, int) from public;
     grant execute on function audit.anonymise_actors(timestamptz, text, int) to alinha_app;
     if temporary then
-        execute format('revoke alinha_audit_admin from %I', current_user);
+        execute format('revoke alinha_audit_admin from %I granted by %I', current_user, current_user);
     end if;
 end
 $$;

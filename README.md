@@ -100,6 +100,31 @@ The shell logs in through the BFF (`/oauth2/authorization/keycloak`); in dev, Vi
 VITE_DEV_ROLE=consultant pnpm dev
 ```
 
+### Code repository locally (optional)
+
+Connecting a repository only starts a collection: the result (or a refused token, a wrong organisation…) appears once
+the **job consumer** has run the code-repository collector. Without it the connection stays "A recolher…". Run it
+next to the backend, with the worker's read-only OpenBao token:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e workers/job_consumer -e plugins/provider/code-repository/worker
+BAO_ADDR=http://localhost:8200 BAO_TOKEN=dev-worker-token alinha-job-consumer
+```
+
+Connecting with a token (GitHub or GitLab) needs nothing else. To try the **GitHub App** too, register your own App
+on your GitHub account with the settings in [deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md) ("GitHub App"), but with the
+Callback URL `http://localhost:5173/resume`. Then:
+
+1. In `deploy/.env` set `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_SECRET` and `GITHUB_APP_PRIVATE_KEY` (the whole `.pem`,
+   in double quotes; see `deploy/.env.example`), and re-seed OpenBao:
+   `docker compose -f deploy/docker-compose.dev.yml up -d openbao-init`.
+2. Start the backend with the App's public values:
+   `GITHUB_APP_SLUG=<slug> GITHUB_APP_CLIENT_ID=<client id> BAO_TOKEN=dev-app-token ./gradlew :app:bootRun`.
+3. Restart the job consumer, so it reads the App's key.
+
+The page then offers "Instalar a aplicação do GitHub" before the token form.
+
 ### Optional: the `alinha` CLI
 
 [`alinha-cli`](https://github.com/PEI-aLinha/alinha-cli) wraps these steps and shows the state of every plugin. It needs [uv](https://docs.astral.sh/uv/).
@@ -152,9 +177,35 @@ This is the only change that touches several repos at once. In this order:
 
 Agree on this in the weekly sync; never do it right before a deadline.
 
+## Tests
+
+Write tests together with the code (RNF19); CI fails below the coverage bars below.
+
+| Kind | Where | Runs with | What it covers |
+|---|---|---|---|
+| Unit (Kotlin) | `*Test.kt` next to the code's package in `src/test` | `./gradlew :<module>:test` | One class with fakes: rules, parsing, mapping. No Spring context |
+| Integration (Kotlin) | `*IntegrationTest.kt` | same | A Spring context on a real PostgreSQL 17 (Testcontainers, see `AuditTestSupport`/`*Database.register`), Redis and OpenBao containers where needed. Endpoints through MockMvc with fake bearer tokens (`role.sub.tenant`); identity provider fakes, never Keycloak |
+| Module boundaries | `backend/app/.../ModularityTest.kt` | `./gradlew :app:test` | Spring Modulith `verify()`; never weaken it |
+| Frontend | `*.test.tsx` next to the component | `pnpm test` (or `pnpm --filter <package> exec vitest run`) | Testing Library on the rendered page, with a fake host (`renderWithHost`); query by role and accessible name |
+| Python | `tests/test_*.py` | `pytest` in `ai-service/`, `workers/job_consumer/`, a provider's `worker/` | Collectors, the job consumer, the AI Service; contract examples in `contracts/` |
+
+Conventions:
+- **Names say the behaviour**, in backticks for Kotlin (`` `an analyst cannot list other people's tasks` ``) and as a sentence for Vitest (`it('says when nothing was assigned yet')`).
+- **Arrange, act, assert**, one behaviour per test. Fakes over mocks; data in `test/fixtures` per package.
+- **Tenant isolation is tested**: every endpoint that reads or writes tenant data has a case with another organization.
+- Integration tests share one database container per module: use random ids (tenants, subjects) instead of cleaning up.
+
+Coverage bars (`scripts/check-coverage.mjs` reads the Kover XML; Vitest and pytest have their own thresholds):
+
+| Scope | Lines |
+|---|---|
+| Core modules (`:plugin-api`, `:core`, `:app`, `:bff`), shell, `@alinha/ui`, `@alinha/plugin-sdk`, AI Service, workers | ≥ 70% |
+| `core.compliance`, `core.tenant`, `core.access`, `core.audit`, `core.aigateway` (the redaction lives there) | ≥ 90% (`CRITICAL_PACKAGES` in `.github/workflows/ci.yml`) |
+| Plugins (backend, frontend, provider worker) | ≥ 70%, enforced per plugin once it passes (`coverage-gate` input of `plugin-ci.yml`) |
+
 ## Architecture rules (checked in CI)
 
-- **Backend:** a plugin only uses other modules' public types — `pt.alinha.<plugin>` (base), `.api`, `.events` and the core's named interfaces (`core.tenant`, `core.access`, `core.audit`, `core.jobs`, `core.compliance`, `core.aigateway`, `core.identity`). Never `internal`. Checked by `ModularityTest`.
+- **Backend:** a plugin only uses other modules' public types — `pt.alinha.<plugin>` (base), `.api`, `.events` and the core's named interfaces (`core.tenant`, `core.access`, `core.audit`, `core.jobs`, `core.compliance`, `core.aigateway`, `core.identity`). Never `internal`, no cycles, and the core never depends on a plugin. Checked by `ModularityTest`. A dependency on another plugin's `api` is declared in Gradle and `plugin.yaml` and needs a fallback when that plugin is absent: [ADR 0012](docs/adr/0012-plugin-to-plugin-api-dependencies.md).
 - **Frontend:** a plugin only imports `@alinha/plugin-sdk`, `@alinha/ui` and `@alinha/api-client`, and never reaches outside its own `frontend/` folder. Checked by the ESLint rule `alinha/plugin-boundaries` (`eslint-rules/`). Data fetching, error messages, pt-PT formatting and UI wording: `docs/ui-text.md`.
 - **Data:** each plugin has its own PostgreSQL schema; migrations in `db/migration/<plugin>/V<yyyyMMddHHmmss>__<plugin>_<description>.sql`.
 - **Requests:** tenant comes from the token (`TenantContext`, rules in `docs/tenancy.md`); endpoints have `@RequiresPermission`; writes go to the Audit Trail in the same transaction.
@@ -172,13 +223,13 @@ Numbering from the technical report (section 3.2).
 | RNF05 compliance from deterministic rules, never an LLM | `core.compliance`: `ApplicabilityRules` (which frameworks apply, see `docs/applicability.md`) and `ControlRules` (control status, coverage, gaps, current level per domain from the answers; golden test `ControlRulesGoldenTest`, see `docs/compliance-engine.md`); each carries a `VERSION` stored with its result | **done** in the core; the assessment plugin calls `ControlRules` on submit (assessment#5) |
 | RNF07/RNF08 OIDC + roles per endpoint | Keycloak JWTs + `@RequiresPermission`, deny by default; the BFF owns the login and relays tokens; see `docs/rbac.md` | **done** in the backend (not yet tested against a real Keycloak realm, see #5) |
 | RNF09 no secrets in code/config | OpenBao (`secret/alinha/app` via Spring Cloud Vault); AI Service reads `secret/alinha/ai-service` (policy `alinha-ai-service`) via `hvac`; per-tenant provider credentials via `pluginapi.TenantSecretStore` (`secret/tenants/<tenant>/providers/<id>`); platform credentials of a provider, the same for every tenant (e.g. the GitHub App key), in `secret/providers/<id>`, written by `deploy/openbao/secrets.sh`; the job consumer reads both with its own read-only token `BAO_WORKER_TOKEN` (policy `alinha-worker`); gitleaks job in CI | **done** |
-| RNF11 AI Service cannot write platform data | AI Service has no database access and only returns drafts; `/v1` requires a service token shared with the AI Gateway (`contracts/ai/ai-service.v1.yaml`). Both sides of `contracts/jobs` and `contracts/ai` are tested against the shared `contracts/**/examples/`; `core.aigateway.internal.AiContractValidator` checks AI bodies on the core side; `scripts/check_contract_compat.py` refuses incompatible v1 changes; `core.aigateway.internal.HttpAiGateway` sends the service token and checks request and answer against the contract; it is only wired with `alinha.ai-service.enabled=true`, off until #33 | **done**; context builder and audit of the provenance to do (#33) |
-| RNF12/RNF14 AI approval and provenance | `core.aigateway.AiDraft` and `contracts/ai` (model, prompt version, sources, date); `AiDraft.provenance()` stored in the audit trail; AI Service fills model, prompt version and date, `sources` filled from the legislation knowledge base (`ai-service/knowledge/`) | provenance recorded; approval to do |
-| RNF13 context redacted before leaving the core | redaction in `core.aigateway` before calling the AI Service; the AI Service treats context as untrusted data | **to do** (core) |
+| RNF11 AI Service cannot write platform data | AI Service has no database access and only returns drafts; `/v1` requires a service token shared with the AI Gateway (`contracts/ai/ai-service.v1.yaml`). Both sides of `contracts/jobs` and `contracts/ai` are tested against the shared `contracts/**/examples/`; `core.aigateway.internal.AiContractValidator` checks AI bodies on the core side; `scripts/check_contract_compat.py` refuses incompatible v1 changes; `core.aigateway.internal.HttpAiServiceClient` is the only caller of the AI Service; queued drafts (`AiGateway.requestDraft`, #35) are retried by the core's `AiRequestRetrier` through the same client, never by a worker (`docs/ai-resilience.md`) | **done** |
+| RNF12/RNF14 AI approval and provenance | `core.aigateway.AiDraft` and `contracts/ai` (model, prompt version, sources, date); AI Service fills model, prompt version and date, `sources` filled from the legislation knowledge base (`ai-service/knowledge/`); `AiOutputChecks` refuses a draft without the AI-generated label, a free-text draft without sources, with a source outside `knowledge/index/references.json` or not cited in the text, citing a reference that is not one of its sources, or whose `items` are not the gaps sent (each once, ranks 1..n for a roadmap); `AiGateway.recordProvenance` writes `AiDraft.provenance()` to the audit trail in the caller's transaction, only for a draft `draft()` returned | provenance and checks **done**; approval to do |
+| RNF13 context redacted before leaving the core | `core.aigateway.internal.Redactor` removes names, emails, NIF, phone numbers, IBAN and secrets before the call; `AiContextBuilder` sends the Compliance Engine's gaps as `context.actions`, refuses another tenant's data and sends client content only under `context.untrusted`; the AI Service treats context as untrusted data | **done** |
 | LLM processes data in the EU | `EU_LLM_HOSTS` allowlist in `ai-service/src/ai_service/config.py`, checked at startup | **done** |
 | RNF17 new plugin without touching the core | `settings.gradle.kts` and `gen-frontend-plugins.mjs` discover the submodules; `ModularityTest`; `PluginRegistry` validates the manifests at startup and serves `GET /api/plugins`; `PluginYamlConsistencyTest` | **done** |
 | RNF18 catalogues as data | `frameworks/` read from disk at start-up by `core.compliance.CatalogueRegistry` (`CatalogueLoader`); schema in `contracts/frameworks/`; released versions frozen by `scripts/check-immutable-frameworks.sh` | **done** for loading and versioning; see `frameworks/README.md` |
-| RNF19 coverage ≥ 70% and CI blocks merge | `./gradlew koverVerify` (Kotlin, core modules only; plugin backends are not counted yet), Vitest and pytest fail CI below 70%; reports go to SonarCloud (`sonar-project.properties`, job `sonar`). Each plugin sends its own Kover, Vitest and pytest reports to its SonarCloud project (`.github/workflows/plugin-ci.yml`; only Vitest blocks below 70% there). Missing: branch protection/rulesets, applied in #4 | partial |
+| RNF19 coverage ≥ 70% and CI blocks merge | `./gradlew koverVerify` (Kotlin core modules, 70%) plus `scripts/check-coverage.mjs` for ≥ 90% lines in `core.compliance`, `core.tenant`, `core.access`, `core.audit` and `core.aigateway` (job `backend`); Vitest and pytest fail CI below 70%; reports go to SonarCloud (`sonar-project.properties`, job `sonar`). Plugins: Vitest always blocks below 70%; backend (Kover) and provider worker (pytest) block once the plugin sets `coverage-gate: true` in `plugin-ci.yml`, and print their coverage until then. Conventions in "Tests". Missing: branch protection/rulesets (#4), nightly PIT (#330) | partial |
 | RNF21 whole system starts with one command | `deploy/docker-compose.prod.yml` (Nginx, BFF, app, Keycloak, OpenBao, Postgres, Redis, job consumer): `make staging` locally, `deploy.yml` on the VM; see `deploy/DEPLOYMENT.md` | **done** except the AI Service (not implemented yet) |
 
 ## Deploy

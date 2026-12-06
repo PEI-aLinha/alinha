@@ -39,6 +39,13 @@ on:
         required: false
         type: string
         default: main
+      coverage-gate:
+        description: Fail below 70% line coverage on the backend (Kover) and the provider worker (pytest), as
+          RNF19 asks (#41). Off by default so each plugin turns it on once it passes; Vitest's threshold is always
+          on (the plugin's vitest.config.ts).
+        required: false
+        type: boolean
+        default: false
     secrets:
       ALINHA_READ_TOKEN:
         required: false
@@ -53,6 +60,7 @@ jobs:
       pull-requests: read   # SonarCloud PR decoration
     env:
       PLUGIN_PATH: ${{ inputs.plugin-path }}
+      COVERAGE_GATE: ${{ inputs.coverage-gate }}
       GRADLE_PROJECT: ${{ inputs.gradle-project }}
       NPM_PACKAGE: ${{ inputs.npm-package }}
     steps:
@@ -98,6 +106,10 @@ jobs:
       # Kover is applied to every plugin by the main repo's build.gradle.kts.
       - name: Backend + module verification + coverage
         run: ./gradlew ":$GRADLE_PROJECT:build" ":$GRADLE_PROJECT:koverXmlReport" :app:test
+      # Always printed, so a plugin sees how far it is from the bar before turning the gate on.
+      - name: Backend coverage bar (70%)
+        continue-on-error: ${{ !inputs.coverage-gate }}
+        run: node scripts/check-coverage.mjs "$PLUGIN_PATH/backend/build/reports/kover/report.xml" --min 70
 
       # No version: it reads packageManager in the main repo's package.json.
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1  # v4.3.0
@@ -136,7 +148,9 @@ jobs:
             python -m pip install -q --only-binary :all: --require-hashes -r requirements-test.txt
           fi
           # Exit code 5 = no tests collected yet: report the (empty) coverage instead of failing.
-          PYTHONPATH=src python -m pytest -q --cov=src --cov-report=term --cov-report=xml || [ $? -eq 5 ]
+          # The 70% bar only with coverage-gate, like the backend's (#41).
+          FAIL_UNDER=$([ "$COVERAGE_GATE" = "true" ] && echo 70 || echo 0)
+          PYTHONPATH=src python -m pytest -q --cov=src --cov-report=term --cov-report=xml --cov-fail-under="$FAIL_UNDER" || [ $? -eq 5 ]
 
       # Only the folders that exist: a plugin without a worker (or without tests yet) still gets analysed.
       # An empty sonar.sources/sonar.tests fails the scan, so sources fall back to the plugin root and the

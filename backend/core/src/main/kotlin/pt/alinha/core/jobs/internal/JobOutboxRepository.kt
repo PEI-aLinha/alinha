@@ -163,22 +163,22 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
             .list()
 
     /**
-     * Published jobs that have waited longer than their type's timeout: [timeouts] by type, [defaultMillis] for every
-     * other type. At most [limit], oldest first within each group.
+     * Up to [limit] `published` jobs past their type's timeout ([timeouts], in ms; [defaultMillis] for any other type),
+     * the most overdue first, across all types in one query: a type with many late jobs cannot keep another type's out
+     * of the batch. Jobs in [skip] are left out (the watchdog's way to give others a turn after a job fails to expire).
      */
-    fun findTimedOut(timeouts: Map<String, Long>, defaultMillis: Long, limit: Int): List<OutboxJob> {
-        val own = timeouts.flatMap { (type, millis) ->
-            jdbc.sql(
-                "$SELECT_JOB where status = 'published' and type = :type " +
-                    "and published_at < now() - :millis * interval '1 millisecond' order by published_at limit :limit",
-            ).param("type", type).param("millis", millis).param("limit", limit).query(::mapJob).list()
-        }
-        val others = jdbc.sql(
-            "$SELECT_JOB where status = 'published' ${if (timeouts.isEmpty()) "" else "and type not in (:types) "}" +
-                "and published_at < now() - :millis * interval '1 millisecond' order by published_at limit :limit",
-        ).apply { if (timeouts.isNotEmpty()) param("types", timeouts.keys.toList()) }
-            .param("millis", defaultMillis).param("limit", limit).query(::mapJob).list()
-        return (own + others).take(limit)
+    fun findTimedOut(timeouts: Map<String, Long>, defaultMillis: Long, limit: Int, skip: Collection<UUID> = emptyList()): List<OutboxJob> {
+        val timeout = "coalesce((select t.millis from unnest(cast(:types as text[]), cast(:millis as bigint[])) as t(type, millis) " +
+            "where t.type = job_outbox.type), :defaultMillis) * interval '1 millisecond'"
+        return jdbc.sql(
+            "$SELECT_JOB where status = 'published' and published_at + $timeout < now() " +
+                "${if (skip.isEmpty()) "" else "and id not in (:skip) "}order by published_at + $timeout limit :limit",
+        ).param("types", timeouts.keys.toTypedArray())
+            .param("millis", timeouts.values.toTypedArray())
+            .param("defaultMillis", defaultMillis)
+            .param("limit", limit)
+            .apply { if (skip.isNotEmpty()) param("skip", skip.toList()) }
+            .query(::mapJob).list()
     }
 
     /**

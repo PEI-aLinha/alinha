@@ -89,7 +89,8 @@ If `:8081` is reachable directly, anyone can spoof the header and dodge the IP-k
   is the contract. Organizations come from `/internal/me`, which the app derives from the access token. `/api/me`
   first renews an access token older than 10 s (`alinha.bff.me-token-max-age`), so a reload shows a client assigned
   or removed since the login (#218); after `/auth/refresh` the change is visible without a reload.
-- Login at `/oauth2/authorization/keycloak` (`LOGIN_PATH` in `frontend/shell/src/session/login.ts`).
+- Login at `/oauth2/authorization/keycloak` (`LOGIN_PATH` in `frontend/shell/src/session/login.ts`); with `?signup`
+  Keycloak opens its registration page instead (OIDC `prompt=create`), for someone who has no account yet (ADR 0007).
   After the login, send the browser to `/`; the shell returns to the page the person was opening.
 - Forward the `X-Alinha-Tenant` header to the app unchanged. The shell sends it on every call made inside an
   organization, and never on the consultant's portfolio. It only *chooses* among the organizations the token already
