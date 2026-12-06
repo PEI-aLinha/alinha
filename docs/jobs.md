@@ -167,10 +167,11 @@ fun on(event: JobCompleted) {
   PostgreSQL `text` and `jsonb` cannot store it, and the job would otherwise never finish.
 - A `result` field over `max-result-bytes` (UTF-8) is dead-lettered **without** that field (`reason` says why),
   before it is parsed, on every path (including the `max-deliveries` and `max-total-deliveries` caps): it would otherwise be stored as is in `core.job_outbox`. Its job is failed at once with
-  `JobError.RESULT_TOO_LARGE` (`result_too_large`, `JobFailed` emitted), provided the entry's leading fields
-  (`jobId`, `type`, `version`, `tenantId`, `attempt`, which `job-result.v1` workers write first) are readable and match
-  an open job at that attempt. Only that prefix (1 KiB) is read, never the payload. Otherwise the watchdog fails the
-  job on timeout. Workers must keep `result` under the limit (1 MiB by default).
+  `JobError.RESULT_TOO_LARGE` (`result_too_large`, `JobFailed` emitted), provided the entry's top-level
+  `jobId`, `type`, `version`, `tenantId` and `attempt` are readable and match an open job at that attempt. They are
+  read in any order with a streaming parser that skips nested values (the payload is never built in memory) and stops
+  once all five are found; a worker that writes them first keeps the read short, one that writes them after `result`
+  makes the core scan past it. Otherwise the watchdog fails the job on timeout. Workers must keep `result` under the limit (1 MiB by default).
 - **Dead letters** go to `alinha:jobs:results:dead`, with the original fields plus `sourceId` and `reason`: an entry
   that is not valid JSON or does not match the contract, names an unknown job, or whose `tenantId`, `type` or
   `version` disagree with the outbox row. The job itself is not changed (it stays `published`, and the watchdog retries or fails it on timeout).
