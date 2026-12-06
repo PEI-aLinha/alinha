@@ -454,7 +454,7 @@ class RedisRateLimitFilterTest {
      * every later call try the dead session again. It propagates, and the token-relay filter ends the session with a 401.
      */
     @Test
-    fun `a refused refresh token fails instead of running on the per-user bucket`() {
+    fun `a refused refresh token ends with 401 instead of running on the per-user bucket`() {
         redisAnswers(0)
         Mockito.`when`(clients.authorize(Mockito.any())).thenReturn(
             Mono.error(OAuth2AuthorizationException(OAuth2Error(OAuth2ErrorCodes.INVALID_GRANT))),
@@ -466,8 +466,9 @@ class RedisRateLimitFilterTest {
             principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
         )
 
-        StepVerifier.create(filter.filter(exchange, chain)).verifyError(OAuth2AuthorizationException::class.java)
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
+        assertThat(exchange.response.statusCode).isEqualTo(HttpStatus.UNAUTHORIZED)
         verifyNoTenantBucket()
         verify(chain, never()).filter(exchange)
     }
@@ -548,7 +549,6 @@ class RedisRateLimitFilterTest {
 
         verifyNoTenantBucket()
         verify(chain).filter(exchange)
-        verify(chain).filter(exchange)
     }
 
     /** The failure is logged once, and its recovery once: a per-call WARN would flood the log during an outage. */
@@ -572,7 +572,10 @@ class RedisRateLimitFilterTest {
         assertThat(output).containsOnlyOnce("Assistant tenant lookup available again")
     }
 
-    /** Fail closed: a call whose tenant cannot be resolved still pays a per-user bucket. */
+    /**
+     * Fail open: a call whose tenant cannot be resolved still runs, on the per-user bucket alone. The aggregate quota
+     * cannot lock a whole organization out of the assistant while `/internal/me` is down.
+     */
     @Test
     fun `a call with no tenant runs on the per-user bucket`() {
         redisAnswers(0)
@@ -621,7 +624,6 @@ class RedisRateLimitFilterTest {
         StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
 
         verifyNoTenantBucket()
-        verify(chain).filter(exchange)
         verify(chain).filter(exchange)
     }
 
