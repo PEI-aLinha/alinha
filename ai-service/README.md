@@ -41,7 +41,9 @@ logged as a count only; the core's AI Gateway refuses that draft (`CITATION_NOT_
 statuses, levels, answers and UUIDs are left out, and each query is cut at 400 characters, about what
 the model reads. A context without those lists gives one query from all its text. The results are
 merged in turns (the best excerpt of each gap, then the second of each…), at least `KNOWLEDGE_TOP_K`
-excerpts and 2 per gap, at most 24. The search runs in a worker thread, off the event loop.
+excerpts and 2 per gap, at most 24. For a roadmap or an explanation, the excerpts of the actions' own
+`reference`s come first, within that same budget, so citing them is legitimate; the search fills the rest. The search
+runs in a worker thread, off the event loop.
 
 **What goes in** (`scripts/ingest.py`):
 
