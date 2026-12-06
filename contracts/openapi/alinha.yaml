@@ -1381,10 +1381,13 @@ paths:
         actor and the roadmap id (NFR04), and published as `RoadmapValidated`. From then on the Designated
         Officer can read the results (`getAssessmentResults`).
 
-        Permission `assessment:review` (consultant). An assessment that is not `evaluated` (a `draft`, or one
+        Permission `assessment:review` (consultant). Any status other than `evaluated` (`draft`, `submitted`, or
         already `validated`) is a `409` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with the assessment's status in
-        `assessmentStatus`). An assessment evaluated before roadmaps existed has no roadmap to validate: `409`
-        (`code` = `ROADMAP_NOT_PLANNED`).
+        `assessmentStatus`). With `assessmentStatus` = `validated` the assessment is already validated, for example
+        by a repeated click or a retry after a timeout: a client shows it as validated, not as an error. The check
+        and the transition are one row-locked update, so two consultants never both validate it: exactly one audit
+        entry and one `RoadmapValidated`. An assessment evaluated before roadmaps existed has no roadmap to
+        validate: `409` (`code` = `ROADMAP_NOT_PLANNED`).
       responses:
         '200':
           description: The assessment, now `validated`.
@@ -1402,8 +1405,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Not `evaluated` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with `assessmentStatus`), or no roadmap
-            (`code` = `ROADMAP_NOT_PLANNED`).
+            Not `evaluated` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with `assessmentStatus`; `validated` means it
+            already is), or no roadmap (`code` = `ROADMAP_NOT_PLANNED`).
           content:
             application/problem+json:
               schema:
