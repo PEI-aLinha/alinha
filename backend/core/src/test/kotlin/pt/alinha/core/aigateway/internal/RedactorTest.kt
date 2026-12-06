@@ -180,9 +180,9 @@ class RedactorTest {
         val out = redactor.redact(
             mapOf(
                 "employees" to 120, "numberOfEmployees" to 120L, "totalColaboradores" to 12, "headcount" to 30.0,
-                "numero_de_funcionarios" to 45, "staff" to 912345678,
+                "numero_de_funcionarios" to 45, "employeesCount" to 9, "staff" to 912345678,
                 "employees#list" to listOf("Rui Silva"), "employeeNames" to listOf("Ana Costa"),
-                "employeeNumber" to 4711, "employee" to 7, "manager" to 3, "birthdate" to 19900101,
+                "employeeNumber" to 4711, "staffNumber" to 4712, "workers_num" to 4713, "employee" to 7, "manager" to 3, "birthdate" to 19900101,
                 "contactNumber" to 12345, "responsavel" to mapOf("pin" to 1234, "age" to 40),
             ),
             emptySet(),
@@ -190,9 +190,9 @@ class RedactorTest {
         assertThat(out).isEqualTo(
             mapOf(
                 "employees" to 120, "numberOfEmployees" to 120L, "totalColaboradores" to 12, "headcount" to 30.0,
-                "numero_de_funcionarios" to 45, "staff" to "<phone>",
+                "numero_de_funcionarios" to 45, "employeesCount" to 9, "staff" to "<phone>",
                 "employees#list" to listOf("<name>"), "employeeNames" to listOf("<name>"),
-                "employeeNumber" to "<name>", "employee" to "<name>", "manager" to "<name>", "birthdate" to "<name>",
+                "employeeNumber" to "<name>", "staffNumber" to "<name>", "workers_num" to "<name>", "employee" to "<name>", "manager" to "<name>", "birthdate" to "<name>",
                 "contactNumber" to "<name>", "responsavel" to mapOf("pin" to "<name>", "age" to "<name>"),
             ),
         )

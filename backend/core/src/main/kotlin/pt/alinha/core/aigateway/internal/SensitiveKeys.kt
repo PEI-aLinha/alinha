@@ -25,7 +25,8 @@ internal object SensitiveKeys {
         "responsavel", "responsaveis", "owner", "dono", "person", "people", "pessoa", "titular", "author", "autor",
         "autores", "assignee", "gestor", "gestores", "colaborador", "colaboradores", "contact", "contacto",
         "morada", "address", "addresses", "birth", "birthday", "birthdate", "nascimento", "proprietario",
-        "proprietaria", "manager", "employee", "funcionario", "funcionaria",
+        "proprietaria", "manager", "employee", "funcionario", "funcionaria", "staff", "worker", "trabalhador",
+        "trabalhadora", "trabalhadores",
     )
     /** An `ipAddress` or a `mac_address` is a machine's, not a person's. */
     private val MACHINE_WORDS = setOf("ip", "ips", "mac")
@@ -37,8 +38,10 @@ internal object SensitiveKeys {
         "employees", "funcionarios", "colaboradores", "trabalhadores", "workers", "staff", "people", "pessoas",
         "headcount",
     )
-    /** What may stand next to [GROUP_WORDS] in a head count key; "number" alone (`employeeNumber`) is an identifier. */
-    private val COUNT_WORDS = setOf("count", "total", "number", "numero", "of", "de", "num", "n")
+    /** What may stand next to [GROUP_WORDS] in a head count key, before or after it (`totalStaff`, `employeesCount`). */
+    private val COUNT_WORDS = setOf("count", "total", "of", "de")
+    /** A count only before the group (`numberOfEmployees`); after it (`staffNumber`, `employeeNumber`) an identifier. */
+    private val NUMBER_WORDS = setOf("number", "numero", "num", "n")
     /** The name of something: a person's, unless the key has one of [THING_WORDS] and none of [CONTACT_WORDS]. */
     private val NAME_WORDS = setOf("name", "names", "nome", "nomes")
     private val CONTACT_WORDS = setOf("contact", "contacto", "user", "utilizador")
@@ -75,9 +78,16 @@ internal object SensitiveKeys {
             words.zipWithNext().any { it in SECRET_PAIRS || (it.first to it.second.removeSuffix("s")) in SECRET_PAIRS }
     }
 
-    /** Only group and count words, with at least one group word: `employees`, `employeesCount`, `numeroDeFuncionarios`. */
-    private fun countsPeople(words: List<String>): Boolean =
-        words.any { it in GROUP_WORDS } && words.all { it in GROUP_WORDS || it in COUNT_WORDS }
+    /**
+     * Only group and count words, with at least one group word: `employees`, `employeesCount`, `numeroDeFuncionarios`.
+     * A number word must come before the first group word.
+     */
+    private fun countsPeople(words: List<String>): Boolean {
+        val group = words.indexOfFirst { it in GROUP_WORDS }
+        return group >= 0 && words.withIndex().all { (i, word) ->
+            word in GROUP_WORDS || word in COUNT_WORDS || (word in NUMBER_WORDS && i < group)
+        }
+    }
 
     /** A word about a person, in the singular or the plural (`contactos`, `moradas`). */
     private fun isAboutAPerson(word: String, words: List<String>): Boolean = when {
