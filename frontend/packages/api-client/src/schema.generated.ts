@@ -982,6 +982,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assessment/roadmap": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The organization's current remediation roadmap of one framework, ranked by its risks
+         * @description There is one roadmap per assessment, so one current roadmap per framework: the one planned from the latest
+         *     submitted assessment of that framework (assessment#6). A SOC-CMM submit never replaces the NIS2/QNRCS
+         *     roadmap (ADR 0007). `framework` picks it; without `framework` (clients written before roadmaps were per
+         *     framework), the `nis2-qnrcs` roadmap when the organization has one, else its newest roadmap of any framework.
+         *     `GET /api/assessment/roadmaps` lists the frameworks that have one. Each action keeps the `baseRank`
+         *     the rules gave it; `rank` is the order once the risk register is taken into account (US36): an action
+         *     linked to a higher risk comes first, then the base order. Computed on every read by a versioned rule
+         *     (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
+         *     equals `baseRank`.
+         *
+         *     Permission `roadmap:read` (consultant). The Designated Officer gets it once the consultant can validate the
+         *     roadmap (assessment#8), as an additive change. No roadmap yet, or none of `framework` (also an unknown
+         *     framework id): `404` (`code` = `ROADMAP_NOT_FOUND`). An assessment evaluated before roadmaps existed gets none,
+         *     since submit does not run again for it.
+         */
+        get: operations["getRoadmap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/roadmaps": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current roadmap of each framework that has one
+         * @description One entry per framework with a roadmap, `nis2-qnrcs` first, then by framework id; empty before any submit.
+         *     For a page that offers one tab per framework, then reads each with `GET /roadmap?framework=`. Permission
+         *     `roadmap:read`.
+         */
+        get: operations["listRoadmaps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/roadmap/actions": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose a new action at the end of a framework's current roadmap
+         * @description Adds an action the catalogue did not plan, for example from the risk register ("Propor nova ação"), to the
+         *     current roadmap of `framework` (the same default as `GET /roadmap` without it). It goes last, with low
+         *     priority, no deadline and no legal basis yet; it moves up when linked to a high risk. It stays on the
+         *     roadmaps of its framework only, also after that framework's next submit.
+         *     `title` of 5 to 1000 characters, otherwise `422` (`errors` field `title`). No roadmap yet (of `framework`): `409`
+         *     (`code` = `ROADMAP_NOT_FOUND`), not `404`: the path exists, but the organization is not in a state that
+         *     allows the write until an assessment is submitted. Clients branch on `code`, which is the same as on `GET`.
+         *     Audited (`roadmap.action.propose`, ids only). Permission `roadmap:edit`
+         *     (consultant).
+         */
+        post: operations["proposeRoadmapAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard-reports/traceability/{framework}": {
         parameters: {
             query?: never;
@@ -1215,7 +1319,7 @@ export interface paths {
         /**
          * The current organization's risk register
          * @description Highest `score` first, then most recently changed (risk-assets#4, FR36). Permission `risk:read`
-         *     (consultant, Designated Officer).
+         *     (consultant, Designated Officer). The Designated Officer reads it once the roadmap is validated (PRODUCT.md).
          */
         get: operations["listRisks"];
         put?: never;
@@ -1626,6 +1730,171 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's notices in the current organization
+         * @description Notices the platform's events left for the caller (notifications#4): a task given to them, a submitted
+         *     assessment, a validated plan of action. Only the caller's own, never another person's, newest first.
+         *     Every notice is reachable: `total` counts them all (as the unread count does), and the client asks for the
+         *     next `page` until it has them ("Carregar mais"). `pageSize` is clamped to 1–100 and `page` to 0–10000; a page
+         *     past the last one is empty. Permission `notification:read` (Designated Officer, analyst, consultant).
+         */
+        get: operations["listMyNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many of the caller's notices in the current organization are unread
+         * @description For the bell's badge. Permission `notification:read`.
+         */
+        get: operations["countMyUnreadNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one of the caller's notices as read
+         * @description Idempotent: a notice already read stays read. A consultant marks a notice from the portfolio list with that
+         *     notice's `organizationId` in `X-Alinha-Tenant`. Permission `notification:edit`.
+         */
+        post: operations["markNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark every notice of the caller in the current organization as read
+         * @description Only the current organization's: a consultant's notices in their other clients stay unread. Permission
+         *     `notification:edit`.
+         */
+        post: operations["markAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A consultant's newest notices across their clients
+         * @description The caller's newest notices across the organizations in the token's `tenants` claim, newest first; each names
+         *     its `organizationId`. **Capped at the newest 100, with no paging**, while `portfolio/unread-count` counts every
+         *     unread notice: older ones are listed, opened and marked read in their client's own list
+         *     (`GET /api/notifications` with that client in `X-Alinha-Tenant`), and the client says so when the list is full.
+         *     Tenant-agnostic (ADR 0006): each organization is read as itself. An `X-Alinha-Tenant` header (the shell sends
+         *     one on a client's pages) is not checked: any value, even an organization the caller is not assigned to, is
+         *     tolerated and never decides what is read. Anyone without assigned organizations gets an empty list.
+         *     Permission `notification:read`.
+         */
+        get: operations["listMyPortfolioNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/portfolio/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many of a consultant's notices are unread, across their clients
+         * @description For the bell's badge in the consultant area: every unread notice across the token's clients, also those past
+         *     the portfolio list's 100. Tenant-agnostic (ADR 0006): an `X-Alinha-Tenant` header is not checked (any value
+         *     is tolerated, not rejected with 403) and never decides what is counted. Permission `notification:read`.
+         */
+        get: operations["countMyPortfolioUnreadNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit/events": {
         parameters: {
             query?: never;
@@ -1877,6 +2146,41 @@ export interface components {
         TaskUpdate: {
             /** Format: date */
             dueDate: string | null;
+        };
+        /**
+         * @description A notice to one person, left by a platform event (notifications#4). Texts are fixed templates in European
+         *     Portuguese; none is AI-generated.
+         */
+        Notification: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The organization it is about (the tenant it was left in).
+             */
+            organizationId: string;
+            /** @enum {string} */
+            kind: "task" | "assessment" | "roadmap" | "organization";
+            title: string;
+            body: string;
+            /**
+             * @description The page to open, a path of the app from its root (e.g. `/org/<org>/risks`); null when there is none. Never
+             *     a URL, `//host` or `/\host`: the server stores no other link, and the client opens it only through its
+             *     router, never as a raw `href`. `title` and `body` may quote user data (task or organization names) and are
+             *     plain text, never HTML.
+             */
+            link: string | null;
+            /** @description Whether the same notice was also sent by e-mail. */
+            emailed: boolean;
+            read: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NotificationPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["Notification"][];
+        };
+        UnreadCount: {
+            unread: number;
         };
         /** @description A piece of another plugin's work given to a member (organization#7). */
         Task: {
@@ -2436,6 +2740,10 @@ export interface components {
              */
             assessmentId: string;
         };
+        RoadmapNotValidatedProblem: components["schemas"]["Problem"] & {
+            /** @enum {string} */
+            code: "ROADMAP_NOT_VALIDATED";
+        };
         /**
          * @description How much the organization depends on the service or asset.
          * @enum {string}
@@ -2616,6 +2924,38 @@ export interface components {
              *     dias.`). Optional; the client's pages show it instead of `threat` when it is set.
              */
             plainLanguage?: string | null;
+            /**
+             * @description Roadmap actions (`RoadmapAction.id`) that mitigate the risk (US36). The set replaces the stored one;
+             *     missing is the same as empty. Required, with at least one action, when `treatment` is `mitigate`
+             *     (`422` field `actionIds`); with any other treatment it must be empty. Exception: a risk stored as
+             *     `mitigate` with no actions (saved before links existed) still saves without them, so its other fields
+             *     can change, until an action is linked or the treatment changes. An organization with no roadmap yet (no
+             *     submitted assessment) cannot choose `mitigate`, since there is nothing to link and `proposedActions`
+             *     needs a roadmap: intended, as a mitigation must name the action that reduces the risk. An id already
+             *     linked to this risk is kept as it is, even when it belongs to an older roadmap, so sending back the
+             *     `actionIds` read from `Risk` always works. Only a newly linked id must be an action of one of the organization's
+             *     current roadmaps (one per framework, see `GET /assessment/roadmaps`), or an action proposed for any of
+             *     its roadmaps (proposed actions outlive a new roadmap); otherwise `422` field `actionIds`, and nothing is saved. Leaving an id out removes its
+             *     link. A linked action moves up the roadmap by the highest level among its risks: high first, then medium, then low (alinha#239).
+             */
+            actionIds?: string[];
+            /**
+             * @description Titles of new actions to add at the end of the organization's current roadmap of `roadmapFramework`
+             *     (the default roadmap without it, as `GET /assessment/roadmap`) and link to this risk, in
+             *     the same transaction as the risk: they exist only if the risk is saved. They count as links for the
+             *     `mitigate` rule and towards the 20-link limit (`422` field `actionIds`). Blank and repeated titles are
+             *     dropped. Each other title needs 5 to 1000 characters; without a roadmap yet, `422` field
+             *     `proposedActions`. The 5-character minimum is checked by the server only, not by this schema, because a
+             *     blank title is dropped rather than refused. Missing is the same as empty. The new ids come back in
+             *     `Risk.actionIds`.
+             */
+            proposedActions?: string[];
+            /**
+             * @description Catalogue id of the roadmap that gets `proposedActions` (one current roadmap per framework, see
+             *     `GET /assessment/roadmaps`). Missing or null: the default roadmap. Not a catalogue id: `422` field
+             *     `roadmapFramework`; a framework without a roadmap: `422` field `proposedActions`. Never stored.
+             */
+            roadmapFramework?: string | null;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -2641,10 +2981,89 @@ export interface components {
             /** @description Set only when `treatment` is `accept`. */
             acceptanceJustification: string | null;
             plainLanguage: string | null;
+            /**
+             * @description Roadmap actions linked to the risk's mitigation. May hold actions of an older roadmap; they stay linked
+             *     when the risk is saved with them again (see `RiskInput.actionIds`).
+             */
+            actionIds: string[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+        };
+        Roadmap: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            assessmentId: string;
+            /**
+             * @description Catalogue id of the roadmap's assessment. Optional for compatibility; always sent since roadmaps are per
+             *     framework.
+             */
+            framework?: string;
+            /** Format: date-time */
+            generatedAt: string;
+            /** @description Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`). */
+            rankingVersion: string;
+            /**
+             * @description False when the risk register could not be read, so `rank` is the planned order (`rankingVersion` is then
+             *     `planned-order/1`). Optional for compatibility: absent means it was not reported.
+             */
+            rankingApplied?: boolean;
+            /** @description In `rank` order. */
+            actions: components["schemas"]["RoadmapAction"][];
+        };
+        RoadmapAction: {
+            /** Format: uuid */
+            id: string;
+            /** @description The catalogue control the action closes; null for a proposed action. */
+            controlId: string | null;
+            title: string;
+            /** @enum {string} */
+            priority: "high" | "medium" | "low";
+            /** @enum {string} */
+            owner: "responsible" | "technical";
+            /** Format: date */
+            dueOn: string | null;
+            /** @description Legal basis of the action; empty until the consultant sets it on a proposed action. */
+            legalReferences: string[];
+            evidence: string[];
+            /** @description Position from the roadmap rules alone (1 = first). */
+            baseRank: number;
+            /** @description Position once the linked risks are taken into account (1 = first). */
+            rank: number;
+            /** @description Proposed by a consultant, not planned from the catalogue. */
+            proposed: boolean;
+            /** @description Risks whose mitigation is linked to this action, highest level first. */
+            linkedRisks: components["schemas"]["LinkedRisk"][];
+        };
+        LinkedRisk: {
+            /** Format: uuid */
+            riskId: string;
+            level: components["schemas"]["RiskLevel"];
+            /** @description The risk's `threat`. */
+            title: string;
+            plainLanguage: string | null;
+        };
+        RoadmapActionProposal: {
+            /** @description What to do (e.g. `Isolar as cópias de segurança da rede (offline)`). */
+            title: string;
+            /** @description Catalogue id of the roadmap that gets the action; missing or null is the default roadmap. */
+            framework?: string | null;
+        };
+        RoadmapSummary: {
+            /** @description Catalogue id (e.g. `nis2-qnrcs`, `soc-cmm`). */
+            framework: string;
+            /** @description The catalogue's title, in Portuguese, for a tab or selector. */
+            frameworkTitle: string;
+            /** Format: uuid */
+            roadmapId: string;
+            /** Format: uuid */
+            assessmentId: string;
+            /** @description The roadmap's assessment is validated by the consultant (assessment#8). */
+            validated: boolean;
+            /** Format: date-time */
+            generatedAt: string;
         };
         RiskPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["Risk"][];
@@ -4581,6 +5000,106 @@ export interface operations {
             };
         };
     };
+    getRoadmap: {
+        parameters: {
+            query?: {
+                /** @description Catalogue id of the roadmap's framework (e.g. `nis2-qnrcs`, `soc-cmm`). */
+                framework?: string;
+            };
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The roadmap, actions in `rank` order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Roadmap"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listRoadmaps: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current roadmaps, one per framework. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapSummary"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    proposeRoadmapAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoadmapActionProposal"];
+            };
+        };
+        responses: {
+            /** @description The new action, with the `baseRank` and `rank` that `GET /roadmap` gives it right after the write. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapAction"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     getTraceability: {
         parameters: {
             query?: {
@@ -4810,6 +5329,18 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /**
+             * @description The caller may read the register only after the consultant validates the roadmap (`code` =
+             *     `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:read-draft` (the consultant) is never refused.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RoadmapNotValidatedProblem"];
+                };
+            };
         };
     };
     registerRisk: {
@@ -4888,6 +5419,18 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /**
+             * @description The caller may read the register only after the consultant validates the roadmap (`code` =
+             *     `ROADMAP_NOT_VALIDATED`, alinha#240). Whoever has `risk:read-draft` (the consultant) is never refused.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RoadmapNotValidatedProblem"];
+                };
+            };
         };
     };
     updateRisk: {
@@ -5514,6 +6057,182 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listMyNotifications: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page number. */
+                page?: components["parameters"]["Page"];
+                /** @description Items per page. */
+                pageSize?: components["parameters"]["PageSize"];
+            };
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the caller's notices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    countMyUnreadNotifications: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    markNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notice is read. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Not one of the caller's notices in this organization. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    markAllNotificationsRead: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every notice is read. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listMyPortfolioNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    countMyPortfolioUnreadNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

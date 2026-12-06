@@ -119,6 +119,10 @@ Tests: `TenantResolutionTest`, `JwtTenantContextTest`, `TenantFilterBypassTest`,
    open the transaction before your code runs, so `runAs` fails there: use a plain
    `@Async @TransactionalEventListener` and open the transaction inside `runAs`. `TenantIsolationIntegrationTest`
    has a working example (`FixtureNoteListener`).
+   Scheduled work that must visit every organization (the "time" actor, e.g. deadline reminders) has no event to
+   take a tenant from and cannot list tenants itself: call `core.tenant.TenantJobs.forEachTenant { ... }` from the
+   `@Scheduled` method. It runs the block once per organization of `core.tenant`, as that tenant, outside any
+   transaction (open your own inside), and a failure in one organization does not stop the others.
 5. **Native SQL and raw JDBC are not filtered**, so `TenantFilterBypassTest` bans them in plugins.
    Use JPA/HQL. If a case truly needs raw SQL, ask for it in the core and add a cross-tenant test.
 6. A portfolio endpoint (consultant, no `X-Alinha-Tenant`, ADR 0006) is `@TenantAgnostic` and reads through

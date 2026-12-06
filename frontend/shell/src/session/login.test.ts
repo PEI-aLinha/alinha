@@ -21,6 +21,17 @@ describe('login', () => {
     expect(login.recentlyAttempted()).toBe(true)
   })
 
+  it('opens the registration page for an onboarding page, which only a new account needs (ADR 0007)', () => {
+    login.go('/onboarding/invitation#secret')
+    expect(assign).toHaveBeenCalledWith(`${LOGIN_PATH}?signup`)
+    expect(login.returnPath()).toBe('/onboarding/invitation#secret')
+  })
+
+  it('opens the login page for any other page', () => {
+    login.go('/onboardingx')
+    expect(assign).toHaveBeenCalledWith(LOGIN_PATH)
+  })
+
   it('does not remember the home page or unsafe addresses', () => {
     login.go('/')
     expect(login.returnPath()).toBeNull()

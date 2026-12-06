@@ -41,6 +41,17 @@ def test_references():
     assert sample_kb().references == {"A", "B"}
 
 
+def test_excerpts_give_the_first_chunk_of_each_reference_asked_for_in_order():
+    kb = KnowledgeBase.build(
+        [chunk("A", "gestão de riscos"), Chunk(id="a#1", reference="A", text="mais riscos"), chunk("B", "incidentes")],
+        HashingEmbedder(),
+    )
+
+    hits = kb.excerpts(["B", "desconhecida", "A", "B"])
+
+    assert [(h.reference, h.text) for h in hits] == [("B", "incidentes"), ("A", "gestão de riscos")]
+
+
 def test_save_and_load_roundtrip(tmp_path):
     kb = sample_kb()
     kb.save(tmp_path, sources_sha256="abc")

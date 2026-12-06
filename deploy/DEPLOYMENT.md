@@ -191,6 +191,11 @@ recreated) and on production **before** deploying that release. Recreating the r
   enabled members): each consultant must be **in** the group. For an existing consultant: Users → the user → Groups →
   Join group `consultants`, then Role mapping → unassign the direct `consultant` role (it now comes from the group).
   An account with the role but not in the group gets no new assignments.
+- **Consultant emergency phone (notifications#5, FR34).** Deadline reminders give the client their consultant's
+  emergency phone, from the account attribute `emergency_phone`. Realm settings → User profile → Create attribute:
+  name `emergency_phone`, display name `Contacto de emergência`, group `user-metadata`, not multivalued, view and
+  edit by admin only, validator `pattern` `^\+?( *[0-9]){9,15} *$` (9 to 15 digits, spaces allowed). Then, for each consultant: Users → the user →
+  Attributes → `emergency_phone`. A consultant without one is left out of the e-mail; the reminder still goes.
 
 ## One-time setup of the VM
 
@@ -228,6 +233,26 @@ make staging-clean   # stop and delete the volumes
 
 Staging has the four test personas of `deploy/keycloak/README.md`, with the password `ALINHA_TEST_USER_PASSWORD`
 from `deploy/.env.staging`. Production has no test users: its realm only keeps the provisioner's service account.
+
+## Demo (personas and demo organizations)
+
+The demo is staging as its own compose project (`alinha-demo`, its own volumes), with the `demo` profile that seeds
+the demo organizations (`backend/app/src/main/resources/db/demo`). It can run next to staging.
+
+```sh
+make demo-env        # deploy/.env.demo with random secrets (port 8089, Mailpit 8027)
+make demo-build
+make demo            # http://localhost:8089, personas as in staging
+make demo-reset      # demo organizations back to their seed state (scripts/reset-demo.sh), then restart app
+make demo-down
+```
+
+`make demo-reset RESET_ARGS=--keycloak` also re-imports the realm. The demo's Keycloak keeps it in the `keycloak`
+database, which the script drops and creates again: accounts created during the demo are lost, and every persona
+enrols TOTP again.
+
+`deploy/docker-compose.demo.yml` sets `alinha.demo.allow-in-deployment=true`, the only way `DemoProfileGuard` lets
+the `demo` profile start on a database that is not on localhost. Never layer it on production.
 
 ## OpenBao
 
