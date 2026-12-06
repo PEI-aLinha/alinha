@@ -125,6 +125,20 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a  # v4.4.3
       - run: ./gradlew build koverXmlReport koverVerify
+      # koverVerify sets the 70% bar for the whole merged report; the security-critical core packages need more
+      # (#41, README "Tests"). A package bar covers its subpackages.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Higher coverage bar for the critical core packages (#41)
+        env:
+          CRITICAL_PACKAGES: >-
+            --package pt/alinha/core/compliance=90
+            --package pt/alinha/core/tenant=90
+            --package pt/alinha/core/access=90
+            --package pt/alinha/core/audit=90
+            --package pt/alinha/core/aigateway=90
+        run: node scripts/check-coverage.mjs build/reports/kover/report.xml $CRITICAL_PACKAGES
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: coverage-backend

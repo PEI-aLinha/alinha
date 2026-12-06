@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks that the production and staging compose files are valid and fully interpolated: `docker compose config`
+# Checks that the production, staging and demo compose files are valid and fully interpolated: `docker compose config`
 # with placeholder values (ci-env.sh), so a typo or a new ${VAR:?} without a value fails in CI and not on the VM.
 # CI runs it; locally: sh deploy/test-compose.sh (needs Docker Compose).
 set -eu
@@ -10,6 +10,8 @@ docker compose -f docker-compose.prod.yml config --quiet
 echo "ok   docker-compose.prod.yml"
 docker compose -f docker-compose.prod.yml -f docker-compose.staging.yml config --quiet
 echo "ok   docker-compose.prod.yml + docker-compose.staging.yml"
+docker compose -f docker-compose.prod.yml -f docker-compose.staging.yml -f docker-compose.demo.yml config --quiet
+echo "ok   docker-compose.prod.yml + docker-compose.staging.yml + docker-compose.demo.yml"
 
 # Every ${VAR:?} in the production file must be set by deploy.yml, or the first deploy stops on it.
 missing=0
@@ -24,7 +26,8 @@ echo "ok   deploy.yml sets every required variable"
 
 # The app trusts X-Forwarded-For only from ALINHA_TRUSTED_PROXIES, a regex for the BFF's fixed address. If they
 # disagree, the app sees the BFF as every client and the per-IP rate limit applies to everyone at once.
-for files in "-f docker-compose.prod.yml" "-f docker-compose.prod.yml -f docker-compose.staging.yml"; do
+for files in "-f docker-compose.prod.yml" "-f docker-compose.prod.yml -f docker-compose.staging.yml" \
+  "-f docker-compose.prod.yml -f docker-compose.staging.yml -f docker-compose.demo.yml"; do
   # shellcheck disable=SC2086
   docker compose $files config --format json | python3 -c '
 import json, re, sys
@@ -54,3 +57,17 @@ if c["app"]["environment"].get("ALINHA_AI_BASE_URL") != "http://ai-service:8000"
 ' || exit 1
 done
 echo "ok   ai-service is reachable from the internal network only"
+
+# The env files of the local stacks (make staging-env, demo-env) must satisfy the same rule.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for target in staging-env demo-env; do
+  make -s -C .. "$target" ENV_FILE="$tmp/$target" >/dev/null
+  python3 -c '
+import re, sys
+env = dict(line.rstrip("\n").split("=", 1) for line in open(sys.argv[1]))
+if not re.fullmatch(env["ALINHA_TRUSTED_PROXIES"], env["BFF_IP"]):
+    sys.exit(f"FAIL {sys.argv[2]}: ALINHA_TRUSTED_PROXIES does not match BFF_IP {env['BFF_IP']}")
+' "$tmp/$target" "$target" || exit 1
+done
+echo "ok   make staging-env and demo-env: ALINHA_TRUSTED_PROXIES matches BFF_IP"

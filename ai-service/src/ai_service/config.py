@@ -50,7 +50,11 @@ class Settings(BaseSettings):
     # Vertex AI only (anthropic_vertex, gemini_vertex): the Google Cloud project and an approved EU region.
     llm_gcp_project: str | None = None
     llm_region: str | None = None
-    llm_timeout_seconds: float = Field(default=30.0, gt=0)
+    # A 28-action roadmap or explanation is 1,600-3,000 output tokens: 50-100 s at 30-60 tokens/s
+    # (measured for #312). The core's alinha.ai-service.read-timeout (125 s, backend/app application.yml)
+    # sits a margin above this, so a slow LLM ends here as 504 provider_timeout first. Change the
+    # two together.
+    llm_timeout_seconds: float = Field(default=120.0, gt=0)
     # Dev only: lets LLM_BASE_URL point at a model on this machine (see LOCAL_LLM_HOSTS).
     allow_local_llm: bool = False
     # Dev/tests only: "fake" serves placeholder drafts that look real (aiGenerated, provenance),
