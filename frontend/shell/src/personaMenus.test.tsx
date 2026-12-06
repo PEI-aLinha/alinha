@@ -5,47 +5,31 @@ import { screen, waitFor, within } from '@testing-library/react'
 import type { RouteObject } from 'react-router'
 import type { Area, NavItem, RouteHandle } from '@alinha/plugin-sdk'
 import { plugins } from './plugins.generated'
+import rbac from '../../../docs/rbac.md?raw'
 import { json, meFor, renderApp } from './test-utils'
 
 afterEach(() => vi.unstubAllGlobals())
 
 /**
- * What GET /api/me lists for each role: the grants in each plugin's `rolePermissions` (backend `*Plugin.kt`) and in
- * the core's `CorePermissions` (docs/rbac.md). Update them when a grant changes there.
+ * What GET /api/me lists for each role, read from the permission catalogue in docs/rbac.md, which RbacDocTest keeps
+ * generated from the backend's grants.
  */
-const EVERY_ROLE = ['plugins:read', 'session:read']
-/** Each person's own notices (notifications plugin): every role with an organization. */
-const NOTICES = ['notification:read', 'notification:edit']
-const ANALYST = [
-  ...EVERY_ROLE, ...NOTICES,
-  'assessment:read', 'assessment:answer',
-  'organization:read', 'task:read',
-  'asset:read', 'asset:create', 'asset:edit', 'critical-service:read',
-  'code-repository:read', 'code-repository:connect',
-  'external-surface:read',
-]
-const RESPONSIBLE = [
-  ...EVERY_ROLE, ...NOTICES, 'audit:read',
-  'assessment:read', 'assessment:start', 'assessment:answer', 'assessment:submit',
-  'organization:read', 'organization:edit', 'task:read', 'member:read', 'member:manage',
-  'asset:read', 'asset:create', 'asset:edit', 'asset:delete',
-  'critical-service:read', 'critical-service:create', 'critical-service:edit', 'critical-service:delete', 'risk:read',
-  'code-repository:read', 'code-repository:connect', 'code-repository:assign',
-  'external-surface:read', 'external-surface:manage', 'external-surface:activate',
-]
-const CONSULTANT = [
-  ...EVERY_ROLE, ...NOTICES, 'audit:read',
-  'assessment:read', 'assessment:review',
-  'organization:read', 'organization:edit',
-  'portfolio:read', 'traceability:read',
-  'asset:read', 'critical-service:read', 'risk:read', 'risk:edit',
-  'code-repository:read', 'code-repository:connect', 'code-repository:assign',
-  'external-surface:read', 'external-surface:manage',
-]
+const CATALOGUE = rbac.slice(rbac.indexOf('### Permission catalogue'), rbac.indexOf('### Endpoint'))
+const ROLE_COLUMNS = ['consultant', 'responsible', 'analyst', 'registrant'] as const
 
-const analyst = meFor('analyst', { permissions: ANALYST })
-const responsible = meFor('responsible', { permissions: RESPONSIBLE })
-const consultant = meFor('consultant', { permissions: CONSULTANT })
+function grants(role: (typeof ROLE_COLUMNS)[number]): string[] {
+  const column = ROLE_COLUMNS.indexOf(role) + 2
+  return CATALOGUE.split('\n')
+    .filter((line) => line.startsWith('| `'))
+    .map((line) => line.split('|').map((cell) => cell.trim()))
+    .filter((cells) => cells[column] === 'yes')
+    .map((cells) => cells[1].replaceAll('`', ''))
+}
+
+const analyst = meFor('analyst', { permissions: grants('analyst') })
+const responsible = meFor('responsible', { permissions: grants('responsible') })
+const consultant = meFor('consultant', { permissions: grants('consultant') })
+const registrant = meFor('registrant', { permissions: grants('registrant'), organizations: [] })
 
 // The URL changes before the layout renders: wait for the menu, not just the address.
 const navLabels = async () =>
@@ -69,10 +53,16 @@ describe('each persona sees the menu of the prototype', () => {
     expect(calls.some((c) => c.url.includes('/assessment/'))).toBe(false)
   })
 
-  it('analyst: still opens the question a task delegates to them', async () => {
+  it('analyst: opens the question a task delegates to them, through its own endpoint only', async () => {
     const { calls } = renderApp({ url: '/org/acme/assessment/a1/questions/q1', plugins, me: analyst, api: async () => json({}, 404) })
-    // The page itself loads the assessment: the shell let it through.
-    await waitFor(() => expect(calls.some((c) => c.url.includes('/assessment/assessments/a1'))).toBe(true))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/assessment/assessments/a1/assigned-questions/q1'))).toBe(true))
+    expect(calls.some((c) => c.url.endsWith('/assessment/assessments/a1'))).toBe(false)
+    expect(screen.queryByRole('heading', { level: 1, name: 'Não tem acesso a esta página' })).not.toBeInTheDocument()
+  })
+
+  it('Designated Officer: the same question page loads the whole assessment', async () => {
+    const { calls } = renderApp({ url: '/org/acme/assessment/a1/questions/q1', plugins, me: responsible, api: async () => json({}, 404) })
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/assessment/assessments/a1'))).toBe(true))
     expect(screen.queryByRole('heading', { level: 1, name: 'Não tem acesso a esta página' })).not.toBeInTheDocument()
   })
 
@@ -93,7 +83,7 @@ describe('each persona sees the menu of the prototype', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/dashboard'))
     // Prototype: Visão geral, Resultados e roadmap, Ativos, Riscos, Evidências automáticas, Histórico.
     expect(await navLabels()).toEqual([
-      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Rastreabilidade', 'Riscos', 'Integrações', 'Histórico',
+      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
     ])
   })
 })
@@ -142,28 +132,65 @@ describe('every persona has the notifications bell in the header, not in the sid
   })
 })
 
+/** The only pages a brand-new account can open: a typo in their permission would turn every signup away. */
+describe('onboarding pages', () => {
+  const NO_ACCESS = { level: 1, name: 'Não tem acesso a esta página' } as const
+
+  it.each([
+    ['organization', 'Registe a sua organização'],
+    // Opened without a token, the page says the link is incomplete: it is the plugin's page all the same.
+    ['invitation', 'Este link de convite não está completo'],
+  ])('a new account opens /onboarding/%s', async (path, heading) => {
+    renderApp({ url: `/onboarding/${path}`, plugins, me: registrant, api: up })
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['organization', 'organization:register'],
+    ['invitation', 'invitation:accept'],
+  ])('/onboarding/%s is closed to a new account without %s', async (path, permission) => {
+    const me = { ...registrant, permissions: registrant.permissions.filter((p) => p !== permission) }
+    renderApp({ url: `/onboarding/${path}`, plugins, me, api: up })
+    expect(await screen.findByRole('heading', NO_ACCESS)).toBeInTheDocument()
+  })
+
+  it('an analyst is sent from the registration to their tasks', async () => {
+    const { router } = renderApp({ url: '/onboarding/organization', plugins, me: analyst, api: async () => json([]) })
+    await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/tasks'))
+    expect(screen.queryByRole('heading', { level: 1, name: 'Registe a sua organização' })).not.toBeInTheDocument()
+  })
+})
+
 /**
  * Pages every role of their area may open, so they name no permission. Anything else without a `resource` would
  * show to every role of the area (alinha#209).
  */
-const OPEN_TO_EVERY_ROLE = new Set<string>([])
+const OPEN_TO_EVERY_ROLE = new Set([
+  // Serves the Designated Officer (`assessment:answer`) and the analyst (`assessment:answer-assigned`), and a route
+  // takes one permission: the page picks the view and the endpoints enforce it (assessment#37).
+  'assessment client assessment/:assessmentId/questions/:questionId',
+])
 
 const AREAS: Area[] = ['client', 'consultant', 'portfolio', 'onboarding']
 
+/** `resource:action` as `can` reads it (no action means `read`); undefined without a resource. */
+const gate = (resource?: string, action?: string) => (resource ? `${resource}:${action ?? 'read'}` : undefined)
+
 /** Every route that shows a page, with the permission it or a parent route asks for. */
-function pages(routes: readonly RouteObject[], inherited?: string, prefix = ''): { path: string; resource?: string }[] {
+function pages(routes: readonly RouteObject[], inherited?: string, prefix = ''): { path: string; gate?: string }[] {
   return routes.flatMap((route) => {
-    const resource = (route.handle as RouteHandle | undefined)?.resource ?? inherited
+    const handle = route.handle as RouteHandle | undefined
+    const own = gate(handle?.resource, handle?.action) ?? inherited
     const path = [prefix, route.path].filter(Boolean).join('/')
-    const own = route.Component || route.element || route.lazy ? [{ path, resource }] : []
-    return [...own, ...pages(route.children ?? [], resource, path)]
+    const page = route.Component || route.element || route.lazy ? [{ path, gate: own }] : []
+    return [...page, ...pages(route.children ?? [], own, path)]
   })
 }
 
 describe('every plugin page and menu entry names the permission that opens it', () => {
   const unguardedRoutes = plugins.flatMap((plugin) =>
     AREAS.flatMap((area) =>
-      pages(plugin.routes[area] ?? []).filter((p) => !p.resource).map((p) => `${plugin.id} ${area} ${p.path}`),
+      pages(plugin.routes[area] ?? []).filter((p) => !p.gate).map((p) => `${plugin.id} ${area} ${p.path}`),
     ),
   )
   const unguardedNav = plugins.flatMap((plugin) =>
@@ -176,6 +203,17 @@ describe('every plugin page and menu entry names the permission that opens it', 
 
   it('menu entries', () => {
     expect(unguardedNav.filter((r) => !OPEN_TO_EVERY_ROLE.has(r))).toEqual([])
+  })
+
+  it('each menu entry asks for the same permission as the page it opens', () => {
+    const mismatched = plugins.flatMap((plugin) =>
+      (plugin.nav ?? []).flatMap((entry: NavItem) => {
+        const route = pages(plugin.routes[entry.area] ?? []).find((p) => p.path === entry.path)
+        const entryGate = gate(entry.resource, entry.action)
+        return route && route.gate === entryGate ? [] : [`${plugin.id} ${entry.area} ${entry.path}: ${entryGate} / ${route?.gate}`]
+      }),
+    )
+    expect(mismatched).toEqual([])
   })
 
   it('keeps the allow-list current', () => {
