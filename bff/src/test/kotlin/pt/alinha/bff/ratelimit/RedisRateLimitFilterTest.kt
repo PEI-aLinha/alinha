@@ -1,3 +1,5 @@
+package pt.alinha.bff.ratelimit
+
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -17,8 +19,8 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import org.springframework.mock.web.server.MockServerWebExchange
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
-import org.springframework.security.oauth2.client.registration.ClientRegistration
 import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager
+import org.springframework.security.oauth2.client.registration.ClientRegistration
 import org.springframework.security.oauth2.core.AuthorizationGrantType
 import org.springframework.security.oauth2.core.OAuth2AccessToken
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException
@@ -32,12 +34,10 @@ import pt.alinha.bff.session.InternalMe
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import reactor.test.StepVerifier
-import java.net.URI
-import java.time.Instant
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.readValue
-package pt.alinha.bff.ratelimit
-
+import java.net.URI
+import java.time.Instant
 
 @ExtendWith(OutputCaptureExtension::class)
 class RedisRateLimitFilterTest {
