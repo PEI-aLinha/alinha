@@ -15,8 +15,22 @@ data class AiServiceProperties(
     val token: String = "",
     val connectTimeout: Duration = Duration.ofSeconds(2),
     /**
-     * Above the AI Service's own LLM timeout (LLM_TIMEOUT_SECONDS), so its 504 arrives first. The gateway is never
-     * called inside a transaction, so nothing is held meanwhile.
+     * An LLM draft takes a while, but the call runs inside a user's request: past this the user gets "unavailable"
+     * and the page carries on without AI (#35). Never in a transaction, so nothing is held meanwhile.
+     *
+     * Kept a margin above the AI Service's own `LLM_TIMEOUT_SECONDS` (30 s, `ai-service/src/ai_service/config.py`),
+     * which covers only the LLM call: the AI Service also retrieves sources first. So a slow LLM ends as the AI
+     * Service's `504 provider_timeout`, and the core does not give up while the AI Service is still spending tokens.
+     * Change the two together.
      */
-    val readTimeout: Duration = Duration.ofSeconds(90),
-)
+    val readTimeout: Duration = Duration.ofSeconds(35),
+    /**
+     * Consecutive outages (unreachable, timeout, 502, 503 or 504) that open the circuit: then calls fail at once for
+     * [openFor] (#35). Any other answer (a 4xx, a 429 or a 500) does not count and starts the count over.
+     */
+    val failureThreshold: Int = 3,
+    val openFor: Duration = Duration.ofSeconds(60),
+) {
+    /** Blank, or the `none` placeholder deployments use for "no AI Service" (alinha#237). */
+    val isConfigured: Boolean get() = token.isNotBlank() && !token.trim().equals("none", ignoreCase = true)
+}

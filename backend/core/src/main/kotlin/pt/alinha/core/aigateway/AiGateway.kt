@@ -38,6 +38,8 @@ interface AiGateway {
     /**
      * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
      * next to the write that stores the draft, so both commit or roll back together (RNF04).
+     * @throws IllegalArgumentException when [draft] is not the object [draft] returned to the current tenant (a copy,
+     * changed or not, is refused): only a checked draft gets provenance (alinha#237).
      */
     fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
 }
@@ -71,7 +73,9 @@ data class AiRequest(
 
 /**
  * Anything the client wrote or that was collected from them. Always untrusted (prompt injection): sent only as data,
- * never as instructions. [tenantId] must be the current tenant, or the request is refused.
+ * never as instructions. [tenantId] must be the current tenant, or the request is refused. It is the caller's own
+ * label, so the check catches mistakes only: the gateway cannot tell whether [content] was read with a tenant filter.
+ * Filtering every query by tenant (RNF03) stays the plugin's job.
  */
 data class ClientData(
     val tenantId: TenantId,
@@ -123,6 +127,9 @@ enum class AiDraftRejection {
     UNKNOWN_SOURCE,
     SOURCE_NOT_CITED,
 
+    /** The text cites, in brackets, something shaped like a legal reference that is not a source (alinha#237). */
+    CITATION_NOT_A_SOURCE,
+
     /** The items are not the gaps that were sent, each exactly once, or their ranks are not 1..n without ties. */
     ITEMS_MISMATCH,
 }
@@ -131,10 +138,29 @@ enum class AiDraftRejection {
 class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
 
 /**
- * The AI Service gave no draft. [code] is the contract's Error code when the AI Service sent one (`invalid_draft`,
- * `provider_timeout`, `draft_truncated`, ...), or one of the gateway's own: `unreachable` (no answer),
- * `invalid_body` (an answer that is not a JSON object) and `not_configured` (no service token). The message never
- * contains the response body.
+ * The AI Service could not be reached or answered with an error. The message never contains the response body.
+ *
+ * [code] is the AI Service's own (contract `Error.code`: `invalid_draft`, `provider_timeout`, `draft_truncated`, ...)
+ * or one of the gateway's, listed in [GATEWAY_CODES]. A caller that lists the reasons it falls back on must expect
+ * all of them, and treat an unknown code as unavailable too.
  */
 class AiServiceUnavailableException(val status: Int?, val code: String?) :
-    RuntimeException("AI Service unavailable (status=$status, code=$code)")
+    RuntimeException("AI Service unavailable (status=$status, code=$code)") {
+
+    companion object {
+        /** No service token: AI is switched off in this deployment. Retrying does not help. */
+        const val NOT_CONFIGURED = "not_configured"
+
+        /** Not called: the circuit is open after repeated outages (#35). Try again after a while. */
+        const val CIRCUIT_OPEN = "circuit_open"
+
+        /** No answer: connection refused or timed out. */
+        const val UNREACHABLE = "unreachable"
+
+        /** An answer that is not a JSON object. */
+        const val INVALID_BODY = "invalid_body"
+
+        /** Every code the gateway itself sets, as opposed to the AI Service's own. */
+        val GATEWAY_CODES: Set<String> = setOf(NOT_CONFIGURED, CIRCUIT_OPEN, UNREACHABLE, INVALID_BODY)
+    }
+}

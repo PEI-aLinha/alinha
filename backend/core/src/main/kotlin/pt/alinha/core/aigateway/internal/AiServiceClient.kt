@@ -10,7 +10,12 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.CIRCUIT_OPEN
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.INVALID_BODY
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.NOT_CONFIGURED
+import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.UNREACHABLE
 import tools.jackson.databind.json.JsonMapper
+import java.time.Clock
 
 /** The AI Service's `POST /v1/drafts`, body in and body out. Checking both bodies is the gateway's job. */
 interface AiServiceClient {
@@ -26,6 +31,7 @@ interface AiServiceClient {
 class HttpAiServiceClient internal constructor(
     private val properties: AiServiceProperties,
     restClientBuilder: RestClient.Builder,
+    clock: Clock = Clock.systemUTC(),
 ) : AiServiceClient {
 
     /** With the application's observation registry, so the calls get `http.client.requests` metrics and traces. */
@@ -44,9 +50,40 @@ class HttpAiServiceClient internal constructor(
 
     private val http = restClientBuilder.baseUrl(properties.baseUrl.trimEnd('/')).build()
     private val json = JsonMapper.builder().build()
+    private val circuit = CircuitBreaker(properties.failureThreshold, properties.openFor, clock)
 
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
-        if (properties.token.isBlank()) throw AiServiceUnavailableException(null, "not_configured")
+        if (!properties.isConfigured) throw AiServiceUnavailableException(null, NOT_CONFIGURED)
+        val permit = circuit.tryAcquire() ?: throw AiServiceUnavailableException(null, CIRCUIT_OPEN)
+        // Every allowed call reports exactly once, whatever ends it (an Error included): a probe that never reported
+        // would keep the circuit half open, and AI off for every tenant, until a restart.
+        var report: (CircuitBreaker.Permit) -> Unit = circuit::inconclusive
+        try {
+            return call(body).also { report = circuit::succeeded }
+        } catch (e: AiServiceUnavailableException) {
+            report = if (isOutage(e)) circuit::failed else circuit::succeeded
+            throw e
+        } finally {
+            report(permit)
+        }
+    }
+
+    /**
+     * No answer (unreachable, timeout), or a 502, 503 or 504: the service, or what is in front of it, is down. Any
+     * other answer, a 500 or a 429 included, is about this one request (a crafted input, one tenant's rate), and
+     * counting it would let one tenant switch AI off for every tenant: the breaker is shared. For the same reason a
+     * 502 `draft_truncated` (this one draft hit the output limit) does not count either.
+     *
+     * Timeouts (no answer within [AiServiceProperties.readTimeout], or the AI Service's own `504 provider_timeout`)
+     * do count, on purpose: the read timeout sits above the LLM's own timeout, so reaching it means the LLM, or the
+     * AI Service, is not answering in time for anyone, and every other tenant's call would wait just as long. A
+     * single tenant whose context is too large is the cost of that: three such calls in a row close AI for 60 s, and
+     * the page carries on without AI meanwhile, which is the documented fallback.
+     */
+    private fun isOutage(e: AiServiceUnavailableException) =
+        e.status == null || (e.status in OUTAGE_STATUSES && e.code !in ONE_REQUEST_CODES)
+
+    private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
             return http.post()
                 .uri(DRAFTS)
@@ -60,16 +97,16 @@ class HttpAiServiceClient internal constructor(
                         throw AiServiceUnavailableException(status, errorCode(response.body.readNBytes(MAX_ERROR_BYTES)))
                     }
                     try {
-                        response.bodyTo(BODY) ?: throw AiServiceUnavailableException(status, "invalid_body")
+                        response.bodyTo(BODY) ?: throw AiServiceUnavailableException(status, INVALID_BODY)
                     } catch (_: RestClientException) {
-                        throw AiServiceUnavailableException(status, "invalid_body")
+                        throw AiServiceUnavailableException(status, INVALID_BODY)
                     }
                 }
         } catch (e: AiServiceUnavailableException) {
             throw e
         } catch (_: RestClientException) {
             // Connection refused, timeout, ...: the cause's message may hold the URL or body, so it is not kept.
-            throw AiServiceUnavailableException(null, "unreachable")
+            throw AiServiceUnavailableException(null, UNREACHABLE)
         }
     }
 
@@ -82,6 +119,11 @@ class HttpAiServiceClient internal constructor(
     private companion object {
         const val DRAFTS = "/v1/drafts"
         const val MAX_ERROR_BYTES = 4096
+        val OUTAGE_STATUSES = setOf(502, 503, 504)
+
+        /** Codes the AI Service sends with one of [OUTAGE_STATUSES] for a failure of this one request only. */
+        val ONE_REQUEST_CODES = setOf("draft_truncated")
+
         /** The contract's Error.code: a short snake_case word, never free text. */
         val SAFE_CODE = Regex("[a-z][a-z0-9_]{0,63}")
         val BODY = object : ParameterizedTypeReference<Map<String, Any?>>() {}

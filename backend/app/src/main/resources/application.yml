@@ -146,8 +146,9 @@ alinha:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
     token: ${ai-service.token:}
     connect-timeout: 2s
-    # Above the AI Service's LLM timeout (LLM_TIMEOUT_SECONDS), so its 504 arrives first.
-    read-timeout: 90s
+    # The AI Service's LLM_TIMEOUT_SECONDS (30 s) plus a margin for its retrieval: the core must not give up before the
+    # AI Service does (it would keep spending tokens, and the core would log "unreachable", not its 504). Change both.
+    read-timeout: 35s
 
 server:
   # Behind the BFF: take the client IP from X-Forwarded-For only when the request comes from a trusted proxy, so a
