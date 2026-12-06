@@ -1,3 +1,5 @@
+import { primaryRole } from '../session/permissions'
+
 export type Guide = readonly [question: string, answer: string]
 
 const RESPONSIBLE: Guide[] = [
@@ -14,10 +16,10 @@ const CONSULTANT: Guide[] = [
   ['Quando posso validar o roadmap?', 'Depois de o cliente submeter a avaliação. Antes de validar, ligue os riscos altos a uma ação.'],
 ]
 
+const GUIDES = { consultant: CONSULTANT, responsible: RESPONSIBLE, analyst: ANALYST }
+
 /** The «Como fazer» entries for what the person does, from their roles. */
 export function guidesFor(roles: readonly string[]): readonly Guide[] {
-  if (roles.includes('consultant')) return CONSULTANT
-  if (roles.includes('responsible')) return RESPONSIBLE
-  if (roles.includes('analyst')) return ANALYST
-  return []
+  const role = primaryRole(roles)
+  return role && role !== 'registrant' ? GUIDES[role] : []
 }

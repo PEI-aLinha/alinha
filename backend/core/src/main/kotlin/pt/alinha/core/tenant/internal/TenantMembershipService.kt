@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import pt.alinha.core.audit.AuditTrail
+import pt.alinha.core.tenant.InvitationPreview
 import pt.alinha.core.tenant.IssuedInvitation
 import pt.alinha.core.tenant.PendingInvitation
 import pt.alinha.core.tenant.TenantMember
@@ -23,6 +24,7 @@ import java.security.SecureRandom
 import java.sql.Timestamp
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -67,6 +69,8 @@ class TenantMembershipService(
 
     private val log = LoggerFactory.getLogger(javaClass)
     private val random = SecureRandom()
+    /** The preview only reads: a read-only transaction, as for the consultant's portfolio reads. */
+    private val readOnly = TransactionTemplate(checkNotNull(tx.transactionManager)).apply { isReadOnly = true }
 
     /** Accepting holds a connection while it calls the identity provider, like registering (ADR 0004). */
     private val slots = Semaphore(MAX_CONCURRENT_PROVISIONING)
@@ -86,7 +90,8 @@ class TenantMembershipService(
         refuseInviteeWithOrganization(normalized, tenant)
         val invitedBy = currentSubject()
         val token = newToken()
-        val now = Instant.now()
+        // PostgreSQL keeps microseconds: the invitation returned here must equal the one read back later.
+        val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
         val id = UUID.randomUUID()
         val expiresAt = now.plus(properties.ttl)
         tx.executeWithoutResult {
@@ -153,21 +158,7 @@ class TenantMembershipService(
     }
 
     override fun acceptForCurrentUser(token: String): TenantId {
-        val auth = SecurityContextHolder.getContext().authentication as? JwtAuthenticationToken
-            ?: throw AccessDeniedException("Accepting an invitation needs an authenticated account")
-        val hasTenant = auth.token.hasClaim(TENANT_CLAIM) || auth.token.hasClaim(ASSIGNED_TENANTS_CLAIM) ||
-            auth.authorities.any { it.authority == "ROLE_consultant" }
-        if (hasTenant) throw alreadyInOrganization()
-        if (auth.authorities.none { it.authority == REGISTRANT_AUTHORITY }) {
-            throw AccessDeniedException("Only a new account can accept an invitation")
-        }
-        if (auth.token.getClaimAsBoolean(EMAIL_VERIFIED) != true) {
-            throw AccessDeniedException("Verify the account's email before accepting an invitation")
-        }
-        val subject = auth.token.subject?.takeIf { it.isNotBlank() }
-            ?: throw AccessDeniedException("The access token has no subject")
-        val email = auth.token.getClaimAsString(EMAIL_CLAIM)?.trim()?.lowercase()
-            ?: throw AccessDeniedException("The access token has no email")
+        val (subject, email) = invitee()
         // A secret we never issued has no row: refuse it without touching the database's locks.
         val tokenHash = runCatching { hash(token) }.getOrNull() ?: throw notFound()
 
@@ -212,15 +203,7 @@ class TenantMembershipService(
             )
         }.optional().orElseThrow { notFound() }
         val now = Instant.now()
-        // The email first: whoever holds a forwarded link learns nothing about the invitation's state.
-        when {
-            row.revoked -> throw notFound()
-            row.email != email -> throw RegistrationProblem(
-                HttpStatus.FORBIDDEN, "Invitation for another email", INVITATION_FOR_ANOTHER_EMAIL,
-            )
-            row.accepted -> throw RegistrationProblem(HttpStatus.CONFLICT, "Invitation already used", INVITATION_ALREADY_USED)
-            !row.expiresAt.isAfter(now) -> throw RegistrationProblem(HttpStatus.GONE, "Invitation expired", INVITATION_EXPIRED)
-        }
+        refuseUnusable(row, email, now)
         jdbc.sql("update core.invitation set accepted_at = ?, accepted_by = ? where id = ?")
             .params(Timestamp.from(now), subject, row.id).update()
         audit.record(INVITATION_ACCEPTED, INVITATION_ENTITY, row.id.toString(), mapOf("role" to ANALYST_ROLE))
@@ -230,6 +213,62 @@ class TenantMembershipService(
         memberLists.evict(tenantId) // also after the commit or the undo, whichever comes
         identity("joining tenant ${tenantId.value}") { directory.joinTenant(subject, tenantId, ANALYST_ROLE) }
         return tenantId
+    }
+
+    // The block's result is T; TransactionTemplate types it as T?.
+    @Suppress("UNCHECKED_CAST")
+    override fun <T> previewForCurrentUser(token: String, read: (InvitationPreview) -> T): T {
+        val (_, email) = invitee()
+        val tokenHash = runCatching { hash(token) }.getOrNull() ?: throw notFound()
+        val row = jdbc.sql(
+            """select tenant_id, id, email, invited_by, expires_at, accepted_at, revoked_at from core.invitation
+               where token_hash = ?""",
+        ).param(tokenHash).query { rs, _ ->
+            rs.getObject("tenant_id", UUID::class.java) to InvitationRow(
+                rs.getObject("id", UUID::class.java), rs.getString("email"), rs.getTimestamp("expires_at").toInstant(),
+                rs.getTimestamp("accepted_at") != null, rs.getTimestamp("revoked_at") != null, rs.getString("invited_by"),
+            )
+        }.optional().orElseThrow { notFound() }
+        val (tenantId, invitation) = row
+        refuseUnusable(invitation, email, Instant.now())
+        return tenants.runAsInvitedTenant(TenantId(tenantId)) {
+            readOnly.execute { read(InvitationPreview(checkNotNull(invitation.invitedBy), invitation.expiresAt)) } as T
+        }
+    }
+
+    /**
+     * The calling account, when it may join an organization by invitation: a `registrant` with no tenant, not a
+     * consultant, with a verified email. Returns its `sub` and email (lower case).
+     */
+    private fun invitee(): Pair<String, String> {
+        val auth = SecurityContextHolder.getContext().authentication as? JwtAuthenticationToken
+            ?: throw AccessDeniedException("Accepting an invitation needs an authenticated account")
+        val hasTenant = auth.token.hasClaim(TENANT_CLAIM) || auth.token.hasClaim(ASSIGNED_TENANTS_CLAIM) ||
+            auth.authorities.any { it.authority == "ROLE_consultant" }
+        if (hasTenant) throw alreadyInOrganization()
+        if (auth.authorities.none { it.authority == REGISTRANT_AUTHORITY }) {
+            throw AccessDeniedException("Only a new account can accept an invitation")
+        }
+        if (auth.token.getClaimAsBoolean(EMAIL_VERIFIED) != true) {
+            throw AccessDeniedException("Verify the account's email before accepting an invitation")
+        }
+        val subject = auth.token.subject?.takeIf { it.isNotBlank() }
+            ?: throw AccessDeniedException("The access token has no subject")
+        val email = auth.token.getClaimAsString(EMAIL_CLAIM)?.trim()?.lowercase()
+            ?: throw AccessDeniedException("The access token has no email")
+        return subject to email
+    }
+
+    /** The email first: whoever holds a forwarded link learns nothing about the invitation's state. */
+    private fun refuseUnusable(row: InvitationRow, email: String, now: Instant) {
+        when {
+            row.revoked -> throw notFound()
+            row.email != email -> throw RegistrationProblem(
+                HttpStatus.FORBIDDEN, "Invitation for another email", INVITATION_FOR_ANOTHER_EMAIL,
+            )
+            row.accepted -> throw RegistrationProblem(HttpStatus.CONFLICT, "Invitation already used", INVITATION_ALREADY_USED)
+            !row.expiresAt.isAfter(now) -> throw RegistrationProblem(HttpStatus.GONE, "Invitation expired", INVITATION_EXPIRED)
+        }
     }
 
     override fun members(): List<TenantMember> {
@@ -358,6 +397,7 @@ class TenantMembershipService(
 
     private data class InvitationRow(
         val id: UUID, val email: String, val expiresAt: Instant, val accepted: Boolean, val revoked: Boolean,
+        val invitedBy: String? = null,
     )
 }
 

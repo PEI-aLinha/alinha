@@ -46,7 +46,7 @@ function Marker({ actor }: { actor: HistoryItem['actor'] }) {
  * formats dates; the list only lays them out.
  */
 export function HistoryList({ items, label = 'Histórico de alterações', empty = 'Ainda não há alterações registadas.' }: HistoryListProps) {
-  if (items.length === 0) return <p className="text-[0.8125rem] text-muted">{empty}</p>
+  if (items.length === 0) return <p className="text-sm text-muted">{empty}</p>
   return (
     <ol aria-label={label} className="relative flex flex-col gap-4 before:absolute before:bottom-2 before:left-[13px] before:top-2 before:w-px before:bg-line-soft">
       {items.map((item) => (
@@ -54,7 +54,7 @@ export function HistoryList({ items, label = 'Histórico de alterações', empty
           <Marker actor={item.actor} />
           <div className="min-w-0 flex-1 pt-0.5">
             <p className="text-[0.9375rem] font-semibold leading-snug text-ink">{item.summary}</p>
-            {item.details && <p className="mt-0.5 text-[0.8125rem] text-ink-soft">{item.details}</p>}
+            {item.details && <p className="mt-0.5 text-sm text-ink-soft">{item.details}</p>}
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.75rem] text-muted">
               <span className="font-bold text-ink-soft">{item.actor.name}</span>
               <span aria-hidden>·</span>

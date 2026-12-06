@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { matchPath } from 'react-router'
+import type { HeaderBadge } from '@alinha/plugin-sdk'
 
 export interface FrameLink {
   to: string
@@ -11,6 +12,8 @@ export interface FrameLink {
   end?: boolean
   /** Position in the mobile tab bar (lower first); entries without one follow in menu order. */
   mobileOrder?: number
+  /** Header buttons only: the plugin's count hook (`NavItem.useBadge`), e.g. unread notifications. */
+  useBadge?: () => HeaderBadge
 }
 
 export interface FrameSection {

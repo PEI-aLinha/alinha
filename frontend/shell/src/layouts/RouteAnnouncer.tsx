@@ -8,13 +8,18 @@ const HEADING_WAIT_MS = 3_000
 
 const headingOf = () => document.querySelector<HTMLElement>('main h1, [role="main"] h1')
 
-/** The page title: the route's `handle.title`, or the page's own heading when the route declares none. */
-function pageTitle(matches: ReturnType<typeof useMatches>): string | undefined {
+const textOf = (heading: HTMLElement | null) => heading?.textContent?.trim() || undefined
+
+/**
+ * The route's `handle.title`, if any. The page's own heading is read only after the commit, in the effect: during the
+ * render the DOM still holds the page being left.
+ */
+function routeTitle(matches: ReturnType<typeof useMatches>): string | undefined {
   for (let i = matches.length - 1; i >= 0; i--) {
     const title = (matches[i]?.handle as RouteHandle | undefined)?.title
     if (title) return title
   }
-  return headingOf()?.textContent?.trim() || undefined
+  return undefined
 }
 
 /**
@@ -28,17 +33,22 @@ export function RouteAnnouncer({ scope }: { scope?: string }) {
   const matches = useMatches()
   const [announcement, setAnnouncement] = useState('')
   const previous = useRef<string | null>(null)
+  // The heading of the page on screen: after a navigation, the same element with the same text is the old page's.
+  const shown = useRef<{ heading: HTMLElement | null; text?: string }>({ heading: null })
 
-  const handleTitle = pageTitle(matches)
+  const handleTitle = routeTitle(matches)
 
   useEffect(() => {
     const navigated = previous.current !== null && previous.current !== pathname
     previous.current = pathname
+    const left = navigated ? shown.current : null
     let stop = () => {}
 
     const apply = () => {
-      const heading = headingOf()
-      const title = handleTitle ?? heading?.textContent?.trim()
+      const found = headingOf()
+      const heading = left && found === left.heading && textOf(found) === left.text ? null : found
+      const title = handleTitle ?? textOf(heading)
+      if (heading) shown.current = { heading, text: textOf(heading) }
       if (!title) return false
       document.title = [title, scope, APP_NAME].filter(Boolean).join(' · ')
       if (navigated) {

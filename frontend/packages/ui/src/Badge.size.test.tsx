@@ -7,6 +7,6 @@ describe('Badge sizes', () => {
     render(<RiskBadge level="high" size="lg" />)
     const badge = screen.getByText(/./, { selector: 'span' }).closest('span.rounded-full')
     expect(badge?.className).not.toContain('0.875rem')
-    expect(badge).toHaveClass('text-[0.8125rem]')
+    expect(badge).toHaveClass('text-sm')
   })
 })
