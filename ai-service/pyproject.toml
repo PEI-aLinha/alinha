@@ -16,6 +16,7 @@ dependencies = [
     # Local embedding model for the knowledge base: no text leaves the service.
     "sentence-transformers>=3.0",
     "torch>=2.4",  # CPU-only build, see [tool.uv.sources]
+    "anthropic>=2.17",
 ]
 
 [project.optional-dependencies]
