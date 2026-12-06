@@ -38,6 +38,8 @@ tags:
     description: Read-only connection to the organization's code repositories and the evidence collected (code-repository provider).
   - name: external-surface
     description: Daily outside checks of the organization's public domain (TLS, web headers, email DNS) and their evidence (external-surface provider).
+  - name: notifications
+    description: The caller's own notices (the bell) and their unread count (notifications plugin).
   - name: audit
     description: Who did what and when in the current organization (core audit trail).
   - name: users
@@ -2337,6 +2339,159 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/notifications:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [notifications]
+      operationId: listMyNotifications
+      summary: The caller's notices in the current organization
+      description: |
+        Notices the platform's events left for the caller (notifications#4): a task given to them, a submitted
+        assessment, a validated plan of action. Only the caller's own, never another person's, newest first.
+        Every notice is reachable: `total` counts them all (as the unread count does), and the client asks for the
+        next `page` until it has them ("Carregar mais"). `pageSize` is clamped to 1–100 and `page` to 0–10000; a page
+        past the last one is empty. Permission `notification:read` (Designated Officer, analyst, consultant).
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: One page of the caller's notices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/notifications/unread-count:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [notifications]
+      operationId: countMyUnreadNotifications
+      summary: How many of the caller's notices in the current organization are unread
+      description: For the bell's badge. Permission `notification:read`.
+      responses:
+        '200':
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/notifications/{notificationId}/read:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: notificationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [notifications]
+      operationId: markNotificationRead
+      summary: Mark one of the caller's notices as read
+      description: |
+        Idempotent: a notice already read stays read. A consultant marks a notice from the portfolio list with that
+        notice's `organizationId` in `X-Alinha-Tenant`. Permission `notification:edit`.
+      responses:
+        '204':
+          description: The notice is read.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not one of the caller's notices in this organization.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /api/notifications/read-all:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    post:
+      tags: [notifications]
+      operationId: markAllNotificationsRead
+      summary: Mark every notice of the caller in the current organization as read
+      description: |
+        Only the current organization's: a consultant's notices in their other clients stay unread. Permission
+        `notification:edit`.
+      responses:
+        '204':
+          description: Every notice is read.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/notifications/portfolio:
+    get:
+      tags: [notifications]
+      operationId: listMyPortfolioNotifications
+      summary: A consultant's newest notices across their clients
+      description: |
+        The caller's newest notices across the organizations in the token's `tenants` claim, newest first; each names
+        its `organizationId`. **Capped at the newest 100, with no paging**, while `portfolio/unread-count` counts every
+        unread notice: older ones are listed, opened and marked read in their client's own list
+        (`GET /api/notifications` with that client in `X-Alinha-Tenant`), and the client says so when the list is full.
+        Tenant-agnostic (ADR 0006): each organization is read as itself. An `X-Alinha-Tenant` header (the shell sends
+        one on a client's pages) is not checked: any value, even an organization the caller is not assigned to, is
+        tolerated and never decides what is read. Anyone without assigned organizations gets an empty list.
+        Permission `notification:read`.
+      responses:
+        '200':
+          description: The notices.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/notifications/portfolio/unread-count:
+    get:
+      tags: [notifications]
+      operationId: countMyPortfolioUnreadNotifications
+      summary: How many of a consultant's notices are unread, across their clients
+      description: |
+        For the bell's badge in the consultant area: every unread notice across the token's clients, also those past
+        the portfolio list's 100. Tenant-agnostic (ADR 0006): an `X-Alinha-Tenant` header is not checked (any value
+        is tolerated, not rejected with 403) and never decides what is counted. Permission `notification:read`.
+      responses:
+        '200':
+          description: The count.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/audit/events:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2850,6 +3005,66 @@ components:
               type: integer
               minimum: 0
               description: The `version` that was read.
+
+    Notification:
+      type: object
+      description: |
+        A notice to one person, left by a platform event (notifications#4). Texts are fixed templates in European
+        Portuguese; none is AI-generated.
+      required: [id, organizationId, kind, title, body, link, emailed, read, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+          description: The organization it is about (the tenant it was left in).
+        kind:
+          type: string
+          enum: [task, assessment, roadmap, organization]
+        title:
+          type: string
+          maxLength: 200
+        body:
+          type: string
+          maxLength: 500
+        link:
+          type: [string, 'null']
+          description: |
+            The page to open, a path of the app from its root (e.g. `/org/<org>/risks`); null when there is none. Never
+            a URL, `//host` or `/\host`: the server stores no other link, and the client opens it only through its
+            router, never as a raw `href`. `title` and `body` may quote user data (task or organization names) and are
+            plain text, never HTML.
+          pattern: '^/(?![/\\])[^\s\\]*$'
+          maxLength: 500
+        emailed:
+          type: boolean
+          description: Whether the same notice was also sent by e-mail.
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    NotificationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Notification'
+
+    UnreadCount:
+      type: object
+      required: [unread]
+      properties:
+        unread:
+          type: integer
+          minimum: 0
 
     Task:
       type: object
