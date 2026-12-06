@@ -151,7 +151,8 @@ class DefaultAiGateway(
         val task = AiTask.entries.firstOrNull { it.wireName == body["task"] }
             ?: throw InvalidAiRequestException("AI request with an unknown task")
         val context = body["context"] as? Map<*, *> ?: throw InvalidAiRequestException("AI request without a context")
-        val actionIds = actionIdsOf(context) // before the call: a body that cannot be checked is not sent
+        // Only a structured task sends actions; a question is free text and has none.
+        val actionIds = if (task == AiTask.QUESTION) null else actionIdsOf(context)
         backoff.remaining(tenant)?.let { throw AiServiceUnavailableException(HTTP_TOO_MANY_REQUESTS, TENANT_RATE_LIMITED, it) }
         val answer = try {
             client.createDraft(body)

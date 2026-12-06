@@ -42,15 +42,10 @@ tags:
     description: The caller's own notices (the bell) and their unread count (notifications plugin).
   - name: audit
     description: Who did what and when in the current organization (core audit trail).
-<<<<<<< HEAD
   - name: users
     description: People's names for the ids the platform stores (core).
-=======
   - name: ai
     description: The legal assistant, answering from the reference legislation (core AI Gateway).
-  - name: internal
-    description: Walking-skeleton endpoints. Temporary; remove when the real endpoint exists.
->>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
 
 security:
   - sessionCookie: []
@@ -2790,9 +2785,6 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
-<<<<<<< HEAD
-  /api/users/names:
-=======
   /api/ai/assistant/ask:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2864,8 +2856,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
-  /api/{plugin}/ping:
->>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
+  /api/users/names:
     parameters:
       - $ref: '#/components/parameters/Tenant'
     post:
@@ -5098,18 +5089,6 @@ components:
               items:
                 $ref: '#/components/schemas/AuditEvent'
 
-<<<<<<< HEAD
-=======
-    Ping:
-      type: object
-      required: [plugin, status]
-      properties:
-        plugin:
-          type: string
-        status:
-          type: string
-          enum: [ok]
-
     AssistantQuestionRequest:
       type: object
       required: [question]
@@ -5174,7 +5153,6 @@ components:
             (`ConsultantContacts`, #275). `alinha.assistant.consultant-email` is the fallback for an organization
             without one, and null when neither exists.
 
->>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
     CodeRepositoryConnection:
       type: object
       required: [host, auth, account, repositories, status, truncated, connectedAt]

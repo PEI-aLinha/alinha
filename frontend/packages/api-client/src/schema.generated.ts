@@ -1987,9 +1987,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-<<<<<<< HEAD
-    "/api/users/names": {
-=======
     "/api/ai/assistant/ask": {
         parameters: {
             query?: never;
@@ -2033,8 +2030,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/{plugin}/ping": {
->>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
+    "/api/users/names": {
         parameters: {
             query?: never;
             header?: {
@@ -3250,13 +3246,6 @@ export interface components {
         AuditEventPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AuditEvent"][];
         };
-<<<<<<< HEAD
-=======
-        Ping: {
-            plugin: string;
-            /** @enum {string} */
-            status: "ok";
-        };
         AssistantQuestionRequest: {
             /**
              * @description The legal question, in the user's words. Trimmed and refused when empty; at most 1000 characters.
@@ -3304,7 +3293,6 @@ export interface components {
              */
             consultantEmail: string | null;
         };
->>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
         CodeRepositoryConnection: {
             /** @enum {string} */
             host: "github" | "gitlab";
@@ -6534,9 +6522,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
-<<<<<<< HEAD
-    resolveUserNames: {
-=======
     askAssistant: {
         parameters: {
             query?: never;
@@ -6610,8 +6595,7 @@ export interface operations {
             };
         };
     };
-    pingPlugin: {
->>>>>>> b53574f9 (core: POST /api/ai/assistant/ask behind assistant:ask (FR21))
+    resolveUserNames: {
         parameters: {
             query?: never;
             header?: {

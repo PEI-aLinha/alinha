@@ -380,6 +380,9 @@ class RecordingAiGateway : AiGateway {
 
     override fun draft(request: AiRequest): AiDraft = error("the assistant never drafts")
 
+    override fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID =
+        error("the assistant never queues drafts")
+
     override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) =
         error("the assistant records its own audit event")
 

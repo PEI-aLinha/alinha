@@ -293,7 +293,7 @@ class AiOutputChecksTest {
 
         val e = rejection(body(text = "Adote medidas [$REG] e também [$invented].", sources = listOf(REG)))
 
-        assertThat(e.reason).isEqualTo(AiDraftRejection.SOURCE_NOT_CITED)
+        assertThat(e.reason).isEqualTo(AiDraftRejection.CITATION_NOT_A_SOURCE)
     }
 
     @Test

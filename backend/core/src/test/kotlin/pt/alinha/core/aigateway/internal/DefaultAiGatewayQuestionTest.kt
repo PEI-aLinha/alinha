@@ -8,7 +8,11 @@ import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.CatalogueRegistry
+import pt.alinha.core.tenant.TenantContext
+import pt.alinha.pluginapi.DomainEvent
 import pt.alinha.pluginapi.TenantId
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.jdbc.datasource.DriverManagerDataSource
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
 
@@ -16,8 +20,14 @@ import java.util.UUID
 class DefaultAiGatewayQuestionTest {
     private val json = JsonMapper.builder().build()
     private val stub = StubAiService()
+    private val tenants = object : TenantContext {
+        override fun current(): TenantId = TenantId(UUID.randomUUID())
+        override fun <T> runAs(tenantId: TenantId, block: () -> T): T = error("not used")
+        override fun <T> runAs(event: DomainEvent, block: () -> T): T = error("not used")
+    }
     private val gateway = DefaultAiGateway(
-        AiContextBuilder(FixedTenant(TenantId(UUID.randomUUID()))),
+        tenants,
+        AiContextBuilder(tenants),
         QuestionContextBuilder(
             CatalogueRegistry("../../frameworks", ApplicationEventPublisher {}, TransactionOperations.withoutTransaction())
                 .apply { onStartup() },
@@ -27,6 +37,9 @@ class DefaultAiGatewayQuestionTest {
         stub,
         AiOutputChecks(AiContractValidator(json), KnownSources(setOf(StubAiService.SOURCE))),
         NoQuestionAudit,
+        // ask() never touches the queue: a data source that is never connected is enough.
+        AiRequestRepository(JdbcClient.create(DriverManagerDataSource())),
+        AiServiceProperties(),
     )
 
     @Test

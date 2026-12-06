@@ -23,7 +23,8 @@ class StubAiService : AiServiceClient {
 
         /** The ids the request asked about (`context.actions`). */
         fun actionIds(body: Map<String, Any?>): List<String> =
-            ((body["context"] as Map<*, *>)["actions"] as List<*>).map { (it as Map<*, *>)["id"] as String }
+            ((body["context"] as Map<*, *>)["actions"] as? List<*>).orEmpty()
+                .map { (it as Map<*, *>)["id"] as String }
 
         fun validDraft(sources: List<String> = listOf(SOURCE), actionIds: List<String> = emptyList()): Map<String, Any?> = mapOf(
             "text" to "Rascunho do roteiro ${sources.joinToString(" ") { "[$it]" }}.",

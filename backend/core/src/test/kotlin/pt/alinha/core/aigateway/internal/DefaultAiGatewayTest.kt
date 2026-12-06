@@ -22,11 +22,8 @@ import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.Catalogue
-<<<<<<< HEAD
-=======
 import pt.alinha.core.compliance.CatalogueRegistry
-import pt.alinha.core.compliance.ComplianceLevel.BASIC
->>>>>>> f117ddc3 (core: question-shaped AI request and not-answered output check (FR21))
+
 import pt.alinha.core.compliance.Control
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.compliance.ControlStatus.COMPLIANT
@@ -50,16 +47,12 @@ class DefaultAiGatewayTest {
         override fun <T> runAs(event: DomainEvent, block: () -> T): T = error("not used")
     }
     private val gateway = DefaultAiGateway(
-<<<<<<< HEAD
         tenants,
         AiContextBuilder(tenants),
-=======
-        AiContextBuilder(FixedTenant(tenantA)),
         QuestionContextBuilder(
             CatalogueRegistry("../../frameworks", ApplicationEventPublisher {}, TransactionOperations.withoutTransaction())
                 .apply { onStartup() },
         ),
->>>>>>> f117ddc3 (core: question-shaped AI request and not-answered output check (FR21))
         Redactor(),
         AiContractValidator(json),
         stub,
@@ -76,7 +69,7 @@ class DefaultAiGatewayTest {
         title = "NIS2",
         sources = emptyList(),
         requirements = listOf(Requirement("R-1", "Regulamento 756/2026, anexos I e III, GR.CO-3", "Texto.", listOf("C-1"))),
-        controls = listOf(Control("C-1", "Requisitos legais conhecidos", BASIC, false, emptyList(), emptyList())),
+        controls = listOf(Control("C-1", "Requisitos legais conhecidos", "basic", false, emptyList(), emptyList())),
     )
 
     private fun request(
@@ -239,11 +232,9 @@ class DefaultAiGatewayTest {
     @Test
     fun `a roadmap answer cannot flag itself not answered`() {
         // Only a question has a "not answered" outcome: the roadmap path ignores the flag.
-        stub.response = { StubAiService.validDraft(sources = emptyList()) + ("notAnswered" to true) }
+        stub.response = { StubAiService.validDraft(actionIds = listOf("C-1")) + ("notAnswered" to true) }
 
-        val e = assertThrows<AiDraftRejectedException> { gateway.draft(request()) }
-
-        assertThat(e.reason).isEqualTo(AiDraftRejection.NO_SOURCES)
+        assertThat(gateway.draft(request()).notAnswered).isFalse()
     }
 
     @Test
@@ -257,7 +248,7 @@ class DefaultAiGatewayTest {
     private fun requestFor(ids: List<String>) = AiRequest(
         task = AiTask.ROADMAP,
         catalogue = catalogue.copy(
-            controls = ids.map { Control(it, "Controlo", BASIC, false, emptyList(), emptyList()) },
+            controls = ids.map { Control(it, "Controlo", "basic", false, emptyList(), emptyList()) },
             requirements = emptyList(),
         ),
         evaluation = evaluationOf(ids.associateWith { GAP }),
