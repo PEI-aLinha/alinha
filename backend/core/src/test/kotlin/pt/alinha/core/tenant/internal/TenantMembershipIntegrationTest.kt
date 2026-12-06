@@ -29,6 +29,8 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import pt.alinha.core.audit.internal.AuditDatabase
 import pt.alinha.core.audit.internal.AuditTestApplication
+import pt.alinha.core.tenant.InvitationPreview
+import pt.alinha.core.tenant.TenantContext
 import pt.alinha.core.tenant.TenantMembership
 import pt.alinha.core.tenant.TenantProvisioning
 import pt.alinha.pluginapi.TenantId
@@ -108,6 +110,7 @@ class TenantMembershipIntegrationTest {
     @Autowired private lateinit var provisioning: TenantProvisioning
     @Autowired private lateinit var directory: FakeIdentityMembership
     @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var tenantContext: TenantContext
 
     private var tenant = TenantId(UUID.randomUUID())
     private lateinit var officer: String
@@ -183,6 +186,58 @@ class TenantMembershipIntegrationTest {
         assertThat(asOfficer { membership.pendingInvitations() }).isEmpty()
         assertThat(asOfficer { membership.members() }.map { it.subject to it.role })
             .containsExactly(officer to "responsible", sub to "analyst")
+    }
+
+    @Test
+    fun `the invitee previews the invitation as its organization, read-only, before accepting (organization#38)`() {
+        val invitation = asOfficer { membership.invite("ana@empresa.pt") }
+
+        asNewAccount("ana@empresa.pt")
+        val (preview, seenAs) = membership.previewForCurrentUser(invitation.token) { it to tenantContext.current() }
+
+        assertThat(preview.invitedBy).isEqualTo(officer)
+        assertThat(preview.expiresAt).isEqualTo(invitation.expiresAt)
+        assertThat(seenAs).isEqualTo(tenant)
+        assertThat(audit(INVITATION_ACCEPTED)).isZero()
+        assertThat(asOfficer { membership.pendingInvitations() }).hasSize(1)
+    }
+
+    @Test
+    fun `a preview refuses what accepting refuses, the email first`() {
+        val invitation = asOfficer { membership.invite("ana@empresa.pt") }
+        jdbc.update("update core.invitation set expires_at = now() - interval '1 minute' where id = ?", invitation.id)
+        val read = { _: InvitationPreview -> error("must not run") }
+
+        asNewAccount("intruso@outra.pt")
+        assertThat(code(assertThrows<ResponseStatusException> { membership.previewForCurrentUser(invitation.token, read) }))
+            .isEqualTo(INVITATION_FOR_ANOTHER_EMAIL)
+        asNewAccount("ana@empresa.pt")
+        assertThat(code(assertThrows<ResponseStatusException> { membership.previewForCurrentUser(invitation.token, read) }))
+            .isEqualTo(INVITATION_EXPIRED)
+        assertThat(code(assertThrows<ResponseStatusException> { membership.previewForCurrentUser("nao-existe", read) }))
+            .isEqualTo(INVITATION_NOT_FOUND)
+        asNewAccount("ana@empresa.pt", verified = false)
+        assertThrows<AccessDeniedException> { membership.previewForCurrentUser(invitation.token, read) }
+    }
+
+    @Test
+    fun `only a new account with a subject and an email previews an invitation`() {
+        val invitation = asOfficer { membership.invite("ana@empresa.pt") }
+        val read = { _: InvitationPreview -> error("must not run") }
+        val preview = { membership.previewForCurrentUser(invitation.token, read) }
+
+        signOut()
+        assertThrows<AccessDeniedException> { preview() }
+        signIn(UUID.randomUUID().toString(), listOf("responsible"), mapOf("tenant_id" to tenant.value.toString(), "email" to "ana@empresa.pt"))
+        assertThat(code(assertThrows<ResponseStatusException> { preview() })).isEqualTo(ORGANIZATION_ALREADY_EXISTS)
+        signIn(UUID.randomUUID().toString(), listOf("consultant"), mapOf("email" to "ana@empresa.pt"))
+        assertThat(code(assertThrows<ResponseStatusException> { preview() })).isEqualTo(ORGANIZATION_ALREADY_EXISTS)
+        signIn(UUID.randomUUID().toString(), emptyList(), mapOf("email" to "ana@empresa.pt"))
+        assertThrows<AccessDeniedException> { preview() }
+        signIn(" ", listOf("registrant"), mapOf("email" to "ana@empresa.pt"))
+        assertThrows<AccessDeniedException> { preview() }
+        signIn(UUID.randomUUID().toString(), listOf("registrant"))
+        assertThrows<AccessDeniedException> { preview() }
     }
 
     @Test
