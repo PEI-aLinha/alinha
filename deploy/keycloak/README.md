@@ -61,10 +61,11 @@ stay the same list.
 
 The NIS2 assessment of Componentes Águeda is a draft with every basic and substantial question answered. Rui presses
 "Submeter avaliação" in the demo, and the engine computes the results and the roadmap; nobody fills in the questionnaire. Assets and
-risks are not seeded yet: the Risk & Assets plugin has no tables so far.
+risks are not seeded yet (alinha#245).
 
 To put the demo organisations back to the seed state, run `./scripts/reset-demo.sh` and restart the app (add
-`--keycloak` to re-import the realm too). Organisations registered during the demo are not touched.
+`--keycloak` to re-import the realm too; on the demo stack: `make demo-reset RESET_ARGS=--keycloak`). Data of
+organisations registered during the demo is not touched, but `--keycloak` removes their Keycloak accounts.
 
 Marta can act on all twelve organisations; João only on Metalúrgica de Aveiro, so "organization not
 assigned to this consultant" (403) can be exercised locally.
