@@ -117,11 +117,14 @@ The decision, and its limits, are in [ADR 0013](adr/0013-audit-actor-pseudonymis
   shorter one stops the startup. **Without it nothing is anonymised** and the app logs a warning once. `after`
   (default `365d`, never less), `batch-size` (`1000`), `poll-interval-ms` (daily), `enabled`.
 - **Never rotate the pepper** without a reason: entries not yet anonymised get new pseudonyms, those already done keep
-  the old ones, so one person ends up with two.
+  the old ones, so one person ends up with two. Rotate it only if it leaks: from then on new entries get new
+  pseudonyms, and the leaked pepper still links the old pseudonyms to subs (they cannot be re-hashed, the subs are gone).
 - **Trust assumption:** the pepper reaches PostgreSQL as a bind parameter of `audit.anonymise_actors`. Keep parameter
   logging off for the database (`log_statement = none`, `log_min_duration_statement = -1`, or
   `log_parameter_max_length = 0` and `log_parameter_max_length_on_error = 0`): whoever reads both the logs and the
-  table can match pseudonyms against a list of subs. Whoever runs SQL as `alinha_app` can also call the function with
+  table can match pseudonyms against a list of subs. (`pg_stat_activity` shows only `$2`,
+  not the value, because the JDBC driver binds it.) Hashing in the application instead would keep it
+  out of the database entirely; that is a redesign left for later. Whoever runs SQL as `alinha_app` can also call the function with
   a pepper of their own on entries older than a year, which cannot be undone.
 - `GET /api/audit/events` shows an anonymised actor like any other `sub`: the name lookup finds nobody and answers
   "Utilizador removido".

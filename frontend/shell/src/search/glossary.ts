@@ -11,9 +11,9 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   { term: 'Evidência', short: 'Prova de que uma medida existe, como um documento, uma captura de ecrã ou uma verificação feita pela plataforma.' },
   { term: 'MFA', short: 'Autenticação em dois passos: além da palavra-passe, é preciso confirmar com o telemóvel.', example: 'Um código enviado por aplicação.' },
   { term: 'NIS2', short: 'Diretiva europeia que obriga muitas empresas a gerir a segurança da informação e a comunicar incidentes graves.' },
+  { term: 'Plano de ação', short: 'As ações, por ordem de prioridade, para corrigir as falhas encontradas. Só é mostrado depois de a equipa de consultoria o aprovar.' },
   { term: 'QNRCS', short: 'Quadro Nacional de Referência para a Cibersegurança: lista de medidas que a plataforma usa para avaliar a empresa.' },
   { term: 'Risco', short: 'O que pode correr mal, com que probabilidade e com que impacto. Cada risco tem um nível: baixo, médio ou alto.' },
-  { term: 'Roadmap', short: 'O plano de ações, por ordem de prioridade, para corrigir as falhas encontradas. Só é mostrado depois de a consultora o validar.' },
   { term: 'RGPD', short: 'Regulamento europeu que protege os dados pessoais. A plataforma só guarda os dados de que precisa.' },
 ]
 

@@ -40,6 +40,9 @@ fun startCollection(...) {
   part of the key: a retry after a v1 → v2 upgrade gets the v1 job back instead of running the same work twice.
   The key never expires while the row exists (until retention, #87), **even if that job is `dead` or `failed`**: put
   something in the key that changes when you really want a new job (e.g. `collect:<assessmentId>:<runId>`).
+  **Deduplication is only guaranteed within `retention.finished-after`** (default 90 days after the job finished):
+  retention deletes the row and its key, so a retry after that runs the job again. Do not use the key as a permanent
+  "done once" guarantee; keep that state in your own schema.
 - Every new job is audited (`job.dispatched`) in the same transaction.
 - Never put credentials in the payload: use `connectionRef` (OpenBao, `TenantSecretStore`).
 
