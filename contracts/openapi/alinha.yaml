@@ -2452,8 +2452,9 @@ paths:
         its `organizationId`. **Capped at the newest 100, with no paging**, while `portfolio/unread-count` counts every
         unread notice: older ones are listed, opened and marked read in their client's own list
         (`GET /api/notifications` with that client in `X-Alinha-Tenant`), and the client says so when the list is full.
-        Tenant-agnostic (ADR 0006): each organization is read as itself, and an `X-Alinha-Tenant` header (the shell
-        sends one on a client's pages) is ignored. Anyone without assigned organizations gets an empty list.
+        Tenant-agnostic (ADR 0006): each organization is read as itself. An `X-Alinha-Tenant` header (the shell sends
+        one on a client's pages) is not checked: any value, even an organization the caller is not assigned to, is
+        tolerated and never decides what is read. Anyone without assigned organizations gets an empty list.
         Permission `notification:read`.
       responses:
         '200':
@@ -2476,8 +2477,8 @@ paths:
       summary: How many of a consultant's notices are unread, across their clients
       description: |
         For the bell's badge in the consultant area: every unread notice across the token's clients, also those past
-        the portfolio list's 100. Tenant-agnostic (ADR 0006): an `X-Alinha-Tenant` header is ignored. Permission
-        `notification:read`.
+        the portfolio list's 100. Tenant-agnostic (ADR 0006): an `X-Alinha-Tenant` header is not checked (any value
+        is tolerated, not rejected with 403) and never decides what is counted. Permission `notification:read`.
       responses:
         '200':
           description: The count.
