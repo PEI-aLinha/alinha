@@ -64,4 +64,15 @@ describe('RouteAnnouncer', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Avaliação'))
     expect(screen.getByRole('heading', { name: 'Avaliação' })).toHaveFocus()
   })
+
+  it('announces the page it opens, not the one it leaves, when the route has no title (review of #307)', async () => {
+    const router = renderAt('/org/acme/dashboard')
+    await waitFor(() => expect(document.title).toBe('Início · aLinha'))
+
+    await act(() => router.navigate('/org/acme/untitled'))
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Sem título'))
+    expect(document.title).toBe('Sem título · aLinha')
+    expect(screen.getByRole('heading', { name: 'Sem título' })).toHaveFocus()
+  })
 })
