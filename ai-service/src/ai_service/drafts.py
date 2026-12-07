@@ -119,7 +119,21 @@ def _question_first(context: dict[str, Any]) -> list[str]:
     untrusted = context.get("untrusted")
     if not isinstance(untrusted, dict) or "question" not in untrusted:
         return []
-    return [query_text(untrusted["question"])]
+    question = query_text(untrusted["question"])
+    previous = _last_user_turn(untrusted.get("history"))
+    # A follow-up ("e isso aplica-se a mim?") names nothing the search can use: also search it with the question
+    # it follows.
+    return [question, f"{previous} {question}"[:MAX_QUERY_CHARS].strip()] if previous else [question]
+
+
+def _last_user_turn(history: Any) -> str:
+    """The text of the person's latest earlier question, or "" when the conversation has none."""
+    if not isinstance(history, list):
+        return ""
+    for turn in reversed(history):
+        if isinstance(turn, dict) and turn.get("role") == "user" and isinstance(turn.get("text"), str):
+            return turn["text"].strip()
+    return ""
 
 
 def build_queries(context: dict[str, Any]) -> list[str]:
