@@ -1831,12 +1831,14 @@ paths:
         read models (dashboard-reports#2), which are built from domain events.
         - `frameworks`: for each framework, its **latest validated** evaluation (`RoadmapValidated`, assessment#8).
           A newer evaluation that is not validated yet (a reassessment in progress or waiting for validation) never
-          hides it: the entry keeps showing the last validated one. The list is empty only until the first
-          validation. `coverage`, `openGaps` and `engineVersion` are the Compliance Engine's (NFR05), as
-          `AssessmentEvaluated` carried them (assessment#50); never computed by this plugin. They are null for an
-          evaluation whose event did not carry them (published before assessment#50). Each is null on its own: an
-          old event has none of the three, and a `coverage` outside 0..1 is left out while `openGaps` and
-          `engineVersion` are kept.
+          hides it: the entry keeps showing the last validated one. The list is empty until the first validation.
+          **Today it is always empty**: assessment#8 has not shipped `RoadmapValidated` yet, and this plugin adds its
+          listener with it (dashboard-reports#2). Until then no assessment is `validated` either, so the page does
+          not call this endpoint (see below). `coverage`, `openGaps` and `engineVersion` are the Compliance Engine's
+          (NFR05), as `AssessmentEvaluated` carried them (assessment#50); never computed by this plugin. They are null
+          for an evaluation whose event did not carry them (published before assessment#50). Each is null on its own:
+          an old event has none of the three, and a `coverage` outside 0..1, a negative `openGaps` or a blank
+          `engineVersion` is dropped on its own while the others are kept.
         - `evidence`: one entry per evidence provider that collected anything (`EvidenceCollected`), counting only
           that provider's **latest run**: providers mint new evidence ids on every run, so earlier runs are history.
           `EvidenceCollected` has no run id, so a run is **the provider's events that share its latest
@@ -1846,9 +1848,10 @@ paths:
           nothing, publishes no event, so it is not reflected: the entry keeps showing the previous run.
         - `consultant`: the consultant currently assigned to the organization, as the core's `ConsultantContacts`
           lists them (alinha#275): every enabled consultant with an e-mail who holds the organization in their
-          `tenants` now, so a reassignment shows at once. With several, the one named in the organization's
-          `ConsultantAssigned` if still among them, otherwise the lowest `sub`; `ConsultantAssigned` is published
-          only for the first assignment, so it is never taken as the current one. **Null when `ConsultantContacts`
+          `tenants` now, so a reassignment shows at once. With several, the one named in the organization's latest
+          `ConsultantAssigned` (the read model keeps the latest; today the organization plugin publishes it only for
+          the automatic first assignment) if still among them, otherwise the lowest `sub`. The event alone is never
+          taken as the current consultant. **Null when `ConsultantContacts`
           lists nobody**: nobody holds the organization, or its consultant was disabled or has no e-mail. Also null
           when `UserDirectory` answers "Utilizador removido" (the account went away between the two reads). A former
           consultant is never shown as the client's urgent contact, by name or by e-mail. Read from the core on each
@@ -1868,8 +1871,8 @@ paths:
         validated.
 
         The roadmap's deadlines and the top risks are not here: the page reads them from the assessment's
-        `GET /api/assessment/roadmap` (alinha#198) and Risk & Assets' `GET /api/risk-assets/risks`, with their own
-        permissions. Permission `dashboard:read` (Designated Officer, consultant; an analyst does not see the
+        `GET /api/assessment/roadmaps` and `GET /api/assessment/roadmap?framework=` (validated roadmaps only, for the
+        client) and Risk & Assets' `GET /api/risk-assets/risks`, with their own permissions. Permission `dashboard:read` (Designated Officer, consultant; an analyst does not see the
         dashboard).
       responses:
         '200':
@@ -3644,7 +3647,7 @@ components:
           description: |
             The Compliance Engine rules that produced `coverage` and `openGaps` (docs/compliance-engine.md: every
             result carries it, NFR05), from `AssessmentEvaluated`. Null only for an evaluation whose event did not
-            carry it (published before assessment#50); the assessment's results page still has it.
+            carry it (published before assessment#50) or carried it blank; the assessment's results page still has it.
         coverage:
           type: [number, 'null']
           minimum: 0
