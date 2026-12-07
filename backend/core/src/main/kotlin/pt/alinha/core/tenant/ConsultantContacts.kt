@@ -11,12 +11,14 @@ data class ConsultantContact(val subject: String, val email: String?, val emerge
 
 /**
  * How to reach the current organization's consultants, for the e-mails that tell them about it (notifications#3,
- * #4) and the alerts that give the client their emergency contact (notifications#5, FR34). The consultants live in
- * the identity provider, which plugins never call; this is the one read they need.
+ * #4), the alerts that give the client their emergency contact (notifications#5, FR34), and as the client's contact
+ * for urgent matters on its compliance dashboard (dashboard-reports#4, `GET /api/dashboard-reports/summary`,
+ * permission `dashboard:read`). The consultants live in the identity provider, which plugins never call; this is the
+ * one read they need.
  *
- * Personal data: use an address or a phone to queue an e-mail and drop it. Never store it (beyond the e-mail itself,
- * which the delivery log keeps as sent), log it or put it in an event (docs/events.md). Events carry the consultant's
- * `sub`; look it up here.
+ * Personal data: use an address or a phone to queue an e-mail, or return the e-mail in that dashboard response, and
+ * drop it. Never store it (beyond the e-mail itself, which the delivery log keeps as sent), log it or put it in an
+ * event (docs/events.md). Events carry the consultant's `sub`; look it up here.
  */
 interface ConsultantContacts {
     /**
