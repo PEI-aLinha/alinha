@@ -40,7 +40,8 @@ import java.util.UUID
 /** The gateway's beans (queue and retrier included), with the stub instead of the HTTP client, on the audit tests' PostgreSQL. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@EntityScan(basePackageClasses = [AuditEventEntity::class]) // this class lives in aigateway.internal; audit rows are JPA
+// This class lives in aigateway.internal, whose conversation package has JPA repositories too; audit rows are JPA.
+@EntityScan(basePackageClasses = [AuditEventEntity::class, pt.alinha.core.aigateway.internal.conversation.Conversation::class])
 @Import(
     JwtTenantContext::class,
     HibernateTenantResolver::class,

@@ -14,7 +14,9 @@ conversations the person can come back to, and policy drafts the assistant prepa
 (RF23/US18), which the consultant edits and approves before the client sees them (RF24/US03, RNF12).
 
 ## Decision
-- **Conversations are stored** by the `assistant` plugin, per organization (tenant) and per person, in its own schema.
+- **Conversations are stored in the core**, by the AI Gateway module (`core.aigateway`), per organization (tenant)
+  and per person, in schema `core` (`core.assistant_conversation`, `core.assistant_message`). AI is central to the
+  platform, not one plugin's feature: the chat is part of the shell on every page, and its API lives next to the gateway.
   The person sees only their own; the organization's consultant sees the ones sent for review. A person can delete a
   conversation, and conversations with no activity for 180 days are deleted (GDPR: storage limitation).
 - **History goes to the model as data.** `AiQuestionRequest.history` sends the latest 10 turns (each cut to 1000
@@ -32,12 +34,15 @@ conversations the person can come back to, and policy drafts the assistant prepa
 ## Considered options
 - **Keep answers ephemeral and the history only in the browser.** No GDPR scope, but no conversations to come back to,
   no consultant review inside the conversation, and no way to hold a draft: RF23/RF24 would need a second feature.
+- **A separate `assistant` plugin.** It would own the conversations, but the chat is on every page (shell) and AI is
+  central to the platform; a plugin would also need a shell extension point just to mount a widget.
 - **Send every turn and every earlier answer as context without limits.** Better recall, but a long conversation
   crowds out the legislation and grows the redaction surface; 10 turns cover the follow-ups the prototype shows.
 
 ## Consequences
-- The `assistant` plugin owns personal data in free text: it needs the retention job, deletion on request, and tenant
-  isolation like every other plugin table.
+- The core owns personal data in free text: it needs the retention job, deletion on request, and tenant isolation
+  (`TenantOwnedEntity`, like every plugin table). The events `ConversationSubmittedForReview` and `ConversationReviewed`
+  are public types of `core.aigateway`, so the notifications plugin can consume them.
 - `Redactor` still cannot find names in free text. The question panel's hint ("Não escreva dados pessoais") stays on
   the chat input.
 - A later AI action that changes platform data from the chat (e.g. "apply this to my roadmap") still needs its own

@@ -1,0 +1,264 @@
+import { useState } from 'react'
+import { describe, expect, it } from 'vitest'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { ApiError } from '@alinha/plugin-sdk'
+import type { Conversation, Message } from './api'
+import { fakeApi, renderWithHost } from './test/renderWithHost'
+import { ChatWidget } from './ChatWidget'
+
+const BASE = '/assistant/conversations'
+const NOW = '2026-12-01T10:00:00Z'
+
+function message(overrides: Partial<Message> = {}): Message {
+  return {
+    id: 'm1', role: 'user', text: 'Pergunta', sources: [], aiGenerated: false, notAnswered: false,
+    heldForReview: false, edited: false, createdAt: NOW, ...overrides,
+  }
+}
+
+function conversation(overrides: Partial<Conversation> = {}): Conversation {
+  return {
+    id: 'c1', kind: 'question', topic: 'Sobre a NIS2', status: 'open', mine: true, createdAt: NOW, updatedAt: NOW,
+    messages: [], ...overrides,
+  }
+}
+
+const listOf = (...conversations: Conversation[]) => ({ consultantEmail: 'ana@consultora.pt', conversations })
+
+const reply = (id: string, question: string, overrides: Partial<Message> = {}) => conversation({
+  id,
+  messages: [
+    message({ id: `${id}-q`, text: question }),
+    message({ id: `${id}-a`, role: 'assistant', text: 'A NIS2 é uma diretiva europeia.', aiGenerated: true, sources: ['Diretiva (UE) 2022/2555, art. 21.º'], ...overrides }),
+  ],
+})
+
+function Harness({ initiallyOpen = true }: { initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Assistente IA</button>
+      <ChatWidget open={open} onOpenChange={setOpen} />
+    </>
+  )
+}
+
+const bodyOf = (api: ReturnType<typeof fakeApi>, path: string) =>
+  JSON.parse(api.mock.calls.find(([p, init]) => p === path && init?.body)?.[1]?.body as string)
+
+describe('ChatWidget', () => {
+  it('opens from the launcher, closes with the button and with Esc', async () => {
+    renderWithHost(<Harness initiallyOpen={false} />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Assistente IA' }))
+    expect(await screen.findByText(/Olá! Sou o assistente da aLinha/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar assistente' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Assistente IA' }))
+    await screen.findByRole('dialog', { name: 'Assistente da aLinha' })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('switches between the compact panel and the full screen with the conversation list', async () => {
+    renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(conversation()) }) } })
+    await screen.findByRole('tab', { name: /Sobre a NIS2/ })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expandir assistente' }))
+
+    expect(screen.getByRole('complementary', { name: 'Lista de conversas' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reduzir assistente' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('sends a question: shows it at once, then the AI reply with its badge and sources', async () => {
+    let answer: (value: Conversation) => void = () => {}
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(),
+      [`POST ${BASE}/c9/messages`]: () => new Promise((resolve) => { answer = resolve }),
+      [`POST ${BASE}`]: conversation({ id: 'c9', topic: null }),
+    })
+    renderWithHost(<Harness />, { host: { api } })
+
+    const input = await screen.findByRole('textbox', { name: 'A sua pergunta' })
+    fireEvent.change(input, { target: { value: 'O que é a NIS2?' } })
+    expect(screen.getByText('15/1000')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+
+    await waitFor(() => expect(api).toHaveBeenCalledWith(`${BASE}/c9/messages`, expect.anything()))
+    expect(screen.getByRole('status', { name: 'O assistente está a escrever' })).toBeInTheDocument()
+    expect(within(screen.getByRole('log', { name: 'Mensagens' })).getByText('O que é a NIS2?')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'A sua pergunta' })).toHaveValue('')
+    expect(bodyOf(api, BASE)).toEqual({ kind: 'question' })
+    await waitFor(() => expect(api).toHaveBeenCalledWith(`${BASE}/c9/messages`, expect.anything()))
+    expect(bodyOf(api, `${BASE}/c9/messages`)).toEqual({ text: 'O que é a NIS2?' })
+    const init = api.mock.calls.find(([p]) => p === `${BASE}/c9/messages`)?.[1] as RequestInit
+    expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
+
+    answer(reply('c9', 'O que é a NIS2?'))
+
+    const article = await screen.findByRole('article', { name: 'Resposta do assistente' })
+    expect(within(article).getByText(/Gerado por IA/)).toBeInTheDocument()
+    expect(within(article).getByRole('list', { name: 'Fontes da resposta' })).toHaveTextContent('art. 21.º')
+    expect(screen.queryByRole('status', { name: 'O assistente está a escrever' })).not.toBeInTheDocument()
+  })
+
+  it('offers the consultant under an answer it could not give, and on demand under others', async () => {
+    const api = fakeApi({ [`GET ${BASE}`]: listOf(reply('c1', 'Pergunta difícil', { notAnswered: true }), reply('c2', 'Outra')) })
+    renderWithHost(<Harness />, { host: { api } })
+
+    const link = await screen.findByRole('link', { name: 'Perguntar à equipa de consultoria' })
+    expect(link).toHaveAttribute('href', expect.stringContaining('mailto:ana@consultora.pt'))
+    expect(link.getAttribute('href')).toContain(encodeURIComponent('Pergunta difícil'))
+
+    fireEvent.click(screen.getByRole('tab', { name: /Sobre a NIS2/, selected: false }))
+    expect(screen.queryByRole('link', { name: 'Perguntar à equipa de consultoria' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Precisa de mais ajuda?' }))
+    expect(screen.getByRole('link', { name: 'Perguntar à equipa de consultoria' })).toBeInTheDocument()
+  })
+
+  it('a reply held for review shows the notice, not the AI text', async () => {
+    const held = conversation({
+      status: 'awaiting_review',
+      messages: [
+        message({ text: 'Que coimas posso ter?' }),
+        message({ id: 'm2', role: 'assistant', text: 'Texto retido', aiGenerated: true, heldForReview: true }),
+        message({ id: 'm3', role: 'notice', text: 'A resposta vai ser revista por uma consultora antes de lhe chegar.' }),
+      ],
+    })
+    renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(held) }), can: (_, action) => action !== 'review' } })
+
+    expect(await screen.findByText('Em revisão')).toBeInTheDocument()
+    expect(screen.getByText(/vai ser revista por uma consultora/)).toBeInTheDocument()
+    expect(screen.queryByText('Texto retido')).not.toBeInTheDocument()
+  })
+
+  it('a suggestion starts a policy draft conversation', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(),
+      [`POST ${BASE}/c5/messages`]: reply('c5', 'Preparar um rascunho de política de segurança'),
+      [`POST ${BASE}`]: conversation({ id: 'c5', kind: 'policy_draft', topic: null }),
+    })
+    renderWithHost(<Harness />, { host: { api } })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Preparar um rascunho de política de segurança' }))
+
+    await screen.findByRole('article', { name: 'Resposta do assistente' })
+    expect(bodyOf(api, BASE)).toEqual({ kind: 'policy_draft' })
+    expect(bodyOf(api, `${BASE}/c5/messages`)).toEqual({ text: 'Preparar um rascunho de política de segurança' })
+  })
+
+  it('shows the consultant suggestions to whoever can review', async () => {
+    renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
+    expect(await screen.findByRole('button', { name: /prazos tem a notificação/ })).toBeInTheDocument()
+  })
+
+  it('a consultant edits the held reply and approves it', async () => {
+    const client = conversation({
+      mine: false, status: 'awaiting_review',
+      messages: [
+        message({ text: 'Que coimas posso ter?' }),
+        message({ id: 'm2', role: 'assistant', text: 'Até 10 milhões de euros.', aiGenerated: true, heldForReview: true }),
+      ],
+    })
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(client),
+      [`POST ${BASE}/c1/review`]: { ...client, status: 'reviewed' },
+    })
+    renderWithHost(<Harness />, { host: { api } })
+
+    expect(await screen.findByText('Conversa de um cliente.')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'A sua pergunta' })).not.toBeInTheDocument()
+    const held = screen.getByRole('textbox', { name: 'Resposta a enviar ao cliente' })
+    expect(held).toHaveValue('Até 10 milhões de euros.')
+    fireEvent.change(held, { target: { value: 'Até 10 milhões de euros ou 2% do volume de negócios.' } })
+    fireEvent.change(screen.getByRole('textbox', { name: /Mensagem para o cliente/ }), { target: { value: 'Revi os valores.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Aprovar e enviar ao cliente' }))
+
+    await waitFor(() => expect(api).toHaveBeenCalledWith(`${BASE}/c1/review`, expect.anything()))
+    expect(bodyOf(api, `${BASE}/c1/review`)).toEqual({ editedText: 'Até 10 milhões de euros ou 2% do volume de negócios.', message: 'Revi os valores.' })
+    expect(await screen.findByText('Revista')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Aprovar e enviar ao cliente' })).not.toBeInTheDocument()
+  })
+
+  it('approving without changes sends no edited text', async () => {
+    const client = conversation({
+      mine: false, status: 'awaiting_review',
+      messages: [message({ id: 'm2', role: 'assistant', text: 'Resposta', aiGenerated: true, heldForReview: true })],
+    })
+    const api = fakeApi({ [`GET ${BASE}`]: listOf(client), [`POST ${BASE}/c1/review`]: { ...client, status: 'reviewed' } })
+    renderWithHost(<Harness />, { host: { api } })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Aprovar e enviar ao cliente' }))
+
+    await waitFor(() => expect(api).toHaveBeenCalledWith(`${BASE}/c1/review`, expect.anything()))
+    expect(bodyOf(api, `${BASE}/c1/review`)).toEqual({})
+  })
+
+  it('when the AI is unavailable, says so and keeps the typed text', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(conversation()),
+      [`POST ${BASE}/c1/messages`]: new ApiError(503, `${BASE}/c1/messages`, undefined, { code: 'AI_UNAVAILABLE', detail: 'IA em baixo' }),
+    })
+    renderWithHost(<Harness />, { host: { api } })
+
+    const input = await screen.findByRole('textbox', { name: 'A sua pergunta' })
+    fireEvent.change(input, { target: { value: 'Quais são os prazos?' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(await screen.findByText('O assistente não está disponível neste momento', { exact: false })).toHaveAttribute('role', 'alert')
+    expect(screen.getByRole('textbox', { name: 'A sua pergunta' })).toHaveValue('Quais são os prazos?')
+  })
+
+  it('other failures use the platform message and keep the text', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(conversation()),
+      [`POST ${BASE}/c1/messages`]: new ApiError(400, `${BASE}/c1/messages`, undefined, { code: 'X', detail: 'Pergunta demasiado longa.' }),
+    })
+    renderWithHost(<Harness />, { host: { api } })
+
+    const input = await screen.findByRole('textbox', { name: 'A sua pergunta' })
+    fireEvent.change(input, { target: { value: 'Olá' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+
+    expect(await screen.findByText('Pergunta demasiado longa.', { exact: false })).toHaveAttribute('role', 'alert')
+    expect(input).toHaveValue('Olá')
+  })
+
+  it('?chat=<id> opens the assistant on that conversation', async () => {
+    const api = fakeApi({ [`GET ${BASE}`]: listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap' })) })
+    renderWithHost(<Harness initiallyOpen={false} />, { host: { api }, url: '/org/acme/dashboard?chat=c2' })
+
+    expect(await screen.findByRole('tab', { name: /Roadmap/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('starts a new conversation, renames and deletes one', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap' })),
+      [`PATCH ${BASE}/c1`]: conversation({ topic: 'Coimas' }),
+      [`DELETE ${BASE}/c1`]: undefined,
+    })
+    renderWithHost(<Harness />, { host: { api } })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mudar o nome da conversa Sobre a NIS2' }))
+    const name = screen.getByRole('textbox', { name: 'Nome da conversa' })
+    fireEvent.change(name, { target: { value: 'Coimas' } })
+    fireEvent.keyDown(name, { key: 'Enter' })
+    expect(await screen.findByRole('tab', { name: /Coimas/ })).toBeInTheDocument()
+    expect(bodyOf(api, `${BASE}/c1`)).toEqual({ topic: 'Coimas' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apagar a conversa Coimas' }))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: /Coimas/ })).not.toBeInTheDocument())
+    expect(api).toHaveBeenCalledWith(`${BASE}/c1`, { method: 'DELETE' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conversa' }))
+    expect(screen.getByRole('tab', { name: 'Nova conversa' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('button', { name: 'O que é a NIS2?' })).toBeInTheDocument()
+  })
+
+  it('explains when the conversations cannot be loaded', async () => {
+    renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: new ApiError(500, BASE) }) } })
+    expect(await screen.findByRole('button', { name: /Tentar de novo/ })).toBeInTheDocument()
+  })
+})

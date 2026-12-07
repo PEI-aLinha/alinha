@@ -1,9 +1,10 @@
-import { Suspense, type ReactNode } from 'react'
+import { Suspense, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { LogOut, Search } from 'lucide-react'
-import type { HeaderBadge } from '@alinha/plugin-sdk'
+import { LogOut, Search, Sparkles } from 'lucide-react'
+import { useHost, type HeaderBadge } from '@alinha/plugin-sdk'
 import { Avatar, Kbd, Logo, cn, initialsOf } from '@alinha/ui'
 import { AppearanceMenu } from '../appearance/AppearanceMenu'
+import { ChatWidget } from '../assistant/ChatWidget'
 import { LoadingPage } from '../pages/StatusPages'
 import { useSession } from '../session/SessionGate'
 import { isLinkActive, type FrameLink, type FrameSection } from './frameLinks'
@@ -64,9 +65,19 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
   // The organization (or client) whose pages are open: the last section's heading.
   const scope = sections.map((s) => s.heading).filter(Boolean).at(-1)
   const search = useCommandMenu()
-  const headerLinks = actions.map((link, i) => (
-    <HeaderButton key={link.to} link={link} badge={badges[i] ?? NO_BADGE} active={isLinkActive(link, pathname)} />
-  ))
+  const { organization, can } = useHost()
+  // The AI assistant is the core's (ADR 0016): on every page of one organization, for whoever may read conversations.
+  // Not on the portfolio (no organization to ask about) and never in the onboarding (it has its own layout).
+  const hasAssistant = organization !== null && can('conversation', 'read')
+  const [chatOpen, setChatOpen] = useState(false)
+  const headerLinks = (
+    <>
+      {hasAssistant && <AssistantButton open={chatOpen} onToggle={() => setChatOpen((v) => !v)} />}
+      {actions.map((link, i) => (
+        <HeaderButton key={link.to} link={link} badge={badges[i] ?? NO_BADGE} active={isLinkActive(link, pathname)} />
+      ))}
+    </>
+  )
 
   return (
     <div className="min-h-dvh bg-paper md:flex">
@@ -142,6 +153,7 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
       </main>
 
       <MobileTabBar links={sections.flatMap((s) => s.links)} />
+      {hasAssistant && <ChatWidget open={chatOpen} onOpenChange={setChatOpen} />}
       <CommandMenu open={search.open} onOpenChange={search.setOpen} sections={sections} plugins={plugins} />
     </div>
   )
@@ -160,6 +172,28 @@ function countLabel(link: FrameLink, badge: HeaderBadge): string {
   if (badge.isError) return `${link.label} (número por ler indisponível)`
   const count = shownCount(badge)
   return count > 0 ? `${link.label}: ${count} por ler` : link.label
+}
+
+const ASSISTANT_LABEL = 'Assistente IA'
+
+/** Opens and closes the AI assistant's chat (#350). The panel itself is [ChatWidget]. */
+function AssistantButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={ASSISTANT_LABEL}
+      title={ASSISTANT_LABEL}
+      aria-expanded={open}
+      className={cn(
+        'grid size-10 place-items-center rounded-full transition-colors duration-150',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+        open ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-paper-deep/60 hover:text-ink',
+      )}
+    >
+      <Sparkles className="size-5" aria-hidden />
+    </button>
+  )
 }
 
 /**

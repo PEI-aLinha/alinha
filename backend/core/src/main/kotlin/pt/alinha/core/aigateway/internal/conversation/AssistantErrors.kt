@@ -1,0 +1,10 @@
+package pt.alinha.core.aigateway.internal.conversation
+
+/** A field the request got wrong, with its message in European Portuguese for the form. */
+class InvalidConversationInputException(val field: String, override val message: String) : RuntimeException(message)
+
+/** Not a conversation the caller may see in this organization (or none at all): always a plain 404. */
+class ConversationNotFoundException : RuntimeException("conversation not found")
+
+/** A review asked for a conversation that is not waiting for one. */
+class NotAwaitingReviewException : RuntimeException("conversation is not awaiting review")

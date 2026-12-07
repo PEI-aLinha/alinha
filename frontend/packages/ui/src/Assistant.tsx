@@ -32,7 +32,6 @@ const FAILED = 'Não foi possível obter uma resposta agora. Tente de novo dentr
  * and the panel makes no request of its own.
  */
 export function LegalAssistant({ onAsk }: LegalAssistantProps) {
-  const toast = useToast()
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null)
@@ -56,16 +55,6 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
       setError(failure instanceof Error && failure.message ? failure.message : FAILED)
     } finally {
       setAsking(false)
-    }
-  }
-
-  // Without a consultant address there is nothing to address the email to: hand the question over instead.
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(asked)
-      toast.show('Pergunta copiada. Envie-a à equipa de consultoria.', 'info')
-    } catch {
-      toast.show('Não foi possível copiar a pergunta. Copie-a à mão.', 'error')
     }
   }
 
@@ -108,20 +97,8 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
             <>
               <AIBadge kind="info" />
               <p className="whitespace-pre-line text-[0.9375rem] leading-relaxed">{answer.text}</p>
-              {answer.sources.length > 0 && (
-                <div className="flex flex-col gap-1">
-                  <p className="text-[0.8125rem] font-semibold text-ink-soft">Fontes</p>
-                  <ul aria-label="Fontes da resposta" className="list-disc pl-5 text-[0.8125rem] text-ink-soft">
-                    {answer.sources.map((source) => <li key={source}>{source}</li>)}
-                  </ul>
-                </div>
-              )}
-              <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
-                <p className="text-[0.8125rem] text-ink-soft">Se precisar de mais ajuda, fale com a equipa de consultoria.</p>
-                {answer.consultantEmail
-                  ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(answer.consultantEmail, asked)}>Perguntar à equipa de consultoria</a>
-                  : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar à equipa de consultoria</Button>}
-              </div>
+              <AnswerSources sources={answer.sources} />
+              <AskConsultant email={answer.consultantEmail} question={asked} />
             </>
           )}
         </section>
@@ -133,3 +110,41 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
 /** The person's own email client: the question goes in the body, as they wrote it. */
 const mailto = (email: string, question: string) =>
   `mailto:${email}?subject=${encodeURIComponent('Questão sobre a legislação')}&body=${encodeURIComponent(question)}`
+
+/** The legislation excerpts an assistant answer cites (RNF14); nothing when it cites none. */
+export function AnswerSources({ sources }: { sources: readonly string[] }) {
+  if (sources.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-[0.8125rem] font-semibold text-ink-soft">Fontes</p>
+      <ul aria-label="Fontes da resposta" className="list-disc pl-5 text-[0.8125rem] text-ink-soft">
+        {sources.map((source) => <li key={source}>{source}</li>)}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * The way to the consultant under an assistant answer (FR21): an email with the question, or, without an address,
+ * the question copied for the person to send.
+ */
+export function AskConsultant({ email, question }: { email: string | null; question: string }) {
+  const toast = useToast()
+  // Without a consultant address there is nothing to address the email to: hand the question over instead.
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(question)
+      toast.show('Pergunta copiada. Envie-a à equipa de consultoria.', 'info')
+    } catch {
+      toast.show('Não foi possível copiar a pergunta. Copie-a à mão.', 'error')
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
+      <p className="text-[0.8125rem] text-ink-soft">Se precisar de mais ajuda, fale com a equipa de consultoria.</p>
+      {email
+        ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(email, question)}>Perguntar à equipa de consultoria</a>
+        : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar à equipa de consultoria</Button>}
+    </div>
+  )
+}

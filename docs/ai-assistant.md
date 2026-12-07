@@ -62,8 +62,16 @@ question is what the person typed and may hold personal data.
 `AiQuestionRequest.history` carries the conversation's earlier turns, oldest first. `QuestionContextBuilder` sends the
 latest 10 (each cut to 1000 characters) under `context.untrusted.history`, so the `Redactor` covers them like the
 question. `question.v2` uses them only to understand what a follow-up refers to: an earlier answer is never a source.
-The panels on the question and scope pages send no history; the `assistant` plugin's chat stores the conversations
-and sends it (ADR 0016 replaces the "ephemeral" part of ADR 0011).
+The panels on the question and scope pages send no history; the shell's «Assistente IA» chat stores the conversations
+in the core and sends it (ADR 0016 replaces the "ephemeral" part of ADR 0011).
+
+The chat's API is the core's (`core.aigateway.internal.conversation`), under `/api/assistant/conversations`
+(`GET`/`POST`, `PATCH`/`DELETE /{id}`, `POST /{id}/messages`, `POST /{id}/review`), with `conversation:read` and
+`conversation:write` (consultant, responsible, analyst) and `conversation:review` (consultant). The tables are
+`core.assistant_conversation` and `core.assistant_message`; conversations without activity for
+`alinha.assistant.retention` (180 days) are deleted at `alinha.assistant.retention-cron`. A reply to a request for a
+draft is held for review (`ReviewRule`): the client gets a notice instead, the consultant may edit and approve it, and
+the core publishes `ConversationSubmittedForReview` / `ConversationReviewed`. The audit trail never holds the text.
 
 ## Permission
 
