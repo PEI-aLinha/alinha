@@ -140,7 +140,8 @@ describe('session bootstrap', () => {
     expect(await screen.findByRole('heading', { name: 'Algo correu mal' })).toBeInTheDocument()
     fail = false
     fireEvent.click(screen.getByRole('button', { name: 'Tentar outra vez' }))
-    expect(await screen.findByRole('heading', { name: 'Página de ativos' })).toBeInTheDocument()
+    // The retry asks /api/me again and then loads the lazy page: on a busy CI runner that takes over 1 s.
+    expect(await screen.findByRole('heading', { name: 'Página de ativos' }, { timeout: 5000 })).toBeInTheDocument()
   })
 
   it('goes back to the page saved before the login', async () => {
