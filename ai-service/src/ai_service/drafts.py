@@ -48,6 +48,12 @@ MAX_QUERIES = 64
 EXCERPTS_PER_QUERY = 2
 MAX_EXCERPTS = 24
 
+# FR21: the platform's own answer when the reference legislation does not cover the question. Produced here, never by
+# the model: a canned text a model could imitate is not a guarantee.
+NOT_ANSWERED_TEXT = "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
+# The only task whose empty answer becomes NOT_ANSWERED_TEXT: a roadmap without sources is still a roadmap draft.
+QUESTION_TASK = "question"
+
 # Ids, statuses, levels and answers say nothing about the legislation ("gap", "partial", "no", a UUID): left out.
 _SKIPPED_KEY = re.compile(r"^(id|status|level|answer)$|_id$|[a-z]Id$", re.IGNORECASE)
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
@@ -103,14 +109,28 @@ def query_text(value: Any) -> str:
     return " ".join(parts)[:MAX_QUERY_CHARS].strip()
 
 
+def _question_first(context: dict[str, Any]) -> list[str]:
+    """The free-form question as its own query.
+
+    A question context also carries the page's title and the control's requirements, and those come first when the
+    whole context is joined in key order: the question used to be cut at MAX_QUERY_CHARS on the longest pages, so the
+    search never saw it. It is short, so it is searched on its own, ahead of everything else.
+    """
+    untrusted = context.get("untrusted")
+    if not isinstance(untrusted, dict) or "question" not in untrusted:
+        return []
+    return [query_text(untrusted["question"])]
+
+
 def build_queries(context: dict[str, Any]) -> list[str]:
     """What to search the legislation for: one query per item of the context's gaps (or controls).
 
-    A context without those lists gives one query from all its text. Empty and repeated queries are dropped.
+    A context without those lists gives one query from all its text, and a free-form question always gets its own
+    query first. Empty and repeated queries are dropped.
     """
     items = [item for key in QUERY_LISTS if isinstance(context.get(key), list) for item in context[key]]
     queries = [query_text(item) for item in items] if items else [query_text(context)]
-    return list(dict.fromkeys(q for q in queries if q))[:MAX_QUERIES]
+    return list(dict.fromkeys(q for q in _question_first(context) + queries if q))[:MAX_QUERIES]
 
 
 def excerpt_budget(queries: int, top_k: int) -> int:
@@ -209,6 +229,8 @@ class AiDraft(BaseModel):
     requires_human_review: Literal[True] = True
     # Only for tasks with a structured answer; left out of the JSON otherwise (response_model_exclude_none).
     items: list[DraftItem] | None = None
+    # Set when the excerpts did not cover a legal question: `text` is the platform's canned answer.
+    not_answered: bool = False
 
 
 @router.post("/drafts", response_model=AiDraft, response_model_exclude_none=True)
@@ -267,11 +289,14 @@ async def create_draft(
     if invented:
         # Only the count: the text may echo the client's context. The core refuses this draft.
         log.warning("draft cites %d reference(s) outside its excerpts", invented)
+    # A question citing no excerpt was not answered by the reference legislation: the text is the platform's, not a guess.
+    not_answered = body.task == QUESTION_TASK and not sources
     return AiDraft(
-        text=text,
+        text=NOT_ANSWERED_TEXT if not_answered else text,
         model=result.model,
         prompt_version=template.version,
         sources=sources,
         generated_at=datetime.now(UTC),
         items=items,
+        not_answered=not_answered,
     )

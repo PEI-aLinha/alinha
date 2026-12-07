@@ -57,6 +57,27 @@ class ConsultantContactsServiceTest {
     }
 
     @Test
+    fun `the identity provider is listed once per tenant`() {
+        identity.pool["marta"] = mutableSetOf(client)
+
+        tenants.runAs(client) { contacts.consultants() }
+        tenants.runAs(client) { contacts.consultants() }
+
+        assertThat(identity.listings.get()).isEqualTo(1)
+    }
+
+    @Test
+    fun `evicting a tenant reads the group again`() {
+        identity.pool["marta"] = mutableSetOf(client)
+        tenants.runAs(client) { contacts.consultants() }
+
+        contacts.evict(client)
+        tenants.runAs(client) { contacts.consultants() }
+
+        assertThat(identity.listings.get()).isEqualTo(2)
+    }
+
+    @Test
     fun `printing a contact never shows the email or the phone`() {
         val printed = ConsultantContact("marta", "marta@alinha.pt", "+351912345678").toString()
 

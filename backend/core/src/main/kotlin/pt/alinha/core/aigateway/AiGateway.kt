@@ -20,7 +20,8 @@ import java.util.UUID
  *     aiGateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", id.toString())            // same transaction
  * }
  * ```
- * Nothing AI-generated reaches the client before a consultant approves it (RNF12).
+ * Nothing AI-generated reaches the client before a consultant approves it (RNF12), except FR21's ephemeral legal
+ * assistant answer, which is labelled and sourced and never stored (ADR 0011).
  *
  * The AI never blocks a task (#35). When [draft] throws [AiServiceUnavailableException], show the deterministic
  * result (e.g. the Compliance Engine's order) and the "AI unavailable" notice; the user carries on. When the draft
@@ -52,6 +53,15 @@ interface AiGateway {
     fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID
 
     /**
+     * Answers a free-form legal question from the platform's reference legislation (FR21). Same rules as [draft]: no
+     * transaction, redacted before it leaves the core, the answer checked before it is trusted.
+     * @throws UnknownControlException when the page context names a framework or control the catalogues do not have.
+     * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     */
+    fun ask(request: AiQuestionRequest): AiDraft
+
+    /**
      * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
      * next to the write that stores the draft, so both commit or roll back together (RNF04).
      * @throws IllegalArgumentException when [draft] is not the object [draft] returned to the current tenant (a copy,
@@ -67,6 +77,9 @@ enum class AiTask(val wireName: String, val ranked: Boolean) {
 
     /** Explains each action in plain language: items carry no rank. */
     EXPLANATION("explanation", ranked = false),
+
+    /** A free-form legal question from one page (FR21): free text, no items. */
+    QUESTION("question", ranked = false),
 }
 
 data class AiRequest(
@@ -100,9 +113,28 @@ enum class ClientDataKind(val key: String) {
 }
 
 /**
- * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14, see [AiGateway.recordProvenance]).
+ * A free-form question about one page (FR21). [framework], [controlId] and [catalogueVersion] are typed fields the page
+ * sends, never parsed from the question: they select the catalogue entries the AI Service gets as context.
+ * [catalogueVersion] is the version the page was made with (an assessment keeps its own, RNF18); without it the newest
+ * version of the framework is used.
+ */
+data class AiQuestionRequest(
+    val question: String,
+    val framework: String? = null,
+    val controlId: String? = null,
+    val catalogueVersion: Int? = null,
+    /**
+     * Names and other identifiers the caller knows belong to people: redacted. The hook exists for plugins that know
+     * them; no caller supplies any today, so only the [Redactor]'s patterns apply to what the user typed.
+     */
+    val personalData: Set<String> = emptySet(),
+)
+
+/**
+ * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
  * Nothing client-facing is published without a consultant's approval (RNF12);
- * in the MVP that approval is the roadmap validation (RoadmapValidated).
+ * in the MVP that approval is the roadmap validation (RoadmapValidated). FR21's legal assistant is the exception
+ * (ADR 0011): an ephemeral answer, labelled and sourced, never stored and never a client-facing platform record.
  */
 data class AiDraft(
     val text: String,
@@ -114,6 +146,8 @@ data class AiDraft(
     val requiresHumanReview: Boolean = true,
     /** One per action sent to the AI Service (`context.actions`: the evaluation's gaps, id = control id). */
     val items: List<AiDraftItem> = emptyList(),
+    /** A question the reference legislation did not cover: [text] is the platform's own answer and [sources] is empty. */
+    val notAnswered: Boolean = false,
 ) {
     fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
 }
@@ -130,7 +164,12 @@ enum class AiDraftRejection {
 }
 
 /** The AI Service's answer failed a check. The message never contains the draft. */
-class AiDraftRejectedException(val reason: AiDraftRejection) : RuntimeException("AI draft rejected: $reason")
+class AiDraftRejectedException(
+    val reason: AiDraftRejection,
+    /** What the service said it used, when its answer got that far: for the refusal's audit event. */
+    val model: String? = null,
+    val promptVersion: String? = null,
+) : RuntimeException("AI draft rejected: $reason")
 
 /**
  * The AI Service could not be reached or answered with an error. The message never contains the response body.
@@ -180,3 +219,10 @@ data class AiDraftItem(
     val rationale: String,
     val sources: List<String>,
 )
+
+/**
+ * The question's page context names a framework or control the catalogues do not have: the question would leave the
+ * core with an empty page instead of the control's text, so it is refused (FR21).
+ */
+class UnknownControlException(val framework: String?, val controlId: String?) :
+    RuntimeException("unknown control (framework=$framework, controlId=$controlId)")

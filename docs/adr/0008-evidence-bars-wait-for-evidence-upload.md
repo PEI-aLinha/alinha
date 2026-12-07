@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-02
 - **Issues:** #26 (evidence strength), #234
-- **Refs:** `docs/compliance-engine.md` ("Evidence strength"), `QNRCS_LEVELS`, `frameworks/soc-cmm/v1`, ADR 0007
+- **Refs:** `docs/compliance-engine.md` ("Evidence strength"), `QNRCS_LEVELS`, `frameworks/soc-cmm/v1`, ADR 0015
 
 ## Context
 #26 (PR #181) gates control status on evidence strength. The QNRCS `high` level needs a verified document, or a

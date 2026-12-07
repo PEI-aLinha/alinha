@@ -7,6 +7,8 @@ import pt.alinha.core.aigateway.AiServiceUnavailableException
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.DriverManagerDataSource
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.transaction.support.TransactionOperations
+import org.springframework.context.ApplicationEventPublisher
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiRequest
@@ -20,6 +22,8 @@ import pt.alinha.core.aigateway.ClientDataKind.PROFILE
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.Catalogue
+import pt.alinha.core.compliance.CatalogueRegistry
+
 import pt.alinha.core.compliance.Control
 import pt.alinha.core.compliance.ControlStatus
 import pt.alinha.core.compliance.ControlStatus.COMPLIANT
@@ -45,6 +49,10 @@ class DefaultAiGatewayTest {
     private val gateway = DefaultAiGateway(
         tenants,
         AiContextBuilder(tenants),
+        QuestionContextBuilder(
+            CatalogueRegistry("../../frameworks", ApplicationEventPublisher {}, TransactionOperations.withoutTransaction())
+                .apply { onStartup() },
+        ),
         Redactor(),
         AiContractValidator(json),
         stub,
@@ -61,7 +69,7 @@ class DefaultAiGatewayTest {
         title = "NIS2",
         sources = emptyList(),
         requirements = listOf(Requirement("R-1", "Regulamento 756/2026, anexos I e III, GR.CO-3", "Texto.", listOf("C-1"))),
-        controls = listOf(Control("C-1", "Requisitos legais conhecidos", BASIC, false, emptyList(), emptyList())),
+        controls = listOf(Control("C-1", "Requisitos legais conhecidos", "basic", false, emptyList(), emptyList())),
     )
 
     private fun request(
@@ -222,6 +230,14 @@ class DefaultAiGatewayTest {
     }
 
     @Test
+    fun `a roadmap answer cannot flag itself not answered`() {
+        // Only a question has a "not answered" outcome: the roadmap path ignores the flag.
+        stub.response = { StubAiService.validDraft(actionIds = listOf("C-1")) + ("notAnswered" to true) }
+
+        assertThat(gateway.draft(request()).notAnswered).isFalse()
+    }
+
+    @Test
     fun `an evaluation without gaps is refused before any call`() {
         val e = assertThrows<IllegalArgumentException> { gateway.draft(request(status = COMPLIANT)) }
         assertThat(e.message).contains("nothing to draft")
@@ -232,7 +248,7 @@ class DefaultAiGatewayTest {
     private fun requestFor(ids: List<String>) = AiRequest(
         task = AiTask.ROADMAP,
         catalogue = catalogue.copy(
-            controls = ids.map { Control(it, "Controlo", BASIC, false, emptyList(), emptyList()) },
+            controls = ids.map { Control(it, "Controlo", "basic", false, emptyList(), emptyList()) },
             requirements = emptyList(),
         ),
         evaluation = evaluationOf(ids.associateWith { GAP }),

@@ -37,6 +37,7 @@ class ConsultantAssigner(
     private val jdbc: JdbcClient,
     private val audit: AuditTrail,
     private val identity: ConsultantIdentity,
+    private val contacts: ConsultantContactsService,
     @Value("\${alinha.tenant.consultant-assignment.lock-timeout:15s}") private val lockTimeout: Duration,
 ) : ConsultantAssignment {
 
@@ -105,6 +106,8 @@ class ConsultantAssigner(
             // the organization stays in the consultant's tenants; a retry then takes the "already in the identity
             // provider" branch and records it.
             record(tenant, chosen.subject, viaIdentityProvider = false)
+            // The group changed: the cached contact list (assistant, screens) must not name the old consultant.
+            contacts.evict(tenant)
             return AssignedConsultant(chosen.subject, newlyAssigned = true)
         }
         log.warn("No consultant to assign to organization {}: add one to the consultants group", tenant.value)
