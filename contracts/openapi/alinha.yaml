@@ -1604,7 +1604,7 @@ paths:
       summary: Validate the results and the roadmap of an evaluated assessment
       description: |
         The consultant approves the results and the remediation roadmap (assessment#8, FR11, FR14): the
-        assessment goes `evaluated` -> `validated`, once. Audited as `assessment.validated` with the consultant as
+        assessment goes `evaluated` -> `validated`, once. Audited as `assessment.validate` with the consultant as
         actor and the roadmap id (NFR04), and published as `RoadmapValidated`. From then on the Designated
         Officer can read the results (`getAssessmentResults`).
 
@@ -1657,8 +1657,8 @@ paths:
         (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
         equals `baseRank`.
 
-        Permission `roadmap:read` (consultant). The Designated Officer gets it once the consultant can validate the
-        roadmap (assessment#8), as an additive change. No roadmap yet, or none of `framework` (also an unknown
+        Permission `roadmap:read` (consultant only). Validating the assessment (assessment#8) does not grant it to the
+        Designated Officer: giving the client `roadmap:read` after validation is a later, additive change. No roadmap yet, or none of `framework` (also an unknown
         framework id): `404` (`code` = `ROADMAP_NOT_FOUND`). An assessment evaluated before roadmaps existed gets none,
         since submit does not run again for it.
       parameters:
