@@ -93,3 +93,17 @@ test('every plugin operation documents 401 and 403', () => {
     }
   }
 })
+
+test('an AI roadmap suggestion is labelled AI-generated and carries its provenance (assessment FR21, FR22)', () => {
+  const suggestions = contract.components.schemas.AiSuggestions
+  assert.ok(suggestions, 'AiSuggestions')
+  for (const field of ['status', 'aiGenerated', 'model', 'promptVersion', 'sources', 'generatedAt', 'items', 'order']) {
+    assert.ok(suggestions.required.includes(field), field)
+  }
+  assert.deepEqual(suggestions.properties.status.enum, ['none', 'unavailable', 'ready'])
+
+  const item = contract.components.schemas.AiSuggestionItem
+  assert.equal(item.properties.aiGenerated.const, true)
+  assert.deepEqual(item.properties.decision.enum, ['pending', 'accepted', 'rejected'])
+  assert.ok(generated.includes('AiSuggestionItem'))
+})

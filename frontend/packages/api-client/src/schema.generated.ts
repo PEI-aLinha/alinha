@@ -3132,6 +3132,53 @@ export interface components {
             assessmentStatus?: components["schemas"]["AssessmentStatus"];
         };
         /**
+         * @description The AI's suggested order for one assessment's roadmap (FR21, FR22): a draft for the consultant, never the
+         *     source of truth (NFR05). `unavailable` means the AI did not answer and the deterministic order stands.
+         */
+        AiSuggestions: {
+            /** @enum {string} */
+            status: "none" | "unavailable" | "ready";
+            /** @description Mandatory AI Act label; true when `status` = `ready`. */
+            aiGenerated: boolean;
+            model: string | null;
+            promptVersion: string | null;
+            /** @description Empty when there is no suggestion. */
+            sources: string[];
+            /** Format: date-time */
+            generatedAt: string | null;
+            items: components["schemas"]["AiSuggestionItem"][];
+            /**
+             * @description Roadmap action ids in the final order: the deterministic order, with the accepted actions reordered
+             *     among their own places by `suggestedRank`.
+             */
+            order: string[];
+        };
+        AiSuggestionItem: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The roadmap action this suggestion is about.
+             */
+            actionId: string;
+            controlId: string;
+            title: string;
+            /** @description Place in the deterministic order (1 = first). */
+            position: number;
+            /** @description Place the AI suggests (1 = first). */
+            suggestedRank: number;
+            /** @description The AI's explanation, in Portuguese. Untrusted text; show it as plain text, never as HTML. */
+            rationale: string;
+            sources: string[];
+            /** @enum {string} */
+            decision: "pending" | "accepted" | "rejected";
+            /**
+             * @description Mandatory AI Act label.
+             * @constant
+             */
+            aiGenerated: true;
+        };
+        /**
          * @description From the control's answers: `compliant` when every answer is `yes`; `gap` when any is `no` or `unknown`;
          *     `partial` otherwise (some `partial`). `partial` and `gap` both count as gaps for the roadmap.
          * @enum {string}

@@ -4789,6 +4789,82 @@ components:
               description: |
                 The assessment's status, on `ASSESSMENT_NOT_VALIDATABLE` only (`status` is the HTTP status).
 
+    AiSuggestions:
+      type: object
+      description: |
+        The AI's suggested order for one assessment's roadmap (FR21, FR22): a draft for the consultant, never the
+        source of truth (NFR05). `unavailable` means the AI did not answer and the deterministic order stands.
+      required: [status, aiGenerated, model, promptVersion, sources, generatedAt, items, order]
+      properties:
+        status:
+          type: string
+          enum: [none, unavailable, ready]
+        aiGenerated:
+          type: boolean
+          description: Mandatory AI Act label; true when `status` = `ready`.
+        model:
+          type: [string, 'null']
+        promptVersion:
+          type: [string, 'null']
+        sources:
+          type: array
+          items:
+            type: string
+          description: Empty when there is no suggestion.
+        generatedAt:
+          type: [string, 'null']
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AiSuggestionItem'
+        order:
+          type: array
+          description: |
+            Roadmap action ids in the final order: the deterministic order, with the accepted actions reordered
+            among their own places by `suggestedRank`.
+          items:
+            type: string
+            format: uuid
+
+    AiSuggestionItem:
+      type: object
+      required: [id, actionId, controlId, title, position, suggestedRank, rationale, sources, decision, aiGenerated]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actionId:
+          type: string
+          format: uuid
+          description: The roadmap action this suggestion is about.
+        controlId:
+          type: string
+        title:
+          type: string
+        position:
+          type: integer
+          minimum: 1
+          description: Place in the deterministic order (1 = first).
+        suggestedRank:
+          type: integer
+          minimum: 1
+          description: Place the AI suggests (1 = first).
+        rationale:
+          type: string
+          description: The AI's explanation, in Portuguese. Untrusted text; show it as plain text, never as HTML.
+        sources:
+          type: array
+          items:
+            type: string
+        decision:
+          type: string
+          enum: [pending, accepted, rejected]
+        aiGenerated:
+          type: boolean
+          const: true
+          description: Mandatory AI Act label.
+
     ControlStatus:
       type: string
       enum: [compliant, partial, gap]
