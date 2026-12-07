@@ -10,7 +10,7 @@ const ANALYST = makeCan([
   'organization:read', 'assessment:read', 'assessment:answer', 'code-repository:read',
 ])
 const RESPONSIBLE = makeCan([
-  'organization:read', 'organization:edit', 'task:read', 'member:read', 'member:manage',
+  'dashboard:read', 'organization:read', 'organization:edit', 'task:read', 'member:read', 'member:manage',
   'assessment:read', 'assessment:start', 'assessment:answer', 'assessment:submit',
   'asset:read', 'asset:create', 'asset:edit', 'service:read', 'code-repository:read',
 ])
