@@ -2102,6 +2102,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai/assistant/ask": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the legal assistant about a page
+         * @description Answers a legal question about the page the person is on, in European Portuguese, using only the
+         *     platform's reference legislation (FR21). The answer is labelled AI-generated and lists the excerpts it
+         *     cites. When the reference legislation does not cover the question, `notAnswered` is `true`, `sources`
+         *     is empty and `text` is the platform's own answer: ask the consultant with `consultantEmail`.
+         *
+         *     The question is at most 1000 characters. It is searched on its own, ahead of the page's text: only its
+         *     first 400 characters reach the retrieval model (its limit), while the model that answers reads it in full.
+         *     A `framework`, `controlId` or `catalogueVersion` the catalogues do not have is a `422` (`code` =
+         *     `UNKNOWN_CONTROL`); a `catalogueVersion` the platform has not released is a `404` (`code` =
+         *     `FRAMEWORK_NOT_RELEASED`), since a question is new work; a `catalogueVersion` without a `framework` names
+         *     no catalogue and is a `422` (`code` = `INVALID_PAGE_CONTEXT`). The AI Service being unavailable is a `503`
+         *     (`code` = `ASSISTANT_UNAVAILABLE`).
+         *
+         *     Nothing is stored: each answer is ephemeral, and the Audit Trail records only its provenance (model,
+         *     prompt version, sources), never the question. An answer the checks reject is answered as "not covered by
+         *     the reference legislation" and recorded as `ai.assistant-rejected` (reason and model, never the question;
+         *     no sources, so no provenance). Permission `assistant:ask` (consultant, Designated Officer, analyst).
+         */
+        post: operations["askAssistant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/names": {
         parameters: {
             query?: never;
@@ -2869,13 +2912,13 @@ export interface components {
         AssessmentStatus: "draft" | "submitted" | "evaluated" | "validated";
         /**
          * @deprecated
-         * @description **Deprecated** (ADR 0007): the id of a level of the catalogue's own scale, e.g. `basic`, `substantial`,
+         * @description **Deprecated** (ADR 0015): the id of a level of the catalogue's own scale, e.g. `basic`, `substantial`,
          *     `high` for `nis2-qnrcs` (unchanged) or `1` to `5` for `soc-cmm`. Use the `Level` fields
          *     (`maxScaleLevel`, `scaleLevel`), which carry the label too. Kept until every client has moved.
          */
         ComplianceLevel: string;
         /**
-         * @description One level of a catalogue's level scale (ADR 0007), e.g. `{id: substantial, label: Substancial}` (QNRCS
+         * @description One level of a catalogue's level scale (ADR 0015), e.g. `{id: substantial, label: Substancial}` (QNRCS
          *     compliance level) or `{id: "3", label: Definido}` (SOC-CMM maturity level). Levels of different
          *     frameworks are never compared.
          */
@@ -3395,6 +3438,53 @@ export interface components {
         };
         AuditEventPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["AuditEvent"][];
+        };
+        AssistantQuestionRequest: {
+            /**
+             * @description The legal question, in the user's words. Trimmed and refused when empty; at most 1000 characters.
+             *     It is searched on its own, and only its first 400 characters reach the retrieval model.
+             */
+            question: string;
+            /** @description Framework id of the page's catalogue, e.g. `nis2-qnrcs`. Comes from the page, never from the question. */
+            framework?: string;
+            /**
+             * @description Control id of the page, e.g. `GR.CO-3-B`. Its title and requirements come from the catalogue; an
+             *     unknown framework or control id is a `422`.
+             */
+            controlId?: string;
+            /**
+             * @description Catalogue version the page was made with (an assessment keeps its own, RNF18). The context is resolved
+             *     from that version, which must be released: an unreleased one is a `404` (`FRAMEWORK_NOT_RELEASED`),
+             *     because a question is new work. Without it, the newest released version of the framework. A version
+             *     that does not exist is a `422`.
+             */
+            catalogueVersion?: number;
+        };
+        /** @description An ephemeral answer (FR21): labelled AI-generated and never stored. Consumers must ignore unknown fields. */
+        AssistantAnswer: {
+            /** @description The answer in European Portuguese, citing each excerpt in brackets; the platform's own text when `notAnswered`. */
+            text: string;
+            /** @description Reference of every legislation excerpt the answer cites. Empty when `notAnswered`. */
+            sources: string[];
+            /**
+             * @description The reference legislation does not cover the question: `text` is the platform's own answer and
+             *     `sources` is empty.
+             */
+            notAnswered: boolean;
+            /**
+             * @description Mandatory AI Act label.
+             * @constant
+             */
+            aiGenerated: true;
+            /** Format: date-time */
+            generatedAt: string;
+            /**
+             * Format: email
+             * @description Who to ask when the person wants to go further: the organization's own consultant, read per tenant
+             *     (`ConsultantContacts`, #275). `alinha.assistant.consultant-email` is the fallback for an organization
+             *     without one, and null when neither exists.
+             */
+            consultantEmail: string | null;
         };
         CodeRepositoryConnection: {
             /** @enum {string} */
@@ -6701,6 +6791,80 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    askAssistant: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description The answer, with its sources and the AI-generated label. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantAnswer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description The framework has no released version yet, or the `catalogueVersion` sent is not released (`code` =
+             *     `FRAMEWORK_NOT_RELEASED`). An assessment pinned to an old version keeps working, but a question is
+             *     new work and only takes a released one.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /**
+             * @description The question is empty, whitespace only, has no letters, or is longer than 1000 characters (`code` =
+             *     `VALIDATION_FAILED`), a `catalogueVersion` was sent without a `framework` (`code` =
+             *     `INVALID_PAGE_CONTEXT`), or the page's framework, control id or catalogue version does not exist
+             *     (`code` = `UNKNOWN_CONTROL`).
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /**
+             * @description The AI Service is unavailable (unreachable, rate-limited, circuit open), or the request could not be
+             *     built within the contract's limits (`code` = `ASSISTANT_UNAVAILABLE`). An answer that fails the
+             *     *checks* (unsourced, uncited) is not a `503`: it is a `200` with `notAnswered` and the platform's own
+             *     text.
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     resolveUserNames: {

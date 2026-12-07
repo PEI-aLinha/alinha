@@ -122,7 +122,7 @@ class DemoSeedIntegrationTest {
         assertThat(assessment["nis2_classification_official"]).isEqualTo(true)
 
         val catalogue = catalogues.get(assessment["framework"] as String, assessment["catalogue_version"] as Int)!!
-        // Levels are compared by position on the catalogue's own scale (ADR 0007).
+        // Levels are compared by position on the catalogue's own scale (ADR 0015).
         val maxLevel = catalogue.levelIndex(assessment["max_level"] as String)
         assertThat(maxLevel).describedAs("max_level").isNotNegative()
         val expected = catalogue.controls

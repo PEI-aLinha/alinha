@@ -160,6 +160,10 @@ alinha:
     # Per job type; a name with dots needs brackets, in quotes in YAML. Example: "[evidence.collect]": 2h
     timeouts: {}
     default-max-attempts: 3
+  # FR21 legal assistant: the mailbox the "ask the consultant" action writes to. Blank: the panel copies the question
+  # and tells the user to send it to their consultant.
+  assistant:
+    consultant-email: ${assistant.consultant-email:}
   identity:
     # Admin access to Keycloak for tenant provisioning (ADR 0004). The secret comes from OpenBao.
     base-url: ${KEYCLOAK_URL:http://localhost:8180}

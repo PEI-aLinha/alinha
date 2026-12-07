@@ -90,6 +90,8 @@ services:
       GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
       GITHUB_APP_ID: ${GITHUB_APP_ID:-}
       GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      # Optional: the LLM key for the AI Service (ai-service/README.md, "Claude in development"). Empty = placeholder.
+      LLM_API_KEY: ${LLM_API_KEY:-}
     volumes: [./openbao:/init:ro]
     restart: "no"
 

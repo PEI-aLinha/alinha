@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://alinha.pt/contracts/frameworks/catalogue.v2.schema.json",
   "title": "Framework catalogue v2",
-  "description": "Format of frameworks/<framework>/v<n>/catalogue.yaml. Loaded at runtime by the Compliance Engine. Field names and values in English; user-facing text in Portuguese. v2 adds the framework's own level scale (ADR 0007); v1 catalogues have the QNRCS compliance levels.",
+  "description": "Format of frameworks/<framework>/v<n>/catalogue.yaml. Loaded at runtime by the Compliance Engine. Field names and values in English; user-facing text in Portuguese. v2 adds the framework's own level scale (ADR 0015); v1 catalogues have the QNRCS compliance levels.",
   "type": "object",
   "required": [
     "framework",

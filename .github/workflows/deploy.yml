@@ -128,6 +128,7 @@ jobs:
           ALINHA_LLM_BASE_URL: ${{ vars.ALINHA_LLM_BASE_URL }}
           ALINHA_LLM_GCP_PROJECT: ${{ vars.ALINHA_LLM_GCP_PROJECT }}
           ALINHA_LLM_REGION: ${{ vars.ALINHA_LLM_REGION }}
+          ALINHA_ALLOW_NON_EU_LLM: ${{ vars.ALINHA_ALLOW_NON_EU_LLM }}
           ALINHA_LLM_API_KEY: ${{ secrets.ALINHA_LLM_API_KEY }}
           ALINHA_GCP_SERVICE_ACCOUNT: ${{ secrets.ALINHA_GCP_SERVICE_ACCOUNT }}
           # SMTP relay for Keycloak and the app

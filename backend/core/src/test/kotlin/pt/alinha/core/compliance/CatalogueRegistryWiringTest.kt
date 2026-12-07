@@ -49,7 +49,7 @@ class CatalogueRegistryWiringTest {
         val version = dir.resolve("nis2-qnrcs/v1").createDirectories()
         RepoFrameworks.dir.resolve("nis2-qnrcs/v1").resolve(CatalogueLoader.CATALOGUE_FILE)
             .copyTo(version.resolve(CatalogueLoader.CATALOGUE_FILE))
-        // Nothing is listed below, and an unlisted catalogue must declare its level scale (ADR 0007).
+        // Nothing is listed below, and an unlisted catalogue must declare its level scale (ADR 0015).
         version.resolve(CatalogueLoader.CATALOGUE_FILE).toFile().appendText(
             "\nlevels: [{id: basic, label: B}, {id: substantial, label: S}, {id: high, label: H}]\n",
         )

@@ -44,6 +44,33 @@ For a model on your own machine (vLLM, Ollama), set `ALLOW_LOCAL_LLM=true`: `loc
 `ALLOW_LOCAL_LLM=false`, since in a container loopback could only reach a sidecar, never a vetted
 EU provider.
 
+### Claude through the Anthropic API (demo data only)
+
+The team uses Claude through the Anthropic API in development and in the current demo deployment, **with demo data
+only**. Anthropic's API does not guarantee EU processing, so it is not in `EU_LLM_HOSTS`: `LLM_PROVIDER=anthropic`
+starts only with `ALLOW_NON_EU_LLM=true`, which the Dockerfile sets to `false`, and then reaches only
+`NON_EU_LLM_HOSTS` (`api.anthropic.com`). Before an environment holds real client data, switch it to
+`anthropic_vertex` (Claude in an EU region) or an `openai_compat` EU host.
+
+In development:
+
+1. Put the key in `deploy/.env` (git-ignored): `LLM_API_KEY=sk-ant-...`, then
+   `docker compose -f deploy/docker-compose.dev.yml up -d`. `openbao-init` writes it to
+   `secret/alinha/ai-service` (`llm.api-key`).
+2. Start the service:
+
+```bash
+cd ai-service
+LLM_PROVIDER=anthropic ALLOW_NON_EU_LLM=true BAO_TOKEN=dev-ai-token \
+  uv run uvicorn ai_service.main:app --port 8000
+```
+
+`LLM_MODEL` is optional (default `claude-sonnet-5-5`; set `claude-opus-5-5` for the harder cases) and so is
+`LLM_BASE_URL` (default `https://api.anthropic.com`). The adapter (`providers/anthropic_api.py`)
+uses the official `anthropic` SDK with no retries (the AI Gateway owns them). Claude takes no JSON mode
+without a schema, so structured tasks ask for one JSON object in the system prompt; `structured.py` checks
+the answer as for any provider.
+
 ## Knowledge base (RAG)
 
 Every draft is grounded on excerpts of the platform's reference legislation. The service searches a
@@ -156,11 +183,12 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 
 | Variable | Required | Default |
 |---|---|---|
-| `LLM_PROVIDER` | always (`fake`, `openai_compat`, `anthropic_vertex` or `gemini_vertex`) | none: a missing value stops startup |
-| `LLM_BASE_URL`, `LLM_MODEL` | with `openai_compat` | — |
+| `LLM_PROVIDER` | always (`fake`, `openai_compat`, `anthropic`, `anthropic_vertex` or `gemini_vertex`) | none: a missing value stops startup |
+| `LLM_BASE_URL`, `LLM_MODEL` | with `openai_compat` | — (`anthropic`: `https://api.anthropic.com` and `claude-sonnet-5-5`) |
 | `LLM_MODEL`, `LLM_GCP_PROJECT`, `LLM_REGION` | with `anthropic_vertex` or `gemini_vertex` | — |
 | `LLM_TIMEOUT_SECONDS` | no | `120` (a 28-action roadmap takes 50-100 s; the core waits 125 s) |
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
+| `ALLOW_NON_EU_LLM` | with `anthropic` (demo data only) | `false`; without it `LLM_PROVIDER=anthropic` stops startup |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
 | `LLM_MAX_OUTPUT_TOKENS` | no | `24576` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |
@@ -175,7 +203,7 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 Read from OpenBao at startup, never from code, env or versioned config. KV v2 path
 `secret/alinha/ai-service` (policy `alinha-ai-service`, read-only):
 
-- `llm.api-key`: the LLM provider's API key (only with `openai_compat`)
+- `llm.api-key`: the LLM provider's API key (with `openai_compat` or `anthropic`)
 - `gcp.service-account`: the Google service account JSON (only with `anthropic_vertex` or `gemini_vertex`)
 - `service.token`: the token the AI Gateway must send as `Authorization: Bearer <token>` on every `/v1`
   request. The core reads the same value from `secret/alinha/app` (`ai-service.token`). `/health` needs no token.

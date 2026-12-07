@@ -77,6 +77,9 @@ alinha:
       enabled: ${BFF_RATE_LIMIT_ENABLED:true}
       requests: ${BFF_RATE_LIMIT_REQUESTS:120}
       ip-api-requests: ${BFF_RATE_LIMIT_IP_API_REQUESTS:1200}
+      # The AI assistant costs an LLM call per request: its own, tighter buckets per user and per tenant (#279).
+      ai-user-requests: ${BFF_RATE_LIMIT_AI_USER_REQUESTS:10}
+      ai-tenant-requests: ${BFF_RATE_LIMIT_AI_TENANT_REQUESTS:30}
       window: ${BFF_RATE_LIMIT_WINDOW:1m}
 
 management:

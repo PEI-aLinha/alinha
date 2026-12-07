@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.audit.AuditTrail
@@ -26,6 +27,7 @@ import java.util.UUID
 class DefaultAiGateway(
     private val tenants: TenantContext,
     private val contextBuilder: AiContextBuilder,
+    private val questionContextBuilder: QuestionContextBuilder,
     private val redactor: Redactor,
     private val validator: AiContractValidator,
     private val client: AiServiceClient,
@@ -111,9 +113,33 @@ class DefaultAiGateway(
         require((context["gaps"] as? List<*>).orEmpty().isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
         actionIdsOf(context) // the AI Service's limits on context.actions: refused here, before any call or queueing
 
+        return checked(request.task, context, request.personalData)
+    }
+
+    override fun ask(request: AiQuestionRequest): AiDraft {
+        check(!TransactionSynchronizationManager.isActualTransactionActive()) {
+            "call AiGateway.ask() outside a transaction: it holds the database connection while the LLM runs"
+        }
+
+        val body = try {
+            checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData)
+        } catch (refused: IllegalArgumentException) {
+            // The gateway's own refusal (the contract's limits): typed, so the caller does not mistake an unrelated
+            // IllegalArgumentException from elsewhere for an answer it cannot give.
+            throw InvalidAiRequestException(refused.message ?: "invalid AI request")
+        }
+        return send(body, tenants.current())
+    }
+
+    /** Limits, redaction, the contract's check of the request, the call, and the output checks. */
+    private fun checked(
+        task: AiTask,
+        context: Map<String, Any?>,
+        personalData: Set<String>,
+    ): Map<String, Any?> {
         // Limits first, on the raw context: redacting text that will be refused anyway is wasted work.
-        requireWithinLimits(mapOf("task" to request.task.wireName, "context" to context))
-        val body = mapOf("task" to request.task.wireName, "context" to redactor.redact(context, request.personalData))
+        requireWithinLimits(mapOf("task" to task.wireName, "context" to context))
+        val body = mapOf("task" to task.wireName, "context" to redactor.redact(context, personalData))
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
         return body
@@ -131,7 +157,8 @@ class DefaultAiGateway(
         val task = AiTask.entries.firstOrNull { it.wireName == body["task"] }
             ?: throw InvalidAiRequestException("AI request with an unknown task")
         val context = body["context"] as? Map<*, *> ?: throw InvalidAiRequestException("AI request without a context")
-        val actionIds = actionIdsOf(context) // before the call: a body that cannot be checked is not sent
+        // Only a structured task sends actions; a question is free text and has none.
+        val actionIds = if (task == AiTask.QUESTION) null else actionIdsOf(context)
         backoff.remaining(tenant)?.let { throw AiServiceUnavailableException(HTTP_TOO_MANY_REQUESTS, TENANT_RATE_LIMITED, it) }
         val answer = try {
             client.createDraft(body)
@@ -141,7 +168,7 @@ class DefaultAiGateway(
             }
             throw e
         }
-        return checks.check(answer, actionIds, task.ranked)
+        return checks.check(answer, actionIds, task.ranked, allowNotAnswered = task == AiTask.QUESTION)
     }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */
