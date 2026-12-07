@@ -16,37 +16,47 @@ package pt.alinha.core.aigateway.internal.conversation
  * answered at once.
  */
 object ReviewRule {
-    private const val WORD = "[\\p{L}\\p{N}'’-]+"
-    private const val GAP = "(?:[^\\p{L}\\p{N}]+$WORD){0,5}?[^\\p{L}\\p{N}]+"
+    /**
+     * A word: letters and digits, joined by single hyphens or apostrophes («dá-me», «e-mail»). The text is first cut
+     * into these words in one linear pass and rejoined with single spaces, so the patterns below only ever see
+     * «word word word»: a word cannot also be read as a separator, and no pattern can backtrack catastrophically
+     * on what the person typed (ReDoS).
+     */
+    private val WORD = Regex("[\\p{L}\\p{N}]+(?:[-'’][\\p{L}\\p{N}]+)*")
+
+    /** Up to five words between the intent and the document, on the normalised text. */
+    private const val GAP = "(?: [^ ]+){0,5}? "
 
     private const val WRITE_INTENT =
         "escreve|escreva|escrevam|redige|redija|prepara|prepare|elabora|elabore|faz|faça|faca|cria|crie|gera|gere|" +
             "produz|produza|compõe|componha|dá-me|da-me|dê-me|de-me|manda-me|envia-me|" +
-            "preciso\\s+de|precisava\\s+de|quero|queria|gostaria\\s+de|" +
-            "(?:podes|pode|consegues|consegue|poderia|podia|ajuda-me\\s+a|ajude-me\\s+a)\\s+" +
-            "(?:me\\s+)?(?:escrever|redigir|preparar|elaborar|fazer|criar|gerar)|" +
-            "draft|write|prepare|create|compose|produce|generate|give\\s+me"
+            "preciso\\sde|precisava\\sde|quero|queria|gostaria\\sde|" +
+            "(?:podes|pode|consegues|consegue|poderia|podia|ajuda-me\\sa|ajude-me\\sa)\\s" +
+            "(?:me\\s)?(?:escrever|redigir|preparar|elaborar|fazer|criar|gerar)(?:-me)?|" +
+            "draft|write|prepare|create|compose|produce|generate|give\\sme"
 
     private const val DOCUMENT =
         "política|politica|políticas|politicas|carta|cartas|comunicação|comunicacao|notificação|notificacao|" +
             "relatório|relatorio|plano|procedimento|documento|texto|e-?mail|aviso|modelo|minuta|rascunho|template|" +
-            "declaração|declaracao|regulamento|contrato|cláusula|clausula|resposta\\s+à|resposta\\s+a|" +
+            "declaração|declaracao|regulamento|contrato|cláusula|clausula|resposta\\sà|resposta\\sa|" +
             "policy|policies|letter|notice|notification|report|plan|procedure|document|template|email|statement"
 
     private val DRAFT_REQUEST = Regex(
-        "(?<![\\p{L}\\p{N}])(?:$WRITE_INTENT)$GAP(?:$DOCUMENT)(?![\\p{L}\\p{N}])",
+        "(?<![^ ])(?:$WRITE_INTENT)(?:-(?:me|nos|lhe|lhes))?$GAP(?:$DOCUMENT)(?![^ ])",
         setOf(RegexOption.IGNORE_CASE),
     )
 
     /** Nouns that name a draft by themselves: asking for one is asking for a document. */
     private val DRAFT_NOUN = Regex(
-        "(?<![\\p{L}\\p{N}])(?:rascunho|minuta|template|draft)(?![\\p{L}\\p{N}])",
+        "(?<![^ ])(?:rascunho|minuta|template|draft)(?![^ ])",
         RegexOption.IGNORE_CASE,
     )
 
     /** Whether [question] asks for a document to be written. */
-    fun isDraftRequest(question: String): Boolean =
-        DRAFT_REQUEST.containsMatchIn(question) || DRAFT_NOUN.containsMatchIn(question)
+    fun isDraftRequest(question: String): Boolean {
+        val words = WORD.findAll(question).joinToString(" ") { it.value }
+        return DRAFT_REQUEST.containsMatchIn(words) || DRAFT_NOUN.containsMatchIn(words)
+    }
 
     /**
      * Whether the reply to [question] waits for the consultant. [previousQuestion] is the person's question before

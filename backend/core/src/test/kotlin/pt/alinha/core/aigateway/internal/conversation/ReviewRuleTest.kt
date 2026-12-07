@@ -13,7 +13,7 @@ class ReviewRuleTest {
             "escreva uma carta à autoridade", "Prepara a comunicação à CNPD sobre o incidente",
             "Redige a notificação do incidente", "Elabora um plano de resposta a incidentes",
             "Cria um modelo de política de backups", "Dá-me um template de aviso aos clientes",
-            "Podes escrever o relatório anual?", "Consegue preparar-me um procedimento de cópias?",
+            "Podes escrever o relatório anual?", "Consegue preparar-me um procedimento de cópias?", "Escreve-me uma carta à CNPD sobre a violação.",
             "draft a breach notice", "Draft a policy for passwords", "Write an incident report for the regulator",
             "Can you prepare a letter to the CNPD?", "give me an email to send to our customers",
             "Quero um documento com as regras de acesso", "Uma minuta, por favor",
@@ -55,5 +55,15 @@ class ReviewRuleTest {
         val long = "Quais são as obrigações da minha empresa na NIS2?"
         assertThat(Topics.fromQuestion(long)).isEqualTo(long.take(34).trimEnd() + "…")
         assertThat(Topics.fromQuestion(long).length).isLessThanOrEqualTo(Topics.MAX_TOPIC)
+    }
+
+    @Test
+    fun `hostile text is checked in linear time (no ReDoS)`() {
+        val hostile = "escreve " + "a-'-".repeat(20_000) + "!" + " x".repeat(5_000)
+        val started = System.nanoTime()
+
+        ReviewRule.isDraftRequest(hostile)
+
+        assertThat(System.nanoTime() - started).isLessThan(2_000_000_000L)
     }
 }
