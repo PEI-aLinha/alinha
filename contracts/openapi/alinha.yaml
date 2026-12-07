@@ -1717,6 +1717,58 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /api/assessment/assessments/{assessmentId}/ai-suggestions/items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+      - name: itemId
+        in: path
+        required: true
+        description: Id of one item of the assessment's AI suggestion (`AiSuggestionItem.id`).
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [assessment]
+      operationId: decideAiSuggestion
+      summary: Accept or reject one AI suggestion
+      description: |
+        The consultant's decision on one item (FR22). It can change (accepted -> rejected) until the assessment
+        is validated. Each change is audited with the consultant as actor (`roadmap.ai_suggestion.accepted` or
+        `roadmap.ai_suggestion.rejected`, NFR04); sending the decision the item already has changes nothing and
+        writes no audit entry.
+
+        Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
+        `AI_SUGGESTIONS_CLOSED`). An item that is not part of this assessment's suggestion: `404` (`code` =
+        `AI_SUGGESTION_NOT_FOUND`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AiSuggestionDecision'
+      responses:
+        '200':
+          description: The whole suggestion, with the new decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiSuggestions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/assessment/roadmap:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -4940,6 +4992,14 @@ components:
           type: boolean
           const: true
           description: Mandatory AI Act label.
+
+    AiSuggestionDecision:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [accepted, rejected]
 
     ControlStatus:
       type: string

@@ -1129,6 +1129,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assessment/assessments/{assessmentId}/ai-suggestions/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Id of one item of the assessment's AI suggestion (`AiSuggestionItem.id`). */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Accept or reject one AI suggestion
+         * @description The consultant's decision on one item (FR22). It can change (accepted -> rejected) until the assessment
+         *     is validated. Each change is audited with the consultant as actor (`roadmap.ai_suggestion.accepted` or
+         *     `roadmap.ai_suggestion.rejected`, NFR04); sending the decision the item already has changes nothing and
+         *     writes no audit entry.
+         *
+         *     Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
+         *     `AI_SUGGESTIONS_CLOSED`). An item that is not part of this assessment's suggestion: `404` (`code` =
+         *     `AI_SUGGESTION_NOT_FOUND`).
+         */
+        put: operations["decideAiSuggestion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assessment/roadmap": {
         parameters: {
             query?: never;
@@ -3226,6 +3264,10 @@ export interface components {
              * @constant
              */
             aiGenerated: true;
+        };
+        AiSuggestionDecision: {
+            /** @enum {string} */
+            decision: "accepted" | "rejected";
         };
         /**
          * @description From the control's answers: `compliant` when every answer is `yes`; `gap` when any is `no` or `unknown`;
@@ -5644,6 +5686,54 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`), or no roadmap (`code` = `ROADMAP_NOT_PLANNED`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decideAiSuggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Id of one item of the assessment's AI suggestion (`AiSuggestionItem.id`). */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiSuggestionDecision"];
+            };
+        };
+        responses: {
+            /** @description The whole suggestion, with the new decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSuggestions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`). */
             409: {
                 headers: {
                     [name: string]: unknown;

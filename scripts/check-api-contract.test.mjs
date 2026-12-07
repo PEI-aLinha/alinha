@@ -124,3 +124,17 @@ test('the consultant asks for AI suggestions and both sides read them through on
   assert.match(item.get.description, /RESULTS_UNDER_REVIEW/)
   assert.match(item.post.description, /AI_SUGGESTIONS_CLOSED/)
 })
+
+test('the consultant accepts or rejects each AI suggestion, and nothing else', () => {
+  const item = contract.paths[`${AI_SUGGESTIONS}/items/{itemId}`]
+  assert.ok(item, 'decision path')
+  assert.equal(item.put.operationId, 'decideAiSuggestion')
+  assert.equal(okSchema(item.put), '#/components/schemas/AiSuggestions')
+  assert.equal(
+    item.put.requestBody.content['application/json'].schema.$ref,
+    '#/components/schemas/AiSuggestionDecision',
+  )
+  assert.deepEqual(contract.components.schemas.AiSuggestionDecision.properties.decision.enum, ['accepted', 'rejected'])
+  assert.match(item.put.description, /AI_SUGGESTION_NOT_FOUND/)
+  assert.match(item.put.description, /AI_SUGGESTIONS_CLOSED/)
+})
