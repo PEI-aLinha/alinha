@@ -88,7 +88,7 @@ jobs:
       # The third-party images (postgres, redis, ...) are pulled by `up` below.
       - name: Pull our images
         run: |
-          for image in app bff web keycloak job-consumer; do
+          for image in app bff web keycloak job-consumer ai-service; do
             docker pull "$REGISTRY/pei-alinha/alinha/$image:$IMAGE_TAG"
           done
 
@@ -117,6 +117,19 @@ jobs:
           BAO_SEED_TOKEN: ${{ secrets.BAO_SEED_TOKEN }}
           BAO_APP_TOKEN: ${{ secrets.BAO_APP_TOKEN }}
           BAO_WORKER_TOKEN: ${{ secrets.BAO_WORKER_TOKEN }}
+          BAO_BFF_TOKEN: ${{ secrets.BAO_BFF_TOKEN }}
+          BAO_AI_TOKEN: ${{ secrets.BAO_AI_TOKEN }}
+          # RNF15: keys the audit trail pseudonyms, written to OpenBao by the seed job.
+          AUDIT_ANONYMISATION_PEPPER: ${{ secrets.AUDIT_ANONYMISATION_PEPPER }}
+          # AI Service (deploy/DEPLOYMENT.md, "AI Service"). The token is shared with the app through OpenBao.
+          AI_SERVICE_TOKEN: ${{ secrets.AI_SERVICE_TOKEN }}
+          ALINHA_LLM_PROVIDER: ${{ vars.ALINHA_LLM_PROVIDER }}
+          ALINHA_LLM_MODEL: ${{ vars.ALINHA_LLM_MODEL }}
+          ALINHA_LLM_BASE_URL: ${{ vars.ALINHA_LLM_BASE_URL }}
+          ALINHA_LLM_GCP_PROJECT: ${{ vars.ALINHA_LLM_GCP_PROJECT }}
+          ALINHA_LLM_REGION: ${{ vars.ALINHA_LLM_REGION }}
+          ALINHA_LLM_API_KEY: ${{ secrets.ALINHA_LLM_API_KEY }}
+          ALINHA_GCP_SERVICE_ACCOUNT: ${{ secrets.ALINHA_GCP_SERVICE_ACCOUNT }}
           # SMTP relay for Keycloak and the app
           SMTP_HOST: ${{ vars.SMTP_HOST }}
           SMTP_PORT: ${{ vars.SMTP_PORT }}

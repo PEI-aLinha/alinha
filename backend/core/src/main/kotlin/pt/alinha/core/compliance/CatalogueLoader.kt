@@ -31,6 +31,7 @@ internal class CatalogueLoader(private val frameworksDir: Path) {
     private val mapper = YAMLMapper.builder()
         .addModule(kotlinModule())
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
         .build()
 
     /**

@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.jobs.JobDispatcher
 import pt.alinha.core.jobs.JobRequest
+import pt.alinha.core.tenant.CorrelationContext
 import pt.alinha.core.tenant.TenantContext
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
@@ -16,6 +17,7 @@ class OutboxJobDispatcher(
     private val outbox: JobOutboxRepository,
     private val validator: JobSchemaValidator,
     private val tenants: TenantContext,
+    private val correlation: CorrelationContext,
     private val audit: AuditTrail,
     private val json: JsonMapper,
     private val properties: JobsProperties,
@@ -48,6 +50,7 @@ class OutboxJobDispatcher(
                 envelope = json.writeValueAsString(envelope),
                 maxAttempts = properties.defaultMaxAttempts,
                 idempotencyKey = request.idempotencyKey,
+                correlationId = correlation.current(),
             ),
         ) ?: return existingJob(tenantId, request)
 

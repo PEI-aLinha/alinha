@@ -34,7 +34,7 @@ export function Stepper({ steps, current, label, onStepClick, className }: Stepp
               <span
                 aria-hidden
                 className={cn(
-                  'grid size-7 shrink-0 place-items-center rounded-full text-[0.8125rem] font-bold',
+                  'grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold',
                   state === 'done' && 'bg-signal-soft text-brand',
                   state === 'current' && 'bg-brand text-white',
                   state === 'todo' && 'border border-line bg-paper text-muted',
@@ -44,7 +44,7 @@ export function Stepper({ steps, current, label, onStepClick, className }: Stepp
               </span>
               <span
                 className={cn(
-                  'truncate text-[0.8125rem]',
+                  'truncate text-sm',
                   state === 'current' ? 'font-bold text-ink' : 'font-semibold text-ink-soft max-sm:sr-only',
                 )}
               >

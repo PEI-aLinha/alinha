@@ -5,6 +5,11 @@ server:
 spring:
   application:
     name: bff
+  # The Keycloak client secret comes from OpenBao (NFR09): secret/alinha/bff, key
+  # spring.security.oauth2.client.registration.keycloak.client-secret, read with the BFF's own token (alinha-bff policy).
+  # Dev: docker compose ... up -d, then BAO_TOKEN=dev-bff-token ./gradlew :bff:bootRun
+  config:
+    import: optional:vault://   # optional only so tests run with vault disabled; fail-fast below
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -22,7 +27,7 @@ spring:
           keycloak:
             provider: keycloak
             client-id: ${BFF_CLIENT_ID:bff}
-            client-secret: ${BFF_CLIENT_SECRET}
+            # client-secret: from OpenBao (secret/alinha/bff), see spring.cloud.vault above
             authorization-grant-type: authorization_code
             # The callback always lands on the BFF (8081); the shell may live on another dev origin.
             redirect-uri: ${BFF_REDIRECT_URI:http://localhost:8081/login/oauth2/code/keycloak}
@@ -35,6 +40,17 @@ spring:
             user-info-uri: ${KEYCLOAK_USER_INFO_URI:http://localhost:8180/realms/alinha/protocol/openid-connect/userinfo}
             user-name-attribute: preferred_username
   cloud:
+    vault:
+      uri: ${BAO_ADDR:http://localhost:8200}
+      authentication: TOKEN
+      token: ${BAO_TOKEN}
+      fail-fast: true
+      kv:
+        enabled: true
+        backend: secret
+        default-context: alinha/bff
+        # Required: without it Spring Cloud Vault also reads secret/data/<spring.application.name> (bff) and gets 403.
+        application-name: alinha/bff
     gateway:
       server:
         webflux:

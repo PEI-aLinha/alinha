@@ -153,12 +153,12 @@ Served by the BFF or public, so not in the generated table:
 | `external-surface:activate` | no | yes | no | no | 1 | none |
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
 | `external-surface:read` | yes | yes | no | no | 2 | none |
-| `invitation:accept` | no | no | no | yes | 1 | 1 |
+| `invitation:accept` | no | no | no | yes | 2 | 2 |
 | `member:manage` | no | yes | no | no | 3 | none |
 | `member:read` | no | yes | no | no | 2 | none |
 | `notification:edit` | yes | yes | yes | no | 2 | none |
 | `notification:read` | yes | yes | yes | no | 4 | 2 |
-| `organization-summary:read` | yes | yes | yes | no | 1 | none |
+| `organization-summary:read` | yes | yes | yes | no | 2 | none |
 | `organization:edit` | yes | yes | no | no | 3 | none |
 | `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
@@ -170,7 +170,8 @@ Served by the BFF or public, so not in the generated table:
 | `roadmap:edit` | yes | no | no | no | 1 | none |
 | `roadmap:read` | yes | no | no | no | 2 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
-| `task:read` | no | yes | yes | no | 1 | none |
+| `task:manage` | no | yes | no | no | 4 | none |
+| `task:read` | no | yes | yes | no | 2 | none |
 | `traceability:read` | yes | no | no | no | 2 | none |
 | `user:read` | yes | yes | yes | no | 1 | none |
 
@@ -219,9 +220,11 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/notifications/read-all` | `notification:edit` | yes | yes | yes | no |
 | `GET /api/notifications/unread-count` | `notification:read` | yes | yes | yes | no |
 | `POST /api/notifications/{id}/read` | `notification:edit` | yes | yes | yes | no |
+| `GET /api/organization/consultants` | `organization-summary:read` | yes | yes | yes | no |
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |
 | `POST /api/organization/invitations/accept` | `invitation:accept` | no | no | no | yes |
+| `POST /api/organization/invitations/preview` | `invitation:accept` | no | no | no | yes |
 | `DELETE /api/organization/invitations/{invitationId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/members` | `member:read` | no | yes | no | no |
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
@@ -232,7 +235,12 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
 | `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
 | `GET /api/organization/summary` | `organization-summary:read` | yes | yes | yes | no |
+| `GET /api/organization/tasks` | `task:manage` | no | yes | no | no |
 | `GET /api/organization/tasks/mine` | `task:read` | no | yes | yes | no |
+| `PATCH /api/organization/tasks/{taskId}` | `task:manage` | no | yes | no | no |
+| `DELETE /api/organization/tasks/{taskId}` | `task:manage` | no | yes | no | no |
+| `POST /api/organization/tasks/{taskId}/complete` | `task:read` | no | yes | yes | no |
+| `POST /api/organization/tasks/{taskId}/remind` | `task:manage` | no | yes | no | no |
 | `GET /api/plugins` | `plugins:read` | yes | yes | yes | yes |
 | `GET /api/risk-assets/assets` | `asset:read` | yes | yes | yes | no |
 | `POST /api/risk-assets/assets` | `asset:create` | no | yes | yes | no |

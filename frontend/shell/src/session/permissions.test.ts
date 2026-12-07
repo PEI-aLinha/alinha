@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isClientUser, isConsultant, makeCan, needsOnboarding, roleLabel } from './permissions'
+import { isClientUser, isConsultant, makeCan, needsOnboarding, primaryRole, roleLabel } from './permissions'
 
 describe('makeCan', () => {
   const can = makeCan(['asset:read', 'asset:edit', 'risk:read'])
@@ -46,5 +46,15 @@ describe('needsOnboarding', () => {
     expect(needsOnboarding(['registrant'], [{}])).toBe(false)
     expect(needsOnboarding(['responsible'], [])).toBe(false)
     expect(needsOnboarding([], [])).toBe(false)
+  })
+})
+
+describe('primaryRole', () => {
+  it('picks consultant, then responsible, analyst and registrant, whatever the order of the claim', () => {
+    expect(primaryRole(['analyst', 'consultant'])).toBe('consultant')
+    expect(primaryRole(['analyst', 'responsible'])).toBe('responsible')
+    expect(primaryRole(['registrant', 'analyst'])).toBe('analyst')
+    expect(primaryRole(['registrant'])).toBe('registrant')
+    expect(primaryRole(['offline_access'])).toBeUndefined()
   })
 })

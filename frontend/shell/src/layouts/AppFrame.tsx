@@ -1,15 +1,19 @@
 import { Suspense, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { LogOut } from 'lucide-react'
+import { LogOut, Search } from 'lucide-react'
 import type { HeaderBadge } from '@alinha/plugin-sdk'
-import { Avatar, Logo, cn, initialsOf } from '@alinha/ui'
+import { Avatar, Kbd, Logo, cn, initialsOf } from '@alinha/ui'
 import { AppearanceMenu } from '../appearance/AppearanceMenu'
 import { LoadingPage } from '../pages/StatusPages'
 import { useSession } from '../session/SessionGate'
 import { isLinkActive, type FrameLink, type FrameSection } from './frameLinks'
 import { MobileTabBar } from './MobileTabBar'
+import { RouteAnnouncer } from './RouteAnnouncer'
 import { plugins } from '../plugins.generated'
 import { signOut } from '../session/signOut'
+import { CommandMenu } from '../search/CommandMenu'
+import { HelpMenu } from '../search/HelpMenu'
+import { MOD_KEY, useCommandMenu } from '../search/useCommandMenu'
 
 export type { FrameLink, FrameSection } from './frameLinks'
 
@@ -57,12 +61,16 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
   const { me } = useSession()
   const { pathname } = useLocation()
   const initials = initialsOf(me.user.name)
+  // The organization (or client) whose pages are open: the last section's heading.
+  const scope = sections.map((s) => s.heading).filter(Boolean).at(-1)
+  const search = useCommandMenu()
   const headerLinks = actions.map((link, i) => (
     <HeaderButton key={link.to} link={link} badge={badges[i] ?? NO_BADGE} active={isLinkActive(link, pathname)} />
   ))
 
   return (
     <div className="min-h-dvh bg-paper md:flex">
+      <RouteAnnouncer scope={scope} />
       {/* Says a new count out loud once, whichever copy of the header is on screen (the badges are aria-hidden). */}
       <p role="status" aria-live="polite" className="sr-only">
         {actions.flatMap((link, i) => (shownCount(badges[i] ?? NO_BADGE) > 0 ? [countLabel(link, badges[i])] : [])).join('. ')}
@@ -78,10 +86,20 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           </Link>
           <div className="flex items-center gap-0.5">
             {headerLinks}
+            <HelpMenu />
             <AppearanceMenu />
           </div>
         </div>
         {tools && <div className="mt-6">{tools}</div>}
+        <button
+          type="button"
+          onClick={() => search.setOpen(true)}
+          className="mt-6 flex h-10 items-center gap-2.5 rounded-[10px] border border-line-soft bg-paper px-3 text-[0.9375rem] font-semibold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        >
+          <Search className="size-4" aria-hidden />
+          <span className="flex-1 text-left">Procurar</span>
+          <Kbd>{MOD_KEY}</Kbd><Kbd>K</Kbd>
+        </button>
         <nav aria-label="Navegação principal" className="mt-9 flex flex-1 flex-col gap-5 overflow-y-auto">
           {sections.map((section, i) => (
             <div key={section.heading ?? i} className="flex flex-col gap-1">
@@ -95,7 +113,7 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
         <div className="flex items-center gap-2.5 border-t border-line-soft pt-4">
           <Avatar initials={initials} size={36} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[0.8125rem] font-bold">{me.user.name}</p>
+            <p className="truncate text-sm font-bold">{me.user.name}</p>
             <p className="truncate text-[0.75rem] text-muted">{subtitle}</p>
           </div>
           <button type="button" onClick={() => signOut(plugins)} aria-label="Terminar sessão" title="Terminar sessão"
@@ -108,7 +126,11 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line-soft bg-paper/95 px-5 backdrop-blur md:hidden">
         <Link to="/" aria-label="aLinha, página inicial"><Logo className="h-7" /></Link>
         <div className="flex items-center gap-1">
+          <button type="button" aria-label="Procurar" onClick={() => search.setOpen(true)} className="grid size-11 place-items-center rounded-full text-ink-soft hover:text-ink">
+            <Search className="size-5" aria-hidden />
+          </button>
           {headerLinks}
+          <HelpMenu compact />
           <AppearanceMenu account={{ initials, name: me.user.name, subtitle }} onSignOut={() => signOut(plugins)} />
         </div>
       </header>
@@ -120,6 +142,7 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
       </main>
 
       <MobileTabBar links={sections.flatMap((s) => s.links)} />
+      <CommandMenu open={search.open} onOpenChange={search.setOpen} sections={sections} plugins={plugins} />
     </div>
   )
 }

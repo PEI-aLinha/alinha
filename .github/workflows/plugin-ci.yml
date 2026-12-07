@@ -88,6 +88,16 @@ jobs:
           fetch origin "$SHA"
           git checkout -q --detach "$SHA"
 
+      # A new migration must be newer than the ones on the plugin's main (Flyway runs with outOfOrder off).
+      - name: Flyway migration order
+        env:
+          TOKEN: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
+        run: |
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -C "$PLUGIN_PATH" -c "http.https://github.com/.extraheader=$auth" fetch -q origin main
+          git -C "$PLUGIN_PATH" update-ref refs/remotes/origin/main FETCH_HEAD
+          ./scripts/check-migration-order.sh "$PLUGIN_PATH"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

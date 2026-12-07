@@ -6,10 +6,14 @@ import kotlin.io.path.writeText
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.transaction.support.TransactionOperations
 
+@ExtendWith(OutputCaptureExtension::class)
 class CatalogueRegistryTest {
 
     @TempDir
@@ -28,6 +32,22 @@ class CatalogueRegistryTest {
 
         registry.onReady()
         assertThat(published).hasSize(1)
+    }
+
+    @Test
+    fun `warns, naming the folder, when it holds no catalogue at all`(output: CapturedOutput) {
+        registry().onStartup()
+
+        assertThat(output.all).contains("No catalogue found in").contains(frameworksDir.toAbsolutePath().normalize().toString())
+    }
+
+    @Test
+    fun `does not warn about an empty folder when there are catalogues`(output: CapturedOutput) {
+        write("nis2-qnrcs", 1)
+
+        registry().onStartup()
+
+        assertThat(output.all).doesNotContain("No catalogue found")
     }
 
     @Test

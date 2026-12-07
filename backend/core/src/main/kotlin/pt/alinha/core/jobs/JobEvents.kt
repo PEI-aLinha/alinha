@@ -6,8 +6,8 @@ import java.util.UUID
 import java.time.Instant
 
 /**
- * Why a job did not complete. [PUBLISH_FAILED] and [RESULT_NOT_APPLIED] come from the core; any other code comes
- * from the worker, and its [message] is untrusted text: show it, never act on it.
+ * Why a job did not complete. [PUBLISH_FAILED], [RESULT_NOT_APPLIED], [RESULT_TOO_LARGE] and [TIMEOUT] come from the
+ * core; any other code comes from the worker, and its [message] is untrusted text: show it, never act on it.
  */
 data class JobError(val code: String, val message: String) {
     companion object {
@@ -17,6 +17,14 @@ data class JobError(val code: String, val message: String) {
         /** The worker answered, but the core could not store its result (it was dead-lettered). */
         const val RESULT_NOT_APPLIED = "result_not_applied"
         val RESULT_NOT_APPLIED_ERROR = JobError(RESULT_NOT_APPLIED, "The worker's result could not be stored")
+
+        /** The worker answered, but its `result` was over `alinha.jobs.results.max-result-bytes` and was dropped. */
+        const val RESULT_TOO_LARGE = "result_too_large"
+        val RESULT_TOO_LARGE_ERROR = JobError(RESULT_TOO_LARGE, "The worker's result was too large to store")
+
+        /** No result came back in time on the last attempt (worker died, or its result was lost): see the watchdog. */
+        const val TIMEOUT = "timeout"
+        val TIMEOUT_ERROR = JobError(TIMEOUT, "The worker did not answer in time")
     }
 }
 

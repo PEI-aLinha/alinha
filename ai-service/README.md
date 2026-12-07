@@ -20,6 +20,25 @@ start. The list lives in code so approving a provider needs a reviewed PR. The U
 
 Before adding a host, check where the provider processes and stores data and add a row here.
 
+### Claude and Gemini on Vertex AI
+
+`LLM_PROVIDER=anthropic_vertex` (Claude) and `gemini_vertex` (Gemini) reach the models through Google Vertex AI,
+because neither vendor's own API guarantees EU processing (the Anthropic API's `inference_geo` only offers `global`
+or `us`). They need `LLM_MODEL`, `LLM_GCP_PROJECT` and `LLM_REGION`, and not `LLM_BASE_URL`. `LLM_REGION` must be in
+`EU_LLM_REGIONS` (`config.py`, same rule as the hosts; `global` is never accepted):
+
+| Region | Location |
+|---|---|
+| `europe-west1` | Belgium |
+| `europe-west4` | Netherlands |
+| `europe-west9` | Paris |
+
+Before adding a region, check that the chosen Claude and Gemini models are served there. They sign in with a Google
+service account whose JSON is in OpenBao (`gcp.service-account`) and is only held in memory: no key file in the image
+or the repo. Claude gets no `temperature` (current models reject it) and an explicit `max_tokens`; a refusal is a
+provider error and a cut-off answer is `draft_truncated`. The draft's provenance records platform, region and model,
+for example `vertex/europe-west1/claude-opus-5-5`.
+
 For a model on your own machine (vLLM, Ollama), set `ALLOW_LOCAL_LLM=true`: `localhost` and
 `127.0.0.1` are then accepted over `http` on any port. This is **dev only**; the Dockerfile sets
 `ALLOW_LOCAL_LLM=false`, since in a container loopback could only reach a sidecar, never a vetted
@@ -137,8 +156,9 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 
 | Variable | Required | Default |
 |---|---|---|
-| `LLM_PROVIDER` | always (`fake` or `openai_compat`) | none: a missing value stops startup |
+| `LLM_PROVIDER` | always (`fake`, `openai_compat`, `anthropic_vertex` or `gemini_vertex`) | none: a missing value stops startup |
 | `LLM_BASE_URL`, `LLM_MODEL` | with `openai_compat` | — |
+| `LLM_MODEL`, `LLM_GCP_PROJECT`, `LLM_REGION` | with `anthropic_vertex` or `gemini_vertex` | — |
 | `LLM_TIMEOUT_SECONDS` | no | `120` (a 28-action roadmap takes 50-100 s; the core waits 125 s) |
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
@@ -156,6 +176,7 @@ Read from OpenBao at startup, never from code, env or versioned config. KV v2 pa
 `secret/alinha/ai-service` (policy `alinha-ai-service`, read-only):
 
 - `llm.api-key`: the LLM provider's API key (only with `openai_compat`)
+- `gcp.service-account`: the Google service account JSON (only with `anthropic_vertex` or `gemini_vertex`)
 - `service.token`: the token the AI Gateway must send as `Authorization: Bearer <token>` on every `/v1`
   request. The core reads the same value from `secret/alinha/app` (`ai-service.token`). `/health` needs no token.
 
