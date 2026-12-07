@@ -99,12 +99,39 @@ export interface SearchEntry {
   to: string
 }
 
+/** What the shell passes to a widget: whether it is open, and how to open or close it. */
+export interface WidgetProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+/**
+ * Something a plugin shows on every page of an area, over the page instead of in it (the assistant's chat, #350).
+ * The shell mounts `Component` once per page, inside the area's host (so it may call `useHost()` and `useApiQuery`),
+ * and keeps whether it is open. With a `launcher`, the shell adds an icon button to the header that opens and closes
+ * it; the widget may also open itself (e.g. from a link in a notification) through `onOpenChange`.
+ */
+export interface PluginWidget {
+  /** Unique inside the plugin. */
+  id: string
+  areas: NavArea[]
+  /** RBAC resource required to see the widget and its button, checked as `<resource>:<action>`. */
+  resource: string
+  /** Defaults to 'read'. */
+  action?: string
+  Component: ComponentType<WidgetProps>
+  /** The header button: `label` names it for screen readers and shows as its tooltip. */
+  launcher?: { label: string; icon: ComponentType<{ className?: string }> }
+}
+
 export interface FrontendPlugin {
   /** Same as the id in plugin.yaml and in the backend. */
   id: string
   name: string
   routes: Partial<Record<Area, RouteObject[]>>
   nav?: NavItem[]
+  /** Shown on every page of the listed areas (see `PluginWidget`). */
+  widgets?: PluginWidget[]
   /**
    * Content for the search (⌘K): a React hook, run inside the host only while the search is open and an organization's
    * page is on screen, so it may call `useHost()` and load data. Return what the person may open (check `can`); entries

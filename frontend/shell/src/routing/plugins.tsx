@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Outlet, type RouteObject } from 'react-router'
-import type { Area, FrontendPlugin, NavArea, NavItem, RouteHandle } from '@alinha/plugin-sdk'
+import type { Area, FrontendPlugin, NavArea, NavItem, PluginWidget, RouteHandle } from '@alinha/plugin-sdk'
 import { ForbiddenPage } from '../pages/StatusPages'
 import { useSession } from '../session/SessionGate'
 import type { Can } from '../session/permissions'
@@ -84,6 +84,20 @@ export function pluginNav(plugins: readonly FrontendPlugin[], area: NavArea, can
 /** Header buttons for one area (`placement: 'header'`, e.g. the notifications bell). */
 export function headerNav(plugins: readonly FrontendPlugin[], area: NavArea, can: Can): NavItem[] {
   return visibleNav(plugins, area, can).filter(inHeader)
+}
+
+/** A plugin widget the user may see in an area, with a key unique across plugins. */
+export interface AreaWidget extends PluginWidget {
+  key: string
+}
+
+/** Every widget of one area that the user may see, in plugin order. */
+export function pluginWidgets(plugins: readonly FrontendPlugin[], area: NavArea, can: Can): AreaWidget[] {
+  return plugins.flatMap((p) =>
+    (p.widgets ?? [])
+      .filter((w) => w.areas.includes(area) && can(w.resource, w.action))
+      .map((w) => ({ ...w, key: `${p.id}:${w.id}` })),
+  )
 }
 
 /** Entries under `integrations/` (evidence providers) that the user may see, for the "Integrações" page. */

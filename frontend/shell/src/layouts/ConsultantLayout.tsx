@@ -10,6 +10,7 @@ import { useSession } from '../session/SessionGate'
 import { roleLabel } from '../session/permissions'
 import { AppFrame, type FrameLink, type FrameSection } from './AppFrame'
 import { areaLinks, headerLinks } from './areaLinks'
+import { pluginWidgets } from '../routing/plugins'
 
 const PORTFOLIO: FrameLink = { to: '/portfolio', label: 'Carteira de clientes', shortLabel: 'Clientes', icon: Briefcase, end: true }
 
@@ -58,7 +59,7 @@ export function ConsultantLayout({ plugins }: { plugins: readonly FrontendPlugin
   // key: another organization remounts every plugin page, so no local state (e.g. a form draft) carries over.
   return (
     <HostProvider key={organization?.id ?? 'portfolio'} organization={organization ?? null}>
-      <AppFrame sections={sections} actions={headerLinks(plugins, 'portfolio', can, '/portfolio')} subtitle={roleLabel(me.roles)} tools={<OrgSwitcher organizations={me.organizations} current={organization?.slug} />}>
+      <AppFrame widgets={pluginWidgets(plugins, organization ? 'consultant' : 'portfolio', can)} sections={sections} actions={headerLinks(plugins, 'portfolio', can, '/portfolio')} subtitle={roleLabel(me.roles)} tools={<OrgSwitcher organizations={me.organizations} current={organization?.slug} />}>
         {content}
       </AppFrame>
     </HostProvider>

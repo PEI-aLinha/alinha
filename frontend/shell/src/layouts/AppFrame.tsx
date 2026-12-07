@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react'
+import { Suspense, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { LogOut, Search } from 'lucide-react'
 import type { HeaderBadge } from '@alinha/plugin-sdk'
@@ -12,6 +12,7 @@ import { RouteAnnouncer } from './RouteAnnouncer'
 import { plugins } from '../plugins.generated'
 import { signOut } from '../session/signOut'
 import { CommandMenu } from '../search/CommandMenu'
+import type { AreaWidget } from '../routing/plugins'
 import { HelpMenu } from '../search/HelpMenu'
 import { MOD_KEY, useCommandMenu } from '../search/useCommandMenu'
 
@@ -25,6 +26,8 @@ interface AppFrameProps {
   actions?: FrameLink[]
   /** Extra controls under the logo (e.g. the consultant's client switcher). Desktop only: on mobile the tab bar reaches the same places. */
   tools?: ReactNode
+  /** The plugins' widgets for this area (e.g. the assistant's chat), mounted over every page. */
+  widgets?: AreaWidget[]
   children: ReactNode
 }
 
@@ -54,7 +57,7 @@ function ReadBadge({ useBadge, children }: { useBadge: () => HeaderBadge; childr
   return <>{children(useBadge())}</>
 }
 
-function FrameLayout({ sections, subtitle, actions, badges, tools, children }: Omit<AppFrameProps, 'actions'> & {
+function FrameLayout({ sections, subtitle, actions, badges, tools, widgets = [], children }: Omit<AppFrameProps, 'actions'> & {
   actions: FrameLink[]
   badges: readonly HeaderBadge[]
 }) {
@@ -64,9 +67,17 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
   // The organization (or client) whose pages are open: the last section's heading.
   const scope = sections.map((s) => s.heading).filter(Boolean).at(-1)
   const search = useCommandMenu()
-  const headerLinks = actions.map((link, i) => (
-    <HeaderButton key={link.to} link={link} badge={badges[i] ?? NO_BADGE} active={isLinkActive(link, pathname)} />
-  ))
+  // One widget open at a time: opening the chat closes any other panel.
+  const [openWidget, setOpenWidget] = useState<string | null>(null)
+  const setWidgetOpen = (key: string) => (open: boolean) => setOpenWidget((current) => (open ? key : current === key ? null : current))
+  const headerLinks = [
+    ...widgets.flatMap((widget) => widget.launcher ? [
+      <WidgetLauncher key={widget.key} launcher={widget.launcher} open={openWidget === widget.key} onOpenChange={setWidgetOpen(widget.key)} />,
+    ] : []),
+    ...actions.map((link, i) => (
+      <HeaderButton key={link.to} link={link} badge={badges[i] ?? NO_BADGE} active={isLinkActive(link, pathname)} />
+    )),
+  ]
 
   return (
     <div className="min-h-dvh bg-paper md:flex">
@@ -143,6 +154,11 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
 
       <MobileTabBar links={sections.flatMap((s) => s.links)} />
       <CommandMenu open={search.open} onOpenChange={search.setOpen} sections={sections} plugins={plugins} />
+      {widgets.map(({ key, Component }) => (
+        <Suspense key={key} fallback={null}>
+          <Component open={openWidget === key} onOpenChange={setWidgetOpen(key)} />
+        </Suspense>
+      ))}
     </div>
   )
 }
@@ -193,6 +209,31 @@ function HeaderButton({ link, active, badge }: { link: FrameLink; active: boolea
         </span>
       )}
     </Link>
+  )
+}
+
+/** The header button of a widget: opens and closes it, and says which (`aria-expanded`). */
+function WidgetLauncher({ launcher, open, onOpenChange }: {
+  launcher: NonNullable<AreaWidget['launcher']>
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
+  const Icon = launcher.icon
+  return (
+    <button
+      type="button"
+      aria-label={launcher.label}
+      title={launcher.label}
+      aria-expanded={open}
+      onClick={() => onOpenChange(!open)}
+      className={cn(
+        'grid size-10 place-items-center rounded-full transition-colors duration-150',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
+        open ? 'bg-brand-soft text-brand' : 'text-brand hover:bg-paper-deep/60',
+      )}
+    >
+      <Icon className="size-5" aria-hidden />
+    </button>
   )
 }
 
