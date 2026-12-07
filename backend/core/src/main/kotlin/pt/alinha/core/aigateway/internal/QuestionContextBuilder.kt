@@ -39,7 +39,10 @@ class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
         }
 
         return mapOf(
-            "untrusted" to mapOf("question" to listOf(request.question)),
+            "untrusted" to buildMap {
+                put("question", listOf(request.question))
+                if (request.history.isNotEmpty()) put("history", historyOf(request))
+            },
             "page" to buildMap<String, Any?> {
                 request.framework?.let { put("framework", it) }
                 control?.let {
@@ -57,4 +60,15 @@ class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
     }
 
     private fun Catalogue.control(id: String) = controls.firstOrNull { it.id == id }
+
+    /** The latest turns only, each cut like a question: a long conversation must not crowd out the legislation. */
+    private fun historyOf(request: AiQuestionRequest): List<Map<String, String>> =
+        request.history.takeLast(MAX_HISTORY_TURNS).map {
+            mapOf("role" to it.role.wireName, "text" to it.text.take(MAX_TURN_CHARS))
+        }
+
+    companion object {
+        const val MAX_HISTORY_TURNS = 10
+        const val MAX_TURN_CHARS = 1000
+    }
 }

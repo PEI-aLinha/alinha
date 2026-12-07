@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.transaction.support.TransactionOperations
 import pt.alinha.core.aigateway.AiQuestionRequest
+import pt.alinha.core.aigateway.AiTurn
+import pt.alinha.core.aigateway.AiTurnRole
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.compliance.CatalogueRegistry
@@ -81,6 +83,24 @@ class DefaultAiGatewayQuestionTest {
             .contains("<email>")
             .contains("<nif>")
             .contains("medidas técnicas")
+    }
+
+    @Test
+    fun `earlier turns are redacted like the question and sent under untrusted`() {
+        gateway.ask(
+            AiQuestionRequest(
+                question = "E que medidas técnicas tenho de tomar?",
+                history = listOf(
+                    AiTurn(AiTurnRole.USER, "Sou ana.silva@exemplo.pt e a minha empresa tem 60 pessoas."),
+                    AiTurn(AiTurnRole.ASSISTANT, "Com 60 pessoas é uma média empresa."),
+                ),
+            ),
+        )
+
+        val context = stub.requests.single()["context"] as Map<*, *>
+        val sent = json.writeValueAsString(context)
+        assertThat(sent).doesNotContain("ana.silva@exemplo.pt").contains("<email>").contains("média empresa")
+        assertThat((context["untrusted"] as Map<*, *>).keys).containsExactly("question", "history")
     }
 }
 

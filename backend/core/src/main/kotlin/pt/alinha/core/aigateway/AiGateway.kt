@@ -128,7 +128,18 @@ data class AiQuestionRequest(
      * them; no caller supplies any today, so only the [Redactor]'s patterns apply to what the user typed.
      */
     val personalData: Set<String> = emptySet(),
+    /**
+     * The conversation's earlier turns, oldest first (#350): the person's questions and the answers they were shown.
+     * Client text like the question: it travels under `untrusted`, is redacted, and only the latest turns are sent.
+     */
+    val history: List<AiTurn> = emptyList(),
 )
+
+/** Who wrote a turn of a conversation with the assistant. */
+enum class AiTurnRole(val wireName: String) { USER("user"), ASSISTANT("assistant") }
+
+/** One earlier turn of a conversation with the assistant: what was asked, or the answer the person was shown. */
+data class AiTurn(val role: AiTurnRole, val text: String)
 
 /**
  * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).

@@ -10,6 +10,8 @@ import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.transaction.support.TransactionOperations
 import pt.alinha.core.aigateway.AiQuestionRequest
+import pt.alinha.core.aigateway.AiTurn
+import pt.alinha.core.aigateway.AiTurnRole
 import pt.alinha.core.aigateway.UnknownControlException
 import pt.alinha.core.compliance.CatalogueLoader
 import pt.alinha.core.compliance.CatalogueRegistry
@@ -108,6 +110,43 @@ class QuestionContextBuilderTest {
 
         assertThat(page.keys).doesNotContain("framework", "controlId", "controlTitle")
         assertThat(page["requirements"]).isEqualTo(emptyList<String>())
+    }
+
+    @Test
+    fun `a question without history sends no history`() {
+        @Suppress("UNCHECKED_CAST")
+        val untrusted = builder.build(AiQuestionRequest("O que é o RGPD?"))["untrusted"] as Map<String, Any?>
+
+        assertThat(untrusted.keys).containsExactly("question")
+    }
+
+    @Test
+    fun `the conversation's earlier turns travel under untrusted, oldest first`() {
+        val history = listOf(AiTurn(AiTurnRole.USER, "O que é a NIS2?"), AiTurn(AiTurnRole.ASSISTANT, "É uma diretiva."))
+
+        @Suppress("UNCHECKED_CAST")
+        val untrusted = builder.build(AiQuestionRequest("E aplica-se a mim?", history = history))["untrusted"] as Map<String, Any?>
+
+        assertThat(untrusted["question"]).isEqualTo(listOf("E aplica-se a mim?"))
+        assertThat(untrusted["history"]).isEqualTo(
+            listOf(
+                mapOf("role" to "user", "text" to "O que é a NIS2?"),
+                mapOf("role" to "assistant", "text" to "É uma diretiva."),
+            ),
+        )
+    }
+
+    @Test
+    fun `only the latest turns are sent, each cut to the question limit`() {
+        val history = (1..15).map { AiTurn(AiTurnRole.USER, "pergunta $it " + "x".repeat(2000)) }
+
+        @Suppress("UNCHECKED_CAST")
+        val sent = (builder.build(AiQuestionRequest("E agora?", history = history))["untrusted"] as Map<String, Any?>)["history"]
+            as List<Map<String, String>>
+
+        assertThat(sent).hasSize(QuestionContextBuilder.MAX_HISTORY_TURNS)
+        assertThat(sent.first()["text"]).startsWith("pergunta 6 ")
+        assertThat(sent).allSatisfy { assertThat(it["text"]!!.length).isLessThanOrEqualTo(QuestionContextBuilder.MAX_TURN_CHARS) }
     }
 
     private fun writeCatalogue(dir: Path, version: Int) {
