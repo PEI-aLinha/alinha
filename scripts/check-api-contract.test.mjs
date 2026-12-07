@@ -107,3 +107,20 @@ test('an AI roadmap suggestion is labelled AI-generated and carries its provenan
   assert.deepEqual(item.properties.decision.enum, ['pending', 'accepted', 'rejected'])
   assert.ok(generated.includes('AiSuggestionItem'))
 })
+
+const AI_SUGGESTIONS = '/api/assessment/assessments/{assessmentId}/ai-suggestions'
+const okSchema = (operation) => operation.responses['200'].content['application/json'].schema.$ref
+
+test('the consultant asks for AI suggestions and both sides read them through one resource', () => {
+  const item = contract.paths[AI_SUGGESTIONS]
+  assert.ok(item, AI_SUGGESTIONS)
+  assert.equal(item.get.operationId, 'getAiSuggestions')
+  assert.equal(item.post.operationId, 'requestAiSuggestions')
+  assert.equal(item.post.requestBody, undefined, 'requestAiSuggestions takes no body')
+  for (const operation of [item.get, item.post]) {
+    assert.equal(okSchema(operation), '#/components/schemas/AiSuggestions', operation.operationId)
+    assert.ok(operation.responses['404'] && operation.responses['409'], operation.operationId)
+  }
+  assert.match(item.get.description, /RESULTS_UNDER_REVIEW/)
+  assert.match(item.post.description, /AI_SUGGESTIONS_CLOSED/)
+})

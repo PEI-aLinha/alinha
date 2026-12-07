@@ -1641,6 +1641,82 @@ paths:
               schema:
                 $ref: '#/components/schemas/AssessmentNotValidatableProblem'
 
+  /api/assessment/assessments/{assessmentId}/ai-suggestions:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+    get:
+      tags: [assessment]
+      operationId: getAiSuggestions
+      summary: The AI's suggested order for the roadmap actions, with the consultant's decisions
+      description: |
+        A draft from the AI Gateway (FR21, FR22), labelled AI-generated and stored with its provenance (NFR14).
+        The Compliance Engine's order stays the reference: `order` is the deterministic order, with only the
+        accepted actions reordered among their own places by `suggestedRank`.
+
+        Permission `assessment:read`. The reviewer (`assessment:review`, the consultant) sees every item with its
+        decision, in any status; `status` = `none` when nothing was asked for yet. The Designated Officer gets
+        `409` (`code` = `RESULTS_UNDER_REVIEW`) until the assessment is `validated`, and then only the `accepted`
+        items: a rejected or pending suggestion never reaches them (`status` = `none` when none was accepted).
+      responses:
+        '200':
+          description: The suggestion, or `status` = `none`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiSuggestions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Not validated yet and the caller is not the reviewer (`code` = `RESULTS_UNDER_REVIEW`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags: [assessment]
+      operationId: requestAiSuggestions
+      summary: Ask the AI for a suggested order of the roadmap actions
+      description: |
+        The consultant asks for suggestions while the assessment is `evaluated`. Only the catalogue and the stored
+        evaluation are sent, and only through the AI Gateway (NFR11, NFR13). Idempotent: when a suggestion already
+        exists it is returned as it is, without calling the AI and without a new audit entry.
+
+        `status` = `unavailable` when the AI did not answer or its draft did not match the roadmap: nothing is
+        stored and the deterministic order stays. That is a `200`, not an error, and asking again later is fine.
+        Otherwise the suggestion is stored with its provenance and audited (`roadmap.ai_suggestion.create`, NFR04).
+
+        Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
+        `AI_SUGGESTIONS_CLOSED`). An assessment without a roadmap: `409` (`code` = `ROADMAP_NOT_PLANNED`).
+      responses:
+        '200':
+          description: The suggestion (`ready`), or `unavailable` with the deterministic order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiSuggestions'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`), or no roadmap (`code` = `ROADMAP_NOT_PLANNED`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/assessment/roadmap:
     parameters:
       - $ref: '#/components/parameters/Tenant'
