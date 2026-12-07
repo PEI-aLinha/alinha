@@ -114,12 +114,15 @@ class Conversations(
         // "AI drafts, humans decide": a person never approves a draft to themselves (ADR 0016).
         if (conversation.ownerSub == caller.sub) throw SelfReviewException()
         if (conversation.status != ConversationStatus.AWAITING_REVIEW) throw NotAwaitingReviewException()
-        val held = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id).filter { it.heldForReview }
+        val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
+        // What the reviewer saw stays theirs to see; what the person asks later is private unless held (ADR 0016).
+        sharedWith(caller, conversation, all).forEach { it.share() }
+        val held = all.filter { it.heldForReview }
         val latest = held.lastOrNull()
         held.forEach { it.release(if (it === latest) editedText else null) }
         val now = clock.instant()
         message?.let {
-            messages.save(Message(UUID.randomUUID(), id, MessageRole.CONSULTANT, caller.sub, it, createdAt = now))
+            messages.save(Message(UUID.randomUUID(), id, MessageRole.CONSULTANT, caller.sub, it, createdAt = now, shared = true))
         }
         conversation.markReviewed(now)
         conversation.touch(now)
@@ -137,17 +140,34 @@ class Conversations(
     private fun prepare(caller: Caller, id: UUID, text: String): Asked {
         val conversation = owned(caller, id)
         val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
-        val previousQuestion = all.lastOrNull { it.role == MessageRole.USER }?.text
-        return Asked(historyOf(all), ReviewRule.holdsReply(conversation.kind, text, previousQuestion))
+        return Asked(historyOf(all), holds(caller, conversation, text, all))
     }
 
-    private fun storeExchange(caller: Caller, id: UUID, text: String, held: Boolean, draft: AiDraft?): ConversationView {
+    /**
+     * Whether the reply to [text] waits for review. A reviewer's own conversation never does: the person drafting is
+     * already the consultant, and the review protects the client (RNF12, ADR 0016).
+     */
+    private fun holds(caller: Caller, conversation: Conversation, text: String, all: List<Message>): Boolean {
+        if (caller.reviewer) return false
+        val previousQuestion = all.lastOrNull { it.role == MessageRole.USER }?.text
+        val lastHeldQuestion = all.lastOrNull { it.role == MessageRole.USER && it.shared && ReviewRule.isDraftRequest(it.text) }?.text
+        return ReviewRule.holdsReply(
+            conversation.kind, text, previousQuestion,
+            awaitingReviewOf = lastHeldQuestion.takeIf { conversation.status == ConversationStatus.AWAITING_REVIEW },
+        )
+    }
+
+    private fun storeExchange(caller: Caller, id: UUID, text: String, prepared: Boolean, draft: AiDraft?): ConversationView {
         // Deleted meanwhile: a 404, and nothing to attach the exchange to.
         val conversation = owned(caller, id, lock = true)
+        // Checked again under the lock: a draft request stored meanwhile (another tab) holds this reply too.
+        val held = prepared || holds(caller, conversation, text, messages.findByConversationIdOrderByCreatedAtAscIdAsc(id))
         // A reply longer than a message may hold is not cut mid-sentence: it is "not answered", like a refused one.
         val notAnswered = draft == null || draft.notAnswered || draft.text.length > MAX_MESSAGE_CHARS
         val now = clock.instant()
-        val question = messages.save(Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now))
+        val question = messages.save(
+            Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now, shared = held),
+        )
         conversation.nameAfter(text)
         audit.record(MESSAGE_SENT, ENTITY, id.toString(), mapOf("messageId" to question.id.toString()))
         val reply = messages.save(
@@ -165,6 +185,7 @@ class Conversations(
                 heldForReview = held,
                 // After the question, so both sort in the order they were written.
                 createdAt = now.plusNanos(1_000),
+                shared = held,
             ),
         )
         conversation.touch(now)
@@ -203,19 +224,16 @@ class Conversations(
         Views.of(organizationLabels, conversation, sharedMessages(conversation, caller), caller.sub, caller.reviewer)
 
     /**
-     * The owner sees every message. A consultant reviewing someone else's conversation sees all of it only while it
-     * waits for review; once reviewed, only what was there when they approved it: what the person asks afterwards is
-     * theirs again (ADR 0016).
+     * The owner sees every message. A consultant reviewing someone else's conversation sees all of it until its first
+     * review; after that, only the `shared` messages: what reviewers saw at a review, and the exchanges held since.
+     * What the person asks in between is theirs again (ADR 0016).
      */
     private fun sharedMessages(conversation: Conversation, caller: Caller): List<Message> =
         sharedWith(caller, conversation, messages.findByConversationIdOrderByCreatedAtAscIdAsc(conversation.id))
 
     private fun sharedWith(caller: Caller, conversation: Conversation, all: List<Message>): List<Message> {
-        val reviewedAt = conversation.reviewedAt
-        if (conversation.ownerSub == caller.sub || conversation.status == ConversationStatus.AWAITING_REVIEW || reviewedAt == null) {
-            return all
-        }
-        return all.filter { !it.createdAt.isAfter(reviewedAt) }
+        if (conversation.ownerSub == caller.sub || conversation.reviewedAt == null) return all
+        return all.filter { it.shared }
     }
 
     /** Visible to [caller]: theirs, or (for a reviewer) one sent for review. Anything else is a 404. */

@@ -215,7 +215,7 @@ class AssistantControllerIntegrationTest {
             status { isOk() }
             jsonPath("$.status") { value("awaiting_review") }
             jsonPath("$.messages[1].role") { value("notice") }
-            jsonPath("$.messages[1].text") { value("A aguardar que um consultor verifique e aprove.") }
+            jsonPath("$.messages[1].text") { value("A aguardar que a equipa de consultoria verifique e aprove.") }
             jsonPath("$.messages[1].sources.length()") { value(0) }
         }
 
@@ -272,15 +272,65 @@ class AssistantControllerIntegrationTest {
     }
 
     @Test
-    fun `only a consultant reviews, and a policy draft holds every reply`() {
-        val id = create(kind = "policy_draft")
-        send(id, "Temos 12 pessoas.").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+    fun `a policy draft conversation is not available yet, and only a consultant reviews`() {
+        mvc.post(CONVERSATIONS) {
+            header("Authorization", bearer("analyst", rui))
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"kind":"policy_draft"}"""
+        }.andExpect {
+            status { isUnprocessableContent() }
+            jsonPath("$.code") { value("POLICY_DRAFT_NOT_AVAILABLE") }
+        }
 
+        val id = create()
+        send(id, "Escreve uma política de passwords").andExpect { jsonPath("$.status") { value("awaiting_review") } }
         mvc.post("$CONVERSATIONS/$id/review") {
             header("Authorization", bearer("responsible", rui))
             contentType = MediaType.APPLICATION_JSON
             content = "{}"
         }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `after a review, the reviewer sees the newly held exchange but not the ordinary questions in between`() {
+        // Arrange: a reviewed draft, then a follow-up (held) reviewed too
+        val id = create()
+        send(id, "Escreve uma política de passwords").andExpect { status { isOk() } }
+        review(id).andExpect { status { isOk() } }
+        send(id, "Obrigado.").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+        review(id).andExpect { status { isOk() } }
+
+        // Act: an ordinary question (private), then a new draft request (held)
+        ai.next = "Resposta privada [NIS2 art. 21]"
+        send(id, "O que é a NIS2?").andExpect { jsonPath("$.status") { value("reviewed") } }
+        ai.next = "Carta da IA"
+        send(id, "Escreve uma carta à CNPD").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+
+        // Assert
+        val texts = list(marta, "consultant").get("conversations").single { it.get("id").asString() == id }.get("messages")
+            .let { m -> (0 until m.size()).map { m.get(it).get("text").asString() } }
+        assertThat(texts).contains("Escreve uma política de passwords", "Escreve uma carta à CNPD", "Carta da IA")
+        assertThat(texts).doesNotContain("O que é a NIS2?", "Resposta privada [NIS2 art. 21]")
+        val owner = list(rui, "analyst").get("conversations").single { it.get("id").asString() == id }.get("messages")
+        assertThat(owner.size()).isEqualTo(8)
+
+        // After this review the window moves: the reviewer still never sees the private exchange.
+        review(id).andExpect { status { isOk() } }
+        val after = list(marta, "consultant").get("conversations").single { it.get("id").asString() == id }.get("messages")
+            .let { m -> (0 until m.size()).map { m.get(it).get("text").asString() } }
+        assertThat(after).contains("Carta da IA").doesNotContain("O que é a NIS2?")
+    }
+
+    @Test
+    fun `while a draft waits for review, a later follow-up is held even after an ordinary question`() {
+        val id = create()
+        send(id, "Escreve uma política de passwords").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+        send(id, "Obrigado.").andExpect { jsonPath("$.messages[3].heldForReview") { value(true) } }
+
+        send(id, "Agora em formato formal.").andExpect {
+            jsonPath("$.status") { value("awaiting_review") }
+            jsonPath("$.messages[5].heldForReview") { value(true) }
+        }
     }
 
     @Test
@@ -364,42 +414,37 @@ class AssistantControllerIntegrationTest {
     }
 
     @Test
-    fun `a reviewer never approves, nor reads the held text of, their own conversation`() {
-        val id = create(sub = marta, role = "consultant", kind = "policy_draft")
-        ai.next = "Rascunho só para a Marta"
-
-        send(id, "Temos 12 pessoas.", sub = marta, role = "consultant").andExpect {
+    fun `a consultant's own draft request is not held, a responsible person's is`() {
+        val mine = create(sub = marta, role = "consultant")
+        send(mine, "Escreve uma política de passwords", sub = marta, role = "consultant").andExpect {
             status { isOk() }
-            jsonPath("$.messages[1].role") { value("notice") }
-            jsonPath("$.messages[1].text") { value(Views.HELD_NOTICE) }
+            jsonPath("$.status") { value("open") }
+            jsonPath("$.messages[1].role") { value("assistant") }
         }
-        val listed = list(marta, "consultant").get("conversations").single { it.get("id").asString() == id }
-        assertThat(listed.get("messages").get(1).get("text").asString()).isEqualTo(Views.HELD_NOTICE)
+        review(mine).andExpect { status { isForbidden() } }
 
-        review(id).andExpect {
-            status { isForbidden() }
-            jsonPath("$.code") { value("CONVERSATION_SELF_REVIEW") }
+        val theirs = create(sub = ana, role = "responsible")
+        send(theirs, "Escreve uma política de passwords", sub = ana, role = "responsible").andExpect {
+            jsonPath("$.status") { value("awaiting_review") }
+            jsonPath("$.messages[1].role") { value("notice") }
         }
-        assertThat(reviewedEvents(id)).isZero()
-        // Another consultant does.
-        review(id, sub = "joana-" + UUID.randomUUID()).andExpect { status { isOk() } }
     }
 
     @Test
     fun `a held reply stored after a review sends it back for review, and is reviewed once more`() {
-        val id = create(kind = "policy_draft")
-        send(id, "Temos 12 pessoas.").andExpect { status { isOk() } }
+        val id = create()
+        send(id, "Escreve uma política de passwords").andExpect { status { isOk() } }
         review(id).andExpect { status { isOk() } }
         review(id).andExpect { status { isConflict() } }
         assertThat(reviewedEvents(id)).isEqualTo(1)
 
         ai.next = "Segunda versão"
-        send(id, "Acrescenta o teletrabalho.").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+        send(id, "Escreve uma carta à CNPD").andExpect { jsonPath("$.status") { value("awaiting_review") } }
 
-        // Waiting again: the consultant sees the whole conversation up to now, the new question included.
+        // Waiting again: the consultant sees the newly held question and reply.
         val shared = list(marta, "consultant").get("conversations").single { it.get("id").asString() == id }.get("messages")
         assertThat((0 until shared.size()).map { shared.get(it).get("text").asString() })
-            .contains("Acrescenta o teletrabalho.", "Segunda versão")
+            .contains("Escreve uma carta à CNPD", "Segunda versão")
         review(id).andExpect {
             status { isOk() }
             jsonPath("$.status") { value("reviewed") }

@@ -53,6 +53,12 @@ class AiOutputChecksOrganizationTest {
     }
 
     @Test
+    fun `an organization citation does not carry an uncited legal claim`() {
+        assertThat(rejection(body("A NIS2 obriga a notificar em 24 horas [org:risks].", organization = listOf("org:risks"))))
+            .isEqualTo(AiDraftRejection.LEGAL_CLAIM_NOT_CITED)
+    }
+
+    @Test
     fun `a section the request did not send is refused`() {
         assertThat(rejection(body("Os ativos [org:assets].", organization = listOf("org:assets"))))
             .isEqualTo(AiDraftRejection.UNKNOWN_SOURCE)

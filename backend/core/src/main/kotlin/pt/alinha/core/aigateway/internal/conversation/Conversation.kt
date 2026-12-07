@@ -80,7 +80,7 @@ class Conversation(
     @Column(name = "last_activity_at", nullable = false) var lastActivityAt: Instant = updatedAt
         protected set
 
-    /** When a consultant last approved it; the consultant's view of a reviewed conversation stops here. */
+    /** When a consultant last approved it; once set, reviewers see only the shared messages. */
     @Column(name = "reviewed_at") var reviewedAt: Instant? = null
         protected set
 
@@ -126,7 +126,19 @@ class Message(
     @Column(name = "not_answered", nullable = false, updatable = false) val notAnswered: Boolean = false,
     heldForReview: Boolean = false,
     @Column(name = "created_at", nullable = false, updatable = false) val createdAt: Instant,
+    shared: Boolean = false,
 ) : TenantOwnedEntity() {
+    /**
+     * Seen by reviewers: part of an exchange held for review, or there when a review happened. After the first review
+     * reviewers see only these, so the person's ordinary exchanges since then stay private (ADR 0016). Never unset.
+     */
+    @Column(nullable = false) var shared: Boolean = shared
+        protected set
+
+    fun share() {
+        shared = true
+    }
+
     @Column(nullable = false) var text: String = text
         protected set
 

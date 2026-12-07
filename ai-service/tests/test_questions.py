@@ -107,12 +107,12 @@ def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     assert "exactly as it is printed" in system
 
 
-def test_question_prompt_refuses_to_write_documents_and_points_to_the_draft_flow():
+def test_question_prompt_refuses_to_write_documents_and_points_to_the_consulting_team():
     system = TEMPLATES["question"].system
 
     # "AI drafts, humans decide" (ADR 0016): documents are drafted where the consultant reviews every reply.
     assert "do not write it" in system
-    assert "policy-draft conversation" in system
+    assert "consulting team" in system
     assert "minuta" in system
 
 

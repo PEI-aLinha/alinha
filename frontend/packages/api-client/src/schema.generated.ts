@@ -2175,8 +2175,9 @@ export interface paths {
         put?: never;
         /**
          * Start a conversation with the AI assistant
-         * @description An empty conversation of the caller's. Its topic comes from the first question. A `policy_draft` holds every
-         *     reply for the consultant. Audited without any text. Permission `conversation:write`.
+         * @description An empty conversation of the caller's. Its topic comes from the first question. `policy_draft` is reserved for
+         *     RF23's guided policy draft (#355) and refused until it exists: `422` with code `POLICY_DRAFT_NOT_AVAILABLE`.
+         *     Audited without any text. Permission `conversation:write`.
          */
         post: operations["createConversation"];
         delete?: never;
@@ -2244,7 +2245,8 @@ export interface paths {
          *     question-and-answer pairs), then stores the question and the reply together, the reply labelled AI-generated
          *     with its sources. A reply the checks reject, or longer than 20000 characters, is the platform's own "not
          *     covered" text (`notAnswered`). A request to write a document (a policy, a letter or notification, a report, a
-         *     template), the question after one, and every reply of a `policy_draft` are held for the consultant: the conversation moves to
+         *     template), the question after one, and every reply of a `policy_draft` are held for the consultant (never in
+         *     a conversation of someone with `conversation:review`): the conversation moves to
          *     `awaiting_review` and the core publishes `ConversationSubmittedForReview`. The audit trail records ids, flags
          *     and provenance, never the text. Only the owner; anyone else gets a `404`. Permission `conversation:write`.
          */
@@ -3702,7 +3704,7 @@ export interface components {
         };
         NewConversationRequest: {
             /**
-             * @description `question` when absent.
+             * @description `question` when absent. `policy_draft` is refused (422 `POLICY_DRAFT_NOT_AVAILABLE`) until RF23 (#355).
              * @enum {string}
              */
             kind?: "question" | "policy_draft";

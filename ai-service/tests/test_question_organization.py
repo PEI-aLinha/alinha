@@ -108,3 +108,23 @@ def test_malformed_sections_are_ignored():
     )
 
     assert sections == {"org:assets": "Ativos"}
+
+
+def test_an_answer_from_the_organization_data_alone_is_accepted_when_it_states_facts():
+    provider = FakeProvider(text="Tem 2 riscos altos [org:risks].")
+
+    body = ask(provider, [RISKS]).json()
+
+    assert body["notAnswered"] is False
+    assert body["text"] == "Tem 2 riscos altos [org:risks]."
+
+
+def test_an_uncited_legal_claim_next_to_an_organization_citation_is_not_answered():
+    provider = FakeProvider(text="A NIS2 obriga a notificar em 24 horas [org:risks].")
+
+    body = ask(provider, [RISKS]).json()
+
+    assert body["notAnswered"] is True
+    assert body["text"] == drafts.NOT_ANSWERED_TEXT
+    assert body["sources"] == []
+    assert "organizationSources" not in body or not body["organizationSources"]

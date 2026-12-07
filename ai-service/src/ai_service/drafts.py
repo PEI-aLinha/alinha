@@ -184,6 +184,20 @@ def _link_texts(text: str) -> set[str]:
     return {_normalise(part).strip() for group in _MARKDOWN_LINK.findall(text) for part in group.split(";")}
 
 
+# Words of a legal statement. An answer that cites only the organization's data states facts about the company; one that
+# also speaks of the law must cite an excerpt for it, or it is a legal claim without a source (ADR 0017).
+_LEGAL_MARKER = re.compile(
+    r"(?<!\w)(?:artigos?|art\.|decreto|decreto-lei|lei|leis|regulamento|rgpd|gdpr|nis\s?2|diretiva|obrig\w*|"
+    r"coimas?|prazos?)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def makes_uncited_legal_claim(text: str) -> bool:
+    """Whether text, its bracketed citations left out, speaks of the law: refused when it cites no legislation excerpt."""
+    return _LEGAL_MARKER.search(_CITATION.sub(" ", text)) is not None
+
+
 def looks_like_reference(citation: str) -> bool:
     """Whether a citation is shaped like a legal reference: an act number, an article or an annex."""
     return _REFERENCE_SHAPE.search(_normalise(citation)) is not None
@@ -361,7 +375,9 @@ async def create_draft(
         log.warning("draft cites %d organization section(s) the request did not send", invented_organization)
     # A question citing no excerpt and no section of the organization's data was not answered: the text is the
     # platform's, not a guess.
-    not_answered = body.task == QUESTION_TASK and not sources and not organization
+    not_answered = body.task == QUESTION_TASK and (
+        (not sources and not organization) or (not sources and makes_uncited_legal_claim(cited_text))
+    )
     return AiDraft(
         text=NOT_ANSWERED_TEXT if not_answered else text,
         model=result.model,
@@ -370,5 +386,5 @@ async def create_draft(
         generated_at=datetime.now(UTC),
         items=items,
         not_answered=not_answered,
-        organization_sources=organization or None,
+        organization_sources=None if not_answered else organization or None,
     )

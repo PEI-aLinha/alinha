@@ -66,4 +66,12 @@ class ReviewRuleTest {
 
         assertThat(System.nanoTime() - started).isLessThan(2_000_000_000L)
     }
+
+    @Test
+    fun `while waiting for review, a follow-up to the held draft request is held after an ordinary question`() {
+        assertThat(
+            ReviewRule.holdsReply(ConversationKind.QUESTION, "Agora mais curto.", "Obrigado.", awaitingReviewOf = "Escreve uma carta"),
+        ).isTrue()
+        assertThat(ReviewRule.holdsReply(ConversationKind.QUESTION, "Agora mais curto.", "Obrigado.")).isFalse()
+    }
 }

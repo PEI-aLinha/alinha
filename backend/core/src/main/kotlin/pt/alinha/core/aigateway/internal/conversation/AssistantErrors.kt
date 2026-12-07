@@ -11,3 +11,6 @@ class NotAwaitingReviewException : RuntimeException("conversation is not awaitin
 
 /** A reviewer asked to approve their own conversation: a person never approves the AI's drafts to themselves. */
 class SelfReviewException : RuntimeException("a conversation cannot be reviewed by its owner")
+
+/** `kind=policy_draft` is reserved for RF23's policy-draft flow (#355), not available yet. */
+class PolicyDraftNotAvailableException : RuntimeException("policy drafts are not available yet")

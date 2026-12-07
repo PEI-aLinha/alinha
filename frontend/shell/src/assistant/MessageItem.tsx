@@ -60,7 +60,7 @@ export function MessageItem({ message: m, conversation, question, consultantEmai
   if (m.role === 'consultant') {
     return (
       <div className="flex flex-col gap-1">
-        <span className={`flex items-center gap-1 self-start text-brand ${LABEL}`}><UserCheck className="size-3" aria-hidden />Consultora</span>
+        <span className={`flex items-center gap-1 self-start text-brand ${LABEL}`}><UserCheck className="size-3" aria-hidden />Equipa de consultoria</span>
         <div className={`${BOT_BUBBLE} border-brand bg-signal-soft/30`}>{m.text}</div>
       </div>
     )
@@ -71,7 +71,7 @@ export function MessageItem({ message: m, conversation, question, consultantEmai
     <article aria-label="Resposta do assistente" className="flex flex-col gap-2">
       <span className="flex items-center gap-2 self-start">
         {m.aiGenerated && <AIBadge kind="info" />}
-        {m.edited && <span className={`text-muted ${LABEL}`}>Revista pela consultora</span>}
+        {m.edited && <span className={`text-muted ${LABEL}`}>Revista pela equipa de consultoria</span>}
       </span>
       <div className={`${BOT_BUBBLE} border-brand-soft bg-paper`}>{renderCitations(m.text, m.organizationSources)}</div>
       <AnswerSources sources={m.sources} organizationSources={m.organizationSources} />

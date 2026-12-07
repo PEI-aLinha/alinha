@@ -77,6 +77,11 @@ class AiOutputChecks(
         }
 
         if (sources.isEmpty() && organizationIds.isEmpty() && actionIds == null) reject(body, AiDraftRejection.NO_SOURCES)
+        // Facts about the company need no legislation; a statement about the law does (same rule as the AI Service's
+        // `makes_uncited_legal_claim`).
+        if (sources.isEmpty() && organizationIds.isNotEmpty() && makesUncitedLegalClaim(text)) {
+            reject(body, AiDraftRejection.LEGAL_CLAIM_NOT_CITED)
+        }
         if (!sources.all(known::contains)) reject(body, AiDraftRejection.UNKNOWN_SOURCE)
         if (!organizationIds.all { it in organizationSections }) reject(body, AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
@@ -167,6 +172,16 @@ private val REFERENCE_SHAPE = Regex(
         "[^/\\d]{0,40}\\d{1,6}/\\d{2,4}" +
         "|(?<!\\p{L})(?:art\\.|artigos?(?!\\p{L})|anexos?(?!\\p{L}))",
 )
+
+/** Words of a legal statement, as the AI Service's `_LEGAL_MARKER`. */
+private val LEGAL_MARKER = Regex(
+    "(?<![\\p{L}\\p{N}_])(?:artigos?|art\\.|decreto|decreto-lei|lei|leis|regulamento|rgpd|gdpr|nis\\s?2|diretiva|" +
+        "obrig[\\p{L}\\p{N}_]*|coimas?|prazos?)(?![\\p{L}\\p{N}_])",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Whether [text], its bracketed citations left out, speaks of the law. */
+internal fun makesUncitedLegalClaim(text: String): Boolean = LEGAL_MARKER.containsMatchIn(CITATION.replace(text, " "))
 
 /** Whether a normalised citation is shaped like a legal reference, so it must be one of the draft's sources. */
 internal fun looksLikeReference(citation: String): Boolean = REFERENCE_SHAPE.containsMatchIn(citation)

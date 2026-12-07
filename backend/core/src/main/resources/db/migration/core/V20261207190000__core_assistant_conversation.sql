@@ -12,7 +12,7 @@ create table core.assistant_conversation (
     created_at       timestamptz not null,
     updated_at       timestamptz not null,
     last_activity_at timestamptz not null,
-    -- When a consultant last approved it: after that, the consultant sees only the messages up to this moment.
+    -- When a consultant last approved it. Once reviewed, consultants see only the shared messages (assistant_message).
     reviewed_at      timestamptz
 );
 
@@ -33,6 +33,9 @@ create table core.assistant_message (
     sources         text[]      not null default '{}',
     not_answered    boolean     not null default false,
     held_for_review boolean     not null default false,
+    -- Seen by reviewers: an exchange held for review, or a message a reviewer saw when approving. After the first
+    -- review consultants see only these, never the person's ordinary exchanges since then (ADR 0016). Never unset.
+    shared          boolean     not null default false,
     created_at      timestamptz not null
 );
 

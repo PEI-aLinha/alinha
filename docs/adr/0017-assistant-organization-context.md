@@ -43,6 +43,12 @@ the plugins (organization profile, assets, risks, assessment, roadmap), but the 
 
 ## Consequences
 - More useful answers, with the facts traceable to the platform's own data.
+- Free-text fields (an asset's name, a risk's description) may contain people's names that the `Redactor` cannot
+  detect, and they reach the AI Service. Accepted risk: they are the organization's own records, bounded and sent per
+  permission; the forms' hints ask for no personal data.
+- An answer citing only the organization's data may state facts about the company, not the law: an answer that cites
+  no legislation excerpt but speaks of the law (articles, decrees, NIS2, RGPD, obligations, fines, deadlines) is "not
+  answered" (AI Service `makes_uncited_legal_claim`, core `LEGAL_CLAIM_NOT_CITED`).
 - More data leaves the core to the AI Service: bounded, redacted, per permission. A plugin adding a provider must
   follow the rules in the SPI's KDoc; a review should check its permission and that it carries no personal data.
 - Contract v1 grows only by optional fields; `question.v2` and `question.v3` stay published, `question.v4` (v3 with a worked example and a citation checklist, after the live checks of `ai-service/tests/test_live_ollama.py`) is current.

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Clock, Pencil, Plus, X } from 'lucide-react'
-import { cn } from '@alinha/ui'
+import { Button, cn } from '@alinha/ui'
 import type { Conversation } from './api'
 
 export const NEW_LABEL = 'Nova conversa'
@@ -71,14 +71,24 @@ function useRename(onRename: (id: string, topic: string) => void) {
 const iconBtn = 'flex size-9 flex-none items-center justify-center rounded-full hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-signal'
 
 function ItemActions({ conversation: c, onRename, onDelete }: { conversation: Conversation; onRename: () => void; onDelete: () => void }) {
+  // Deleting cannot be undone: a second, explicit click confirms it.
+  const [confirming, setConfirming] = useState(false)
   if (!c.mine) return null
   const label = labelOf(c)
+  if (confirming) {
+    return (
+      <span role="group" aria-label={`Apagar a conversa ${label}?`} className="mr-1 flex flex-none items-center gap-1">
+        <Button size="sm" variant="danger" onClick={() => { setConfirming(false); onDelete() }}>Confirmar apagar</Button>
+        <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Cancelar</Button>
+      </span>
+    )
+  }
   return (
     <>
       <button type="button" onClick={onRename} aria-label={`Mudar o nome da conversa ${label}`} title="Mudar o nome" className={iconBtn}>
         <Pencil className="size-3.5" aria-hidden />
       </button>
-      <button type="button" onClick={onDelete} aria-label={`Apagar a conversa ${label}`} title="Apagar" className={cn(iconBtn, 'mr-1')}>
+      <button type="button" onClick={() => setConfirming(true)} aria-label={`Apagar a conversa ${label}`} title="Apagar" className={cn(iconBtn, 'mr-1')}>
         <X className="size-3.5" aria-hidden />
       </button>
     </>

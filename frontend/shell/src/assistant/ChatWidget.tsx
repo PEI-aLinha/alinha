@@ -45,17 +45,40 @@ function usePanelFocus(open: boolean, onClose: () => void) {
   }, [open])
 }
 
-/** Opens the conversation named in `?chat=` once the list has it. */
-function useDeepLink(conversations: readonly Conversation[] | undefined, select: (id: string) => void, open: () => void) {
+const GONE = 'Esta conversa já não existe.'
+
+interface DeepLinkList {
+  data?: { conversations: readonly Conversation[] }
+  dataUpdatedAt: number
+  errorUpdatedAt: number
+  isFetching: boolean
+  refetch: () => Promise<unknown>
+}
+
+/**
+ * Opens the conversation named in `?chat=`. The cached list may be stale (a notification about a conversation created
+ * or reviewed since), so the list is fetched again first and only a list fetched after the link was followed decides.
+ */
+function useDeepLink(list: DeepLinkList, select: (id: string) => void, open: () => void, onGone: () => void) {
   const [params] = useSearchParams()
   const wanted = params.get(CHAT_PARAM)
   const handled = useRef<string | null>(null)
+  const requested = useRef<{ id: string; at: number } | null>(null)
+  const { refetch, isFetching, dataUpdatedAt, errorUpdatedAt, data } = list
   useEffect(() => {
-    if (!wanted || handled.current === wanted || !conversations) return
+    if (!wanted || handled.current === wanted || requested.current?.id === wanted) return
+    requested.current = { id: wanted, at: Date.now() }
+    void refetch()
+  }, [wanted, refetch])
+  useEffect(() => {
+    const request = requested.current
+    if (!wanted || handled.current === wanted || request?.id !== wanted || isFetching) return
+    if (Math.max(dataUpdatedAt, errorUpdatedAt) < request.at) return
     handled.current = wanted
-    if (conversations.some((c) => c.id === wanted)) select(wanted)
+    if (data?.conversations.some((c) => c.id === wanted)) select(wanted)
+    else if (dataUpdatedAt >= request.at) onGone()
     open()
-  }, [wanted, conversations, select, open])
+  }, [wanted, isFetching, dataUpdatedAt, errorUpdatedAt, data, select, open, onGone])
 }
 
 /** Whether the panel is open lives in the frame (AppFrame), which also draws the «Assistente IA» header button. */
@@ -91,7 +114,8 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
   const conversations = list.data?.conversations
   const [select] = useState(() => (id: string) => setChoice(id))
   const [openPanel] = useState(() => () => onOpenChange(true))
-  useDeepLink(conversations, select, openPanel)
+  const [onGone] = useState(() => () => toast.show(GONE, 'info'))
+  useDeepLink(list, select, openPanel, onGone)
   usePanelFocus(open, () => onOpenChange(false))
 
   if (!open) return null
@@ -109,10 +133,10 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
     setFailure(null)
     setDraft(target, '')
     try {
-      const needsNew = !active || (suggestion?.kind === 'policy_draft' && active.kind !== 'policy_draft')
       let id = active?.id
-      if (needsNew) {
-        const created = await create.mutateAsync({ kind: suggestion?.kind ?? 'question' })
+      // Always a question: `policy_draft` waits for RF23's flow (#355), and the core refuses it until then.
+      if (!active) {
+        const created = await create.mutateAsync({ kind: 'question' })
         // Shown under both keys, so the question never blinks while the new conversation takes over.
         setPending({ keys: [key, created.id], text })
         setChoice(created.id)

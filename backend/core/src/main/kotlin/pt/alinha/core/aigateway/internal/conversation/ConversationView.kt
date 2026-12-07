@@ -39,7 +39,7 @@ data class ConversationView(
 data class ConversationList(val consultantEmail: String?, val conversations: List<ConversationView>)
 
 internal object Views {
-    const val HELD_NOTICE = "A aguardar que um consultor verifique e aprove."
+    const val HELD_NOTICE = "A aguardar que a equipa de consultoria verifique e aprove."
 
     fun of(
         labels: OrganizationSourceLabels,

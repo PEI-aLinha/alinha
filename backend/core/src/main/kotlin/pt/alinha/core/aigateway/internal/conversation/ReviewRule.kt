@@ -10,7 +10,8 @@ package pt.alinha.core.aigateway.internal.conversation
  * - a write intent (an imperative or a request: «escreve», «prepara», «preciso de», «draft», «write»…) followed by a
  *   document noun, in Portuguese or English;
  * - a noun that is a draft by itself («rascunho», «minuta», «template», «draft»);
- * - any follow-up to a held request («faz isso», «agora em formato formal»): the previous question decides too.
+ * - any follow-up to a held request («faz isso», «agora em formato formal»): the previous question decides too, and
+ *   while the conversation waits for review, so does the last held question.
  *
  * A question about a document is not a request for one: «Quando tenho de fazer a notificação de um incidente?» is
  * answered at once.
@@ -60,10 +61,18 @@ object ReviewRule {
 
     /**
      * Whether the reply to [question] waits for the consultant. [previousQuestion] is the person's question before
-     * this one in the same conversation, if any: a follow-up to a draft request is held too.
+     * this one in the same conversation, if any: a follow-up to a draft request is held too. [awaitingReviewOf] is the
+     * last held question while the conversation waits for review: a later follow-up to it is held as well, even with
+     * an ordinary question in between.
      */
-    fun holdsReply(kind: ConversationKind, question: String, previousQuestion: String? = null): Boolean =
+    fun holdsReply(
+        kind: ConversationKind,
+        question: String,
+        previousQuestion: String? = null,
+        awaitingReviewOf: String? = null,
+    ): Boolean =
         kind == ConversationKind.POLICY_DRAFT ||
             isDraftRequest(question) ||
-            (previousQuestion != null && isDraftRequest(previousQuestion))
+            (previousQuestion != null && isDraftRequest(previousQuestion)) ||
+            (awaitingReviewOf != null && isDraftRequest(awaitingReviewOf))
 }

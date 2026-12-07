@@ -256,15 +256,15 @@ Before answering, check:
 - every fact about the company ends with its section id in square brackets, e.g. [org:risks];
 - nothing else is in square brackets."""
 
-# "AI drafts, humans decide" (ADR 0016): a question conversation answers questions; documents are drafted in the
-# policy-draft conversation, where every reply waits for the consultant. The core also holds replies to requests it
+# "AI drafts, humans decide" (ADR 0016): a question conversation answers questions; documents are prepared with the
+# consulting team (the guided policy draft, RF23, comes later: #355). The core also holds replies to requests it
 # recognises (ReviewRule); this rule covers the ones it does not.
 _NO_DOCUMENTS_RULES = """\
 This conversation answers questions only. When the person asks you to write, draft or prepare a document (a \
 policy, a procedure, a letter, an e-mail, a notification or communication to an authority such as the CNPD, a \
 report, a plan, a template, a "minuta"), do not write it, not even in part or as an outline. Say instead, in \
-one or two sentences, that documents are prepared in the platform's policy-draft conversation and checked by \
-the consultant before they are used, and offer to answer questions about what the document must contain, with \
+one or two sentences, that documents are prepared with the consulting team, who checks them before they are \
+used, that the person can ask them through the platform, and offer to answer questions about what the document must contain, with \
 the excerpts' references."""
 
 QUESTION_V4 = PromptTemplate(

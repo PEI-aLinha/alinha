@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { Check, UserCheck } from 'lucide-react'
 import { errorMessage } from '@alinha/plugin-sdk'
 import { Button, TextArea, TextInput } from '@alinha/ui'
-import { MAX_MESSAGE_LENGTH, type Conversation, type ReviewBody } from './api'
+import { MAX_EDITED_LENGTH, MAX_MESSAGE_LENGTH, type Conversation, type ReviewBody } from './api'
 
 interface ReviewPanelProps {
   conversation: Conversation
@@ -41,7 +41,7 @@ export function ReviewPanel({ conversation, onApprove }: ReviewPanelProps) {
       {held && (
         <>
           <label htmlFor={textId} className="text-[0.75rem] font-bold text-ink-soft">Resposta a enviar ao cliente</label>
-          <TextArea id={textId} value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={MAX_MESSAGE_LENGTH * 4} />
+          <TextArea id={textId} value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={MAX_EDITED_LENGTH} />
         </>
       )}
       <label htmlFor={messageId} className="text-[0.75rem] font-bold text-ink-soft">Mensagem para o cliente <span className="font-normal text-muted">(opcional)</span></label>

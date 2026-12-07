@@ -17,6 +17,8 @@ export type ConversationStatus = Conversation['status']
 export type MessageRole = Message['role']
 
 export const MAX_MESSAGE_LENGTH = 1000
+/** A reviewed reply's text: the contract's `ReviewConversationRequest.editedText` maxLength. */
+export const MAX_EDITED_LENGTH = 20000
 
 const BASE = '/assistant/conversations'
 const LIST_KEY = ['assistant', 'conversations']

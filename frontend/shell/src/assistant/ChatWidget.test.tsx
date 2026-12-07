@@ -149,13 +149,13 @@ describe('ChatWidget', () => {
       messages: [
         message({ text: 'Que coimas posso ter?' }),
         message({ id: 'm2', role: 'assistant', text: 'Texto retido', aiGenerated: true, heldForReview: true }),
-        message({ id: 'm3', role: 'notice', text: 'A resposta vai ser revista por uma consultora antes de lhe chegar.' }),
+        message({ id: 'm3', role: 'notice', text: 'A resposta vai ser revista pela equipa de consultoria antes de lhe chegar.' }),
       ],
     })
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(held) }), can: (_, action) => action !== 'review' } })
 
     expect(await screen.findByText('Em revisão')).toBeInTheDocument()
-    expect(screen.getByText(/vai ser revista por uma consultora/)).toBeInTheDocument()
+    expect(screen.getByText(/vai ser revista pela equipa de consultoria/)).toBeInTheDocument()
     expect(screen.queryByText('Texto retido')).not.toBeInTheDocument()
   })
 
@@ -250,6 +250,51 @@ describe('ChatWidget', () => {
     expect(await screen.findByRole('tab', { name: /Roadmap/ })).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('?chat=<id> refetches a stale list and opens a conversation it did not have yet', async () => {
+    let calls = 0
+    const api = fakeApi({
+      [`GET ${BASE}`]: () => (++calls === 1 ? listOf(conversation()) : listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap' }))),
+    })
+    const { router } = renderWithHost(<Harness />, { host: { api } })
+    await screen.findByRole('tab', { name: /Sobre a NIS2/ })
+
+    await router.navigate('/org/acme/dashboard?chat=c2')
+
+    expect(await screen.findByRole('tab', { name: /Roadmap/ })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('?chat=<id> shows the reviewed reply, not the cached awaiting one', async () => {
+    const waiting = conversation({ id: 'c2', topic: 'Roadmap', status: 'awaiting_review', messages: [message(), message({ id: 'n', role: 'notice', text: 'A aguardar revisão.', heldForReview: true })] })
+    const reviewed = reply('c2', 'Pergunta', { text: 'Resposta aprovada.' })
+    let calls = 0
+    const api = fakeApi({ [`GET ${BASE}`]: () => (++calls === 1 ? listOf(waiting) : listOf({ ...reviewed, topic: 'Roadmap', status: 'reviewed' })) })
+    const { router } = renderWithHost(<Harness />, { host: { api } })
+    await screen.findByText('A aguardar revisão.')
+
+    await router.navigate('/org/acme/dashboard?chat=c2')
+
+    expect(await screen.findByText('Resposta aprovada.')).toBeInTheDocument()
+    expect(screen.queryByText('A aguardar revisão.')).not.toBeInTheDocument()
+  })
+
+  it('?chat=<id> of a conversation that no longer exists says so', async () => {
+    const api = fakeApi({ [`GET ${BASE}`]: listOf(conversation()) })
+    renderWithHost(<Harness initiallyOpen={false} />, { host: { api }, url: '/org/acme/dashboard?chat=gone' })
+
+    expect(await screen.findByText('Esta conversa já não existe.')).toBeInTheDocument()
+  })
+
+  it('asks for confirmation before deleting, and cancelling keeps the conversation', async () => {
+    const api = fakeApi({ [`GET ${BASE}`]: listOf(conversation()) })
+    renderWithHost(<Harness />, { host: { api } })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Apagar a conversa Sobre a NIS2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    expect(screen.getByRole('tab', { name: /Sobre a NIS2/ })).toBeInTheDocument()
+    expect(api).not.toHaveBeenCalledWith(`${BASE}/c1`, { method: 'DELETE' })
+  })
+
   it('starts a new conversation, renames and deletes one', async () => {
     const api = fakeApi({
       [`GET ${BASE}`]: listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap' })),
@@ -266,6 +311,7 @@ describe('ChatWidget', () => {
     expect(bodyOf(api, `${BASE}/c1`)).toEqual({ topic: 'Coimas' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Apagar a conversa Coimas' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar apagar' }))
     await waitFor(() => expect(screen.queryByRole('tab', { name: /Coimas/ })).not.toBeInTheDocument())
     expect(api).toHaveBeenCalledWith(`${BASE}/c1`, { method: 'DELETE' })
 

@@ -20,8 +20,9 @@ import java.util.UUID
  *     aiGateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", id.toString())            // same transaction
  * }
  * ```
- * Nothing AI-generated reaches the client before a consultant approves it (RNF12), except FR21's ephemeral legal
- * assistant answer, which is labelled and sourced and never stored (ADR 0011).
+ * Nothing AI-generated reaches the client as a platform record before a consultant approves it (RNF12). The assistant's
+ * answers to questions are the exception: labelled and sourced, kept in the person's own conversation history, while
+ * a reply to a request to write a document is held until a consultant reviews it (ADR 0016).
  *
  * The AI never blocks a task (#35). When [draft] throws [AiServiceUnavailableException], show the deterministic
  * result (e.g. the Compliance Engine's order) and the "AI unavailable" notice; the user carries on. When the draft
@@ -149,8 +150,9 @@ data class AiTurn(val role: AiTurnRole, val text: String)
 /**
  * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
  * Nothing client-facing is published without a consultant's approval (RNF12);
- * in the MVP that approval is the roadmap validation (RoadmapValidated). FR21's legal assistant is the exception
- * (ADR 0011): an ephemeral answer, labelled and sourced, never stored and never a client-facing platform record.
+ * in the MVP that approval is the roadmap validation (RoadmapValidated). The assistant's answers to questions are the
+ * exception (ADR 0016): labelled and sourced, stored only in the asker's conversation, never a client-facing platform
+ * record; a reply to a request for a document is held there until a consultant reviews it.
  */
 data class AiDraft(
     val text: String,
@@ -186,6 +188,9 @@ enum class AiDraftRejection {
 
     /** The text cites, in brackets, something shaped like a legal reference that is not a source (alinha#237). */
     CITATION_NOT_A_SOURCE,
+
+    /** A question answered from the organization's data alone speaks of the law without citing legislation (ADR 0017). */
+    LEGAL_CLAIM_NOT_CITED,
 }
 
 /** The AI Service's answer failed a check. The message never contains the draft. */

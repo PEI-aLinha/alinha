@@ -33,6 +33,13 @@ class AssistantProblems {
         }
 
     @ExceptionHandler
+    fun policyDraft(e: PolicyDraftNotAvailableException) =
+        problem(
+            HttpStatus.UNPROCESSABLE_CONTENT, "POLICY_DRAFT_NOT_AVAILABLE",
+            "A preparação de políticas com o assistente ainda não está disponível.",
+        )
+
+    @ExceptionHandler
     fun notFound(e: ConversationNotFoundException) =
         problem(HttpStatus.NOT_FOUND, "CONVERSATION_NOT_FOUND", "Esta conversa não existe ou foi apagada.")
 
@@ -42,7 +49,7 @@ class AssistantProblems {
 
     @ExceptionHandler
     fun selfReview(e: SelfReviewException) =
-        problem(HttpStatus.FORBIDDEN, "CONVERSATION_SELF_REVIEW", "Não pode aprovar uma conversa sua: outro consultor tem de a rever.")
+        problem(HttpStatus.FORBIDDEN, "CONVERSATION_SELF_REVIEW", "Não pode aprovar uma conversa sua: tem de ser revista por outra pessoa da equipa de consultoria.")
 
     /** Nothing was stored: the page keeps the question in the input to send again, with the "AI unavailable" notice (#35). */
     @ExceptionHandler

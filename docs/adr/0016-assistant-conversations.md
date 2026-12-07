@@ -30,23 +30,32 @@ conversations the person can come back to, and policy drafts the assistant prepa
   report) is stored held for review: the client sees only that it is waiting for the consultant. The consultant can
   edit it, and the client sees the version the consultant approved (RNF12, RF24).
 - **Which replies are held is decided in layers**, so a request the rule misses does not reach the client as a draft:
-  - every reply in a `policy_draft` conversation is held;
+  - every reply in a `policy_draft` conversation is held. The kind is in the contract for RF23's guided flow (#355),
+    which does not exist yet: until then `POST /api/assistant/conversations` refuses it with 422
+    `POLICY_DRAFT_NOT_AVAILABLE`;
   - `ReviewRule` holds a reply when the question asks for a document to be written: a write intent (an imperative or a
     request: «escreve», «prepara», «preciso de», «draft», «write»…) followed by a document noun (política, carta,
     minuta, modelo, comunicação, notificação, relatório, plano, policy, letter, notice, report…), or a noun that is a
     draft by itself (rascunho, minuta, template, draft). A question about a document is not a request for one
     («Quando tenho de fazer a notificação de um incidente?» is answered at once). The next question after a draft
-    request is held too, so a follow-up («faz isso», «agora em formato formal») cannot get the draft out;
+    request is held too, so a follow-up («faz isso», «agora em formato formal») cannot get the draft out; while the
+    conversation waits for review, so is any question after a held draft request, even with an ordinary one between.
+    The rule is checked again when the reply is stored, under the conversation's lock;
   - the question prompt (`question.v4`) refuses to write documents in a question conversation and points to the
     policy-draft flow, for the requests the rule does not recognise.
   A deterministic rule on the question, never the model's judgement, decides what is held.
+- **A consultant's own conversations are never held.** A person with `conversation:review` who asks for a draft is
+  already the consultant: the review protects the client (RNF12), and a second consultant is not needed for their own
+  working drafts. Their conversations are never sent for review, and the notice of a conversation sent for review never
+  goes to its owner.
 - **A person never approves their own conversation.** A reviewer who owns a conversation gets 403
   `CONVERSATION_SELF_REVIEW`, and never sees its held text: holding back a reply depends on who owns it, not only on
   the `conversation:review` permission.
-- **What the consultant sees.** While a conversation waits for review, the consultant sees all of it. Once reviewed,
-  only what was there when they approved it: what the person asks afterwards is theirs again. If a later reply is held,
-  the conversation waits for review again and the consultant sees all of it up to that moment, including the questions
-  asked after the earlier review: they are the context of the new draft.
+- **What the consultant sees.** Until its first review, the consultant sees all of the conversation. A review marks
+  every message the consultant saw as shared (`assistant_message.shared`), and from then on the consultant sees only
+  shared messages: what the person asks afterwards is theirs again. If a later reply is held, its question and reply
+  are stored shared, so the conversation waits for review again and the consultant sees what they saw before plus the
+  newly held exchanges, never the ordinary questions in between. The owner always sees everything.
 - **A question is stored with its answer.** The AI is called first, and the question and the reply are stored in one
   transaction; when the AI is unavailable nothing is stored (503) and the page keeps the question to send again. The
   conversation row is locked while a reply or a review is stored, so the two never interleave and a conversation is
