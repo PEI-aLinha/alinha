@@ -138,7 +138,7 @@ Served by the BFF or public, so not in the generated table:
 |---|---|---|---|---|---|---|
 | `assessment:answer` | no | yes | no | no | 1 | none |
 | `assessment:answer-assigned` | no | no | yes | no | 2 | none |
-| `assessment:read` | yes | yes | no | no | 2 | none |
+| `assessment:read` | yes | yes | no | no | 3 | none |
 | `assessment:review` | yes | no | no | no | 1 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
 | `assessment:submit` | no | yes | no | no | 1 | none |
@@ -194,8 +194,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}` | `assessment:answer-assigned` | no | no | yes | no |
 | `PUT /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer` | `assessment:answer-assigned` | no | no | yes | no |
-| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:review` | yes | no | no | no |
+| `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
+| `POST /api/assessment/assessments/{assessmentId}/validate` | `assessment:review` | yes | no | no | no |
 | `GET /api/assessment/roadmap` | `roadmap:read` | yes | no | no | no |
 | `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
 | `GET /api/assessment/roadmaps` | `roadmap:read` | yes | no | no | no |

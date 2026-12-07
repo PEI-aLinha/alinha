@@ -1565,8 +1565,10 @@ paths:
         rules over the catalogue and the answers, never an LLM). Stored with the assessment, so they never change
         when the rules or the catalogue do.
 
-        Permission `assessment:review` (consultant): the consultant reviews the results before the client sees
-        them. Client access after validation comes with assessment#8, as an additive change.
+        Permission `assessment:read`. Whoever reviews the results (`assessment:review`, the consultant) reads
+        them as soon as they exist; the Designated Officer only once the consultant validated them
+        (`validateAssessment`, assessment#8). Before that they get `409`
+        (`code` = `RESULTS_UNDER_REVIEW`): the rule is enforced here, not only in the UI.
         A `draft` or `submitted` assessment has no results yet: `409` (`code` = `RESULTS_NOT_AVAILABLE`).
       responses:
         '200':
@@ -1585,11 +1587,57 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Not evaluated yet (`code` = `RESULTS_NOT_AVAILABLE`).
+            Not evaluated yet (`code` = `RESULTS_NOT_AVAILABLE`), or not validated yet and the caller is not the
+            reviewer (`code` = `RESULTS_UNDER_REVIEW`).
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+
+  /api/assessment/assessments/{assessmentId}/validate:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+    post:
+      tags: [assessment]
+      operationId: validateAssessment
+      summary: Validate the results and the roadmap of an evaluated assessment
+      description: |
+        The consultant approves the results and the remediation roadmap (assessment#8, FR11, FR14): the
+        assessment goes `evaluated` -> `validated`, once. Audited as `assessment.validate` with the consultant as
+        actor and the roadmap id (NFR04), and published as `RoadmapValidated`. From then on the Designated
+        Officer can read the results (`getAssessmentResults`).
+
+        Permission `assessment:review` (consultant). Any status other than `evaluated` (`draft`, `submitted`, or
+        already `validated`) is a `409` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with the assessment's status in
+        `assessmentStatus`). With `assessmentStatus` = `validated` the assessment is already validated, for example
+        by a repeated click or a retry after a timeout: a client shows it as validated, not as an error. The check
+        and the transition are one row-locked update, so two consultants never both validate it: exactly one audit
+        entry and one `RoadmapValidated`. An assessment evaluated before roadmaps existed has no roadmap to
+        validate: `409` (`code` = `ROADMAP_NOT_PLANNED`).
+      responses:
+        '200':
+          description: The assessment, now `validated`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Not `evaluated` (`code` = `ASSESSMENT_NOT_VALIDATABLE`, with `assessmentStatus`; `validated` means it
+            already is), or no roadmap (`code` = `ROADMAP_NOT_PLANNED`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/AssessmentNotValidatableProblem'
 
   /api/assessment/roadmap:
     parameters:
@@ -1609,8 +1657,8 @@ paths:
         (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
         equals `baseRank`.
 
-        Permission `roadmap:read` (consultant). The Designated Officer gets it once the consultant can validate the
-        roadmap (assessment#8), as an additive change. No roadmap yet, or none of `framework` (also an unknown
+        Permission `roadmap:read` (consultant only). Validating the assessment (assessment#8) does not grant it to the
+        Designated Officer: giving the client `roadmap:read` after validation is a later, additive change. No roadmap yet, or none of `framework` (also an unknown
         framework id): `404` (`code` = `ROADMAP_NOT_FOUND`). An assessment evaluated before roadmaps existed gets none,
         since submit does not run again for it.
       parameters:
@@ -4656,6 +4704,16 @@ components:
               items:
                 type: string
               description: Ids of the questions with no answer, in catalogue order.
+
+    AssessmentNotValidatableProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            assessmentStatus:
+              $ref: '#/components/schemas/AssessmentStatus'
+              description: |
+                The assessment's status, on `ASSESSMENT_NOT_VALIDATABLE` only (`status` is the HTTP status).
 
     ControlStatus:
       type: string
