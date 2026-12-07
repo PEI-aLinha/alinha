@@ -168,7 +168,13 @@ class DefaultAiGateway(
             }
             throw e
         }
-        return checks.check(answer, actionIds, task.ranked, allowNotAnswered = task == AiTask.QUESTION)
+        return checks.check(
+            answer,
+            actionIds,
+            task.ranked,
+            allowNotAnswered = task == AiTask.QUESTION,
+            organizationSections = organizationSectionsOf(context),
+        )
     }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */

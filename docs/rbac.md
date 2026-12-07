@@ -178,7 +178,7 @@ Served by the BFF or public, so not in the generated table:
 | `risk:read` | yes | yes | no | no | 4 | none |
 | `risk:read-draft` | yes | no | no | no | none | none |
 | `roadmap:edit` | yes | no | no | no | 1 | none |
-| `roadmap:read` | yes | no | no | no | 2 | none |
+| `roadmap:read` | yes | yes | no | no | 2 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:manage` | no | yes | no | no | 4 | none |
 | `task:read` | no | yes | yes | no | 2 | none |
@@ -202,9 +202,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/validate` | `assessment:review` | yes | no | no | no |
-| `GET /api/assessment/roadmap` | `roadmap:read` | yes | no | no | no |
+| `GET /api/assessment/roadmap` | `roadmap:read` | yes | yes | no | no |
 | `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
-| `GET /api/assessment/roadmaps` | `roadmap:read` | yes | no | no | no |
+| `GET /api/assessment/roadmaps` | `roadmap:read` | yes | yes | no | no |
 | `GET /api/assistant/conversations` | `conversation:read` | yes | yes | yes | no |
 | `POST /api/assistant/conversations` | `conversation:write` | yes | yes | yes | no |
 | `PATCH /api/assistant/conversations/{id}` | `conversation:write` | yes | yes | yes | no |

@@ -42,6 +42,7 @@ class Conversations(
     private val contacts: ConsultantContacts,
     private val tx: TransactionOperations,
     @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
+    private val organizationLabels: OrganizationSourceLabels = OrganizationSourceLabels.NONE,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val platformConsultant = consultantEmail.ifBlank { null }
@@ -56,7 +57,10 @@ class Conversations(
             }
             val byConversation = if (found.isEmpty()) emptyMap()
             else messages.findByConversationIdInOrderByCreatedAtAscIdAsc(found.map { it.id }).groupBy { it.conversationId }
-            found.map { Views.of(it, sharedWith(caller, it, byConversation[it.id].orEmpty()), caller.sub, caller.reviewer) }
+            found.map {
+                val shared = sharedWith(caller, it, byConversation[it.id].orEmpty())
+                Views.of(organizationLabels, it, shared, caller.sub, caller.reviewer)
+            }
         }.orEmpty()
         return ConversationList(consultantEmail(), views)
     }
@@ -65,7 +69,7 @@ class Conversations(
         val now = clock.instant()
         val saved = conversations.save(Conversation(UUID.randomUUID(), caller.sub, kind, now))
         audit.record(CREATED, ENTITY, saved.id.toString(), mapOf("kind" to kind.value))
-        Views.of(saved, emptyList(), caller.sub, caller.reviewer)
+        Views.of(organizationLabels, saved, emptyList(), caller.sub, caller.reviewer)
     }!!
 
     fun rename(caller: Caller, id: UUID, topic: String): ConversationView = tx.execute {
@@ -89,7 +93,7 @@ class Conversations(
     fun send(caller: Caller, id: UUID, text: String): ConversationView {
         val asked = tx.execute { storeQuestion(caller, id, text) }!!
         val draft: AiDraft? = try {
-            ai.ask(AiQuestionRequest(text, history = asked.history))
+            ai.ask(AiQuestionRequest(text, history = asked.history, includeOrganizationContext = true))
         } catch (rejected: AiDraftRejectedException) {
             // Like the core's assistant: a reply that fails the checks is "not covered", not an outage.
             log.info("Assistant reply rejected ({}): stored as not answered", rejected.reason)
@@ -145,7 +149,9 @@ class Conversations(
                 authorSub = null,
                 // The "not covered" answer is the platform's own sentence, without sources (as the core's assistant).
                 text = if (notAnswered) NOT_ANSWERED_TEXT else draft!!.text,
-                sources = if (notAnswered) emptyArray() else draft!!.sources.toTypedArray(),
+                // Legislation references, then the organization sections it cited (`org:<id>`, ADR 0017).
+                sources = if (notAnswered) emptyArray()
+                else (draft!!.sources + draft.organizationSources.map { it.id }).toTypedArray(),
                 notAnswered = notAnswered,
                 heldForReview = held,
                 createdAt = now,
@@ -173,7 +179,7 @@ class Conversations(
     }
 
     private fun view(conversation: Conversation, caller: Caller) =
-        Views.of(conversation, sharedMessages(conversation, caller), caller.sub, caller.reviewer)
+        Views.of(organizationLabels, conversation, sharedMessages(conversation, caller), caller.sub, caller.reviewer)
 
     /**
      * The owner sees every message. A consultant reviewing someone else's conversation sees all of it only while it

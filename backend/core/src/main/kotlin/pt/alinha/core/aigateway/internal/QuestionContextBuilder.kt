@@ -18,7 +18,10 @@ import pt.alinha.core.compliance.FrameworkNotReleasedException
  * question's text selects them.
  */
 @Component
-class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
+class QuestionContextBuilder(
+    private val catalogues: CatalogueRegistry,
+    private val organization: OrganizationContextCollector,
+) {
 
     fun build(request: AiQuestionRequest): Map<String, Any?> {
         val catalogue = request.framework?.let { framework ->
@@ -42,6 +45,10 @@ class QuestionContextBuilder(private val catalogues: CatalogueRegistry) {
             "untrusted" to buildMap {
                 put("question", listOf(request.question))
                 if (request.history.isNotEmpty()) put("history", historyOf(request))
+                // The organization's own data, from the plugins (ADR 0017): data like the question, never instructions.
+                if (request.includeOrganizationContext) {
+                    organization.collect().takeIf { it.isNotEmpty() }?.let { put("organization", it) }
+                }
             },
             "page" to buildMap<String, Any?> {
                 request.framework?.let { put("framework", it) }

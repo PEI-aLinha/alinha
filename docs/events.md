@@ -75,8 +75,8 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 | `EvidenceCollected` | code-repository, external-surface | dashboard-reports (read models and the traceability view's evidence, dashboard-reports #2) | assessment (verifies or pre-fills answers, assessment #10) | `provider`, `evidenceId`, `controlIds`, `outcome`, `strength` | code-repository #1, external-surface #1, assessment #10 |
 | `JobCompleted` / `JobFailed` | core (`core.jobs`) | code-repository, external-surface (each the plugin that dispatched the job: filter by `requestedBy`) | | `jobId`, `type`, `requestedBy`, `attempt` (+ `error` on `JobFailed`) | alinha #13 |
 | `CatalogueVersionPublished` | core (`core.compliance`) | none yet | | `framework`, `version`, `title` | alinha #21 |
-| `ConversationSubmittedForReview` | core (`core.aigateway`, the AI assistant) | none yet | notifications (in-app notice to the organization's consultants) | `conversationId`, `ownerSub` | alinha #350 |
-| `ConversationReviewed` | core (`core.aigateway`, the AI assistant) | none yet | notifications (in-app notice to the conversation's owner) | `conversationId`, `ownerSub` | alinha #350 |
+| `ConversationSubmittedForReview` | core (`core.aigateway`, the AI assistant) | notifications (in-app notice and e-mail to the organization's consultants, link `/portfolio/<org>?chat=<id>`; no conversation text) | | `conversationId`, `ownerSub` | alinha #350 |
+| `ConversationReviewed` | core (`core.aigateway`, the AI assistant) | notifications (in-app notice and e-mail to the conversation's owner, link `/org/<org>?chat=<id>`) | | `conversationId`, `ownerSub` | alinha #350 |
 
 **"Consumed by" is checked in CI** (`scripts/check-event-consumers.mjs`, alinha#217): each plugin named there lists the
 event in its `plugin.yaml` `consumes` and has a listener for it in the code the main repo points at, and each event

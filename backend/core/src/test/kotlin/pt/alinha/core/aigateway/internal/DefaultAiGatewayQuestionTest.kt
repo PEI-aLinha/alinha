@@ -33,6 +33,7 @@ class DefaultAiGatewayQuestionTest {
         QuestionContextBuilder(
             CatalogueRegistry("../../frameworks", ApplicationEventPublisher {}, TransactionOperations.withoutTransaction())
                 .apply { onStartup() },
+            noOrganizationContext(),
         ),
         Redactor(),
         AiContractValidator(json),

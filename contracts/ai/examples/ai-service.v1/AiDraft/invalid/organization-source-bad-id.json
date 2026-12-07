@@ -1,0 +1,12 @@
+{
+  "text": "O risco mais grave é o ransomware [riscos].",
+  "model": "fake/eu-model-1",
+  "promptVersion": "question.v3",
+  "sources": [],
+  "organizationSources": [
+    { "kind": "organization", "id": "riscos" }
+  ],
+  "generatedAt": "2026-12-07T10:00:00Z",
+  "aiGenerated": true,
+  "requiresHumanReview": true
+}

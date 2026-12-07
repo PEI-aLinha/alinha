@@ -229,6 +229,47 @@ class DraftRequest(BaseModel):
         return value
 
 
+# ADR 0017: how a question cites a section of the organization's own data (context.untrusted.organization).
+ORGANIZATION_PREFIX = "org:"
+_ORGANIZATION_ID = re.compile(r"^org:[a-z][a-z0-9-]*$")
+
+
+class OrganizationSource(BaseModel):
+    """A section of the organization's data the answer cites (contract OrganizationSource)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["organization"] = "organization"
+    id: str
+    label: str
+
+
+def organization_sections(context: dict[str, Any]) -> dict[str, str]:
+    """The sections of ``context.untrusted.organization``, id -> label, in request order: only well-formed ids."""
+    untrusted = context.get("untrusted")
+    sections = untrusted.get("organization") if isinstance(untrusted, dict) else None
+    if not isinstance(sections, list):
+        return {}
+    found: dict[str, str] = {}
+    for section in sections:
+        if isinstance(section, dict) and isinstance(section.get("id"), str) and _ORGANIZATION_ID.match(section["id"]):
+            label = section.get("label")
+            found[section["id"]] = label if isinstance(label, str) else section["id"]
+    return found
+
+
+def cited_organization_sources(text: str, sections: dict[str, str]) -> list[OrganizationSource]:
+    """The sections the text cites as ``[org:<id>]``, in request order. An id the request did not send is never one."""
+    cited = _citations(text)
+    return [OrganizationSource(id=i, label=label) for i, label in sections.items() if _normalise(i).strip() in cited]
+
+
+def invented_organization_citations(text: str, sections: dict[str, str]) -> int:
+    """How many ``[org:...]`` citations name a section the request did not send: the core refuses those drafts."""
+    known = {_normalise(i).strip() for i in sections}
+    return sum(1 for c in _citations(text) | _link_texts(text) if c.startswith(ORGANIZATION_PREFIX) and c not in known)
+
+
 class AiDraft(BaseModel):
     """Mirrors pt.alinha.core.aigateway.AiDraft (AI Act labelling, RNF14 provenance)."""
 
@@ -245,6 +286,8 @@ class AiDraft(BaseModel):
     items: list[DraftItem] | None = None
     # Set when the excerpts did not cover a legal question: `text` is the platform's canned answer.
     not_answered: bool = False
+    # ADR 0017: the organization sections the text cites; left out of the JSON when there are none.
+    organization_sources: list[OrganizationSource] | None = None
 
 
 @router.post("/drafts", response_model=AiDraft, response_model_exclude_none=True)
@@ -303,8 +346,14 @@ async def create_draft(
     if invented:
         # Only the count: the text may echo the client's context. The core refuses this draft.
         log.warning("draft cites %d reference(s) outside its excerpts", invented)
-    # A question citing no excerpt was not answered by the reference legislation: the text is the platform's, not a guess.
-    not_answered = body.task == QUESTION_TASK and not sources
+    sections = organization_sections(body.context) if body.task == QUESTION_TASK else {}
+    organization = cited_organization_sources(cited_text, sections)
+    invented_organization = invented_organization_citations(cited_text, sections)
+    if invented_organization:
+        log.warning("draft cites %d organization section(s) the request did not send", invented_organization)
+    # A question citing no excerpt and no section of the organization's data was not answered: the text is the
+    # platform's, not a guess.
+    not_answered = body.task == QUESTION_TASK and not sources and not organization
     return AiDraft(
         text=NOT_ANSWERED_TEXT if not_answered else text,
         model=result.model,
@@ -313,4 +362,5 @@ async def create_draft(
         generated_at=datetime.now(UTC),
         items=items,
         not_answered=not_answered,
+        organization_sources=organization or None,
     )

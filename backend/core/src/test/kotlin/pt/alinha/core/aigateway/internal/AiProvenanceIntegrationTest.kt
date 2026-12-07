@@ -61,7 +61,10 @@ import java.util.UUID
     AiRequestRetrier::class,
     ScopedCorrelationContext::class,
 )
-class AiProvenanceTestApplication
+class AiProvenanceTestApplication {
+    @org.springframework.context.annotation.Bean
+    fun organizationContext(): OrganizationContextCollector = noOrganizationContext()
+}
 
 // No mock web environment: it binds a fake request to the test thread, and runAs refuses to run inside one.
 @SpringBootTest(

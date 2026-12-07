@@ -11,7 +11,7 @@ const NOW = '2026-12-01T10:00:00Z'
 
 function message(overrides: Partial<Message> = {}): Message {
   return {
-    id: 'm1', role: 'user', text: 'Pergunta', sources: [], aiGenerated: false, notAnswered: false,
+    id: 'm1', role: 'user', text: 'Pergunta', sources: [], organizationSources: [], aiGenerated: false, notAnswered: false,
     heldForReview: false, edited: false, createdAt: NOW, ...overrides,
   }
 }
@@ -104,6 +104,31 @@ describe('ChatWidget', () => {
     expect(screen.queryByRole('status', { name: 'O assistente está a escrever' })).not.toBeInTheDocument()
   })
 
+  it('shows the organization data a reply used apart from the legislation', async () => {
+    const used = reply('c1', 'Que riscos tenho?', { organizationSources: [{ id: 'org:risks', label: 'Riscos' }] })
+    renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(used) }) } })
+
+    const sources = await screen.findByRole('list', { name: 'Fontes da resposta' })
+    const items = within(sources).getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('art. 21.º')
+    expect(items[1]).toHaveTextContent('Dados da organização: Riscos')
+    expect(items[1]).toHaveAttribute('data-kind', 'organization')
+  })
+
+  it('shows organization citations in the reply by their label, legislation citations as they are', async () => {
+    const used = reply('c1', 'Que riscos tenho?', {
+      text: 'Tem dois riscos altos [org:risks] e um ativo [org:assets], segundo a lei [Diretiva (UE) 2022/2555, art. 21.º].',
+      organizationSources: [{ id: 'org:risks', label: 'Riscos' }],
+    })
+    renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(used) }) } })
+
+    const article = await screen.findByRole('article', { name: 'Resposta do assistente' })
+    expect(article).toHaveTextContent(
+      'Tem dois riscos altos [Dados da organização: Riscos] e um ativo [Dados da organização], segundo a lei [Diretiva (UE) 2022/2555, art. 21.º].',
+    )
+    expect(article).not.toHaveTextContent('[org:')
+  })
+
   it('offers the consultant under an answer it could not give, and on demand under others', async () => {
     const api = fakeApi({ [`GET ${BASE}`]: listOf(reply('c1', 'Pergunta difícil', { notAnswered: true }), reply('c2', 'Outra')) })
     renderWithHost(<Harness />, { host: { api } })
@@ -134,19 +159,11 @@ describe('ChatWidget', () => {
     expect(screen.queryByText('Texto retido')).not.toBeInTheDocument()
   })
 
-  it('a suggestion starts a policy draft conversation', async () => {
-    const api = fakeApi({
-      [`GET ${BASE}`]: listOf(),
-      [`POST ${BASE}/c5/messages`]: reply('c5', 'Preparar um rascunho de política de segurança'),
-      [`POST ${BASE}`]: conversation({ id: 'c5', kind: 'policy_draft', topic: null }),
-    })
-    renderWithHost(<Harness />, { host: { api } })
+  it('does not suggest the guided policy draft yet (post-MVP)', async () => {
+    renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Preparar um rascunho de política de segurança' }))
-
-    await screen.findByRole('article', { name: 'Resposta do assistente' })
-    expect(bodyOf(api, BASE)).toEqual({ kind: 'policy_draft' })
-    expect(bodyOf(api, `${BASE}/c5/messages`)).toEqual({ text: 'Preparar um rascunho de política de segurança' })
+    await screen.findByRole('button', { name: 'O que é a NIS2?' })
+    expect(screen.queryByRole('button', { name: /rascunho de política/ })).not.toBeInTheDocument()
   })
 
   it('shows the consultant suggestions to whoever can review', async () => {

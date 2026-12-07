@@ -1106,8 +1106,11 @@ export interface paths {
          *     (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
          *     equals `baseRank`.
          *
-         *     Permission `roadmap:read` (consultant only). Validating the assessment (assessment#8) does not grant it to the
-         *     Designated Officer: giving the client `roadmap:read` after validation is a later, additive change. No roadmap yet, or none of `framework` (also an unknown
+         *     Permission `roadmap:read`. Whoever edits the roadmap (`roadmap:edit`, the consultant) reads it at any time; the
+         *     Designated Officer (`responsible`) reads only a validated roadmap (RF22), otherwise `409`
+         *     (`code` = `ROADMAP_UNDER_REVIEW`): nothing AI-proposed reaches the client before the consultant approves it.
+         *     `aiOrder` is the AI's proposed order (RF22, provenance per RNF14); once its `status` is `ready`, `baseRank` is
+         *     that order. No roadmap yet, or none of `framework` (also an unknown
          *     framework id): `404` (`code` = `ROADMAP_NOT_FOUND`). An assessment evaluated before roadmaps existed gets none,
          *     since submit does not run again for it.
          */
@@ -1138,7 +1141,8 @@ export interface paths {
          * The current roadmap of each framework that has one
          * @description One entry per framework with a roadmap, `nis2-qnrcs` first, then by framework id; empty before any submit.
          *     For a page that offers one tab per framework, then reads each with `GET /roadmap?framework=`. Permission
-         *     `roadmap:read`.
+         *     `roadmap:read`. The Designated Officer (`responsible`, without `roadmap:edit`) gets only the validated ones
+         *     (RF22).
          */
         get: operations["listRoadmaps"];
         put?: never;
@@ -2506,7 +2510,7 @@ export interface components {
              */
             organizationId: string;
             /** @enum {string} */
-            kind: "task" | "assessment" | "roadmap" | "organization";
+            kind: "task" | "assessment" | "roadmap" | "organization" | "assistant";
             title: string;
             body: string;
             /**
@@ -3446,6 +3450,12 @@ export interface components {
             /** @description Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`). */
             rankingVersion: string;
             /**
+             * @description The roadmap's assessment is validated by the consultant, so its order is the approved one (RF22). Optional
+             *     for compatibility.
+             */
+            validated?: boolean;
+            aiOrder?: components["schemas"]["AiOrder"];
+            /**
              * @description False when the risk register could not be read, so `rank` is the planned order (`rankingVersion` is then
              *     `planned-order/1`). Optional for compatibility: absent means it was not reported.
              */
@@ -3468,7 +3478,10 @@ export interface components {
             /** @description Legal basis of the action; empty until the consultant sets it on a proposed action. */
             legalReferences: string[];
             evidence: string[];
-            /** @description Position from the roadmap rules alone (1 = first). */
+            /**
+             * @description Position before the risks are taken into account (1 = first): the AI's proposed order once
+             *     `aiOrder.status` is `ready`, else the rules' order.
+             */
             baseRank: number;
             /** @description Position once the linked risks are taken into account (1 = first). */
             rank: number;
@@ -3476,6 +3489,10 @@ export interface components {
             proposed: boolean;
             /** @description Risks whose mitigation is linked to this action, highest level first. */
             linkedRisks: components["schemas"]["LinkedRisk"][];
+            /** @description The AI's proposed position (1 = first) once `aiOrder.status` is `ready`; null for a proposed action. */
+            aiRank?: number | null;
+            /** @description Why the AI put the action there. AI-generated (AI Act label in `aiOrder.aiGenerated`). */
+            aiRationale?: string | null;
         };
         LinkedRisk: {
             /** Format: uuid */
@@ -3490,6 +3507,20 @@ export interface components {
             title: string;
             /** @description Catalogue id of the roadmap that gets the action; missing or null is the default roadmap. */
             framework?: string | null;
+        };
+        /** @description The AI's proposed order of a roadmap and its provenance (RF22, RNF14). */
+        AiOrder: {
+            /**
+             * @description `unavailable`: no AI order (planned before RF22, or an empty roadmap).
+             * @enum {string}
+             */
+            status: "pending" | "ready" | "failed" | "unavailable";
+            /** @description Mandatory AI Act label; the order and rationales are AI-generated. */
+            aiGenerated: boolean;
+            model?: string | null;
+            promptVersion?: string | null;
+            /** Format: date-time */
+            generatedAt?: string | null;
         };
         RoadmapSummary: {
             /** @description Catalogue id (e.g. `nis2-qnrcs`, `soc-cmm`). */
@@ -3625,6 +3656,8 @@ export interface components {
             text: string;
             /** @description The legislation excerpts an assistant reply cites. Empty otherwise. */
             sources: string[];
+            /** @description The sections of the organization's own data an assistant reply cites (ADR 0017), each cited in the text as `[<id>]`. Empty otherwise. */
+            organizationSources: components["schemas"]["OrganizationSource"][];
             /** @description Mandatory AI Act label, true for the assistant's replies. */
             aiGenerated: boolean;
             notAnswered: boolean;
@@ -3633,6 +3666,13 @@ export interface components {
             edited: boolean;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description A section of the organization's own data the assistant used (ADR 0017). */
+        OrganizationSource: {
+            /** @description `org:<section>`, e.g. `org:risks`. */
+            id: string;
+            /** @description The section's name in European Portuguese, e.g. «Riscos». */
+            label: string;
         };
         Conversation: {
             /** Format: uuid */
@@ -5704,6 +5744,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description The roadmap is not validated yet and the caller is not its reviewer (`code` = `ROADMAP_UNDER_REVIEW`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listRoadmaps: {

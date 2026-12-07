@@ -26,6 +26,7 @@ class QuestionContextBuilderTest {
     private val builder = QuestionContextBuilder(
         CatalogueRegistry("../../frameworks", ApplicationEventPublisher {}, TransactionOperations.withoutTransaction())
             .apply { onStartup() },
+        noOrganizationContext(),
     )
 
     @Suppress("UNCHECKED_CAST")
@@ -78,6 +79,7 @@ class QuestionContextBuilderTest {
         val released = QuestionContextBuilder(
             CatalogueRegistry(frameworksDir.toString(), ApplicationEventPublisher {}, TransactionOperations.withoutTransaction(), true)
                 .apply { onStartup() },
+            noOrganizationContext(),
         )
 
         assertThrows<FrameworkNotReleasedException> {

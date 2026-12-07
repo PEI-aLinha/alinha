@@ -1,7 +1,18 @@
 import { useState } from 'react'
 import { Clock, Info, UserCheck } from 'lucide-react'
 import { AIBadge, AnswerSources, AskConsultant } from '@alinha/ui'
-import type { Conversation, Message } from './api'
+import type { Conversation, Message, OrganizationSource } from './api'
+
+const ORG_CITATION = /\[(org:[a-z0-9_-]+)\]/gi
+const ORG_FALLBACK = 'Dados da organização'
+
+/** Shows `[org:<section>]` citations as «[Dados da organização: <label>]»; legislation citations stay as they are. */
+export function renderCitations(text: string, organizationSources: readonly OrganizationSource[]): string {
+  return text.replace(ORG_CITATION, (_, id: string) => {
+    const label = organizationSources.find((s) => s.id === id)?.label
+    return label ? `[${ORG_FALLBACK}: ${label}]` : `[${ORG_FALLBACK}]`
+  })
+}
 
 const LABEL = 'text-[0.75rem] font-bold'
 const BOT_BUBBLE = 'max-w-[85%] self-start whitespace-pre-wrap break-words rounded-[16px_16px_16px_4px] border px-3.5 py-2.5 text-[0.9375rem] leading-normal'
@@ -62,8 +73,8 @@ export function MessageItem({ message: m, conversation, question, consultantEmai
         {m.aiGenerated && <AIBadge kind="info" />}
         {m.edited && <span className={`text-muted ${LABEL}`}>Revista pela consultora</span>}
       </span>
-      <div className={`${BOT_BUBBLE} border-brand-soft bg-paper`}>{m.text}</div>
-      <AnswerSources sources={m.sources} />
+      <div className={`${BOT_BUBBLE} border-brand-soft bg-paper`}>{renderCitations(m.text, m.organizationSources)}</div>
+      <AnswerSources sources={m.sources} organizationSources={m.organizationSources} />
       {showAsk
         ? <AskConsultant email={consultantEmail} question={question} />
         : conversation.mine && (

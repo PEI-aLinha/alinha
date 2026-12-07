@@ -3,13 +3,19 @@ package pt.alinha.core.aigateway.internal.conversation
 import java.time.Instant
 import java.util.UUID
 
+/** A section of the organization's own data a reply cites (ADR 0017): `org:<id>` and its label («Riscos»). */
+data class OrganizationSourceView(val id: String, val label: String)
+
 /** A message as the page shows it. `notice` stands for a reply the client may not read yet. */
 data class MessageView(
     val id: UUID,
     /** `user`, `assistant`, `consultant` or `notice`. */
     val role: String,
     val text: String,
+    /** The legislation references the reply cites. */
     val sources: List<String>,
+    /** The sections of the organization's own data the reply cites (ADR 0017). */
+    val organizationSources: List<OrganizationSourceView>,
     val aiGenerated: Boolean,
     val notAnswered: Boolean,
     val heldForReview: Boolean,
@@ -35,7 +41,13 @@ data class ConversationList(val consultantEmail: String?, val conversations: Lis
 internal object Views {
     const val HELD_NOTICE = "A aguardar que um consultor verifique e aprove."
 
-    fun of(conversation: Conversation, messages: List<Message>, caller: String, reviewer: Boolean) = ConversationView(
+    fun of(
+        labels: OrganizationSourceLabels,
+        conversation: Conversation,
+        messages: List<Message>,
+        caller: String,
+        reviewer: Boolean,
+    ) = ConversationView(
         id = conversation.id,
         kind = conversation.kind.value,
         topic = conversation.topic,
@@ -43,19 +55,23 @@ internal object Views {
         mine = conversation.ownerSub == caller,
         createdAt = conversation.createdAt,
         updatedAt = conversation.updatedAt,
-        messages = messages.map { of(it, reviewer) },
+        messages = messages.map { of(labels, it, reviewer) },
     )
 
     /** A held reply never reaches the client: not its text, not its sources (RNF12). */
-    private fun of(message: Message, reviewer: Boolean): MessageView =
+    private fun of(labels: OrganizationSourceLabels, message: Message, reviewer: Boolean): MessageView =
         if (message.heldForReview && !reviewer) {
-            MessageView(message.id, "notice", HELD_NOTICE, emptyList(), false, false, true, false, message.createdAt)
+            MessageView(
+                message.id, "notice", HELD_NOTICE, emptyList(), emptyList(), false, false, true, false, message.createdAt,
+            )
         } else {
+            val (organization, legislation) = message.sources.partition { it.startsWith(OrganizationSourceLabels.PREFIX) }
             MessageView(
                 id = message.id,
                 role = message.role.value,
                 text = message.text,
-                sources = message.sources.toList(),
+                sources = legislation,
+                organizationSources = organization.map { OrganizationSourceView(it, labels.labelOf(it)) },
                 aiGenerated = message.role == MessageRole.ASSISTANT,
                 notAnswered = message.notAnswered,
                 heldForReview = message.heldForReview,

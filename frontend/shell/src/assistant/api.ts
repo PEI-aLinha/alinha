@@ -7,11 +7,18 @@ export type ConversationKind = 'question' | 'policy_draft'
 export type ConversationStatus = 'open' | 'awaiting_review' | 'reviewed'
 export type MessageRole = 'user' | 'assistant' | 'consultant' | 'notice'
 
+export interface OrganizationSource {
+  id: string
+  label: string
+}
+
 export interface Message {
   id: string
   role: MessageRole
   text: string
   sources: string[]
+  /** Sections of the organization's own data the reply used (ADR 0017), e.g. { id: 'org:risks', label: 'Riscos' }. */
+  organizationSources: OrganizationSource[]
   aiGenerated: boolean
   notAnswered: boolean
   heldForReview: boolean

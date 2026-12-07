@@ -110,7 +110,9 @@ components:
           description: >
             What to draft. Selects the prompt template. "roadmap" ranks the actions in
             context.actions and gives each a short rationale; "explanation" explains each action
-            in plain language. Both answer with AiDraft.items, one per action.
+            in plain language. Both answer with AiDraft.items, one per action. "question" answers
+            context.untrusted.question; context.untrusted.organization, when present, is a list of
+            {id: "org:<section>", label, facts: [{label, value}]} with the organization's own data (ADR 0017).
           examples: [roadmap, explanation]
         context:
           type: object
@@ -167,6 +169,27 @@ components:
           default: false
           description: >
             The excerpts did not cover the question; text is the platform's canned answer and sources is empty.
+        organizationSources:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizationSource' }
+          description: >
+            Sections of the organization's own data (context.untrusted.organization, ADR 0017) the text cites,
+            each in brackets as [<id>]. Not legislation, so never in sources. Each id must be one the request
+            sent; the gateway refuses any other. Absent or empty when the answer cites none.
+
+    OrganizationSource:
+      description: One section of context.untrusted.organization an answer cites.
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, const: organization }
+        id:
+          type: string
+          pattern: '^org:[a-z][a-z0-9-]*$'
+          description: The section's id as the request sent it, e.g. org:risks
+        label:
+          type: string
+          description: The section's label as the request sent it (the gateway uses its own)
 
     DraftItem:
       description: >

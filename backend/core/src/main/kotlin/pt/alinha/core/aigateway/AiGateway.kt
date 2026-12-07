@@ -133,6 +133,11 @@ data class AiQuestionRequest(
      * Client text like the question: it travels under `untrusted`, is redacted, and only the latest turns are sent.
      */
     val history: List<AiTurn> = emptyList(),
+    /**
+     * Whether to send what the plugins know about the organization (ADR 0017): every [AssistantContextProvider]'s
+     * section the caller may read, under `untrusted.organization`, redacted like the rest. The chat sets it.
+     */
+    val includeOrganizationContext: Boolean = false,
 )
 
 /** Who wrote a turn of a conversation with the assistant. */
@@ -159,9 +164,18 @@ data class AiDraft(
     val items: List<AiDraftItem> = emptyList(),
     /** A question the reference legislation did not cover: [text] is the platform's own answer and [sources] is empty. */
     val notAnswered: Boolean = false,
+    /**
+     * The organization's own data the answer cites (ADR 0017): sections the request sent, each cited in [text] as
+     * `[org:<id>]`. Not legislation, so never in [sources]; the label is the core's, never the AI Service's.
+     */
+    val organizationSources: List<AiOrganizationSource> = emptyList(),
 ) {
-    fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
+    /** The organization sections cited are recorded with the legislation, by id only (RNF14). */
+    fun provenance() = AiProvenance(model, promptVersion, sources + organizationSources.map { it.id }, generatedAt)
 }
+
+/** A section of the organization's data an answer cites: `org:<provider id>` and the provider's label («Riscos»). */
+data class AiOrganizationSource(val id: String, val label: String)
 
 enum class AiDraftRejection {
     INVALID_FORMAT,
