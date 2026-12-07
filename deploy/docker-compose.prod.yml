@@ -135,6 +135,8 @@ services:
       LLM_BASE_URL: ${ALINHA_LLM_BASE_URL:-}
       LLM_GCP_PROJECT: ${ALINHA_LLM_GCP_PROJECT:-}
       LLM_REGION: ${ALINHA_LLM_REGION:-}
+      # Only for LLM_PROVIDER=anthropic (Claude through the Anthropic API, outside the EU): demo data only.
+      ALLOW_NON_EU_LLM: ${ALINHA_ALLOW_NON_EU_LLM:-false}
     depends_on:
       openbao-seed:
         condition: service_completed_successfully
