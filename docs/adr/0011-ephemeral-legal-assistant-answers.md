@@ -1,6 +1,6 @@
 # ADR 0011 — The legal assistant answers the client without a consultant's approval
 
-- **Status:** accepted
+- **Status:** superseded in part by ADR 0016 (stored conversations and history)
 - **Date:** 2026-12-04
 - **Issues:** #193 (FR21 legal assistant)
 - **Refs:** `docs/ai-assistant.md`, CLAUDE.md ("AI drafts, humans decide", RNF11, RNF13, RNF14)

@@ -18,7 +18,8 @@ legislation does not cover the question, it says so and offers to ask the consul
    (`UNKNOWN_CONTROL`): they are typed request fields, never taken from the question.
 4. The gateway redacts the context (see "What leaves the core") and calls the AI Service's `POST /v1/drafts` with task
    `question`.
-5. The AI Service searches its legislation index, sends the excerpts with the question, and answers with `question.v1`.
+5. The AI Service searches its legislation index, sends the excerpts with the question, and answers with `question.v2`.
+   A follow-up is also searched together with the person's previous question (see "Conversations").
    `sources` holds the references of the excerpts the answer cites — and nothing else. When it cites none, the service
    replaces the text with its own "não tenho essa informação; pergunte à equipa de consultoria" and sets `notAnswered`.
 6. `AiOutputChecks` refuses an answer whose `notAnswered` is `true` with sources or with a blank text, and only
@@ -54,8 +55,15 @@ not blank.
 
 One event per answer: action `ai.assistant-answered`, entity type `assistant`, a fresh `entityId`, and the provenance
 (model, prompt version, sources, generation date) plus `notAnswered`. **Never the question or the answer**: the
-question is what the person typed and may hold personal data. Answers are ephemeral — nothing is stored, there is no
-history and no follow-up memory.
+question is what the person typed and may hold personal data.
+
+## Conversations (#350, ADR 0016)
+
+`AiQuestionRequest.history` carries the conversation's earlier turns, oldest first. `QuestionContextBuilder` sends the
+latest 10 (each cut to 1000 characters) under `context.untrusted.history`, so the `Redactor` covers them like the
+question. `question.v2` uses them only to understand what a follow-up refers to: an earlier answer is never a source.
+The panels on the question and scope pages send no history; the `assistant` plugin's chat stores the conversations
+and sends it (ADR 0016 replaces the "ephemeral" part of ADR 0011).
 
 ## Permission
 
