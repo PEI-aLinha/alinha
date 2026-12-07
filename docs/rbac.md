@@ -85,6 +85,12 @@ tasks assigned to them (PRODUCT.md, #223): no organization profile or scope (onl
 for the session), no external surface, and in an assessment only the questions delegated to them as tasks
 (`assessment:answer-assigned`, checked against an open `assessment-question` task assigned to the caller's `sub`).
 
+`dashboard:read` hands out one piece of personal data: the work e-mail and name of the organization's current
+consultant (`GET /api/dashboard-reports/summary`, dashboard-reports#4), as the client's contact for urgent matters.
+Only the Designated Officer and the consultant hold it; an analyst does not. The e-mail is read from the core's
+`ConsultantContacts` on each call and returned, never stored, logged or put in an event, and a former consultant is
+never returned (see the contract).
+
 ## Permissions and endpoints
 
 Generated from the code by `backend/app/src/test/kotlin/pt/alinha/RbacDocTest.kt`: `@RequiresPermission` and
