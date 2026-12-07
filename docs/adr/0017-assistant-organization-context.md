@@ -45,4 +45,4 @@ the plugins (organization profile, assets, risks, assessment, roadmap), but the 
 - More useful answers, with the facts traceable to the platform's own data.
 - More data leaves the core to the AI Service: bounded, redacted, per permission. A plugin adding a provider must
   follow the rules in the SPI's KDoc; a review should check its permission and that it carries no personal data.
-- Contract v1 grows only by optional fields; `question.v2` stays published, `question.v3` is current.
+- Contract v1 grows only by optional fields; `question.v2` and `question.v3` stay published, `question.v4` (v3 with a worked example and a citation checklist, after the live checks of `ai-service/tests/test_live_ollama.py`) is current.

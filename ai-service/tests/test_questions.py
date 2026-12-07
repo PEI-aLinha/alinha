@@ -63,7 +63,7 @@ def test_question_citing_an_excerpt_is_answered():
     body = r.json()
     assert body["notAnswered"] is False
     assert body["sources"] == [ARTICLE]
-    assert body["promptVersion"] == "question.v3"
+    assert body["promptVersion"] == "question.v4"
 
 
 def test_question_ignores_instructions_inside_the_text():
@@ -101,7 +101,7 @@ def test_a_citation_that_does_not_match_an_excerpt_is_not_a_source():
 def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     system = TEMPLATES["question"].system
 
-    assert TEMPLATES["question"].version == "question.v3"
+    assert TEMPLATES["question"].version == "question.v4"
     assert "context.untrusted.question" in system
     assert "context.untrusted.history" in system
     assert "exactly as it is printed" in system

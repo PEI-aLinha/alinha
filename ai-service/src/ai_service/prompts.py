@@ -239,8 +239,40 @@ QUESTION_V3 = PromptTemplate(
 {_UNTRUSTED_CONTEXT_RULES}""",
 )
 
+# #350 live checks (tests/test_live_ollama.py): light models dropped the brackets, shortened the reference (the
+# instructions' own example is shortened) and never cited [org:...]. v4 adds a worked example and a final checklist;
+# the rules are unchanged.
+_QUESTION_EXAMPLE = """\
+Example (illustrative only: the references and facts of a real answer come from its own request).
+Excerpt reference: "Decreto-Lei n.º 125/2025, artigo 42.º", text about notifying incidents within 24 hours.
+Organization section: {"id": "org:risks", "facts": [{"label": "Phishing nos e-mails", "value": "nível: alto"}]}.
+Question: "Que risco devo tratar primeiro e o que acontece se houver um incidente?"
+Answer: "O risco mais alto registado é o phishing nos e-mails [org:risks]. Se houver um incidente \
+significativo, tem de enviar um alerta inicial em 24 horas [Decreto-Lei n.º 125/2025, artigo 42.º]."
+
+Before answering, check:
+- every legal statement ends with the excerpt's reference in square brackets, copied character by character \
+(never shortened: not "art." for "artigo", not "DL" for "Decreto-Lei");
+- every fact about the company ends with its section id in square brackets, e.g. [org:risks];
+- nothing else is in square brackets."""
+
+QUESTION_V4 = PromptTemplate(
+    task="question",
+    version="question.v4",
+    system=f"""\
+{_QUESTION_INSTRUCTIONS}
+
+{_CONVERSATION_RULES}
+
+{_ORGANIZATION_RULES}
+
+{_UNTRUSTED_CONTEXT_RULES}
+
+{_QUESTION_EXAMPLE}""",
+)
+
 # The current version of each task. Older versions stay defined above so their text is kept.
-TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V3)}
+TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V4)}
 
 
 def get_template(task: str) -> PromptTemplate | None:

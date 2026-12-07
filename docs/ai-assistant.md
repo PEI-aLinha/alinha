@@ -76,7 +76,7 @@ the core publishes `ConversationSubmittedForReview` / `ConversationReviewed`. Th
 ## The organization's own data (ADR 0017)
 The chat's question also carries what the plugins know about the organization: each `AssistantContextProvider`
 (organization profile, assets, risks, assessment) returns a few facts when the caller may read that data. They go
-under `context.untrusted.organization`, capped and redacted like the rest. Prompt `question.v3` cites them as
+under `context.untrusted.organization`, capped and redacted like the rest. Prompt `question.v4` (v3 plus a worked example) cites them as
 `[org:<id>]`; the gateway accepts only sections it sent, and the chat lists them under «Fontes» as «Dados da
 organização: <label>», apart from the legislation. Compliance status still comes only from the Compliance Engine.
 

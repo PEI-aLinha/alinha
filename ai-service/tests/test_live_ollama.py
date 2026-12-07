@@ -4,7 +4,7 @@ Skipped unless OLLAMA_MODEL is set, so CI never runs them. Run with a light mode
 
     OLLAMA_MODEL=llama3.1:8b uv run pytest -q tests/test_live_ollama.py
 
-They go through the real app (prompt question.v3, output checks), with a tiny knowledge base so retrieval is
+They go through the real app (prompt question.v4, output checks), with a tiny knowledge base so retrieval is
 deterministic: what is checked is the model's behaviour under our prompt, not the search.
 """
 

@@ -1,7 +1,7 @@
 {
   "text": "O risco mais grave é o ransomware [org:risks].",
   "model": "fake/eu-model-1",
-  "promptVersion": "question.v3",
+  "promptVersion": "question.v4",
   "sources": [],
   "organizationSources": [
     { "kind": "legislation", "id": "org:risks" }
