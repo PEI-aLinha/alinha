@@ -15,6 +15,8 @@ data class NewOutboxJob(
     val envelope: String,
     val maxAttempts: Int,
     val idempotencyKey: String?,
+    /** Of the request that dispatches the job; carried by the events that end it. */
+    val correlationId: UUID? = null,
 )
 
 data class OutboxJob(
@@ -28,6 +30,8 @@ data class OutboxJob(
     val publishFailures: Int,
     val status: String,
     val maxAttempts: Int,
+    /** Null for a job stored before alinha#121. */
+    val correlationId: UUID? = null,
 )
 
 /** A job as its tenant sees it; [document] is the worker's last result (job-result.v1) once the job has finished. */
@@ -38,6 +42,16 @@ data class OutboxJobState(
     val attempt: Int,
     val document: String?,
     val finishedAt: Instant?,
+)
+
+/** The queue as a whole, for the metrics (alinha#87). */
+data class QueueStats(
+    val pending: Long,
+    val published: Long,
+    val dead: Long,
+    /** Pending jobs whose publish has failed at least once: Redis is refusing them. */
+    val publishFailing: Long,
+    val oldestPendingAgeSeconds: Double,
 )
 
 /**
@@ -51,8 +65,9 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
     fun insert(job: NewOutboxJob): UUID? =
         jdbc.sql(
             """
-              insert into core.job_outbox (id, tenant_id, type, version, requested_by, envelope, max_attempts, idempotency_key)
-              values (:id, :tenant, :type, :version, :requestedBy, cast(:envelope as jsonb), :maxAttempts, :key)
+              insert into core.job_outbox
+                (id, tenant_id, type, version, requested_by, envelope, max_attempts, idempotency_key, correlation_id)
+              values (:id, :tenant, :type, :version, :requestedBy, cast(:envelope as jsonb), :maxAttempts, :key, :correlation)
               on conflict on constraint job_outbox_idempotency do nothing
               returning id
               """.trimIndent(),
@@ -65,6 +80,7 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
             .param("envelope", job.envelope)
             .param("maxAttempts", job.maxAttempts)
             .param("key", job.idempotencyKey)
+            .param("correlation", job.correlationId)
             .query(UUID::class.java)
             .optional()
             .orElse(null)
@@ -142,6 +158,66 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
             .param("limit", limit)
             .query(::mapJob)
             .list()
+
+    /**
+     * Up to [limit] `published` jobs past their type's timeout ([timeouts], in ms; [defaultMillis] for any other type),
+     * the most overdue first, across all types in one query: a type with many late jobs cannot keep another type's out
+     * of the batch. Jobs in [skip] are left out (the watchdog's way to give others a turn after a job fails to expire).
+     */
+    fun findTimedOut(timeouts: Map<String, Long>, defaultMillis: Long, limit: Int, skip: Collection<UUID> = emptyList()): List<OutboxJob> {
+        val timeout = "coalesce((select t.millis from unnest(cast(:types as text[]), cast(:millis as bigint[])) as t(type, millis) " +
+            "where t.type = job_outbox.type), :defaultMillis) * interval '1 millisecond'"
+        return jdbc.sql(
+            "$SELECT_JOB where status = 'published' and published_at + $timeout < now() " +
+                "${if (skip.isEmpty()) "" else "and id not in (:skip) "}order by published_at + $timeout limit :limit",
+        ).param("types", timeouts.keys.toTypedArray())
+            .param("millis", timeouts.values.toTypedArray())
+            .param("defaultMillis", defaultMillis)
+            .param("limit", limit)
+            .apply { if (skip.isNotEmpty()) param("skip", skip.toList()) }
+            .query(::mapJob).list()
+    }
+
+    /**
+     * Deletes up to [limit] finished jobs (`completed`, `failed`, or `dead` once its JobFailed went out) that ended more
+     * than [olderThanMillis] ago. Jobs in flight are never touched. @return rows deleted.
+     */
+    fun deleteFinishedBefore(olderThanMillis: Long, limit: Int): Int =
+        jdbc.sql(
+            """
+              delete from core.job_outbox where id in (
+                select id from core.job_outbox
+                where status in ('completed', 'failed', 'dead') and finished_at is not null
+                  and finished_at < now() - :millis * interval '1 millisecond'
+                order by finished_at limit :limit
+              )
+              """.trimIndent(),
+        ).param("millis", olderThanMillis).param("limit", limit).update()
+
+    /**
+     * Counts across every tenant: no tenant data leaves it, only numbers. Only the statuses it counts are read, so the
+     * finished rows kept for `retention.finished-after` are skipped through job_outbox_stats_idx.
+     */
+    fun queueStats(): QueueStats =
+        jdbc.sql(
+            """
+              select count(*) filter (where status = 'pending')                          as pending,
+                     count(*) filter (where status = 'published')                        as published,
+                     count(*) filter (where status = 'dead')                             as dead,
+                     count(*) filter (where status = 'pending' and publish_failures > 0) as failing,
+                     coalesce(extract(epoch from now() - min(created_at) filter (where status = 'pending')), 0) as oldest
+              from core.job_outbox
+              where status in ('pending', 'published', 'dead')
+              """.trimIndent(),
+        ).query { rs, _ ->
+            QueueStats(
+                pending = rs.getLong("pending"),
+                published = rs.getLong("published"),
+                dead = rs.getLong("dead"),
+                publishFailing = rs.getLong("failing"),
+                oldestPendingAgeSeconds = rs.getDouble("oldest"),
+            )
+        }.single()
 
     /** @return true for exactly one caller, so JobFailed is emitted once even with several instances. */
     fun markNotified(id: UUID): Boolean =
@@ -253,11 +329,12 @@ class JobOutboxRepository(private val jdbc: JdbcClient) {
         publishFailures = rs.getInt("publish_failures"),
         status = rs.getString("status"),
         maxAttempts = rs.getInt("max_attempts"),
+        correlationId = rs.getObject("correlation_id", UUID::class.java),
     )
 
     private companion object {
         const val SELECT_JOB =
             "select id, tenant_id, type, version, requested_by, envelope::text as envelope, attempt, publish_failures, " +
-                    "status, max_attempts from core.job_outbox"
+                    "status, max_attempts, correlation_id from core.job_outbox"
     }
 }

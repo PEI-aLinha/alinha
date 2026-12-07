@@ -74,7 +74,7 @@ describe('each persona sees the menu of the prototype', () => {
     // "As minhas tarefas" is analyst-only in the prototype, but a Designated Officer holds task:read and every
     // analyst permission, so no permission can hide it until the grants change (alinha#223).
     expect(await navLabels()).toEqual([
-      'Início', 'As minhas tarefas', 'Organização', 'Equipa', 'Avaliação', 'Ativos', 'Riscos', 'Integrações',
+      'Início', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Ativos', 'Riscos', 'Integrações', 'Equipa', 'Definições',
     ])
   })
 
@@ -108,6 +108,22 @@ describe('every persona has the notifications bell in the header, not in the sid
     renderApp({ url: '/portfolio/acme', plugins, me: consultant, api: up })
     expect(new Set(await bellTargets())).toEqual(new Set(['/portfolio/notifications']))
     expect(await navLabels()).not.toContain('Notificações')
+  })
+
+  it('the bell shows and says how many notices are unread', async () => {
+    const api = async (path: string) => json(path.endsWith('/notifications/unread-count') ? { unread: 3 } : { status: 'UP' })
+    renderApp({ url: '/org/acme', plugins, me: responsible, api })
+    const bells = await screen.findAllByRole('link', { name: 'Notificações: 3 por ler' })
+    expect(bells.length).toBeGreaterThan(0)
+    expect(bells[0]).toHaveTextContent('3')
+  })
+
+  it('consultant: the bell counts the unread notices across clients', async () => {
+    const api = async (path: string) =>
+      json(path.endsWith('/notifications/portfolio/unread-count') ? { unread: 120 } : { status: 'UP' })
+    renderApp({ url: '/portfolio', plugins, me: consultant, api })
+    const bells = await screen.findAllByRole('link', { name: 'Notificações: 120 por ler' })
+    expect(bells[0]).toHaveTextContent('99+')
   })
 
   it('consultant: the notifications page opens', async () => {
@@ -150,9 +166,6 @@ describe('onboarding pages', () => {
  * show to every role of the area (alinha#209).
  */
 const OPEN_TO_EVERY_ROLE = new Set([
-  // Each person's own notifications; the plugin declares no permission.
-  'notifications client notifications',
-  'notifications portfolio notifications',
   // Serves the Designated Officer (`assessment:answer`) and the analyst (`assessment:answer-assigned`), and a route
   // takes one permission: the page picks the view and the endpoints enforce it (assessment#37).
   'assessment client assessment/:assessmentId/questions/:questionId',

@@ -85,10 +85,49 @@ The model, prompt version, sources and generation date are stored in their own c
 
 - The app connects as `alinha_app`, which has only `SELECT, INSERT` on `audit.audit_event`.
   Flyway runs as the schema owner (`db.migration-username` in OpenBao).
-- A trigger rejects `UPDATE`, `DELETE` and `TRUNCATE` for any role, the owner included. It is a guard against
-  mistakes, not against the owner or a superuser: they can still `ALTER TABLE ... DISABLE TRIGGER`. Keep the
-  owner credentials out of the app (they are only `db.migration-username`/`-password` in OpenBao).
-- Anonymising personal data after one year (NFR15) will run under its own role, never `alinha_app`.
+- Triggers reject `DELETE` and `TRUNCATE` for any role, the owner included, and `UPDATE` for every role except
+  `alinha_audit_admin` (below). It is a guard against mistakes, not against the owner or a superuser: they can still
+  `ALTER TABLE ... DISABLE TRIGGER`. Keep the owner credentials out of the app (they are only
+  `db.migration-username`/`-password` in OpenBao).
+
+## Anonymisation after one year (RNF15, alinha#74)
+
+The decision, and its limits, are in [ADR 0013](adr/0013-audit-actor-pseudonymisation.md).
+
+- **What is personal data:** the `actor` (the Keycloak `sub`), and two places where a core entry names a person:
+  the `entity_id` of an entry with `entity_type` = `member` (`tenant.member-removed`: the removed analyst) and
+  `details.consultant` (`tenant.consultant_assigned`). All three get the same pseudonym, so "the consultant assigned
+  here" and "the consultant who did this" still match. Everything else in `details` holds ids and field names, never a
+  person, and is never rewritten. **Plugin authors: never put a person's `sub`, name or e-mail in `details`**: it would
+  outlive the anonymisation. If an entry is about a person, that person is the `actor`, or an id of a record that can be
+  deleted.
+- **How:** the app role still cannot `UPDATE`. A daily job (`AuditAnonymiser`) calls `audit.anonymise_actors()`, a
+  `SECURITY DEFINER` function owned by `alinha_audit_admin` (a role that cannot log in). That role may update the
+  columns `actor`, `entity_id` and `details` only (a column grant), and the `audit_event_guard_update` trigger fails
+  the statement unless `entity_id` (of a `member` entry) and `details.consultant` change only to a pseudonym and every
+  other column and key is unchanged; it has no `DELETE` or `TRUNCATE`. The function refuses entries younger than one year whatever
+  argument it gets, so the app cannot shorten the retention. The job asks for entries a calendar year and a day old,
+  at least. The migration user is a member of `alinha_audit_admin` only while the migration runs.
+- **The pseudonym** is `anon-` and the first 32 hex digits of `SHA-256(pepper || ':' || actor)`: the same person always
+  gets the same one, so the history still shows "the same user did this", but it cannot be turned back into a `sub`
+  without the pepper. `system` is not a person and is kept.
+- **Configuration** (`alinha.audit.anonymisation.*`): `pepper` is a secret of at least 16 characters, stored outside
+  the database (but sent to it on each call, see the trust assumption below): `secret/alinha/app` in OpenBao (`audit.anonymisation-pepper`, written by the seed job from
+  `AUDIT_ANONYMISATION_PEPPER`; production's deploy requires it), or the environment variable without OpenBao. A
+  shorter one stops the startup. **Without it nothing is anonymised** and the app logs a warning once. `after`
+  (default `365d`, never less), `batch-size` (`1000`), `poll-interval-ms` (daily), `enabled`.
+- **Never rotate the pepper** without a reason: entries not yet anonymised get new pseudonyms, those already done keep
+  the old ones, so one person ends up with two. Rotate it only if it leaks: from then on new entries get new
+  pseudonyms, and the leaked pepper still links the old pseudonyms to subs (they cannot be re-hashed, the subs are gone).
+- **Trust assumption:** the pepper reaches PostgreSQL as a bind parameter of `audit.anonymise_actors`. Keep parameter
+  logging off for the database (`log_statement = none`, `log_min_duration_statement = -1`, or
+  `log_parameter_max_length = 0` and `log_parameter_max_length_on_error = 0`): whoever reads both the logs and the
+  table can match pseudonyms against a list of subs. (`pg_stat_activity` shows only `$2`,
+  not the value, because the JDBC driver binds it.) Hashing in the application instead would keep it
+  out of the database entirely; that is a redesign left for later. Whoever runs SQL as `alinha_app` can also call the function with
+  a pepper of their own on entries older than a year, which cannot be undone.
+- `GET /api/audit/events` shows an anonymised actor like any other `sub`: the name lookup finds nobody and answers
+  "Utilizador removido".
 
 Dev: the `alinha_app` role is created with `LOGIN` by `deploy/postgres/init/` only on a **fresh** volume.
 On an older volume the core migration creates it instead, as a fallback without `LOGIN`, and the app then

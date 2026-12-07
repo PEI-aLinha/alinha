@@ -22,13 +22,13 @@ export function Field({ label, hint, error, optional, children, className }: Fie
   const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined
   return (
     <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-[0.8125rem] font-semibold text-ink-soft">
+      <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
         {label}
         {optional && <span className="font-normal text-muted"> (opcional)</span>}
       </label>
       {children({ id, describedBy, invalid: !!error, required: !optional })}
-      {hint && !error && <p id={hintId} className="text-[0.8125rem] text-muted">{hint}</p>}
-      {error && <p id={errorId} role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
+      {hint && !error && <p id={hintId} className="text-sm text-muted">{hint}</p>}
+      {error && <p id={errorId} role="alert" className="text-sm font-semibold text-danger">{error}</p>}
     </div>
   )
 }

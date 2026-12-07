@@ -16,6 +16,13 @@ class ConsultantTest {
     }
 
     @Test
+    fun `printing a consultant never shows the emergency phone`() {
+        val printed = Consultant("marta-sub", emptySet(), emergencyPhone = "+351912345678").toString()
+
+        assertThat(printed).doesNotContain("+351912345678").contains("emergencyPhone=***")
+    }
+
+    @Test
     fun `printing a consultant without email says so`() {
         assertThat(Consultant("marta-sub", emptySet()).toString()).contains("email=null")
     }

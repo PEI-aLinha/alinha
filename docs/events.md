@@ -32,6 +32,10 @@ chain can be traced in the logs (`[correlation-id]` in each log line).
 - In a listener, wrap the work in `tenantContext.runAs(event) { ... }`: it sets the event's tenant **and**
   its correlation id, so the events you publish there continue the same chain. See `docs/tenancy.md`, rule 4.
 - A job without an event uses `runAs(tenantId) { ... }`, which gives the whole block one new id.
+- `dispatch()` keeps the id of the request that called it (`core.job_outbox.correlation_id`). `JobCompleted` and
+  `JobFailed` carry that id, whoever ends the job (a worker result, the watchdog, the dead-job notifier), so a request
+  can be traced through its job to the result. A job stored before the column existed gets a new id. The id is not
+  in the job envelope (`contracts/jobs/*.v1` is frozen, and workers do not need it): add it in a v2 if a worker must log it.
 - It is for tracing only. Never use it for access decisions: a caller can choose it, so two requests may
   share an id on purpose.
 - Not covered: async MVC dispatches (`DeferredResult`, SSE) and the `/error` page run after the request's scope,
@@ -58,14 +62,16 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 | Event | Published by | Consumed by | Planned consumers | Fields | Issue |
 |---|---|---|---|---|---|
 | `OrganizationRegistered` | organization | organization (automatic consultant assignment) | | `organizationId` | organization #2, #5 |
-| `ConsultantAssigned` | organization | dashboard-reports (read models, dashboard-reports #2) | notifications (e-mail to the consultant and the Designated Officer, notifications #3) | `organizationId`, `consultantId` | organization #5, notifications #3 |
-| `TaskAssigned` | organization | none yet | notifications (assignment e-mail; also sent on a new due date, notifications #3) | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #7, notifications #3 |
-| `TaskCompleted` | organization | none yet | | `taskId`, `type`, `reference`, `assigneeId` | organization #7 |
+| `ConsultantAssigned` | organization | notifications (e-mail and in-app notice to the consultant and the Designated Officer, notifications #3, #4), dashboard-reports (read models, dashboard-reports #2) | | `organizationId`, `consultantId` | organization #5, notifications #3 |
+| `TaskAssigned` | organization | notifications (e-mail and in-app notice to the assignee only; also on a new due date, notifications #4; the deadline for its reminder, notifications #5) | | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #7, notifications #3 |
+| `TaskCompleted` | organization | notifications (a done task gets no deadline reminder, notifications #5) | | `taskId`, `type`, `reference`, `assigneeId` | organization #7 |
+| `TaskCancelled` | organization | none yet | the plugin that owns the work (e.g. assessment takes the question back) | `taskId`, `type`, `reference`, `assigneeId` | organization #39 |
+| `TaskReminderRequested` | organization | none yet | notifications (reminder e-mail; at most one a day per task) | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #39 |
 | `AssetRegistered` | risk-assets | none yet | | `assetId` | risk-assets #2 |
 | `RiskRegistered` | risk-assets | dashboard-reports (read models, dashboard-reports #2) | | `riskId` | risk-assets #4, dashboard-reports #2 |
-| `AssessmentSubmitted` | assessment | none yet | notifications (e-mail to the consultant, notifications #4) | `assessmentId` | assessment #5, notifications #4 |
+| `AssessmentSubmitted` | assessment | notifications (e-mail and in-app notice to the organization's consultants, notifications #4) | | `assessmentId` | assessment #5, notifications #4 |
 | `AssessmentEvaluated` | assessment | dashboard-reports (read models, dashboard-reports #2) | | `assessmentId`, `framework`, `catalogueVersion` | assessment #5, dashboard-reports #2 |
-| `RoadmapValidated` | assessment (defined with the roadmap; published by the validation step, assessment #8) | none yet | dashboard-reports (dashboard-reports #31), notifications (warns the Designated Officer, notifications #4) | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4 |
+| `RoadmapValidated` | assessment (defined with the roadmap; published by the validation step, assessment #8) | notifications (e-mail and in-app notice to the Designated Officer, notifications #4) | dashboard-reports (dashboard-reports #31) | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4 |
 | `EvidenceCollected` | code-repository, external-surface | dashboard-reports (read models and the traceability view's evidence, dashboard-reports #2) | assessment (verifies or pre-fills answers, assessment #10) | `provider`, `evidenceId`, `controlIds`, `outcome`, `strength` | code-repository #1, external-surface #1, assessment #10 |
 | `JobCompleted` / `JobFailed` | core (`core.jobs`) | code-repository, external-surface (each the plugin that dispatched the job: filter by `requestedBy`) | | `jobId`, `type`, `requestedBy`, `attempt` (+ `error` on `JobFailed`) | alinha #13 |
 | `CatalogueVersionPublished` | core (`core.compliance`) | none yet | | `framework`, `version`, `title` | alinha #21 |

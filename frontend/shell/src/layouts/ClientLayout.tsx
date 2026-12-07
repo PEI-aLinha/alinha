@@ -31,7 +31,7 @@ export function ClientLayout({ plugins }: { plugins: readonly FrontendPlugin[] }
   // key: another organization remounts every plugin page, so no local state carries over (same as ConsultantLayout).
   return (
     <HostProvider key={organization.id} organization={organization}>
-      <AppFrame sections={[{ heading: organization.name, links }]} actions={headerLinks(plugins, 'client', can, base)} subtitle={roleLabel(me.roles)}>
+      <AppFrame sections={[{ heading: organization.name, links }]} actions={headerLinks(plugins, 'client', can, base)} subtitle={me.roles.includes('responsible') ? organization.name : roleLabel(me.roles)}>
         <Outlet />
       </AppFrame>
     </HostProvider>

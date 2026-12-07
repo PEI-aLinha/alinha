@@ -38,6 +38,7 @@ dependencies {
     testImplementation(libs.testcontainers.junit.jupiter) // ApplicationContextTest
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.jackson.dataformat.yaml) // PluginYamlConsistencyTest
+    testImplementation(libs.checker.qual) // Hibernate Session signatures carry its annotations (Kotlin 2.4 reads them)
 }
 
 // Tests (ModularityTest, CI) run without OpenBao: no secrets are needed to verify the modules.

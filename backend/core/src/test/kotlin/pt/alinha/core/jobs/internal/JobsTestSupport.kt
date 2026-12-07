@@ -37,6 +37,10 @@ import java.util.UUID
     RedisJobStreams::class,
     OutboxRelay::class,
     DeadJobNotifier::class,
+    JobWatchdog::class,
+    JobRetention::class,
+    JobMetrics::class,
+    JobsOutboxHealth::class,
     OutboxJobResults::class,
     JobResultHandler::class,
     JobResultConsumer::class,
@@ -59,6 +63,8 @@ object JobsInfrastructure {
         registry.add("spring.data.redis.timeout") { "500ms" }
         registry.add("alinha.jobs.relay.enabled") { "false" }
         registry.add("alinha.jobs.results.enabled") { "false" }
+        registry.add("alinha.jobs.watchdog.enabled") { "false" }
+        registry.add("alinha.jobs.retention.enabled") { "false" }
     }
 }
 

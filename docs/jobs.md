@@ -40,6 +40,9 @@ fun startCollection(...) {
   part of the key: a retry after a v1 → v2 upgrade gets the v1 job back instead of running the same work twice.
   The key never expires while the row exists (until retention, #87), **even if that job is `dead` or `failed`**: put
   something in the key that changes when you really want a new job (e.g. `collect:<assessmentId>:<runId>`).
+  **Deduplication is only guaranteed within `retention.finished-after`** (default 90 days after the job finished):
+  retention deletes the row and its key, so a retry after that runs the job again. Do not use the key as a permanent
+  "done once" guarantee; keep that state in your own schema.
 - Every new job is audited (`job.dispatched`) in the same transaction.
 - Never put credentials in the payload: use `connectionRef` (OpenBao, `TenantSecretStore`).
 
@@ -106,7 +109,7 @@ A provider plugin stores the tenant's credential with `TenantSecretStore.put("<p
 - **At-least-once**: a crash after `XADD` but before the row is marked `published` publishes the job again.
 - Once a row is `published`, the job lives only in Redis. Redis must keep its data across restarts and crashes
   (AOF with `appendfsync always`, as in `deploy/docker-compose.dev.yml`; the default `everysec` can lose about the
-  last second of published jobs). Until the watchdog (#86) exists, a job Redis loses stays `published` forever.
+  last second of published jobs). If Redis still loses a published job, the watchdog (below) retries or fails it.
 - Redis is **not** part of the app's health (`management.health.redis.enabled: false`): while it is down, dispatch
   keeps working and the relay catches up later.
 
@@ -160,15 +163,35 @@ fun on(event: JobCompleted) {
   already finished, is ignored: applying the same entry twice changes nothing.
 - `failed` with `retryable: true` and `attempt < max_attempts`: the row goes back to `pending` with `attempt + 1`
   and the relay's backoff; the relay publishes it again. Otherwise the job is `failed`.
-- Audited: `job.completed`, `job.retried`, `job.failed` (error code only, never the worker's message).
+- `JobCompleted` and `JobFailed` carry the correlation id of the request that dispatched the job (stored in
+  `core.job_outbox.correlation_id`; a job stored before it gets a new id), so the chain can be traced end to end.
+- Audited: `job.completed`, `job.retried`, `job.failed` (error code only, never the worker's message) and `job.timed_out`.
 - A NUL character (`\u0000`) anywhere in the result, keys included, is replaced with U+FFFD before it is read:
   PostgreSQL `text` and `jsonb` cannot store it, and the job would otherwise never finish.
 - A `result` field over `max-result-bytes` (UTF-8) is dead-lettered **without** that field (`reason` says why),
-  before it is parsed, on every path (including the `max-deliveries` and `max-total-deliveries` caps): it would otherwise be stored as is in `core.job_outbox`. The job stays `published` until the
-  watchdog (#86) fails it; workers must keep `result` under the limit (1 MiB by default).
+  before it is parsed, on every path (including the `max-deliveries` and `max-total-deliveries` caps): it would otherwise be stored as is in `core.job_outbox`. Its job is failed at once with
+  `JobError.RESULT_TOO_LARGE` (`result_too_large`, `JobFailed` emitted), provided the entry's top-level
+  `jobId`, `type`, `version`, `tenantId` and `attempt` are readable and match an open job at that attempt. They are
+  read in any order with a streaming parser that skips nested values (the payload is never built in memory) and stops
+  once all five are found; a worker that writes them first keeps the read short, one that writes them after `result`
+  makes the core scan past it. Otherwise the watchdog fails the job on timeout. Workers must keep `result` under the limit (1 MiB by default).
 - **Dead letters** go to `alinha:jobs:results:dead`, with the original fields plus `sourceId` and `reason`: an entry
   that is not valid JSON or does not match the contract, names an unknown job, or whose `tenantId`, `type` or
-  `version` disagree with the outbox row. The job itself is not changed (it stays `published`, #86).
+  `version` disagree with the outbox row. The job itself is not changed (it stays `published`, and the watchdog retries or fails it on timeout).
+- **Watchdog** (`JobWatchdog`, alinha#86): every `watchdog.poll-interval-ms` it looks for jobs `published` for longer
+  than their type's timeout (`timeouts.<type>`, else `watchdog.default-timeout`): the worker died after taking the job, or
+  its result was lost. With attempts left the job goes back to `pending` with `attempt + 1` and the relay's backoff,
+  like a retryable failure; on the last attempt it is `failed` with `JobError.TIMEOUT` (`timeout`) and `JobFailed` is
+  emitted. Audited as `job.timed_out` (`outcome`: `retried` or `failed`), inside `runAs(tenant)`. A result that arrives
+  later is ignored: its attempt is no longer the job's, or the job is finished. Set the default above the longest
+  a worker may run, or a slow job runs twice.
+- **Retention** (`JobRetention`, alinha#87): every `retention.poll-interval-ms` finished jobs (`completed`, `failed`,
+  and `dead` once its `JobFailed` went out) older than `retention.finished-after` are deleted in batches, and entries
+  older than `retention.dead-letters-after` leave `alinha:jobs:results:dead`. The audit trail keeps the history of a
+  deleted job; `JobResults.find` answers null for it. Jobs in flight, and a `dead` job whose `JobFailed` has not been
+  emitted, are never deleted. The runtime role has `DELETE` on the outbox for this.
+- **Metrics** and the `jobsOutbox` health check: see [Monitoring](#monitoring-87). Not trimmed yet: the job streams
+  `alinha:jobs:<type>:v<n>` (needs the worker group, #28).
 - **Recovery**: each round first claims entries left unacknowledged for `claim-min-idle` (an instance died, or the
   database was down while applying them), with `XPENDING` + `XCLAIM`.
 - **Attempts**: `max-deliveries` counts the times the core actually tried to apply an entry, kept in the hash
@@ -191,6 +214,26 @@ fun on(event: JobCompleted) {
   collected evidence. The dead-letter stream is not trimmed yet (#87). Each app start uses a new consumer name
   unless `results.consumer-name` is set; old names stay in the group with nothing pending.
 
+## Monitoring (#87)
+
+- Gauges (`JobMetrics`, Micrometer): `alinha.jobs{status=pending|published|dead}`, `alinha.jobs.publish.failing`
+  (pending jobs whose publish has failed) and `alinha.jobs.pending.oldest.age` (seconds since the oldest pending job
+  was created; it grows while Redis is down). Alert on `alinha.jobs{status=dead} > 0` and on the age above
+  `monitoring.max-pending-age` (10 min by default, the same threshold as the health check). One query (`queueStats()`, served by `job_outbox_stats_idx` without reading finished rows) answers every
+  gauge and the health check, cached for 5 s; a failed read is kept for those 5 s too, so a database outage is not
+  queried again on every gauge.
+- `/actuator/health` has `jobsOutbox`: DOWN when the oldest pending job is older than `monitoring.max-pending-age`,
+  UNKNOWN when the outbox cannot be read. The age comes from `created_at`: `next_attempt_at` moves forward on every
+  failed publish, so it would never show an outage.
+- `jobsOutbox` is **excluded from the `runtime` health group** (`management.endpoint.health.group.runtime.exclude` in
+  `application.yml`), which the container healthcheck reads. That exclusion is what stops the container from
+  restart-looping while Redis is down: a restart does not bring Redis back, and the jobs wait safely in the outbox.
+  Keep it there if the group changes.
+- Its consumer is the **`jobs` health group**: `/actuator/health/jobs` (no login, like every health group) returns 503
+  while `jobsOutbox` is DOWN. Point the uptime monitor or alerting at it, not at the container healthcheck. The
+  gauges above say the same for Prometheus/Grafana.
+- Not done yet: trimming the job streams once the worker group acknowledged them (`XTRIM MINID`).
+
 ## Configuration (`alinha.jobs.*`)
 
 | Property | Default | |
@@ -207,6 +250,15 @@ fun on(event: JobCompleted) {
 | `results.max-total-deliveries` | `100` | deliveries of one entry whatever happened (outage budget), then the same |
 | `results.consumer-name` | random per start | |
 | `results.max-result-bytes` | `1048576` | larger `result` fields are dead-lettered without the payload |
+| `watchdog.enabled` | `true` | `false` in tests that call `checkOnce()` by hand |
+| `watchdog.poll-interval-ms` / `watchdog.batch-size` | `30000` / `50` | |
+| `watchdog.default-timeout` | `30m` | how long a `published` job may wait for its result |
+| `monitoring.max-pending-age` | `10m` | `/actuator/health` `jobsOutbox` is DOWN when the oldest pending job is older |
+| `retention.enabled` | `true` | `false` in tests that call `purgeOnce()` by hand |
+| `retention.poll-interval-ms` / `retention.batch-size` | `3600000` / `500` | |
+| `retention.finished-after` | `90d` | finished jobs older than this are deleted, with their idempotency keys: dispatching the same key later creates a new job |
+| `retention.dead-letters-after` | `30d` | older entries of the results dead-letter stream are removed |
+| `timeouts.<type>` | none | per-type timeout. A name with dots needs brackets: `alinha.jobs.timeouts[evidence.collect]=2h` (in YAML, `"[evidence.collect]": 2h`) |
 | `default-max-attempts` | `3` | worker attempts per job |
 
 Redis: `spring.data.redis.host/port` (`REDIS_HOST`/`REDIS_PORT`), with command and connect timeouts of `2s`,

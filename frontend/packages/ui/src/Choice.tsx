@@ -23,7 +23,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
       />
       <span className="min-w-0">
         <label htmlFor={inputId} className="cursor-pointer text-[0.9375rem] text-ink">{label}</label>
-        {hint && <span id={hintId} className="mt-0.5 block text-[0.8125rem] text-ink-soft">{hint}</span>}
+        {hint && <span id={hintId} className="mt-0.5 block text-sm text-ink-soft">{hint}</span>}
       </span>
     </div>
   )
@@ -54,8 +54,8 @@ export function RadioGroup<T extends string>({ name, value, onChange, options, l
   const errorId = error ? `${id}-err` : undefined
   return (
     <fieldset className="flex min-w-0 flex-col gap-1.5" aria-describedby={errorId} aria-invalid={error ? true : undefined}>
-      <legend className="mb-1.5 text-[0.8125rem] font-semibold text-ink-soft">{legend}</legend>
-      <div className={cn('grid gap-2.5', columns === 2 && 'sm:grid-cols-2', columns === 3 && 'sm:grid-cols-3')}>
+      <legend className="mb-1.5 text-sm font-semibold text-ink-soft">{legend}</legend>
+      <div className={cn('grid gap-2.5', columns === 2 && 'md:grid-cols-2', columns === 3 && 'md:grid-cols-3')}>
         {options.map((o) => {
           const selected = value === o.value
           return (
@@ -73,13 +73,13 @@ export function RadioGroup<T extends string>({ name, value, onChange, options, l
               </span>
               <span className="min-w-0">
                 <span className={cn('block text-[0.9375rem]', selected ? 'font-bold text-brand' : 'text-ink')}>{o.label}</span>
-                {o.hint && <span className="mt-0.5 block text-[0.8125rem] text-ink-soft">{o.hint}</span>}
+                {o.hint && <span className="mt-0.5 block text-sm text-ink-soft">{o.hint}</span>}
               </span>
             </label>
           )
         })}
       </div>
-      {error && <p id={errorId} role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
+      {error && <p id={errorId} role="alert" className="text-sm font-semibold text-danger">{error}</p>}
     </fieldset>
   )
 }

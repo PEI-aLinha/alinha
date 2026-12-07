@@ -14,16 +14,16 @@ const DEFAULT_ORDER = 100
  * entry when the user can see at least one evidence provider.
  */
 export function areaLinks(plugins: readonly FrontendPlugin[], area: NavArea, can: Can, base: string): FrameLink[] {
-  const entries: Pick<NavItem, 'label' | 'path' | 'icon' | 'order'>[] = [...pluginNav(plugins, area, can)]
+  const entries: Pick<NavItem, 'label' | 'path' | 'icon' | 'order' | 'shortLabel' | 'mobileOrder'>[] = [...pluginNav(plugins, area, can)]
   if (integrationNav(plugins, area, can).length > 0) {
     const at = entries.findIndex((n) => (n.order ?? DEFAULT_ORDER) > INTEGRATIONS_ORDER)
     const hub = { label: 'Integrações', path: INTEGRATIONS_PATH, icon: Plug, order: INTEGRATIONS_ORDER }
     entries.splice(at === -1 ? entries.length : at, 0, hub)
   }
-  return entries.map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon }))
+  return entries.map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon, shortLabel: n.shortLabel, mobileOrder: n.mobileOrder }))
 }
 
 /** Header buttons of an area under `base` (e.g. the notifications bell at /org/acme/notifications). */
 export function headerLinks(plugins: readonly FrontendPlugin[], area: NavArea, can: Can, base: string): FrameLink[] {
-  return headerNav(plugins, area, can).map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon }))
+  return headerNav(plugins, area, can).map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon, useBadge: n.useBadge }))
 }

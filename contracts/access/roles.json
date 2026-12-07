@@ -1,0 +1,9 @@
+{
+  "$comment": "Which shell area each realm role opens. The core's Roles (Kotlin) and the shell's permissions.ts (TypeScript) are each tested against this file, so a role cannot move on one side only (alinha#112).",
+  "roles": {
+    "consultant": "consultant",
+    "responsible": "client",
+    "analyst": "client",
+    "registrant": "onboarding"
+  }
+}

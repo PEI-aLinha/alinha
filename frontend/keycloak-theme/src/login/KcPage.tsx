@@ -35,7 +35,7 @@ const classes = {
   kcButtonDefaultClass: buttonClass({ variant: 'secondary' }),
   kcButtonBlockClass: 'w-full',
   kcFormButtonsClass: 'flex flex-wrap gap-3',
-  kcFormOptionsWrapperClass: 'text-[0.875rem]',
+  kcFormOptionsWrapperClass: 'text-[0.8125rem]',
   kcCheckboxInputClass: 'size-[18px] accent-brand',
   kcSrOnlyClass: 'sr-only',
 } satisfies { [key in ClassKey]?: string }

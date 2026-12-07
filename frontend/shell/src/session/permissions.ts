@@ -21,11 +21,22 @@ export const isClientUser = (roles: readonly string[]) => roles.some((r) => (CLI
 export const needsOnboarding = (roles: readonly string[], organizations: readonly unknown[]) =>
   roles.includes('registrant') && organizations.length === 0
 
+export type PrimaryRole = 'consultant' | 'responsible' | 'analyst' | 'registrant'
+
+/** The one role the UI is shaped by when a person has several: consultant, then responsible, analyst, registrant. */
+export function primaryRole(roles: readonly string[]): PrimaryRole | undefined {
+  return (['consultant', 'responsible', 'analyst', 'registrant'] as const).find((r) => roles.includes(r))
+}
+
+const ROLE_LABEL: Record<PrimaryRole, string> = {
+  consultant: 'Consultoria aLinha',
+  responsible: 'Responsável',
+  analyst: 'Analista',
+  registrant: 'Registo',
+}
+
 /** Short role label shown under the user's name (Portuguese, plain language). */
 export function roleLabel(roles: readonly string[]): string {
-  if (isConsultant(roles)) return 'Consultoria aLinha'
-  if (roles.includes('responsible')) return 'Responsável'
-  if (roles.includes('analyst')) return 'Analista'
-  if (roles.includes('registrant')) return 'Registo'
-  return ''
+  const role = primaryRole(roles)
+  return role ? ROLE_LABEL[role] : ''
 }
