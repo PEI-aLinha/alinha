@@ -1,4 +1,4 @@
-# ADR 0013 — Each framework catalogue declares its own level scale; SOC-CMM is separate from QNRCS
+# ADR 0015 — Each framework catalogue declares its own level scale; SOC-CMM is separate from QNRCS
 
 - **Status:** accepted
 - **Date:** 2026-11-25

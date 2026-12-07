@@ -2723,13 +2723,13 @@ export interface components {
         AssessmentStatus: "draft" | "submitted" | "evaluated" | "validated";
         /**
          * @deprecated
-         * @description **Deprecated** (ADR 0013): the id of a level of the catalogue's own scale, e.g. `basic`, `substantial`,
+         * @description **Deprecated** (ADR 0015): the id of a level of the catalogue's own scale, e.g. `basic`, `substantial`,
          *     `high` for `nis2-qnrcs` (unchanged) or `1` to `5` for `soc-cmm`. Use the `Level` fields
          *     (`maxScaleLevel`, `scaleLevel`), which carry the label too. Kept until every client has moved.
          */
         ComplianceLevel: string;
         /**
-         * @description One level of a catalogue's level scale (ADR 0013), e.g. `{id: substantial, label: Substancial}` (QNRCS
+         * @description One level of a catalogue's level scale (ADR 0015), e.g. `{id: substantial, label: Substancial}` (QNRCS
          *     compliance level) or `{id: "3", label: Definido}` (SOC-CMM maturity level). Levels of different
          *     frameworks are never compared.
          */

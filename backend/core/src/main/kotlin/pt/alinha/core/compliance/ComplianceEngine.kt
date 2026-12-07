@@ -13,7 +13,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 interface ComplianceEngine {
 
     /**
-     * Evaluates the controls of [catalogue] up to [maxLevel], an id of the catalogue's level scale (ADR 0013), from
+     * Evaluates the controls of [catalogue] up to [maxLevel], an id of the catalogue's level scale (ADR 0015), from
      * [answers] (question id -> answer) and [evidence] per control (the caller maps actions to controls and passes
      * only the current result of each check, dropping older ones; evidence for controls not evaluated is ignored).
      * Throws [IncompleteAnswersException] when a question of those controls has no answer.
@@ -37,7 +37,7 @@ interface EvaluationResults {
 
 /**
  * What the engine computed, with the [engineVersion] of the rules, so the result can always be explained.
- * Levels are ids of the catalogue's level scale (ADR 0013).
+ * Levels are ids of the catalogue's level scale (ADR 0015).
  */
 data class Evaluation(
     val engineVersion: String,

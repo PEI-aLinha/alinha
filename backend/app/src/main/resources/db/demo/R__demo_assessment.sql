@@ -16,7 +16,7 @@
 -- Flyway runs this file again when it changes, but an edited answer does not replace the stored one: run
 -- scripts/reset-demo.sh to load the new values.
 --
--- max_level is a level id of the catalogue's scale (ADR 0007). The NIS2 classification is official: it comes from the
+-- max_level is a level id of the catalogue's scale (ADR 0015). The NIS2 classification is official: it comes from the
 -- CNCS qualification act (R__demo_organization_scope.sql), registered before the assessment started.
 insert into assessment.assessment (
     id, tenant_id, framework, catalogue_version, max_level, nis2_classification, nis2_classification_official,
