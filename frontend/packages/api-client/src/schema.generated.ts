@@ -1157,7 +1157,7 @@ export interface paths {
          *
          *     Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
          *     `AI_SUGGESTIONS_CLOSED`). An item that is not part of this assessment's suggestion: `404` (`code` =
-         *     `AI_SUGGESTION_NOT_FOUND`).
+         *     `AI_SUGGESTION_NOT_FOUND`). An unknown assessment: `404` (`code` = `ASSESSMENT_NOT_FOUND`).
          */
         put: operations["decideAiSuggestion"];
         post?: never;
