@@ -48,6 +48,20 @@ class AiContractValidatorTest {
     }
 
     @Test
+    fun `the question's history and organization limits are the contract's`() {
+        val contract = ClassPathResource("contracts/ai/ai-service.v1.yaml").inputStream.use { YAMLMapper.builder().build().readTree(it) }
+        val untrusted = contract.at("/components/schemas/DraftRequest/properties/context/properties/untrusted/properties")
+        val section = untrusted.at("/organization/items/properties")
+
+        assertThat(untrusted.at("/history/maxItems").asInt()).isEqualTo(QuestionContextBuilder.MAX_HISTORY_TURNS)
+        assertThat(untrusted.at("/history/items/properties/text/maxLength").asInt()).isEqualTo(QuestionContextBuilder.MAX_TURN_CHARS)
+        assertThat(section.at("/label/maxLength").asInt()).isEqualTo(OrganizationContextCollector.MAX_LABEL_CHARS)
+        assertThat(section.at("/facts/maxItems").asInt()).isEqualTo(pt.alinha.core.aigateway.AssistantContextSection.MAX_FACTS)
+        assertThat(section.at("/facts/items/properties/label/maxLength").asInt()).isEqualTo(OrganizationContextCollector.MAX_LABEL_CHARS)
+        assertThat(section.at("/facts/items/properties/value/maxLength").asInt()).isEqualTo(OrganizationContextCollector.MAX_VALUE_CHARS)
+    }
+
+    @Test
     fun `the request and the draft both have valid and invalid examples`() {
         val bySchema = examples.groupBy { it.contract.schemaName }
         assertThat(bySchema.keys).contains("DraftRequest", "AiDraft")

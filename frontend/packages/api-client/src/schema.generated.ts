@@ -2240,10 +2240,11 @@ export interface paths {
         put?: never;
         /**
          * Ask the AI assistant, inside a conversation
-         * @description Stores the question, asks the AI Gateway with the conversation's earlier turns (only what the person was
-         *     shown) and stores the reply, labelled AI-generated with its sources. A reply the checks reject is the
-         *     platform's own "not covered" text (`notAnswered`). A request for a draft (a policy, an incident notification,
-         *     a report) and every reply of a `policy_draft` are held for the consultant: the conversation moves to
+         * @description Asks the AI Gateway with the conversation's earlier turns (only what the person was shown, in
+         *     question-and-answer pairs), then stores the question and the reply together, the reply labelled AI-generated
+         *     with its sources. A reply the checks reject, or longer than 20000 characters, is the platform's own "not
+         *     covered" text (`notAnswered`). A request to write a document (a policy, a letter or notification, a report, a
+         *     template), the question after one, and every reply of a `policy_draft` are held for the consultant: the conversation moves to
          *     `awaiting_review` and the core publishes `ConversationSubmittedForReview`. The audit trail records ids, flags
          *     and provenance, never the text. Only the owner; anyone else gets a `404`. Permission `conversation:write`.
          */
@@ -2277,7 +2278,8 @@ export interface paths {
          * @description The consultant approves the held replies, optionally replacing the latest one's text (`editedText`, at most
          *     20000 characters; the AI's text is kept) and adding a message of their own (at most 1000 characters). The
          *     owner then reads them, and the core publishes `ConversationReviewed`. A conversation not awaiting review is a
-         *     `409` (`code` = `CONVERSATION_NOT_AWAITING_REVIEW`). Permission `conversation:review` (consultant).
+         *     `409` (`code` = `CONVERSATION_NOT_AWAITING_REVIEW`). Nobody reviews their own conversation: `403`
+         *     (`code` = `CONVERSATION_SELF_REVIEW`). Permission `conversation:review` (consultant).
          */
         post: operations["reviewConversation"];
         delete?: never;
@@ -7280,7 +7282,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). The question stays in the conversation. */
+            /** @description The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored: the page keeps the question to send again. */
             503: {
                 headers: {
                     [name: string]: unknown;

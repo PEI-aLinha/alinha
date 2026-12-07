@@ -40,7 +40,11 @@ class AssistantProblems {
     fun notAwaiting(e: NotAwaitingReviewException) =
         problem(HttpStatus.CONFLICT, "CONVERSATION_NOT_AWAITING_REVIEW", "Esta conversa já não aguarda revisão.")
 
-    /** The question stays in the conversation; the page shows the "AI unavailable" notice (#35). */
+    @ExceptionHandler
+    fun selfReview(e: SelfReviewException) =
+        problem(HttpStatus.FORBIDDEN, "CONVERSATION_SELF_REVIEW", "Não pode aprovar uma conversa sua: outro consultor tem de a rever.")
+
+    /** Nothing was stored: the page keeps the question in the input to send again, with the "AI unavailable" notice (#35). */
     @ExceptionHandler
     fun unavailable(e: AiServiceUnavailableException): ProblemDetail {
         log.warn("Assistant unavailable (status={}, code={})", e.status, e.code)
@@ -56,6 +60,6 @@ class AssistantProblems {
 
     private companion object {
         const val UNAVAILABLE =
-            "O assistente não está disponível de momento. A sua pergunta ficou guardada: tente mais tarde ou fale com a equipa de consultoria."
+            "O assistente não está disponível neste momento. A sua pergunta não foi enviada: tente de novo daqui a pouco."
     }
 }

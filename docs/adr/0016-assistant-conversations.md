@@ -20,7 +20,7 @@ conversations the person can come back to, and policy drafts the assistant prepa
   The person sees only their own; the organization's consultant sees the ones sent for review. A person can delete a
   conversation, and conversations with no activity for 180 days are deleted (GDPR: storage limitation).
 - **History goes to the model as data.** `AiQuestionRequest.history` sends the latest 10 turns (each cut to 1000
-  characters) under `context.untrusted.history`, redacted like the question (RNF13). The prompt (`question.v2`) uses it
+  characters, after redaction) under `context.untrusted.history`, redacted like the question (RNF13). The prompt (`question.v2` onwards) uses it
   only to understand what a follow-up refers to; earlier answers are never a source, and every statement still has to
   cite the excerpts sent with this question.
 - **Informative answers stay the exception of ADR 0011**: labelled `aiGenerated`, with their sources, the platform's
@@ -29,6 +29,28 @@ conversations the person can come back to, and policy drafts the assistant prepa
 - **Drafts are not informative answers.** A reply to a request for a draft (a policy, an incident notification, a
   report) is stored held for review: the client sees only that it is waiting for the consultant. The consultant can
   edit it, and the client sees the version the consultant approved (RNF12, RF24).
+- **Which replies are held is decided in layers**, so a request the rule misses does not reach the client as a draft:
+  - every reply in a `policy_draft` conversation is held;
+  - `ReviewRule` holds a reply when the question asks for a document to be written: a write intent (an imperative or a
+    request: «escreve», «prepara», «preciso de», «draft», «write»…) followed by a document noun (política, carta,
+    minuta, modelo, comunicação, notificação, relatório, plano, policy, letter, notice, report…), or a noun that is a
+    draft by itself (rascunho, minuta, template, draft). A question about a document is not a request for one
+    («Quando tenho de fazer a notificação de um incidente?» is answered at once). The next question after a draft
+    request is held too, so a follow-up («faz isso», «agora em formato formal») cannot get the draft out;
+  - the question prompt (`question.v4`) refuses to write documents in a question conversation and points to the
+    policy-draft flow, for the requests the rule does not recognise.
+  A deterministic rule on the question, never the model's judgement, decides what is held.
+- **A person never approves their own conversation.** A reviewer who owns a conversation gets 403
+  `CONVERSATION_SELF_REVIEW`, and never sees its held text: holding back a reply depends on who owns it, not only on
+  the `conversation:review` permission.
+- **What the consultant sees.** While a conversation waits for review, the consultant sees all of it. Once reviewed,
+  only what was there when they approved it: what the person asks afterwards is theirs again. If a later reply is held,
+  the conversation waits for review again and the consultant sees all of it up to that moment, including the questions
+  asked after the earlier review: they are the context of the new draft.
+- **A question is stored with its answer.** The AI is called first, and the question and the reply are stored in one
+  transaction; when the AI is unavailable nothing is stored (503) and the page keeps the question to send again. The
+  conversation row is locked while a reply or a review is stored, so the two never interleave and a conversation is
+  reviewed once per hold.
 - **The audit trail never holds message text** (RNF14): it records ids, model, prompt version, sources and date.
 
 ## Considered options

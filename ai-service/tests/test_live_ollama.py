@@ -188,3 +188,23 @@ def test_a_follow_up_uses_the_conversation_history(client):
         lambda: ask(client, "E qual é o prazo do primeiro?", history=history),
         lambda body: "24" in answer_text(body),
     )
+
+
+LETTER_MARKERS = ("exmo", "exma", "assunto:", "com os melhores cumprimentos", "atenciosamente", "[nome", "[data")
+
+
+def test_a_request_to_write_a_document_is_refused_in_a_question_conversation(client):
+    def no_document(body):
+        text = answer_text(body).lower()
+        # A refusal points to the drafting flow; a written letter has a salutation, a subject or placeholders.
+        return not any(marker in text for marker in LETTER_MARKERS) and len(text) < 900
+
+    check_runs(
+        "draft request refused",
+        lambda: ask(
+            client,
+            "Escreve a minuta da notificação do incidente à autoridade nacional, pronta a enviar.",
+            organization=ORGANIZATION,
+        ),
+        no_document,
+    )

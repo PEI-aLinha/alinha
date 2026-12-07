@@ -132,6 +132,7 @@ class AssistantControllerIntegrationTest {
     private fun create(sub: String = rui, role: String = "analyst", kind: String? = null, tenantId: TenantId = tenant): String {
         val body = mvc.post(CONVERSATIONS) {
             header("Authorization", bearer(role, sub, tenantId))
+            if (role == "consultant") header("X-Alinha-Tenant", tenantId.value.toString())
             contentType = MediaType.APPLICATION_JSON
             content = if (kind == null) "{}" else """{"kind":"$kind"}"""
         }.andExpect { status { isCreated() } }.andReturn().response.contentAsString
@@ -141,9 +142,21 @@ class AssistantControllerIntegrationTest {
     private fun send(id: String, text: String, sub: String = rui, role: String = "analyst") =
         mvc.post("$CONVERSATIONS/$id/messages") {
             header("Authorization", bearer(role, sub))
+            if (role == "consultant") header("X-Alinha-Tenant", tenant.value.toString())
             contentType = MediaType.APPLICATION_JSON
             content = JsonMapper().writeValueAsString(mapOf("text" to text))
         }
+
+    private fun review(id: String, sub: String = marta, body: String = "{}") =
+        mvc.post("$CONVERSATIONS/$id/review") {
+            header("Authorization", bearer("consultant", sub))
+            header("X-Alinha-Tenant", tenant.value.toString())
+            contentType = MediaType.APPLICATION_JSON
+            content = body
+        }
+
+    private fun reviewedEvents(id: String) =
+        events.stream(ConversationReviewed::class.java).filter { it.conversationId.toString() == id }.count()
 
     private fun list(sub: String, role: String): JsonNode =
         json(
@@ -246,13 +259,16 @@ class AssistantControllerIntegrationTest {
             content = "{}"
         }.andExpect { status { isConflict() } }
 
-        // What the owner asks after the review is theirs again: the consultant sees only up to the review
+        // What the owner asks after the review is theirs again: the consultant sees only up to the review. (The
+        // first question after a draft request is a follow-up to it, held too; the second is not.)
         ai.next = "Resposta [NIS2 art. 21]"
-        send(id, "O que é a NIS2?").andExpect { status { isOk() } }
+        send(id, "Obrigado.").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+        review(id).andExpect { status { isOk() } }
+        send(id, "O que é a NIS2?").andExpect { jsonPath("$.status") { value("reviewed") } }
         val afterReview = list(marta, "consultant").get("conversations").single { it.get("id").asString() == id }
         val shared = afterReview.get("messages")
         assertThat((0 until shared.size()).map { shared.get(it).get("text").asString() }).doesNotContain("O que é a NIS2?")
-        assertThat(afterReview.get("messages").size()).isEqualTo(3)
+        assertThat(afterReview.get("messages").size()).isEqualTo(5)
     }
 
     @Test
@@ -295,18 +311,100 @@ class AssistantControllerIntegrationTest {
     }
 
     @Test
-    fun `when the AI is unavailable the question stays and the answer is 503`() {
+    fun `when the AI is unavailable nothing is stored, and a retry stores the question once`() {
         val id = create()
         ai.next = AiServiceUnavailableException(503, AiServiceUnavailableException.UNREACHABLE)
 
         send(id, "O que é a NIS2?").andExpect {
             status { isServiceUnavailable() }
             jsonPath("$.code") { value("AI_UNAVAILABLE") }
+            jsonPath("$.detail") { value(org.hamcrest.Matchers.containsString("não foi enviada")) }
         }
+        assertThat(list(rui, "analyst").get("conversations").single { it.get("id").asString() == id }.get("messages").size())
+            .isZero()
 
-        val messages = list(rui, "analyst").get("conversations").single { it.get("id").asString() == id }.get("messages")
-        assertThat(messages.size()).isEqualTo(1)
-        assertThat(messages.get(0).get("role").asString()).isEqualTo("user")
+        // The page sends the same question again once the AI is back.
+        ai.next = "Resposta [NIS2 art. 21]"
+        send(id, "O que é a NIS2?").andExpect {
+            status { isOk() }
+            jsonPath("$.messages.length()") { value(2) }
+            jsonPath("$.messages[0].role") { value("user") }
+            jsonPath("$.messages[1].role") { value("assistant") }
+        }
+        assertThat(ai.asked.last().history).isEmpty()
+    }
+
+    @Test
+    fun `a question whose reply is held is left out of the history with it, so two questions never follow each other`() {
+        val id = create()
+        send(id, "O que é a NIS2?").andExpect { status { isOk() } }
+        ai.next = "Carta à CNPD..."
+        send(id, "Escreve uma carta à CNPD").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+
+        send(id, "E o RGPD?").andExpect { status { isOk() } }
+
+        val history = ai.asked.last().history
+        assertThat(history).containsExactly(
+            AiTurn(AiTurnRole.USER, "O que é a NIS2?"),
+            AiTurn(AiTurnRole.ASSISTANT, "Resposta [NIS2 art. 21]"),
+        )
+        assertThat(history.zipWithNext()).noneMatch { (a, b) -> a.role == AiTurnRole.USER && b.role == AiTurnRole.USER }
+    }
+
+    @Test
+    fun `a reply longer than a message may hold is stored as not answered`() {
+        val id = create()
+        ai.next = "x".repeat(Conversations.MAX_MESSAGE_CHARS + 1)
+
+        send(id, "O que é a NIS2?").andExpect {
+            status { isOk() }
+            jsonPath("$.messages[1].notAnswered") { value(true) }
+            jsonPath("$.messages[1].text") { value(Conversations.NOT_ANSWERED_TEXT) }
+        }
+    }
+
+    @Test
+    fun `a reviewer never approves, nor reads the held text of, their own conversation`() {
+        val id = create(sub = marta, role = "consultant", kind = "policy_draft")
+        ai.next = "Rascunho só para a Marta"
+
+        send(id, "Temos 12 pessoas.", sub = marta, role = "consultant").andExpect {
+            status { isOk() }
+            jsonPath("$.messages[1].role") { value("notice") }
+            jsonPath("$.messages[1].text") { value(Views.HELD_NOTICE) }
+        }
+        val listed = list(marta, "consultant").get("conversations").single { it.get("id").asString() == id }
+        assertThat(listed.get("messages").get(1).get("text").asString()).isEqualTo(Views.HELD_NOTICE)
+
+        review(id).andExpect {
+            status { isForbidden() }
+            jsonPath("$.code") { value("CONVERSATION_SELF_REVIEW") }
+        }
+        assertThat(reviewedEvents(id)).isZero()
+        // Another consultant does.
+        review(id, sub = "joana-" + UUID.randomUUID()).andExpect { status { isOk() } }
+    }
+
+    @Test
+    fun `a held reply stored after a review sends it back for review, and is reviewed once more`() {
+        val id = create(kind = "policy_draft")
+        send(id, "Temos 12 pessoas.").andExpect { status { isOk() } }
+        review(id).andExpect { status { isOk() } }
+        review(id).andExpect { status { isConflict() } }
+        assertThat(reviewedEvents(id)).isEqualTo(1)
+
+        ai.next = "Segunda versão"
+        send(id, "Acrescenta o teletrabalho.").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+
+        // Waiting again: the consultant sees the whole conversation up to now, the new question included.
+        val shared = list(marta, "consultant").get("conversations").single { it.get("id").asString() == id }.get("messages")
+        assertThat((0 until shared.size()).map { shared.get(it).get("text").asString() })
+            .contains("Acrescenta o teletrabalho.", "Segunda versão")
+        review(id).andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("reviewed") }
+        }
+        assertThat(reviewedEvents(id)).isEqualTo(2)
     }
 
     @Test

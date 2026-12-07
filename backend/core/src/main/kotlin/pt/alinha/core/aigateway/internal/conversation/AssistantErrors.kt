@@ -8,3 +8,6 @@ class ConversationNotFoundException : RuntimeException("conversation not found")
 
 /** A review asked for a conversation that is not waiting for one. */
 class NotAwaitingReviewException : RuntimeException("conversation is not awaiting review")
+
+/** A reviewer asked to approve their own conversation: a person never approves the AI's drafts to themselves. */
+class SelfReviewException : RuntimeException("a conversation cannot be reviewed by its owner")

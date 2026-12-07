@@ -87,11 +87,13 @@ class Conversations(
     }
 
     /**
-     * Stores [text] (already validated), asks the AI outside any transaction with the earlier turns, and stores its
-     * reply. When the AI Service is unavailable the question stays and the exception reaches the caller (503).
+     * Asks the AI about [text] (already validated) outside any transaction, with the earlier turns, then stores the
+     * question and its reply together. When the AI Service is unavailable nothing is stored and the exception reaches
+     * the caller (503): the page keeps the question to send again, so a retry never stores it twice, and the history
+     * never holds a question without its answer.
      */
     fun send(caller: Caller, id: UUID, text: String): ConversationView {
-        val asked = tx.execute { storeQuestion(caller, id, text) }!!
+        val asked = tx.execute { prepare(caller, id, text) }!!
         val draft: AiDraft? = try {
             ai.ask(AiQuestionRequest(text, history = asked.history, includeOrganizationContext = true))
         } catch (rejected: AiDraftRejectedException) {
@@ -99,11 +101,18 @@ class Conversations(
             log.info("Assistant reply rejected ({}): stored as not answered", rejected.reason)
             null
         }
-        return tx.execute { storeReply(caller, id, asked.held, draft) }!!
+        return tx.execute { storeExchange(caller, id, text, asked.held, draft) }!!
     }
 
+    /**
+     * Approves every held reply of a conversation another person owns. [editedText], when given, replaces the text of
+     * the latest held reply only; earlier held replies are released as the AI wrote them (the page shows one at a
+     * time). The row is locked, so a reply stored meanwhile is either seen here or held again after this review.
+     */
     fun review(caller: Caller, id: UUID, editedText: String?, message: String?): ConversationView = tx.execute {
-        val conversation = visible(caller, id)
+        val conversation = visible(caller, id, lock = true)
+        // "AI drafts, humans decide": a person never approves a draft to themselves (ADR 0016).
+        if (conversation.ownerSub == caller.sub) throw SelfReviewException()
         if (conversation.status != ConversationStatus.AWAITING_REVIEW) throw NotAwaitingReviewException()
         val held = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id).filter { it.heldForReview }
         val latest = held.lastOrNull()
@@ -124,23 +133,23 @@ class Conversations(
 
     private data class Asked(val history: List<AiTurn>, val held: Boolean)
 
-    private fun storeQuestion(caller: Caller, id: UUID, text: String): Asked {
+    /** Checks the caller owns the conversation and reads what the AI is sent; stores nothing. */
+    private fun prepare(caller: Caller, id: UUID, text: String): Asked {
         val conversation = owned(caller, id)
-        // Only what the person was shown: their questions and released replies, never held or consultant text.
-        val history = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id).mapNotNull { turn(it) }
+        val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
+        val previousQuestion = all.lastOrNull { it.role == MessageRole.USER }?.text
+        return Asked(historyOf(all), ReviewRule.holdsReply(conversation.kind, text, previousQuestion))
+    }
+
+    private fun storeExchange(caller: Caller, id: UUID, text: String, held: Boolean, draft: AiDraft?): ConversationView {
+        // Deleted meanwhile: a 404, and nothing to attach the exchange to.
+        val conversation = owned(caller, id, lock = true)
+        // A reply longer than a message may hold is not cut mid-sentence: it is "not answered", like a refused one.
+        val notAnswered = draft == null || draft.notAnswered || draft.text.length > MAX_MESSAGE_CHARS
         val now = clock.instant()
         val question = messages.save(Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now))
         conversation.nameAfter(text)
-        conversation.touch(now)
         audit.record(MESSAGE_SENT, ENTITY, id.toString(), mapOf("messageId" to question.id.toString()))
-        return Asked(history, ReviewRule.holdsReply(conversation.kind, text))
-    }
-
-    private fun storeReply(caller: Caller, id: UUID, held: Boolean, draft: AiDraft?): ConversationView {
-        // Deleted meanwhile: nothing to attach the reply to.
-        val conversation = owned(caller, id)
-        val notAnswered = draft == null || draft.notAnswered
-        val now = clock.instant()
         val reply = messages.save(
             Message(
                 id = UUID.randomUUID(),
@@ -154,7 +163,8 @@ class Conversations(
                 else (draft!!.sources + draft.organizationSources.map { it.id }).toTypedArray(),
                 notAnswered = notAnswered,
                 heldForReview = held,
-                createdAt = now,
+                // After the question, so both sort in the order they were written.
+                createdAt = now.plusNanos(1_000),
             ),
         )
         conversation.touch(now)
@@ -172,10 +182,21 @@ class Conversations(
         return view(conversation, caller)
     }
 
-    private fun turn(message: Message): AiTurn? = when {
-        message.role == MessageRole.USER -> AiTurn(AiTurnRole.USER, message.text)
-        message.role == MessageRole.ASSISTANT && !message.heldForReview -> AiTurn(AiTurnRole.ASSISTANT, message.text)
-        else -> null
+    /**
+     * Only what the person was shown, as question-and-answer pairs: a question whose reply is held (or missing) is
+     * left out with it, so the history never has two questions in a row. Consultant messages are never sent.
+     */
+    private fun historyOf(all: List<Message>): List<AiTurn> {
+        val exchange = all.filter { it.role != MessageRole.CONSULTANT }
+        return exchange.mapIndexedNotNull { index, message ->
+            when (message.role) {
+                MessageRole.USER -> exchange.getOrNull(index + 1)
+                    ?.takeIf { it.role == MessageRole.ASSISTANT && !it.heldForReview }
+                    ?.let { AiTurn(AiTurnRole.USER, message.text) }
+                MessageRole.ASSISTANT -> if (message.heldForReview) null else AiTurn(AiTurnRole.ASSISTANT, message.text)
+                MessageRole.CONSULTANT -> null
+            }
+        }
     }
 
     private fun view(conversation: Conversation, caller: Caller) =
@@ -198,19 +219,21 @@ class Conversations(
     }
 
     /** Visible to [caller]: theirs, or (for a reviewer) one sent for review. Anything else is a 404. */
-    private fun visible(caller: Caller, id: UUID): Conversation {
-        val conversation = conversations.findById(id) ?: throw ConversationNotFoundException()
+    private fun visible(caller: Caller, id: UUID, lock: Boolean = false): Conversation {
+        val conversation = find(id, lock) ?: throw ConversationNotFoundException()
         val shared = caller.reviewer && conversation.status in REVIEWABLE
         if (conversation.ownerSub != caller.sub && !shared) throw ConversationNotFoundException()
         return conversation
     }
 
     /** Only the owner sends, renames or deletes; to anyone else it does not exist. */
-    private fun owned(caller: Caller, id: UUID): Conversation {
-        val conversation = conversations.findById(id) ?: throw ConversationNotFoundException()
+    private fun owned(caller: Caller, id: UUID, lock: Boolean = false): Conversation {
+        val conversation = find(id, lock) ?: throw ConversationNotFoundException()
         if (conversation.ownerSub != caller.sub) throw ConversationNotFoundException()
         return conversation
     }
+
+    private fun find(id: UUID, lock: Boolean) = if (lock) conversations.findLockedById(id) else conversations.findById(id)
 
     /** A hint for "ask the consultant": an answer must not fail because the identity provider cannot be read. */
     private fun consultantEmail(): String? = try {
@@ -231,6 +254,8 @@ class Conversations(
         const val EXPIRED = "assistant.conversations-expired"
         const val NOT_ANSWERED_TEXT =
             "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
+        /** `assistant_message.text`'s check constraint. */
+        const val MAX_MESSAGE_CHARS = 20_000
         val REVIEWABLE = setOf(ConversationStatus.AWAITING_REVIEW, ConversationStatus.REVIEWED)
     }
 }

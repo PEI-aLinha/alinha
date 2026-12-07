@@ -2,6 +2,7 @@ package pt.alinha.core.aigateway.internal
 
 import org.springframework.stereotype.Component
 import pt.alinha.core.aigateway.AiQuestionRequest
+import pt.alinha.core.aigateway.AiTurnRole
 import pt.alinha.core.aigateway.UnknownControlException
 import pt.alinha.core.compliance.Catalogue
 import pt.alinha.core.compliance.CatalogueRegistry
@@ -21,6 +22,7 @@ import pt.alinha.core.compliance.FrameworkNotReleasedException
 class QuestionContextBuilder(
     private val catalogues: CatalogueRegistry,
     private val organization: OrganizationContextCollector,
+    private val redactor: Redactor = Redactor(),
 ) {
 
     fun build(request: AiQuestionRequest): Map<String, Any?> {
@@ -68,14 +70,29 @@ class QuestionContextBuilder(
 
     private fun Catalogue.control(id: String) = controls.firstOrNull { it.id == id }
 
-    /** The latest turns only, each cut like a question: a long conversation must not crowd out the legislation. */
+    /**
+     * The latest turns only, each cut like a question: a long conversation must not crowd out the legislation. Each
+     * turn is redacted before it is cut, so a NIF or IBAN straddling the cut is still recognised whole (RNF13), and
+     * the cut never splits a surrogate pair. The list never starts with an answer whose question was left out.
+     */
     private fun historyOf(request: AiQuestionRequest): List<Map<String, String>> =
-        request.history.takeLast(MAX_HISTORY_TURNS).map {
-            mapOf("role" to it.role.wireName, "text" to it.text.take(MAX_TURN_CHARS))
-        }
+        request.history.takeLast(MAX_HISTORY_TURNS)
+            .dropWhile { it.role == AiTurnRole.ASSISTANT }
+            .map { mapOf("role" to it.role.wireName, "text" to cut(redacted(it.text, request.personalData))) }
+
+    private fun redacted(text: String, personalData: Set<String>): String =
+        redactor.redact(mapOf(TURN_KEY to text), personalData)[TURN_KEY] as String
 
     companion object {
         const val MAX_HISTORY_TURNS = 10
         const val MAX_TURN_CHARS = 1000
+        private const val TURN_KEY = "text"
+
+        /** At most [MAX_TURN_CHARS] characters, never ending on half of a surrogate pair. */
+        internal fun cut(text: String): String {
+            if (text.length <= MAX_TURN_CHARS) return text
+            val end = if (Character.isHighSurrogate(text[MAX_TURN_CHARS - 1])) MAX_TURN_CHARS - 1 else MAX_TURN_CHARS
+            return text.substring(0, end)
+        }
     }
 }

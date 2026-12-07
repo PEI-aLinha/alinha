@@ -27,6 +27,7 @@ from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
 from ai_service.prompts import get_template
 from ai_service.providers.base import LlmProvider
+from ai_service.question_context import check_question_context
 from ai_service.structured import DraftItem, actions_of, parse_items, render_text
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
@@ -122,8 +123,12 @@ def _question_first(context: dict[str, Any]) -> list[str]:
     question = query_text(untrusted["question"])
     previous = _last_user_turn(untrusted.get("history"))
     # A follow-up ("e isso aplica-se a mim?") names nothing the search can use: also search it with the question
-    # it follows.
-    return [question, f"{previous} {question}"[:MAX_QUERY_CHARS].strip()] if previous else [question]
+    # it follows. The follow-up is kept whole; the previous question gets what is left of the budget, so a long
+    # earlier question never pushes the follow-up out of the query.
+    budget = MAX_QUERY_CHARS - len(question) - 1
+    if not previous or budget <= 0:
+        return [question]
+    return [question, f"{previous[:budget].strip()} {question}".strip()]
 
 
 def _last_user_turn(history: Any) -> str:
@@ -301,6 +306,9 @@ async def create_draft(
         raise UnknownTask()
     # Checked before the search and the model: a structured task without actions has nothing to answer about.
     actions = actions_of(body.context) if template.output == "items" else []
+    # A question's history and organization data within the contract's limits, or 422 before any tokens are spent.
+    if body.task == "question":
+        check_question_context(body.context)
 
     settings = get_settings()
     queries = build_queries(body.context)

@@ -1,52 +1,20 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useApiQuery, useHost } from '@alinha/plugin-sdk'
+import type { components } from '@alinha/api-client'
 
 /** The assistant's REST contract (backend: the core's pt.alinha.core.aigateway.internal.conversation, issue #350). */
 
-export type ConversationKind = 'question' | 'policy_draft'
-export type ConversationStatus = 'open' | 'awaiting_review' | 'reviewed'
-export type MessageRole = 'user' | 'assistant' | 'consultant' | 'notice'
+type Schemas = components['schemas']
 
-export interface OrganizationSource {
-  id: string
-  label: string
-}
-
-export interface Message {
-  id: string
-  role: MessageRole
-  text: string
-  sources: string[]
-  /** Sections of the organization's own data the reply used (ADR 0017), e.g. { id: 'org:risks', label: 'Riscos' }. */
-  organizationSources: OrganizationSource[]
-  aiGenerated: boolean
-  notAnswered: boolean
-  heldForReview: boolean
-  edited: boolean
-  createdAt: string
-}
-
-export interface Conversation {
-  id: string
-  kind: ConversationKind
-  topic: string | null
-  status: ConversationStatus
-  /** False when a consultant is looking at a client's conversation. */
-  mine: boolean
-  createdAt: string
-  updatedAt: string
-  messages: Message[]
-}
-
-export interface ConversationList {
-  consultantEmail: string | null
-  conversations: Conversation[]
-}
-
-export interface ReviewBody {
-  editedText?: string
-  message?: string
-}
+/** Generated from contracts/openapi/alinha.yaml (`pnpm gen:api`), so `check:api` catches a contract change. */
+export type Conversation = Schemas['Conversation']
+export type ConversationList = Schemas['ConversationList']
+export type Message = Schemas['ConversationMessage']
+export type OrganizationSource = Schemas['OrganizationSource']
+export type ReviewBody = Schemas['ReviewConversationRequest']
+export type ConversationKind = Conversation['kind']
+export type ConversationStatus = Conversation['status']
+export type MessageRole = Message['role']
 
 export const MAX_MESSAGE_LENGTH = 1000
 

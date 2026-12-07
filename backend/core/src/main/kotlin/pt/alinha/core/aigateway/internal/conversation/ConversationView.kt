@@ -55,12 +55,13 @@ internal object Views {
         mine = conversation.ownerSub == caller,
         createdAt = conversation.createdAt,
         updatedAt = conversation.updatedAt,
-        messages = messages.map { of(labels, it, reviewer) },
+        // Its owner never reads a held reply, even with `conversation:review`: someone else must approve it.
+        messages = messages.map { of(labels, it, reviewer && conversation.ownerSub != caller) },
     )
 
     /** A held reply never reaches the client: not its text, not its sources (RNF12). */
-    private fun of(labels: OrganizationSourceLabels, message: Message, reviewer: Boolean): MessageView =
-        if (message.heldForReview && !reviewer) {
+    private fun of(labels: OrganizationSourceLabels, message: Message, seesHeld: Boolean): MessageView =
+        if (message.heldForReview && !seesHeld) {
             MessageView(
                 message.id, "notice", HELD_NOTICE, emptyList(), emptyList(), false, false, true, false, message.createdAt,
             )

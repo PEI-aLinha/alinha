@@ -107,6 +107,15 @@ def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     assert "exactly as it is printed" in system
 
 
+def test_question_prompt_refuses_to_write_documents_and_points_to_the_draft_flow():
+    system = TEMPLATES["question"].system
+
+    # "AI drafts, humans decide" (ADR 0016): documents are drafted where the consultant reviews every reply.
+    assert "do not write it" in system
+    assert "policy-draft conversation" in system
+    assert "minuta" in system
+
+
 HISTORY = [
     {"role": "user", "text": "Que medidas técnicas e organizativas tenho de tomar para gerir riscos?"},
     {"role": "assistant", "text": f"Adote medidas técnicas e organizativas [{ARTICLE}]."},
@@ -135,6 +144,19 @@ def test_a_follow_up_is_searched_together_with_the_last_question_asked():
     # The bare follow-up says nothing the search can use; with the previous question it finds the article.
     assert queries[0] == "E isso aplica-se a mim?"
     assert queries[1] == f"{HISTORY[0]['text']} E isso aplica-se a mim?"
+
+
+def test_a_long_previous_question_never_pushes_the_follow_up_out_of_the_query():
+    follow_up = "E isso aplica-se a mim?"
+    history = [{"role": "user", "text": "Quais são as obrigações " + "muito detalhadas " * 60}]
+    assert len(history[0]["text"]) > drafts.MAX_QUERY_CHARS
+
+    queries = drafts.build_queries({"untrusted": {"question": [follow_up], "history": history}})
+
+    assert queries[0] == follow_up
+    assert queries[1].endswith(follow_up)
+    assert queries[1].startswith("Quais são as obrigações")
+    assert len(queries[1]) <= drafts.MAX_QUERY_CHARS
 
 
 def test_instructions_inside_the_history_are_ignored():

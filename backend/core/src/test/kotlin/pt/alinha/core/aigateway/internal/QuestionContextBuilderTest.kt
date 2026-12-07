@@ -151,6 +151,44 @@ class QuestionContextBuilderTest {
         assertThat(sent).allSatisfy { assertThat(it["text"]!!.length).isLessThanOrEqualTo(QuestionContextBuilder.MAX_TURN_CHARS) }
     }
 
+    @Suppress("UNCHECKED_CAST")
+    private fun historySent(history: List<AiTurn>) =
+        (builder.build(AiQuestionRequest("E agora?", history = history))["untrusted"] as Map<String, Any?>)["history"]
+            as List<Map<String, String>>
+
+    @Test
+    fun `the history never starts with an answer whose question was left out`() {
+        // The latest 10 of 11 turns start with the answer to a question that is cut off.
+        val history = listOf(AiTurn(AiTurnRole.USER, "pergunta 0")) +
+            (1..5).flatMap { listOf(AiTurn(AiTurnRole.ASSISTANT, "resposta ${it - 1}"), AiTurn(AiTurnRole.USER, "pergunta $it")) }
+
+        val sent = historySent(history)
+
+        assertThat(history.takeLast(QuestionContextBuilder.MAX_HISTORY_TURNS).first().role).isEqualTo(AiTurnRole.ASSISTANT)
+        assertThat(sent.first()).isEqualTo(mapOf("role" to "user", "text" to "pergunta 1"))
+        assertThat(sent).hasSize(QuestionContextBuilder.MAX_HISTORY_TURNS - 1)
+    }
+
+    @Test
+    fun `personal data straddling the cut is redacted whole, before the turn is cut`() {
+        val text = "x".repeat(QuestionContextBuilder.MAX_TURN_CHARS - 10) + " ana.silva@empresa.pt e mais texto"
+
+        val sent = historySent(listOf(AiTurn(AiTurnRole.USER, text)))
+
+        assertThat(sent.single()["text"]).doesNotContain("ana.si")
+        assertThat(sent.single()["text"]!!.length).isLessThanOrEqualTo(QuestionContextBuilder.MAX_TURN_CHARS)
+    }
+
+    @Test
+    fun `the cut never splits a surrogate pair`() {
+        val text = "x".repeat(QuestionContextBuilder.MAX_TURN_CHARS - 1) + "\uD83D\uDE00" + "fim"
+
+        val cut = QuestionContextBuilder.cut(text)
+
+        assertThat(cut).isEqualTo("x".repeat(QuestionContextBuilder.MAX_TURN_CHARS - 1))
+        assertThat(QuestionContextBuilder.cut("curto")).isEqualTo("curto")
+    }
+
     private fun writeCatalogue(dir: Path, version: Int) {
         dir.resolve("demo").resolve("v$version").createDirectories()
             .resolve(CatalogueLoader.CATALOGUE_FILE).writeText(

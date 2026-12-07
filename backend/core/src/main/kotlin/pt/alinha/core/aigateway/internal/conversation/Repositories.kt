@@ -1,5 +1,7 @@
 package pt.alinha.core.aigateway.internal.conversation
 
+import jakarta.persistence.LockModeType
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.Repository
@@ -16,6 +18,13 @@ interface ConversationRepository : Repository<Conversation, UUID> {
     fun save(conversation: Conversation): Conversation
 
     fun findById(id: UUID): Conversation?
+
+    /**
+     * The conversation with its row locked until the transaction ends: storing a reply and a review never interleave,
+     * so a review never approves a reply it did not see, and two reviews of one conversation run one after the other.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun findLockedById(id: UUID): Conversation?
 
     fun delete(conversation: Conversation)
 
