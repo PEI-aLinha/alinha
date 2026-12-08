@@ -85,7 +85,8 @@ jobs:
           # The plugins are scanned too.
           submodules: recursive
           token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
-      # OWASP Top 10 and the language rule sets; fails on an ERROR finding (alinha#38, docs/security-checks.md).
+      # OWASP Top 10 and the language rule sets; fails on an ERROR, HIGH or CRITICAL finding (alinha#38,
+      # scripts/security-gates.mjs, docs/security-checks.md).
       - run: ./scripts/semgrep.sh
 
   dependency-scan:

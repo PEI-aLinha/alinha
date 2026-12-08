@@ -34,25 +34,4 @@ if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
   exit 1
 fi
 
-python3 - "$reports/zap-report.json" deploy/zap/rules.tsv <<'EOF'
-import json
-import sys
-
-RISK = {"3": "High", "2": "Medium", "1": "Low", "0": "Info"}
-report = json.load(open(sys.argv[1]))
-# The JSON report keeps the alerts of IGNOREd rules (-c only changes zap-baseline.py's own summary): drop them here.
-ignored = {
-    line.split("\t")[0].strip()
-    for line in open(sys.argv[2])
-    if not line.startswith("#") and line.split("\t")[1:2] == ["IGNORE"]
-}
-alerts = [
-    a for site in report.get("site", []) for a in site.get("alerts", []) if a["pluginid"] not in ignored
-]
-for a in sorted(alerts, key=lambda a: -int(a["riskcode"])):
-    print(f'{RISK[a["riskcode"]]:6} {a["pluginid"]:>6}  {a["name"]} ({a["count"]})')
-high = [a for a in alerts if a["riskcode"] == "3"]
-print(f"ZAP baseline: {len(alerts)} alerts, {len(high)} High (blocking)")
-if high:
-    sys.exit("ERROR: fix each High alert above, or IGNORE its rule in deploy/zap/rules.tsv with the reason")
-EOF
+node scripts/security-gates.mjs zap "$reports/zap-report.json" deploy/zap/rules.tsv
