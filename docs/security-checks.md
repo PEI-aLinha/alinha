@@ -25,7 +25,8 @@ Fix it. If it cannot be fixed, say why where the next person will look, never by
 - **Vulnerable dependency**: upgrade it. When a BOM holds it back, add a platform above the BOM's version in
   `gradle/libs.versions.toml`, as for Jackson, and drop it when the BOM catches up. A vulnerability with no fix,
   or one that does not reach our code, goes in `.trivyignore.yaml` at the root with the reason and an
-  `expired_at` date to look again.
+  `expired_at` date to look again. There is none yet: create it with the first exception (same format as
+  `ai-service/.trivyignore.yaml`); `scripts/dependency-scan.sh` reads it when it exists.
 - **ZAP rule that does not apply**: `IGNORE` in `deploy/zap/rules.tsv` (`<id>\tIGNORE\t(<reason>)`).
 
 ## Findings and what was done (December 2026)
