@@ -86,7 +86,9 @@ listener also moves that consumer to "Consumed by" (as with `pnpm-lock.yaml`, pu
 not in a provider's `events/` package: every provider publishes the same event, so a consumer depends on
 `plugin-api` only and never on a provider plugin. One event per stored piece of evidence; the evidence itself stays
 in the provider's schema until the Policy & Evidence plugin exists (post-MVP). `outcome` is
-`SATISFIED` or `NOT_SATISFIED`: a failed check is evidence of a gap, never of compliance.
+`SATISFIED` or `NOT_SATISFIED`: a failed check is evidence of a gap, never of compliance. Which check is evidence for
+which control comes from the catalogue's evidence map (`frameworks/<framework>/evidence-vN.yaml`, alinha#29), read
+with `CatalogueRegistry.evidenceMap`; a check the map does not list is evidence for nothing.
 
 `RoadmapValidated` is also the consultant's approval of the AI-drafted roadmap: nothing AI-generated reaches the
 client before it (see `CLAUDE.md` > "AI drafts, humans decide").
