@@ -7,6 +7,8 @@
 # line or the one above (docs/security-checks.md). Needs Docker. Run locally: ./scripts/semgrep.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib-require-plugins.sh
+require_plugins
 
 IMAGE=semgrep/semgrep:1.140.0@sha256:4372a1de903521f9f10f877b6caf15d150d17e1ca592582682c8d02b77cbd4f6
 RULESETS=(p/owasp-top-ten p/kotlin p/typescript p/react p/javascript p/python p/secrets)

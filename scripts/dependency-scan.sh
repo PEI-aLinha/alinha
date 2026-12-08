@@ -8,6 +8,8 @@
 # ./scripts/dependency-scan.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib-require-plugins.sh
+require_plugins
 
 # 0.77 reads uv.lock; the 0.58 of the AI Service image scan (ci.yml) does not.
 IMAGE=aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
