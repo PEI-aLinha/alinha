@@ -47,3 +47,6 @@ High and critical first.
 | ZAP 90004 no `Cross-Origin-Embedder/Opener/Resource-Policy` | Low | Not blocking; follow-up (Spectre isolation headers in `security-headers.conf`) |
 
 ZAP baseline on the staging stack: 63 rules passed, no High, the Medium and Lows above, and Info notes only.
+
+The baseline is passive (it reads responses, it sends no attack), so it seldom raises a High: the gate catches the
+worst, but the report's Medium and Low alerts are what to read after each run (the `zap-report` artifact).
