@@ -2987,6 +2987,33 @@ export interface components {
             answeredAt: string | null;
             /** @description Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered. */
             version?: number;
+            /**
+             * @description What the evidence providers say about this question's control (assessment#10); absent or null without
+             *     evidence. Shown beside the self-reported answer, never instead of it: it sets no answer and no control
+             *     status, which only the Compliance Engine gives (RNF05).
+             */
+            verification?: components["schemas"]["QuestionVerification"] | null;
+        };
+        QuestionVerification: {
+            /**
+             * @description `verified` when every provider result of the control's latest run passed, `not-satisfied` when one
+             *     failed. Only the latest run of each provider counts.
+             * @enum {string}
+             */
+            status: "verified" | "not-satisfied";
+            /** @description The self-reported answer is `yes` but a provider says it is not so, for the consultant to look at. */
+            conflict: boolean;
+            evidence: components["schemas"]["QuestionEvidence"][];
+        };
+        QuestionEvidence: {
+            /** @description The provider plugin's id, e.g. `code-repository`. */
+            provider: string;
+            /** @enum {string} */
+            outcome: "satisfied" | "not-satisfied";
+            /** @enum {string} */
+            strength: "self-reported" | "document-verified" | "technically-verified" | "continuously-verified";
+            /** Format: date-time */
+            collectedAt: string;
         };
         SaveAnswerRequest: {
             answer: components["schemas"]["AnswerValue"];

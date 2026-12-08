@@ -4486,6 +4486,49 @@ components:
           type: integer
           minimum: 0
           description: Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered.
+        verification:
+          description: |
+            What the evidence providers say about this question's control (assessment#10); absent or null without
+            evidence. Shown beside the self-reported answer, never instead of it: it sets no answer and no control
+            status, which only the Compliance Engine gives (RNF05).
+          oneOf:
+            - $ref: '#/components/schemas/QuestionVerification'
+            - type: 'null'
+
+    QuestionVerification:
+      type: object
+      required: [status, conflict, evidence]
+      properties:
+        status:
+          type: string
+          enum: [verified, not-satisfied]
+          description: |
+            `verified` when every provider result of the control's latest run passed, `not-satisfied` when one
+            failed. Only the latest run of each provider counts.
+        conflict:
+          type: boolean
+          description: The self-reported answer is `yes` but a provider says it is not so, for the consultant to look at.
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionEvidence'
+
+    QuestionEvidence:
+      type: object
+      required: [provider, outcome, strength, collectedAt]
+      properties:
+        provider:
+          type: string
+          description: The provider plugin's id, e.g. `code-repository`.
+        outcome:
+          type: string
+          enum: [satisfied, not-satisfied]
+        strength:
+          type: string
+          enum: [self-reported, document-verified, technically-verified, continuously-verified]
+        collectedAt:
+          type: string
+          format: date-time
 
     SaveAnswerRequest:
       type: object
