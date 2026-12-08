@@ -1,0 +1,52 @@
+name: ZAP baseline
+
+# OWASP ZAP's passive scan against the staging stack (production images built from this commit; alinha#38, NFR06).
+# Building and starting the whole stack takes a while, so not on every PR: on main, weekly (new ZAP rules), by hand,
+# and on PRs that change what ZAP checks (the web image's Nginx headers) or the scan itself.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - deploy/nginx/**
+      - deploy/zap/**
+      - deploy/Dockerfile.web
+      - scripts/zap-baseline.sh
+      - .github/workflows/zap.yml
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zap:
+    name: ZAP baseline (staging stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
+      # Random secrets, as for a local staging (Makefile).
+      - run: make staging-env
+      # app first, alone: app and bff build in parallel otherwise and wait on the same Gradle cache lock.
+      - name: Build the images
+        run: |
+          compose="docker compose --project-name alinha-staging -f deploy/docker-compose.prod.yml -f deploy/docker-compose.staging.yml --env-file deploy/.env.staging"
+          $compose build app
+          $compose build
+      - run: make staging
+      - run: ./scripts/zap-baseline.sh http://localhost:8088 zap-report
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: zap-report
+          path: zap-report/
+          if-no-files-found: ignore
+      - if: failure()
+        run: docker compose --project-name alinha-staging -f deploy/docker-compose.prod.yml -f deploy/docker-compose.staging.yml --env-file deploy/.env.staging logs --tail 100
+      - if: always()
+        run: make staging-clean
