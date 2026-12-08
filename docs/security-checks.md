@@ -6,11 +6,11 @@ locally (Docker only). The first three block a PR; ZAP blocks main and the PRs t
 | Check | What it reads | Fails on | Script | Where |
 |---|---|---|---|---|
 | Secrets (gitleaks) | the git history | any secret | `ci.yml` job `secrets` | every PR |
-| Static analysis (Semgrep) | the code of the repo and of every plugin: Kotlin, TS/React, Python; workflows, Nginx and Spring YAML through the OWASP Top 10 set | an `ERROR`, `HIGH` or `CRITICAL` finding | `scripts/semgrep.sh` | every PR |
+| Static analysis (Semgrep) | the code of the repo and of every plugin: Kotlin, TS/React, Python; workflows, Nginx and Spring YAML through the OWASP Top 10 set | an `ERROR`, `HIGH`, `CRITICAL` or `WARNING` finding | `scripts/semgrep.sh` | every PR |
 | Dependencies (Trivy) | every lockfile: `gradle.lockfile`, `pnpm-lock.yaml`, `uv.lock`, `requirements*.txt` | a HIGH/CRITICAL with a fixed version | `scripts/dependency-scan.sh` | every PR |
 | Running stack (ZAP baseline) | the staging stack built from the commit: headers, cookies, information leaks | a High alert | `scripts/zap-baseline.sh` | `zap.yml`: main, weekly, by hand, PRs on `deploy/nginx` |
 
-Trivy reads its vulnerability database at run time, not a pinned copy: a CVE published today can fail a PR that
+Trivy reads its vulnerability database, and Semgrep its rule sets, at run time, not a pinned copy: a CVE published today can fail a PR that
 changed nothing near it. That is on purpose: the fix is the same, on any branch.
 
 The AI Service image also gets Trivy's image scan (`ci.yml` job `ai-service`, `ai-service/.trivyignore.yaml`).
@@ -41,12 +41,14 @@ High and critical first.
 | Semgrep `react-dangerouslysetinnerhtml` in the Keycloak theme's `Info.tsx` | WARNING | Keycloak's message HTML goes through keycloakify's `kcSanitize` first |
 | Semgrep `spring-actuator-fully-enabled-yaml` in `application.yml` | WARNING | False positive: `include: "*"` lists health indicators of a group; only `health` is exposed on the web |
 | Semgrep `request-host-used` in `deploy/nginx/proxy-headers.conf` | WARNING | Accepted: Keycloak builds its links from `KC_HOSTNAME` and checks `redirect_uri`, so a forged `Host` gets nowhere |
-| Semgrep `github-actions-mutable-action-tag` (every `actions/*@v4`) | WARNING | Not blocking: first-party actions on a major tag; third-party ones are pinned by commit already |
+| Semgrep `github-actions-mutable-action-tag` (every `actions/*@v4`) | WARNING | Excluded in `scripts/semgrep.sh`: first-party actions on a major tag; third-party ones are pinned by commit already |
 | Semgrep supply-chain hints on `pnpm-workspace.yaml` and `dependabot.yml` (release age, trust policy, cooldown) | MEDIUM | Not blocking; follow-up |
 | ZAP 10055 CSP `style-src 'unsafe-inline'` on the shell | Medium | Accepted: React's `style` attributes need it (`deploy/nginx/spa-headers.conf`); scripts stay `'self'` only |
 | ZAP 90004 no `Cross-Origin-Embedder/Opener/Resource-Policy` | Low | Not blocking; follow-up (Spectre isolation headers in `security-headers.conf`) |
 
 ZAP baseline on the staging stack: 63 rules passed, no High, the Medium and Lows above, and Info notes only.
 
-The baseline is passive (it reads responses, it sends no attack), so it seldom raises a High: the gate catches the
+The baseline is passive (it reads responses, it sends no attack) and not signed in: it covers the shell, the login
+pages and the headers, not the authenticated `/api`, whose rules the backend tests cover (`@RequiresPermission`,
+tenant isolation). It seldom raises a High: the gate catches the
 worst, but the report's Medium and Low alerts are what to read after each run (the `zap-report` artifact).
