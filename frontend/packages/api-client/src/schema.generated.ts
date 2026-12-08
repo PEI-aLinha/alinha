@@ -1544,7 +1544,9 @@ export interface paths {
          *     unchanged it is accepted even off the current scale. Sending the data already saved changes nothing
          *     (`version` and `updatedAt` stay) and writes no audit entry. Audited as `risk.updated`; when a new
          *     `treatment` moves the `status` (a treated risk goes back to `in_treatment` or `accepted`), the entry also
-         *     carries the status `from` and `to`. Permission `risk:edit` (consultant).
+         *     carries the status `from` and `to`. An archived risk is not edited (nor are its `proposedActions` created):
+         *     `409` (`code` = `INVALID_RISK_STATUS`), checked after the `version`; reopen it first.
+         *     Permission `risk:edit` (consultant).
          */
         put: operations["updateRisk"];
         post?: never;
@@ -1576,6 +1578,7 @@ export interface paths {
          * Mark a risk as treated
          * @description The linked actions are done (risk-assets#19). Needs a `treatment`; a risk already treated or archived is a
          *     `409` (`code` = `INVALID_RISK_STATUS`). The risk stays treated when saved with the same treatment.
+         *     Counts as a review: with `reviewMonths`, `nextReviewAt` becomes today plus that period.
          *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
          *     status before and after. Permission `risk:edit` (consultant).
          */
@@ -1640,7 +1643,8 @@ export interface paths {
         /**
          * Reopen a risk
          * @description Reopens a treated or archived risk: its `status` follows its `treatment` again and `archivedReason` is
-         *     cleared. Any other status is a `409` (`code` = `INVALID_RISK_STATUS`).
+         *     cleared. Any other status is a `409` (`code` = `INVALID_RISK_STATUS`). Counts as a review: with
+         *     `reviewMonths`, `nextReviewAt` becomes today plus that period.
          *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
          *     status before and after. Permission `risk:edit` (consultant).
          */
@@ -3443,7 +3447,9 @@ export interface components {
             reviewMonths: components["schemas"]["RiskReviewMonths"] | null;
             /**
              * Format: date
-             * @description When the risk should be reviewed again (calendar day in Portugal); null without `reviewMonths`.
+             * @description When the risk should be reviewed again (calendar day in Portugal); null without `reviewMonths`. Set to
+             *     today plus `reviewMonths` when that period is chosen or changed, and when the risk is marked treated or
+             *     reopened.
              */
             nextReviewAt: string | null;
             /** @description `nextReviewAt` has passed and the risk is not archived ("Revisão atrasada"). */
@@ -6142,7 +6148,10 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description The risk changed since it was read (`code` = `VERSION_CONFLICT`): reload and edit again. */
+            /**
+             * @description The risk changed since it was read (`code` = `VERSION_CONFLICT`): reload and edit again. Or the risk is
+             *     archived (`code` = `INVALID_RISK_STATUS`): reopen it first.
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
