@@ -1115,10 +1115,12 @@ export interface paths {
          * Ask the AI for a suggested order of the roadmap actions
          * @description The consultant asks for suggestions while the assessment is `evaluated`. Only the catalogue and the stored
          *     evaluation are sent, and only through the AI Gateway (NFR11, NFR13). Once a suggestion is stored, asking
-         *     again returns it as it is, without calling the AI and without a new audit entry.
+         *     again returns it as it is, without calling the AI and without a new audit entry, until the consultant
+         *     discards it (`discardAiSuggestions`).
          *
-         *     `status` = `unavailable` when the AI did not answer or its draft did not match the roadmap: nothing is
-         *     stored and the deterministic order stays. That is a `200`, not an error, and asking again later is fine.
+         *     `status` = `unavailable` when the AI did not answer, the AI Gateway refused to send the request, or the
+         *     draft did not match the roadmap (also when the roadmap changed while the AI answered): nothing is stored and
+         *     the deterministic order stays. That is a `200`, not an error, and asking again later is fine.
          *     Otherwise the suggestion is stored with its provenance and audited (`roadmap.ai_suggestion.create`, NFR04).
          *
          *     The AI call runs within this request, outside any transaction or lock, and takes up to the core's AI read
@@ -1129,10 +1131,23 @@ export interface paths {
          *     one audit entry. The consultant's page does not offer the request again while one is running.
          *
          *     Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
-         *     `AI_SUGGESTIONS_CLOSED`). An assessment without a roadmap: `409` (`code` = `ROADMAP_NOT_PLANNED`).
+         *     `AI_SUGGESTIONS_CLOSED`), also when the assessment is validated while the AI answers (nothing is stored). An
+         *     assessment without a roadmap: `409` (`code` = `ROADMAP_NOT_PLANNED`).
          */
         post: operations["requestAiSuggestions"];
-        delete?: never;
+        /**
+         * Discard the AI suggestion to ask for a new one
+         * @description The consultant discards the assessment's suggestion when it does not help (FR22), so `requestAiSuggestions`
+         *     asks the AI again. Only while the assessment is `evaluated` and none of its items is accepted: accepted
+         *     decisions are never thrown away (reject them first). The suggestion is kept, marked as discarded with who
+         *     and when, and never shown again; the change is audited (`roadmap.ai_suggestion.discard`, NFR04).
+         *
+         *     Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
+         *     `AI_SUGGESTIONS_CLOSED`). An accepted item: `409` (`code` = `AI_SUGGESTION_HAS_ACCEPTED_ITEMS`). No
+         *     suggestion to discard: `404` (`code` = `AI_SUGGESTION_NOT_FOUND`). An unknown assessment: `404` (`code` =
+         *     `ASSESSMENT_NOT_FOUND`).
+         */
+        delete: operations["discardAiSuggestions"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5715,6 +5730,51 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`), or no roadmap (`code` = `ROADMAP_NOT_PLANNED`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    discardAiSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `status` = `none`, with the deterministic order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSuggestions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`), or an item is accepted (`code` =
+             *     `AI_SUGGESTION_HAS_ACCEPTED_ITEMS`).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -125,6 +125,18 @@ test('the consultant asks for AI suggestions and both sides read them through on
   assert.match(item.post.description, /AI_SUGGESTIONS_CLOSED/)
 })
 
+test('the consultant discards an AI suggestion with nothing accepted, to ask for a new one', () => {
+  const discard = contract.paths[AI_SUGGESTIONS].delete
+  assert.equal(discard.operationId, 'discardAiSuggestions')
+  assert.equal(discard.requestBody, undefined, 'discardAiSuggestions takes no body')
+  assert.equal(okSchema(discard), '#/components/schemas/AiSuggestions')
+  for (const status of ['401', '403', '404', '409']) assert.ok(discard.responses[status], status)
+  assert.match(discard.description, /AI_SUGGESTION_HAS_ACCEPTED_ITEMS/)
+  assert.match(discard.description, /AI_SUGGESTIONS_CLOSED/)
+  assert.match(discard.description, /roadmap\.ai_suggestion\.discard/)
+  assert.match(contract.paths[AI_SUGGESTIONS].post.description, /discardAiSuggestions/)
+})
+
 test('the consultant accepts or rejects each AI suggestion, and nothing else', () => {
   const item = contract.paths[`${AI_SUGGESTIONS}/items/{itemId}`]
   assert.ok(item, 'decision path')
