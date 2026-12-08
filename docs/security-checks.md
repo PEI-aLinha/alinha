@@ -20,8 +20,9 @@ The AI Service image also gets Trivy's image scan (`ci.yml` job `ai-service`, `a
 Fix it. If it cannot be fixed, say why where the next person will look, never by turning the check down:
 
 - **Semgrep false positive**: `nosemgrep: <full rule id>` at the end of the flagged line, and the reason in a comment
-  on that line or the one above. Never a bare `nosemgrep`, which hides every rule on that line. WARNING findings do
-  not block, but once reviewed they get the same marker, so the report shows only what nobody has looked at yet.
+  on that line or the one above. Never a bare `nosemgrep`, which hides every rule on that line. MEDIUM, LOW and INFO
+  findings do not block, but once reviewed they get the same marker, so the report shows only what nobody has looked
+  at yet.
 - **Vulnerable dependency**: upgrade it. When a BOM holds it back, add a platform above the BOM's version in
   `gradle/libs.versions.toml`, as for Jackson, and drop it when the BOM catches up. A vulnerability with no fix,
   or one that does not reach our code, goes in `.trivyignore.yaml` at the root with the reason and an
