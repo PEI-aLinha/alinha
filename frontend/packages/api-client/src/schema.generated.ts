@@ -1576,7 +1576,7 @@ export interface paths {
         put?: never;
         /**
          * Mark a risk as treated
-         * @description The linked actions are done (risk-assets#19). Needs a `treatment`; a risk already treated or archived is a
+         * @description The linked actions are done (risk-assets#19). Needs a `treatment`; a risk without one, already treated or archived is a
          *     `409` (`code` = `INVALID_RISK_STATUS`). The risk stays treated when saved with the same treatment.
          *     Counts as a review: with `reviewMonths`, `nextReviewAt` becomes today plus that period.
          *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
@@ -1609,8 +1609,8 @@ export interface paths {
         put?: never;
         /**
          * Archive a risk
-         * @description The risk no longer exists (e.g. the equipment was retired). `reason` needs 10 to 500 characters (`422`
-         *     field `reason`). An archived risk leaves `listRisks` unless `includeArchived` is set, and is never
+         * @description The risk no longer exists (e.g. the equipment was retired). `reason` needs 10 to 500 characters, counted
+         *     after trimming whitespace (`422` field `reason`). An archived risk leaves `listRisks` unless `includeArchived` is set, and is never
          *     overdue for review. Archiving an archived risk is a `409` (`code` = `INVALID_RISK_STATUS`).
          *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
          *     status before and after. Permission `risk:edit` (consultant).
@@ -3282,7 +3282,8 @@ export interface components {
         /**
          * @description Where the risk is in its life (risk-assets#19). While open, it follows `treatment`: none is `open`,
          *     `accept` is `accepted`, any other is `in_treatment`. `treated` and `archived` are set with
-         *     `markRiskTreated` and `archiveRisk`, and undone with `reopenRisk`.
+         *     `markRiskTreated` and `archiveRisk`. `reopenRisk` undoes either; a `treatment` change through `updateRisk`
+         *     also moves a treated risk back (to `in_treatment` or `accepted`).
          * @enum {string}
          */
         RiskStatus: "open" | "in_treatment" | "treated" | "accepted" | "archived";
