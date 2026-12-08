@@ -1,0 +1,26 @@
+# Which provider check is technical evidence for which control of frameworks/nis2-qnrcs/v1/catalogue.yaml
+# (FR37, FR39, alinha#29). Format: contracts/frameworks/evidence-map.v1.schema.json.
+#
+# Outside v1/ on purpose: the catalogue version is immutable (RNF18), the map is not. Every change raises
+# mappingVersion, which evidence records with each check result, so old evidence keeps meaning what it meant.
+# Every control listed here must exist in the catalogue version and be technical: true (checked at start-up).
+#
+# A pass supports the controls; a failure is evidence of a gap, never of compliance (docs/events.md).
+framework: nis2-qnrcs
+catalogueVersion: 1
+mappingVersion: 1
+providers:
+  - provider: code-repository
+    checks:
+      # Protected default branch: changes reach production only through review (secure development, change control).
+      - check: branch_protection
+        controls: [PR.SP-4-S, ID.GA-9-E]
+      # Pull requests need an approving review before merge.
+      - check: required_reviews
+        controls: [PR.SP-4-S, PR.SP-4-E]
+      # Vulnerable dependencies are reported (identifying and treating known vulnerabilities).
+      - check: dependency_alerts
+        controls: [ID.AR-1-B, ID.AR-7-B, ID.AR-7-E]
+      # Secrets pushed to the repository are detected.
+      - check: secret_scanning
+        controls: [PR.SP-4-S, PR.SP-4-E]
