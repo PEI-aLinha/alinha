@@ -46,7 +46,9 @@ internal class EvidenceMapLoader(private val frameworksDir: Path) {
             .sortedBy { it.name }
             .flatMap { frameworkDir ->
                 frameworkDir.listDirectoryEntries()
-                    .filter { it.isRegularFile() && it.name.startsWith(PREFIX) && it.name.endsWith(SUFFIX) }
+                    // Any `evidence*` file, so a misnamed one (`evidence-v1.yml`) stops the load instead of being
+                    // skipped in silence, as a misnamed version folder does in [CatalogueLoader].
+                    .filter { it.isRegularFile() && it.name.startsWith(PREFIX) }
                     .sortedBy { it.name }
                     .map { load(it, byKey) }
             }
@@ -127,8 +129,7 @@ internal class EvidenceMapLoader(private val frameworksDir: Path) {
         values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
 
     companion object {
-        const val PREFIX = "evidence-v"
-        const val SUFFIX = ".yaml"
+        const val PREFIX = "evidence"
 
         // At most 9 digits, as for the version folders, so the number always fits in an Int.
         private val FILE_PATTERN = Regex("evidence-v([1-9]\\d{0,8})\\.yaml")

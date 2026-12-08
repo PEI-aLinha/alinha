@@ -113,6 +113,14 @@ class EvidenceMapLoaderTest {
     }
 
     @Test
+    fun `a misnamed map file stops the load instead of being skipped`() {
+        writeCatalogue()
+        frameworksDir.resolve("nis2-qnrcs/evidence-v1.yml").writeText(VALID)
+
+        assertThatThrownBy { loader().loadAll(catalogues()) }.hasMessageContaining("not evidence-v<n>.yaml")
+    }
+
+    @Test
     fun `a check or a provider listed twice is refused, which the schema cannot see`() {
         val twiceCheck = VALID + "\n      - check: mfa_enforced\n        controls: [CTRL-MFA]"
         val twiceProvider = VALID + "\n  - provider: code-repository\n    checks:\n      - check: other_check\n        controls: [CTRL-MFA]"
