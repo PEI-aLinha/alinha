@@ -242,10 +242,6 @@ class AuditWebTestApplication {
         builder.build()
     }
 
-    /**
-     * Returns one entry naming the tenant it ran as (proves the tenant comes from the token) and echoing
-     * the entityType/actor filters (proves the controller passes them through).
-     */
     /** risk-assets' role in the real app: shows `asset-1` to the client, nothing else. */
     @Bean
     fun assetVisibility(): AuditVisibility = object : AuditVisibility {
@@ -253,6 +249,10 @@ class AuditWebTestApplication {
         override fun canReadHistory(entityType: String, entityId: String) = entityId == "asset-1"
     }
 
+    /**
+     * Returns one entry naming the tenant it ran as (proves the tenant comes from the token) and echoing
+     * the entityType/actor filters (proves the controller passes them through).
+     */
     @Bean
     fun fakeHistory(tenants: TenantContext): AuditHistory = object : AuditHistory {
         override fun find(filter: AuditFilter, pageable: Pageable): Page<AuditEntry> = PageImpl(

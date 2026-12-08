@@ -14,8 +14,10 @@ interface AuditVisibility {
     val entityTypes: Set<String>
 
     /**
-     * True when the caller of the current request may read the history of this record of the current tenant.
-     * Called only with one of [entityTypes], and only for callers without `audit:read-all`.
+     * True when the caller of the current request may read the history of this record.
+     * Called only with one of [entityTypes], and only for callers without `audit:read-all`. The tenant needs no check
+     * here: the history itself is read for the current tenant only ([AuditHistory]), so another organization's id
+     * returns no entries whatever this answers.
      */
     fun canReadHistory(entityType: String, entityId: String): Boolean
 }
