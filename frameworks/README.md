@@ -13,7 +13,16 @@ and announces with `CatalogueVersionPublished`.
 ```
 frameworks/<framework>/vN/catalogue.yaml
 frameworks/<framework>/vN/applicability.yaml
+frameworks/<framework>/evidence-vN.yaml
 ```
+
+**Evidence maps (alinha#29).** `evidence-vN.yaml` says which provider check is technical evidence for which control
+of catalogue version N (`contracts/frameworks/evidence-map.v1.schema.json`). It sits next to `vN/`, not inside it: a
+released version is immutable (RNF18), the map is not. Every change raises its `mappingVersion`, which evidence
+records, so older evidence keeps the mapping it was read with. Each control must be in `vN/catalogue.yaml` and
+`technical: true`: `scripts/validate-frameworks.sh` checks the schema, the Compliance Engine checks the controls at
+start-up (`EvidenceMapLoader`) and serves the map with `CatalogueRegistry.evidenceMap(framework, version)`. A version
+without a map takes no provider evidence. A pass supports the controls; a failure is a gap, never compliance.
 
 **Level scale (ADR 0015).** A catalogue in the v2 format (`contracts/frameworks/catalogue.v2.schema.json`) declares
 its own ordered `levels: [{id, label}]`, lowest first, and each control's `level` is one of those ids. A v1 catalogue
