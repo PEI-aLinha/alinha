@@ -1687,16 +1687,19 @@ paths:
       summary: Ask the AI for a suggested order of the roadmap actions
       description: |
         The consultant asks for suggestions while the assessment is `evaluated`. Only the catalogue and the stored
-        evaluation are sent, and only through the AI Gateway (NFR11, NFR13). Idempotent: when a suggestion already
-        exists it is returned as it is, without calling the AI and without a new audit entry.
+        evaluation are sent, and only through the AI Gateway (NFR11, NFR13). Once a suggestion is stored, asking
+        again returns it as it is, without calling the AI and without a new audit entry.
 
         `status` = `unavailable` when the AI did not answer or its draft did not match the roadmap: nothing is
         stored and the deterministic order stays. That is a `200`, not an error, and asking again later is fine.
         Otherwise the suggestion is stored with its provenance and audited (`roadmap.ai_suggestion.create`, NFR04).
 
-        The AI call runs within this request and can take longer than the proxy waits for `/api/`: the caller may
-        then get a `504` from the proxy while the suggestion is still stored. Asking again returns the stored
-        suggestion; when two requests race, the first one stored is kept and returned to both.
+        The AI call runs within this request, outside any transaction or lock, and takes up to the core's AI read
+        timeout (125 s). The proxies wait longer than that on this route (135 s), so the caller always gets this
+        operation's answer, never a proxy timeout. Only storing the result takes the assessment's row lock, for a
+        short transaction. A request made while another one still waits for the AI is not refused and calls the AI
+        too: the first suggestion stored is kept and returned to both, the other draft is discarded, and there is
+        one audit entry. The consultant's page does not offer the request again while one is running.
 
         Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
         `AI_SUGGESTIONS_CLOSED`). An assessment without a roadmap: `409` (`code` = `ROADMAP_NOT_PLANNED`).
@@ -1722,9 +1725,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-        '504':
-          description: |
-            The proxy stopped waiting for the AI. The suggestion may still be stored: ask again to get it.
 
   /api/assessment/assessments/{assessmentId}/ai-suggestions/items/{itemId}:
     parameters:

@@ -146,6 +146,7 @@ test('the AI suggestion contract pins the clauses the client relies on (assessme
   assert.match(properties.aiGenerated.description, /exactly when `status` = `ready`/)
   assert.match(properties.order.description, /not the risk-adjusted `rank`/)
   const request = contract.paths[AI_SUGGESTIONS].post
-  assert.ok(request.responses['504'], 'requestAiSuggestions documents the proxy timeout')
-  assert.match(request.description, /Asking again returns the stored/)
+  assert.match(request.description, /outside any transaction or lock/)
+  assert.match(request.description, /proxies wait longer than that on this route \(135 s\)/)
+  assert.match(request.description, /first suggestion stored is kept and returned to both/)
 })
