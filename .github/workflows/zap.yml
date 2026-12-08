@@ -1,26 +1,27 @@
 name: ZAP baseline
 
 # OWASP ZAP's passive scan against the staging stack (production images built from this commit; alinha#38, NFR06).
-# Building and starting the whole stack takes a while, so not on every PR: on main, weekly (new ZAP rules), by hand,
-# and on PRs that change what ZAP sees (the Nginx, BFF and app headers and cookies, the stack) or the scan.
+# Building every production image and starting the whole stack takes a while, so not on every PR: on main, weekly (new
+# ZAP rules), by hand, and on PRs that change the Nginx configuration (which sets the security headers) or the scan
+# itself. A BFF or app change is scanned on main after it merges.
 on:
   push:
     branches: [main]
   pull_request:
     paths:
       - deploy/nginx/**
-      - deploy/docker-compose.prod.yml
-      - deploy/docker-compose.staging.yml
-      - bff/**
-      - backend/core/src/main/kotlin/pt/alinha/core/access/**
-      - backend/core/src/main/kotlin/pt/alinha/core/web/**
       - deploy/zap/**
-      - deploy/Dockerfile.web
       - scripts/zap-baseline.sh
+      - scripts/security-gates.mjs
       - .github/workflows/zap.yml
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:
+
+# A newer push to the same PR or branch replaces a scan still running; main's scans run to the end.
+concurrency:
+  group: zap-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
