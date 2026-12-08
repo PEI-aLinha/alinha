@@ -60,6 +60,7 @@ class CatalogueRegistry(
 ) {
     private val frameworksPath = Path.of(frameworksDir).toAbsolutePath().normalize()
     private val loader = CatalogueLoader(Path.of(frameworksDir))
+    private val evidenceMaps = EvidenceMapLoader(Path.of(frameworksDir))
 
     @Volatile
     private var catalogues = Catalogues()
@@ -81,7 +82,13 @@ class CatalogueRegistry(
         (loaded - offered.toSet()).forEach {
             log.info("Catalogue {}/v{} is not in RELEASES: not offered to new assessments", it.framework, it.version)
         }
-        catalogues = Catalogues(loaded.associateBy { CatalogueKey(it.framework, it.version) }, offered)
+        // After the catalogues: a map is checked against the version it points at, offered or not.
+        val maps = evidenceMaps.loadAll(loaded)
+        catalogues = Catalogues(
+            loaded.associateBy { CatalogueKey(it.framework, it.version) },
+            offered,
+            maps.associateBy { CatalogueKey(it.framework, it.catalogueVersion) },
+        )
     }
 
     /**
@@ -135,12 +142,20 @@ class CatalogueRegistry(
             .keys
             .sorted()
 
+    /**
+     * Which provider check is evidence for which control of this catalogue version (alinha#29), or null when the
+     * version has no `evidence-v<n>.yaml`: then no check counts as evidence for it.
+     */
+    fun evidenceMap(framework: String, version: Int): EvidenceMap? =
+        catalogues.evidenceMaps[CatalogueKey(framework, version)]
+
     private data class CatalogueKey(val framework: String, val version: Int)
 
     /** Replaced as a whole, so a reader never sees half of a load. */
     private data class Catalogues(
         val byKey: Map<CatalogueKey, Catalogue> = emptyMap(),
         val offered: List<Catalogue> = emptyList(),
+        val evidenceMaps: Map<CatalogueKey, EvidenceMap> = emptyMap(),
     )
 
     private companion object {

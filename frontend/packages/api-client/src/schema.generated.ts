@@ -1430,15 +1430,15 @@ export interface paths {
          *       taken as the current consultant. **Null when `ConsultantContacts`
          *       lists nobody**: nobody holds the organization, or its consultant was disabled or has no e-mail. Also null
          *       when `UserDirectory` answers "Utilizador removido" (the account went away between the two reads). A former
-         *       consultant is never shown as the client's urgent contact, by name or by e-mail. Read from the core on each
-         *       call, never stored: the name through `UserDirectory` (alinha#270), which answers "Utilizador sem nome" for an
-         *       account without one; the work e-mail through `ConsultantContacts`, shown to the client as the contact for
-         *       urgent matters.
+         *       consultant is never shown as the client's urgent contact, by name, e-mail or phone. Read from the core on
+         *       each call, never stored: the name through `UserDirectory` (alinha#270), which answers "Utilizador sem nome"
+         *       for an account without one; the work e-mail and the emergency phone (FR34) through `ConsultantContacts`,
+         *       shown to the client as the contact for urgent matters.
          *
          *       When the identity provider does not answer, the endpoint still returns the dashboard, but who is assigned
          *       now is **unknown**. For an organization that has had a consultant (`ConsultantAssigned` in the read model),
-         *       `consultant` is the object with `name` and `email` both null, which the page words as "contact
-         *       unavailable", never naming anyone. For one that never had one, `consultant` is null.
+         *       `consultant` is the object with `name`, `email` and `emergencyPhone` all null, which the page words as
+         *       "contact unavailable", never naming anyone. For one that never had one, `consultant` is null.
          *
          *     **Unknown figures are `null`, never `0`**, and the page shows "—" for them.
          *
@@ -2690,6 +2690,13 @@ export interface components {
              *     identity provider did not answer: a consultant without an e-mail is not listed at all.
              */
             email: string | null;
+            /**
+             * @description The consultant's emergency phone (FR34), from `ConsultantContacts`: the account attribute
+             *     `emergency_phone` an administrator sets (deploy/DEPLOYMENT.md), without spaces, e.g. `+351912345678`.
+             *     Null when the account has none, when it is not a phone number, or when the identity provider did not
+             *     answer.
+             */
+            emergencyPhone: string | null;
         };
         PortfolioSummary: {
             items: components["schemas"]["PortfolioClientSummary"][];
