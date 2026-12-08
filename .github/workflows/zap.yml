@@ -2,7 +2,7 @@ name: ZAP baseline
 
 # OWASP ZAP's passive scan against the staging stack (production images built from this commit; alinha#38, NFR06).
 # Building and starting the whole stack takes a while, so not on every PR: on main, weekly (new ZAP rules), by hand,
-# and on PRs that change what ZAP sees (the Nginx headers, the BFF's cookies and headers, the stack) or the scan.
+# and on PRs that change what ZAP sees (the Nginx, BFF and app headers and cookies, the stack) or the scan.
 on:
   push:
     branches: [main]
@@ -12,6 +12,8 @@ on:
       - deploy/docker-compose.prod.yml
       - deploy/docker-compose.staging.yml
       - bff/**
+      - backend/core/src/main/kotlin/pt/alinha/core/access/**
+      - backend/core/src/main/kotlin/pt/alinha/core/web/**
       - deploy/zap/**
       - deploy/Dockerfile.web
       - scripts/zap-baseline.sh
