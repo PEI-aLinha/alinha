@@ -123,7 +123,7 @@ class Message(
     @Column(name = "author_sub", updatable = false) val authorSub: String?,
     text: String,
     @Column(nullable = false, updatable = false) val sources: Array<String> = emptyArray(),
-    @Column(name = "not_answered", nullable = false, updatable = false) val notAnswered: Boolean = false,
+    notAnswered: Boolean = false,
     heldForReview: Boolean = false,
     @Column(name = "created_at", nullable = false, updatable = false) val createdAt: Instant,
     shared: Boolean = false,
@@ -142,6 +142,10 @@ class Message(
     @Column(nullable = false) var text: String = text
         protected set
 
+    /** The platform's "not covered" reply; a consultant's edit makes it an answer. */
+    @Column(name = "not_answered", nullable = false) var notAnswered: Boolean = notAnswered
+        protected set
+
     /** The AI's text before a consultant's edit; null when not edited. */
     @Column(name = "original_text") var originalText: String? = null
         protected set
@@ -149,11 +153,15 @@ class Message(
     @Column(name = "held_for_review", nullable = false) var heldForReview: Boolean = heldForReview
         protected set
 
-    /** Approves the reply, with the consultant's [edited] text instead of the AI's when given. */
+    /**
+     * Approves the reply, with the consultant's [edited] text instead of the AI's when given. An edited "not answered"
+     * reply is the consultant's answer, so it no longer offers to ask the consultant.
+     */
     fun release(edited: String?) {
         if (edited != null && edited != text) {
             if (originalText == null) originalText = text
             text = edited
+            notAnswered = false
         }
         heldForReview = false
     }

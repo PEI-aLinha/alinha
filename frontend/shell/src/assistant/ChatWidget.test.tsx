@@ -62,6 +62,17 @@ describe('ChatWidget', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('does not fetch the conversations while the panel is closed', async () => {
+    const api = fakeApi({ [`GET ${BASE}`]: listOf() })
+    renderWithHost(<Harness initiallyOpen={false} />, { host: { api } })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(api).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Assistente IA' }))
+
+    await waitFor(() => expect(api).toHaveBeenCalledWith(BASE, expect.anything()))
+  })
+
   it('switches between the compact panel and the full screen with the conversation list', async () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(conversation()) }) } })
     await screen.findByRole('tab', { name: /Sobre a NIS2/ })

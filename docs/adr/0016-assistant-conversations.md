@@ -41,9 +41,17 @@ conversations the person can come back to, and policy drafts the assistant prepa
     request is held too, so a follow-up («faz isso», «agora em formato formal») cannot get the draft out; while the
     conversation waits for review, so is any question after a held draft request, even with an ordinary one between.
     The rule is checked again when the reply is stored, under the conversation's lock;
+  - a keyword rule on the question fails open on wording it does not list (another language, a typo, a paraphrase).
+    So the reply is checked too (`ReviewRule.looksLikeDocument`): a reply shaped like a document — a Markdown
+    heading, a letter's salutation or closing («Exmos. Senhores», «Assunto:», «Com os melhores cumprimentos»), a blank
+    to fill in («[Nome da empresa]») — is held whatever was asked. The question prompt asks for plain answers, so
+    this should over-hold rarely; when it does, the consultant approves the reply as it is;
   - the question prompt (`question.v4`) refuses to write documents in a question conversation and points to the
     policy-draft flow, for the requests the rule does not recognise.
-  A deterministic rule on the question, never the model's judgement, decides what is held.
+  Deterministic rules on the question and on the reply's shape, never the model's judgement, decide what is held.
+  The accepted residual risk: a document-like text in plain paragraphs, asked in wording the question rule does not
+  know, which the prompt failed to refuse. A classifier is not worth it for the MVP; the audit trail
+  (`assistant.message-answered`) shows what was answered unheld.
 - **A consultant's own conversations are never held.** A person with `conversation:review` who asks for a draft is
   already the consultant: the review protects the client (RNF12), and a second consultant is not needed for their own
   working drafts. Their conversations are never sent for review, and the notice of a conversation sent for review never
@@ -61,6 +69,10 @@ conversations the person can come back to, and policy drafts the assistant prepa
   conversation row is locked while a reply or a review is stored, so the two never interleave and a conversation is
   reviewed once per hold.
 - **The audit trail never holds message text** (RNF14): it records ids, model, prompt version, sources and date.
+  The provenance goes with `assistant.message-answered`; an answer the output checks refused is recorded as
+  `ai.assistant-rejected` with its reason, as on the page assistant.
+- **A consultant's edit replaces the reply.** An edited "not answered" reply is the consultant's answer: it is no longer
+  marked not answered, so the client is not offered to ask the consultant who just answered.
 
 ## Considered options
 - **Keep answers ephemeral and the history only in the browser.** No GDPR scope, but no conversations to come back to,

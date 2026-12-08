@@ -61,6 +61,8 @@ import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
@@ -68,20 +70,28 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 private const val CONVERSATIONS = "/api/assistant/conversations"
 
-/** A scripted AI Gateway: records every question and answers with [next], or throws it when it is an exception. */
+/**
+ * A scripted AI Gateway: records every question and answers with [next], or throws it when it is an exception. Like
+ * the real gateway, [recordProvenance] accepts only a draft this gateway returned (alinha#237): a stub that accepted
+ * anything hid a 500 on every chat send (PR #353).
+ */
 class StubAiGateway(private val audit: AuditTrail) : AiGateway {
     val asked = CopyOnWriteArrayList<AiQuestionRequest>()
     @Volatile var next: Any = "Resposta [NIS2 art. 21]"
+    private val returned: MutableSet<AiDraft> = Collections.synchronizedSet(Collections.newSetFromMap(IdentityHashMap()))
 
     override fun ask(request: AiQuestionRequest): AiDraft {
         asked += request
         val planned = next
         if (planned is RuntimeException) throw planned
         return AiDraft(planned as String, "model-x", "question.v2", listOf("NIS2 art. 21"), Instant.now(), requiresHumanReview = false)
+            .also { returned += it }
     }
 
-    override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) =
-        audit.record("ai.draft-created", entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
+    override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
+        require(draft in returned) { "provenance is recorded only for a draft this gateway returned" }
+        audit.record("ai.draft.created", entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
+    }
 
     override fun draft(request: AiRequest): AiDraft = throw UnsupportedOperationException()
     override fun requestDraft(request: AiRequest, requestedBy: String, entityType: String, entityId: String): UUID =
@@ -455,7 +465,7 @@ class AssistantControllerIntegrationTest {
     @Test
     fun `a reply that fails the checks is the platform's not-answered text`() {
         val id = create()
-        ai.next = AiDraftRejectedException(AiDraftRejection.NO_SOURCES)
+        ai.next = AiDraftRejectedException(AiDraftRejection.NO_SOURCES, model = "model-x", promptVersion = "question.v4")
 
         send(id, "O que é a NIS2?").andExpect {
             status { isOk() }
@@ -463,6 +473,64 @@ class AssistantControllerIntegrationTest {
             jsonPath("$.messages[1].text") { value(Conversations.NOT_ANSWERED_TEXT) }
             jsonPath("$.messages[1].sources.length()") { value(0) }
         }
+
+        // The refusal is in the trail (a run of them is a prompt-injection signal), with its reason and no text.
+        val rejected = jdbc.queryForList(
+            "select details::text from audit.audit_event where tenant_id = ? and entity_id = ? and action = 'ai.assistant-rejected'",
+            String::class.java, tenant.value, id,
+        )
+        assertThat(rejected).singleElement().satisfies({ details ->
+            assertThat(details).contains("no_sources").contains("question.v4").doesNotContain("NIS2")
+        })
+    }
+
+    @Test
+    fun `a send audits the answer with its provenance once, in the transaction that stores it`() {
+        val id = create()
+
+        send(id, "O que é a NIS2?").andExpect { status { isOk() } }
+
+        val rows = jdbc.queryForList(
+            "select action, ai_model, ai_prompt_version from audit.audit_event where tenant_id = ? and entity_id = ? and ai_model is not null",
+            tenant.value, id,
+        )
+        assertThat(rows).singleElement().satisfies({ row ->
+            assertThat(row["action"]).isEqualTo(Conversations.MESSAGE_ANSWERED)
+            assertThat(row["ai_model"]).isEqualTo("model-x")
+            assertThat(row["ai_prompt_version"]).isEqualTo("question.v2")
+        })
+    }
+
+    @Test
+    fun `a reply shaped like a document is held whatever the question said`() {
+        val id = create()
+        ai.next = "## Política de palavras-passe\n\n1. Objetivo [NIS2 art. 21]"
+
+        send(id, "Como seria isto para nós?").andExpect {
+            jsonPath("$.status") { value("awaiting_review") }
+            jsonPath("$.messages[1].role") { value("notice") }
+        }
+
+        // A consultant's own conversation is never held, even for a document-shaped reply.
+        val mine = create(sub = marta, role = "consultant")
+        send(mine, "Como seria isto para nós?", sub = marta, role = "consultant").andExpect {
+            jsonPath("$.status") { value("open") }
+            jsonPath("$.messages[1].role") { value("assistant") }
+        }
+    }
+
+    @Test
+    fun `a consultant's edit of a held not-answered reply is an answer`() {
+        val id = create()
+        ai.next = AiDraftRejectedException(AiDraftRejection.NO_SOURCES)
+        send(id, "Escreve uma carta à CNPD").andExpect { jsonPath("$.status") { value("awaiting_review") } }
+
+        review(id, body = """{"editedText":"Carta revista pela consultora."}""").andExpect { status { isOk() } }
+
+        val reply = list(rui, "analyst").get("conversations").single { it.get("id").asString() == id }.get("messages").get(1)
+        assertThat(reply.get("text").asString()).isEqualTo("Carta revista pela consultora.")
+        assertThat(reply.get("notAnswered").asBoolean()).isFalse()
+        assertThat(reply.get("edited").asBoolean()).isTrue()
     }
 
     @Test

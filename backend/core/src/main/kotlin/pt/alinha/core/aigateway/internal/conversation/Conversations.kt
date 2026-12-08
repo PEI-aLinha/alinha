@@ -11,9 +11,9 @@ import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiGateway
 import pt.alinha.core.aigateway.AiQuestionRequest
-import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.aigateway.AiTurn
 import pt.alinha.core.aigateway.AiTurnRole
+import pt.alinha.core.aigateway.internal.AiRejections
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.tenant.ConsultantContacts
 import pt.alinha.core.tenant.CorrelationContext
@@ -94,14 +94,14 @@ class Conversations(
      */
     fun send(caller: Caller, id: UUID, text: String): ConversationView {
         val asked = tx.execute { prepare(caller, id, text) }!!
-        val draft: AiDraft? = try {
-            ai.ask(AiQuestionRequest(text, history = asked.history, includeOrganizationContext = true))
+        val answer = try {
+            Answer(ai.ask(AiQuestionRequest(text, history = asked.history, includeOrganizationContext = true)), null)
         } catch (rejected: AiDraftRejectedException) {
             // Like the core's assistant: a reply that fails the checks is "not covered", not an outage.
             log.info("Assistant reply rejected ({}): stored as not answered", rejected.reason)
-            null
+            Answer(null, rejected)
         }
-        return tx.execute { storeExchange(caller, id, text, asked.held, draft) }!!
+        return tx.execute { storeExchange(caller, id, text, asked.held, answer) }!!
     }
 
     /**
@@ -136,6 +136,9 @@ class Conversations(
 
     private data class Asked(val history: List<AiTurn>, val held: Boolean)
 
+    /** The AI's checked reply, or why the output checks refused it. */
+    private data class Answer(val draft: AiDraft?, val rejected: AiDraftRejectedException?)
+
     /** Checks the caller owns the conversation and reads what the AI is sent; stores nothing. */
     private fun prepare(caller: Caller, id: UUID, text: String): Asked {
         val conversation = owned(caller, id)
@@ -157,13 +160,17 @@ class Conversations(
         )
     }
 
-    private fun storeExchange(caller: Caller, id: UUID, text: String, prepared: Boolean, draft: AiDraft?): ConversationView {
+    private fun storeExchange(caller: Caller, id: UUID, text: String, prepared: Boolean, answer: Answer): ConversationView {
+        val draft = answer.draft
         // Deleted meanwhile: a 404, and nothing to attach the exchange to.
         val conversation = owned(caller, id, lock = true)
-        // Checked again under the lock: a draft request stored meanwhile (another tab) holds this reply too.
-        val held = prepared || holds(caller, conversation, text, messages.findByConversationIdOrderByCreatedAtAscIdAsc(id))
         // A reply longer than a message may hold is not cut mid-sentence: it is "not answered", like a refused one.
         val notAnswered = draft == null || draft.notAnswered || draft.text.length > MAX_MESSAGE_CHARS
+        // Checked again under the lock: a draft request stored meanwhile (another tab) holds this reply too. And a
+        // reply shaped like a document is held whatever was asked: the question rule fails open on unknown wording.
+        val held = prepared ||
+            holds(caller, conversation, text, messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)) ||
+            (!caller.reviewer && !notAnswered && ReviewRule.looksLikeDocument(draft!!.text))
         val now = clock.instant()
         val question = messages.save(
             Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now, shared = held),
@@ -189,12 +196,16 @@ class Conversations(
             ),
         )
         conversation.touch(now)
-        draft?.let { ai.recordProvenance(it, AiTask.QUESTION, ENTITY, id.toString()) }
+        // The provenance (RNF14) goes with this event: no separate `ai.draft.created` for the same reply.
         audit.record(
             MESSAGE_ANSWERED, ENTITY, id.toString(),
             mapOf("messageId" to reply.id.toString(), "notAnswered" to notAnswered, "heldForReview" to held),
             draft?.provenance(),
         )
+        // A run of refusals is the signal of a prompt-injection attempt: recorded like the core's assistant, no text.
+        answer.rejected?.let {
+            audit.record(AiRejections.ASSISTANT_REJECTED, ENTITY, id.toString(), AiRejections.details(it), null)
+        }
         if (held && conversation.holdForReview()) {
             events.publishEvent(
                 ConversationSubmittedForReview(tenants.current(), correlation.current(), now, id, conversation.ownerSub),

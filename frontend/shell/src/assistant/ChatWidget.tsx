@@ -96,7 +96,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
   const { can } = useHost()
   const toast = useToast()
   const canReview = can('conversation', 'review')
-  const list = useConversations()
+  const list = useConversations(open)
   const store = useStoreConversation()
   const create = useCreateConversation()
   const sendMessage = useSendMessage()

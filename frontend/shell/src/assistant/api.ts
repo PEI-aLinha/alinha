@@ -25,8 +25,12 @@ const LIST_KEY = ['assistant', 'conversations']
 /** `useApiQuery` appends the path to the key. */
 const FULL_LIST_KEY = [...LIST_KEY, BASE]
 
-export function useConversations() {
-  return useApiQuery<ConversationList>(LIST_KEY, BASE)
+/**
+ * The caller's conversations. Fetched only while `enabled` (the panel is open): a closed panel costs no request on
+ * every page load. `refetch()` still works when disabled, for a `?chat=` link.
+ */
+export function useConversations(enabled = true) {
+  return useApiQuery<ConversationList>(LIST_KEY, BASE, { enabled })
 }
 
 /** Puts a conversation the server returned into the cached list (new ones first), without refetching. */

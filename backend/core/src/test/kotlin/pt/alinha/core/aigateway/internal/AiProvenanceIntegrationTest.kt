@@ -17,6 +17,7 @@ import org.springframework.transaction.IllegalTransactionStateException
 import org.springframework.transaction.support.TransactionTemplate
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.compliance.Catalogue
@@ -140,6 +141,32 @@ class AiProvenanceIntegrationTest {
         assertThat(row["ai_sources"] as String).contains(StubAiService.SOURCE)
         assertThat((row["ai_generated_at"] as Timestamp).toInstant()).isEqualTo(draft.generatedAt)
         assertThat(businessRows(id)).isEqualTo(1)
+    }
+
+    /**
+     * PR #353: the assistant chat stored an answer and recorded its provenance in one transaction, and the real gateway
+     * refused every answer `ask()` returned, so each send was a 500 after the AI call. The tests stubbed the gateway.
+     */
+    @Test
+    fun `an answer ask() returned gets provenance in the caller's transaction`() {
+        val id = UUID.randomUUID()
+        val answer = tenants.runAs(tenantA) { gateway.ask(AiQuestionRequest("Que medidas de segurança tenho de tomar?")) }
+
+        tenants.runAs(tenantA) {
+            tx.executeWithoutResult {
+                jdbc.update("insert into public.business_fixture (id) values (?)", id)
+                gateway.recordProvenance(answer, AiTask.QUESTION, "conversation", id.toString())
+            }
+        }
+
+        assertThat(auditRows(id)).isEqualTo(1)
+        assertThat(businessRows(id)).isEqualTo(1)
+        // Still only for the tenant it was asked for.
+        assertThrows<IllegalArgumentException> {
+            tenants.runAs(TenantId(UUID.randomUUID())) {
+                tx.executeWithoutResult { gateway.recordProvenance(answer, AiTask.QUESTION, "conversation", id.toString()) }
+            }
+        }
     }
 
     @Test

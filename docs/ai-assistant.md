@@ -75,8 +75,10 @@ The chat's API is the core's (`core.aigateway.internal.conversation`), under `/a
 `alinha.assistant.retention` (180 days) are deleted at `alinha.assistant.retention-cron`. A reply to a request for a
 draft is held for review: the client gets a notice instead, another consultant (never the owner) may edit and approve
 it, and the core publishes `ConversationSubmittedForReview` / `ConversationReviewed`. What is held is decided in layers
-(ADR 0016): every reply of a policy draft; `ReviewRule` on requests to write a document and the question after one;
-and `question.v4` refuses to write documents in a question conversation. The question and its reply are stored
+(ADR 0016): every reply of a policy draft; `ReviewRule` on requests to write a document and the question after one,
+and on replies shaped like a document (headings, letter lines, blanks to fill in) whatever was asked; and
+`question.v4` refuses to write documents in a question conversation. A refused answer is audited as
+`ai.assistant-rejected`, like the page assistant's. The question and its reply are stored
 together after the AI answers: when the AI is unavailable nothing is stored. The audit trail never holds the text.
 
 ## The organization's own data (ADR 0017)
