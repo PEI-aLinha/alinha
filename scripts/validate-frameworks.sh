@@ -32,3 +32,15 @@ for c in "${catalogues[@]}"; do
 done
 [[ ${#v1[@]} -eq 0 ]] || check-jsonschema --schemafile contracts/frameworks/catalogue.v1.schema.json "${v1[@]}"
 [[ ${#v2[@]} -eq 0 ]] || check-jsonschema --schemafile contracts/frameworks/catalogue.v2.schema.json "${v2[@]}"
+
+# Evidence maps (alinha#29): which provider check is evidence for which control of catalogue version n. Each must sit
+# next to a v<n>/ folder; that its controls exist there and are technical is checked by the loader at start-up.
+evidence_maps=(frameworks/*/evidence-v*.yaml)
+for m in "${evidence_maps[@]}"; do
+  n="${m##*/evidence-v}"; n="${n%.yaml}"
+  if [[ ! -f "$(dirname "$m")/v$n/catalogue.yaml" ]]; then
+    echo "error: $m points at catalogue version $n, but $(dirname "$m")/v$n/catalogue.yaml does not exist" >&2
+    exit 1
+  fi
+done
+[[ ${#evidence_maps[@]} -eq 0 ]] || check-jsonschema --schemafile contracts/frameworks/evidence-map.v1.schema.json "${evidence_maps[@]}"
