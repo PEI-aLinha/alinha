@@ -88,6 +88,18 @@ jobs:
       # OWASP Top 10 and the language rule sets; fails on an ERROR finding (alinha#38, docs/security-checks.md).
       - run: ./scripts/semgrep.sh
 
+  dependency-scan:
+    name: Dependency scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The plugins' lockfiles are scanned too.
+          submodules: recursive
+          token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
+      # HIGH/CRITICAL with a fix, in every lockfile; fails the build (alinha#38, docs/security-checks.md).
+      - run: ./scripts/dependency-scan.sh
+
   submodules:
     name: Submodule pointers
     runs-on: ubuntu-latest
