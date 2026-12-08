@@ -139,7 +139,7 @@ Served by the BFF or public, so not in the generated table:
 | `assessment:answer` | no | yes | no | no | 1 | none |
 | `assessment:answer-assigned` | no | no | yes | no | 2 | none |
 | `assessment:read` | yes | yes | no | no | 4 | none |
-| `assessment:review` | yes | no | no | no | 3 | none |
+| `assessment:review` | yes | no | no | no | 4 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
 | `assessment:submit` | no | yes | no | no | 1 | none |
 | `asset:create` | no | yes | yes | no | 1 | none |
@@ -195,6 +195,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/assessment/assessments/{assessmentId}` | `assessment:read` | yes | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}/ai-suggestions` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/ai-suggestions` | `assessment:review` | yes | no | no | no |
+| `DELETE /api/assessment/assessments/{assessmentId}/ai-suggestions` | `assessment:review` | yes | no | no | no |
 | `PUT /api/assessment/assessments/{assessmentId}/ai-suggestions/items/{itemId}` | `assessment:review` | yes | no | no | no |
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}` | `assessment:answer-assigned` | no | no | yes | no |
