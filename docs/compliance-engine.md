@@ -56,6 +56,10 @@ declares the bars:
 | QNRCS (next catalogue version) | high | `TECHNICALLY_VERIFIED` |
 | SOC-CMM (next catalogue version) | 4, 5 | `TECHNICALLY_VERIFIED` |
 
+Which controls a provider check is evidence for is not the caller's guess: it is in the catalogue's evidence map
+(`frameworks/<framework>/evidence-vN.yaml`, alinha#29, `CatalogueRegistry.evidenceMap`), checked at start-up to name
+only technical controls of that catalogue version.
+
 Rules 1 and 2 already apply: failing technical evidence from a provider is a gap, and passing evidence shows as the
 strength. Evidence for controls that are not evaluated is ignored. Golden test `nis2-qnrcs-v1-essential`: every
 question answered yes, verified evidence for RC.CO-2-E: every domain reaches high, coverage 100%, and RC.CO-2-E shows

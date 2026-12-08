@@ -61,6 +61,52 @@ test('keeps protecting a version that main no longer lists', (t) => {
   assert.match(result.stdout, /released version 'nis2-qnrcs\/v1'/)
 })
 
+const MAP = 'frameworks/nis2-qnrcs/evidence-v1.yaml'
+const map = (mappingVersion, check) => `framework: nis2-qnrcs\ncatalogueVersion: 1\nmappingVersion: ${mappingVersion}\n# ${check}\n`
+
+test('refuses a changed evidence map that keeps its mappingVersion', (t) => {
+  const repo = repository(t)
+  repo.commit({ [MAP]: map(1, 'branch_protection') })
+  repo.mainIsHere()
+  repo.commit({ [MAP]: map(1, 'required_reviews') })
+
+  const result = repo.check()
+
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /evidence-v1\.yaml changed but its mappingVersion is not above 1/)
+})
+
+test('refuses a deleted evidence map re-created with a mappingVersion it already had', (t) => {
+  const repo = repository(t)
+  repo.commit({ [MAP]: map(2, 'branch_protection') })
+  repo.commit({ [MAP]: null })
+  repo.mainIsHere()
+  repo.commit({ [MAP]: map(1, 'required_reviews') })
+
+  const result = repo.check()
+
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /is not above 2, the highest it had on main/)
+})
+
+test('accepts deleting an evidence map', (t) => {
+  const repo = repository(t)
+  repo.commit({ [MAP]: map(1, 'branch_protection') })
+  repo.mainIsHere()
+  repo.commit({ [MAP]: null })
+
+  assert.equal(repo.check().status, 0)
+})
+
+test('accepts a changed evidence map with a higher mappingVersion, and a new map', (t) => {
+  const repo = repository(t)
+  repo.commit({ [MAP]: map(1, 'branch_protection') })
+  repo.mainIsHere()
+  repo.commit({ [MAP]: map(2, 'required_reviews'), 'frameworks/soc-cmm/evidence-v1.yaml': map(1, 'new') })
+
+  assert.equal(repo.check().status, 0)
+})
+
 test('accepts a new version next to a released one', (t) => {
   const repo = repository(t)
   repo.mainIsHere()

@@ -18,4 +18,7 @@ object RepoFrameworks {
 
     /** The format of a catalogue that declares its own level scale (`levels:`, ADR 0015). */
     val catalogueSchemaV2: Path = root.resolve("contracts/frameworks/catalogue.v2.schema.json")
+
+    /** The format of `frameworks/<framework>/evidence-v<n>.yaml` (alinha#29). */
+    val evidenceMapSchema: Path = root.resolve("contracts/frameworks/evidence-map.v1.schema.json")
 }

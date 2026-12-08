@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alinha.pt/contracts/frameworks/evidence-map.v1.schema.json",
+  "title": "Evidence map v1",
+  "description": "Format of frameworks/<framework>/evidence-v<n>.yaml: which provider check is technical evidence for which control of catalogue version n (FR37, FR39, alinha#29). Loaded at runtime by the Compliance Engine, next to the catalogue it points at. Field names and values in English.",
+  "type": "object",
+  "required": ["framework", "catalogueVersion", "mappingVersion", "providers"],
+  "additionalProperties": false,
+  "properties": {
+    "framework": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "Framework id, equal to its folder name, e.g. nis2-qnrcs"
+    },
+    "catalogueVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The catalogue version whose control ids this map uses, equal to the n of evidence-v<n>.yaml"
+    },
+    "mappingVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Raised on every change to the map: evidence records which mapping version it was mapped with"
+    },
+    "providers": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/provider" }
+    }
+  },
+  "$defs": {
+    "controlId": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]+([.-][A-Za-z0-9]+)*$",
+      "description": "Id of a control of the catalogue version, with technical: true"
+    },
+    "provider": {
+      "type": "object",
+      "required": ["provider", "checks"],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "description": "Provider plugin id, e.g. code-repository (EvidenceCollected.provider)"
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/check" }
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "required": ["check", "controls"],
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$",
+          "description": "The provider's own check id, e.g. branch_protection"
+        },
+        "controls": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/controlId" },
+          "description": "Controls this check is technical evidence for: a pass supports them, a failure is a gap, never compliance"
+        }
+      }
+    }
+  }
+}
