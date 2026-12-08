@@ -1,8 +1,8 @@
 # Which provider check is technical evidence for which control of frameworks/nis2-qnrcs/v1/catalogue.yaml
 # (FR37, FR39, alinha#29). Format: contracts/frameworks/evidence-map.v1.schema.json.
 #
-# Outside v1/ on purpose: the catalogue version is immutable (RNF18), the map is not. Every change raises
-# mappingVersion, which evidence records with each check result, so old evidence keeps meaning what it meant.
+# Outside v1/ on purpose: the catalogue version is immutable (RNF18), the map is not. Every change must raise
+# mappingVersion (CI checks it); providers store it with each check result, so old evidence keeps meaning what it meant.
 # Every control listed here must exist in the catalogue version and be technical: true (checked at start-up).
 #
 # A pass supports the controls; a failure is evidence of a gap, never of compliance (docs/events.md).

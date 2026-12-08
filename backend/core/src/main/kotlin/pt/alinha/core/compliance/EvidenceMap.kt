@@ -4,9 +4,9 @@ package pt.alinha.core.compliance
  * Which provider check is technical evidence for which control of one catalogue version (FR37, FR39, alinha#29):
  * `frameworks/<framework>/evidence-v<n>.yaml`, format `contracts/frameworks/evidence-map.v1.schema.json`.
  *
- * Kept outside the immutable version folder (RNF18): the map can change, and [mappingVersion] goes up when it does, so
- * evidence can record which mapping it was read with. Every control is checked at start-up to exist in the catalogue
- * version and to be `technical: true`.
+ * Kept outside the immutable version folder (RNF18): the map can change, and [mappingVersion] must go up when it does
+ * (`scripts/check-immutable-frameworks.sh`), so a provider can store with its evidence which mapping it was read with.
+ * Every control is checked at start-up to exist in the catalogue version and to be `technical: true`.
  */
 data class EvidenceMap(
     val framework: String,
