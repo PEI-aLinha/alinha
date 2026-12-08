@@ -11,6 +11,13 @@
 limit_req_zone $binary_remote_addr zone=kc_login_actions:10m rate=10r/m;
 limit_req_status 429;
 
+# The public host (and port, if any) of ALINHA_PUBLIC_URL. proxy-headers.conf sends it upstream as Host and
+# X-Forwarded-Host instead of the request's Host, which the client chooses (server_name _ accepts any): the BFF and
+# Keycloak build their absolute URLs from it.
+map "${ALINHA_PUBLIC_URL}" $public_host {
+    "~^https?://([^/]+)" $1;
+}
+
 server {
     listen 80;
     server_name _;

@@ -18,6 +18,7 @@ chmod -R a+rX "$HTML"
 # A user network gives Nginx Docker's DNS (127.0.0.11), which the template's resolver points at.
 docker network create "$NET" >/dev/null
 docker run -d --name "$NAME" --network "$NET" -p 127.0.0.1::80 -e TRUSTED_PROXY_CIDR=127.0.0.1/32 \
+  -e ALINHA_PUBLIC_URL=https://alinha.test \
   -v "$PWD/alinha.conf.template:/etc/nginx/templates/default.conf.template:ro" \
   -v "$PWD/proxy-headers.conf:/etc/nginx/snippets/proxy-headers.conf:ro" \
   -v "$PWD/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro" \
