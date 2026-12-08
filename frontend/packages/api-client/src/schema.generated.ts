@@ -2996,8 +2996,9 @@ export interface components {
         };
         QuestionVerification: {
             /**
-             * @description `verified` when every provider result of the control's latest run passed, `not-satisfied` when one
-             *     failed. Only the latest run of each provider counts.
+             * @description `verified` when no result failed and at least one was technically or continuously verified,
+             *     `not-satisfied` when one failed, whatever its strength. Only the latest run of each provider counts.
+             *     Weaker results that passed give no verification at all.
              * @enum {string}
              */
             status: "verified" | "not-satisfied";
