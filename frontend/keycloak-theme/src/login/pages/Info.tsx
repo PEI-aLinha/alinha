@@ -24,7 +24,7 @@ export default function Info({ kcContext, i18n, doUseDefaultCss, Template, class
       // kcSanitize (keycloakify) cleans Keycloak's message HTML first, here and below.
       headerNode={<span dangerouslySetInnerHTML={{ __html: kcSanitize(messageHeader ? advancedMsgStr(messageHeader) : message.summary) }} />} // nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml
     >
-      {(messageHeader || requiredActions) && <p className="text-[0.9375rem] text-ink" dangerouslySetInnerHTML={{ __html: kcSanitize(summary) }} />} {/* nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml */}
+      {(messageHeader || requiredActions) && <p className="text-[0.9375rem] text-ink" dangerouslySetInnerHTML={{ __html: kcSanitize(summary) }} />}{/* nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml */}
       {next && (
         <a href={next} className={buttonClass({ className: 'w-fit max-sm:w-full' })}>
           {nextLabel}

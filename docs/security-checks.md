@@ -6,7 +6,7 @@ locally (Docker only). The first three block a PR; ZAP blocks main and the PRs t
 | Check | What it reads | Fails on | Script | Where |
 |---|---|---|---|---|
 | Secrets (gitleaks) | the git history | any secret | `ci.yml` job `secrets` | every PR |
-| Static analysis (Semgrep) | the code of the repo and of every plugin: Kotlin, TS/React, Python, YAML, Nginx | an `ERROR` finding | `scripts/semgrep.sh` | every PR |
+| Static analysis (Semgrep) | the code of the repo and of every plugin: Kotlin, TS/React, Python, YAML, Nginx | an `ERROR`, `HIGH` or `CRITICAL` finding | `scripts/semgrep.sh` | every PR |
 | Dependencies (Trivy) | every lockfile: `gradle.lockfile`, `pnpm-lock.yaml`, `uv.lock`, `requirements*.txt` | a HIGH/CRITICAL with a fixed version | `scripts/dependency-scan.sh` | every PR |
 | Running stack (ZAP baseline) | the staging stack built from the commit: headers, cookies, information leaks | a High alert | `scripts/zap-baseline.sh` | `zap.yml`: main, weekly, by hand, PRs on `deploy/nginx` |
 
@@ -17,7 +17,7 @@ The AI Service image also gets Trivy's image scan (`ci.yml` job `ai-service`, `a
 Fix it. If it cannot be fixed, say why where the next person will look, never by turning the check down:
 
 - **Semgrep false positive**: `nosemgrep: <full rule id>` at the end of the flagged line, and the reason in a comment
-  next to it. Never a bare `nosemgrep`, which hides every rule on that line.
+  on that line or the one above. Never a bare `nosemgrep`, which hides every rule on that line.
 - **Vulnerable dependency**: upgrade it. When a BOM holds it back, add a platform above the BOM's version in
   `gradle/libs.versions.toml`, as for Jackson, and drop it when the BOM catches up. A vulnerability with no fix,
   or one that does not reach our code, goes in `.trivyignore.yaml` at the root with the reason and an
