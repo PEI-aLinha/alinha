@@ -87,8 +87,9 @@ not in a provider's `events/` package: every provider publishes the same event, 
 `plugin-api` only and never on a provider plugin. One event per stored piece of evidence; the evidence itself stays
 in the provider's schema until the Policy & Evidence plugin exists (post-MVP). `outcome` is
 `SATISFIED` or `NOT_SATISFIED`: a failed check is evidence of a gap, never of compliance. Which check is evidence for
-which control comes from the catalogue's evidence map (`frameworks/<framework>/evidence-vN.yaml`, alinha#29), read
-with `CatalogueRegistry.evidenceMap`; a check the map does not list is evidence for nothing.
+which control is set in the catalogue's evidence map (`frameworks/<framework>/evidence-vN.yaml`, alinha#29): a
+provider takes `controlIds` from it with `CatalogueRegistry.evidenceMap` (code-repository still has its own copy,
+`ControlMapping`, until it moves). Nothing checks `controlIds` against the map when the event is consumed.
 
 `RoadmapValidated` is also the consultant's approval of the AI-drafted roadmap: nothing AI-generated reaches the
 client before it (see `CLAUDE.md` > "AI drafts, humans decide").
