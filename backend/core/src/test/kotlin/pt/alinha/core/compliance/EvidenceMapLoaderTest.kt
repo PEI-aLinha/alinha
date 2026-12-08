@@ -231,6 +231,9 @@ class EvidenceMapLoaderTest {
             "a control id in lower case" to VALID.replace("[CTRL-MFA]", "[ctrl-mfa]"),
             "mapping version 0" to VALID.replace("mappingVersion: 1", "mappingVersion: 0"),
             "no mapping version" to VALID.replace("mappingVersion: 1\n", ""),
+            "a quoted mapping version" to VALID.replace("mappingVersion: 1", "mappingVersion: \"1\""),
+            "a null control" to VALID.replace("[CTRL-MFA]", "[CTRL-MFA, ~]"),
+            "a null check" to VALID.replace("    checks:\n", "    checks:\n      - ~\n"),
         ).map { arrayOf<Any>(it.first, it.second) }
     }
 }

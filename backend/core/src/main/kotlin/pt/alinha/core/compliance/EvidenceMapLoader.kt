@@ -9,7 +9,11 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.cfg.CoercionAction
+import tools.jackson.databind.cfg.CoercionInputShape
+import tools.jackson.databind.type.LogicalType
 import tools.jackson.dataformat.yaml.YAMLMapper
+import tools.jackson.module.kotlin.KotlinFeature
 import tools.jackson.module.kotlin.kotlinModule
 import tools.jackson.module.kotlin.readValue
 
@@ -23,8 +27,11 @@ import tools.jackson.module.kotlin.readValue
  */
 internal class EvidenceMapLoader(private val frameworksDir: Path) {
 
+    // As strict as the schema: a null list entry (`controls: [~]`) and a quoted number (`mappingVersion: "2"`) are
+    // parse errors naming the file, not an NPE later or a value the schema refuses.
     private val mapper = YAMLMapper.builder()
-        .addModule(kotlinModule())
+        .addModule(kotlinModule { enable(KotlinFeature.StrictNullChecks) })
+        .withCoercionConfig(LogicalType.Integer) { it.setCoercion(CoercionInputShape.String, CoercionAction.Fail) }
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
         .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
         .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
