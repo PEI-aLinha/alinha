@@ -82,8 +82,9 @@ describe('each persona sees the menu of the prototype', () => {
     const { router } = renderApp({ url: '/portfolio/acme', plugins, me: consultant, api: up })
     await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/dashboard'))
     // Prototype: Visão geral, Resultados e roadmap, Ativos, Riscos, Evidências automáticas, Histórico.
+    // "Revisão" is the consultant's review of the assessment: the AI's roadmap suggestions (assessment FR21, FR22).
     expect(await navLabels()).toEqual([
-      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
+      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Revisão', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
     ])
   })
 })
