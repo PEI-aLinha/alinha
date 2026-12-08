@@ -1099,8 +1099,10 @@ export interface paths {
         /**
          * The AI's suggested order for the roadmap actions, with the consultant's decisions
          * @description A draft from the AI Gateway (FR21, FR22), labelled AI-generated and stored with its provenance (NFR14).
-         *     The Compliance Engine's order stays the reference: `order` is the deterministic order, with only the
-         *     accepted actions reordered among their own places by `suggestedRank`.
+         *     The Compliance Engine's order stays the reference: `order` is the roadmap's planned order (the order
+         *     `baseRank` in `getRoadmap` follows, not the risk-adjusted `rank`), with only the accepted actions reordered among their own places by `suggestedRank`.
+         *     `getRoadmap` is not affected: its `baseRank` and its risk-adjusted `rank` stay deterministic (NFR05), and the
+         *     accepted suggestions are shown only through this resource, labelled AI-generated.
          *
          *     Permission `assessment:read`. The reviewer (`assessment:review`, the consultant) sees every item with its
          *     decision, in any status; `status` = `none` when nothing was asked for yet. The Designated Officer gets
@@ -1118,6 +1120,10 @@ export interface paths {
          *     `status` = `unavailable` when the AI did not answer or its draft did not match the roadmap: nothing is
          *     stored and the deterministic order stays. That is a `200`, not an error, and asking again later is fine.
          *     Otherwise the suggestion is stored with its provenance and audited (`roadmap.ai_suggestion.create`, NFR04).
+         *
+         *     The AI call runs within this request and can take longer than the proxy waits for `/api/`: the caller may
+         *     then get a `504` from the proxy while the suggestion is still stored. Asking again returns the stored
+         *     suggestion; when two requests race, the first one stored is kept and returned to both.
          *
          *     Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
          *     `AI_SUGGESTIONS_CLOSED`). An assessment without a roadmap: `409` (`code` = `ROADMAP_NOT_PLANNED`).
@@ -1151,7 +1157,8 @@ export interface paths {
         /**
          * Accept or reject one AI suggestion
          * @description The consultant's decision on one item (FR22). It can change (accepted -> rejected) until the assessment
-         *     is validated. Each change is audited with the consultant as actor (`roadmap.ai_suggestion.accepted` or
+         *     is validated. Validation freezes the decisions: an item still `pending` then counts as not accepted, stays
+         *     `pending` for the consultant and never reaches the client. Each change is audited with the consultant as actor (`roadmap.ai_suggestion.accepted` or
          *     `roadmap.ai_suggestion.rejected`, NFR04); sending the decision the item already has changes nothing and
          *     writes no audit entry.
          *
@@ -3225,18 +3232,30 @@ export interface components {
         AiSuggestions: {
             /** @enum {string} */
             status: "none" | "unavailable" | "ready";
-            /** @description Mandatory AI Act label; true when `status` = `ready`. */
+            /**
+             * @description Mandatory AI Act label: true exactly when `status` = `ready` (a stored suggestion is always labelled,
+             *     enforced by the database), false for `none` and `unavailable`.
+             */
             aiGenerated: boolean;
+            /** @description Not null exactly when `status` = `ready`. */
             model: string | null;
+            /** @description Not null exactly when `status` = `ready`. */
             promptVersion: string | null;
-            /** @description Empty when there is no suggestion. */
+            /**
+             * @description The reviewer gets every source of the suggestion. The client gets the sources of the accepted items only,
+             *     never those of a rejected or pending item. Empty when there is no suggestion.
+             */
             sources: string[];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Not null exactly when `status` = `ready`.
+             */
             generatedAt: string | null;
             items: components["schemas"]["AiSuggestionItem"][];
             /**
-             * @description Roadmap action ids in the final order: the deterministic order, with the accepted actions reordered
-             *     among their own places by `suggestedRank`.
+             * @description Roadmap action ids in the final order: the roadmap's planned order (the order `baseRank` in
+             *     `getRoadmap` follows, not the risk-adjusted `rank`), with the accepted actions reordered among their own places by `suggestedRank`.
+             *     With nothing accepted it is the planned order.
              */
             order: string[];
         };
@@ -3250,7 +3269,7 @@ export interface components {
             actionId: string;
             controlId: string;
             title: string;
-            /** @description Place in the deterministic order (1 = first). */
+            /** @description Place in the roadmap's planned order, not the risk-adjusted `rank` (1 = first). */
             position: number;
             /** @description Place the AI suggests (1 = first). */
             suggestedRank: number;
@@ -5693,6 +5712,13 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
+            };
+            /** @description The proxy stopped waiting for the AI. The suggestion may still be stored: ask again to get it. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

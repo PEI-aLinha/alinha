@@ -137,4 +137,15 @@ test('the consultant accepts or rejects each AI suggestion, and nothing else', (
   assert.deepEqual(contract.components.schemas.AiSuggestionDecision.properties.decision.enum, ['accepted', 'rejected'])
   assert.match(item.put.description, /AI_SUGGESTION_NOT_FOUND/)
   assert.match(item.put.description, /AI_SUGGESTIONS_CLOSED/)
+  assert.match(item.put.description, /`pending` then counts as not accepted/, 'what validation does to pending items')
+})
+
+test('the AI suggestion contract pins the clauses the client relies on (assessment#66 enforces them)', () => {
+  const { properties } = contract.components.schemas.AiSuggestions
+  assert.match(properties.sources.description, /accepted items only/)
+  assert.match(properties.aiGenerated.description, /exactly when `status` = `ready`/)
+  assert.match(properties.order.description, /not the risk-adjusted `rank`/)
+  const request = contract.paths[AI_SUGGESTIONS].post
+  assert.ok(request.responses['504'], 'requestAiSuggestions documents the proxy timeout')
+  assert.match(request.description, /Asking again returns the stored/)
 })
