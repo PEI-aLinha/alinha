@@ -9,7 +9,6 @@ catalogues=(frameworks/*/v*/catalogue.yaml)
 
 if [[ ${#catalogues[@]} -eq 0 ]]; then
   echo "No catalogues to validate."
-  exit 0
 fi
 
 # A catalogue with a top-level `levels:` is in the v2 format (ADR 0007); the others are v1 — but only a released v1
@@ -35,8 +34,13 @@ done
 
 # Evidence maps (alinha#29): which provider check is evidence for which control of catalogue version n. Each must sit
 # next to a v<n>/ folder; that its controls exist there and are technical is checked by the loader at start-up.
-evidence_maps=(frameworks/*/evidence-v*.yaml)
+# Any evidence* file is checked, so a misnamed one (evidence-v1.yml) fails here, as it would stop the loader.
+evidence_maps=(frameworks/*/evidence*)
 for m in "${evidence_maps[@]}"; do
+  if [[ ! "${m##*/}" =~ ^evidence-v[1-9][0-9]{0,8}\.yaml$ ]]; then
+    echo "error: $m is not named evidence-v<n>.yaml" >&2
+    exit 1
+  fi
   n="${m##*/evidence-v}"; n="${n%.yaml}"
   if [[ ! -f "$(dirname "$m")/v$n/catalogue.yaml" ]]; then
     echo "error: $m points at catalogue version $n, but $(dirname "$m")/v$n/catalogue.yaml does not exist" >&2
