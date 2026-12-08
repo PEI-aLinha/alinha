@@ -1540,8 +1540,11 @@ export interface paths {
          *     data, so a stale form is a `409` even with invalid fields. A missing `version` is a `422` with `errors`
          *     field `version`; invalid data a `422` with one entry per field, as in `registerRisk`. A `likelihood` or
          *     `impact` the current scale no longer has (the matrix was made smaller) may be sent back unchanged; a new
-         *     value must be on the scale. Sending the data already saved changes nothing (`version` and `updatedAt`
-         *     stay) and writes no audit entry. Permission `risk:edit` (consultant).
+         *     value must be on the scale. The same holds for a stored `residualLikelihood`/`residualImpact`: sent back
+         *     unchanged it is accepted even off the current scale. Sending the data already saved changes nothing
+         *     (`version` and `updatedAt` stay) and writes no audit entry. Audited as `risk.updated`; when a new
+         *     `treatment` moves the `status` (a treated risk goes back to `in_treatment` or `accepted`), the entry also
+         *     carries the status `from` and `to`. Permission `risk:edit` (consultant).
          */
         put: operations["updateRisk"];
         post?: never;
@@ -3284,6 +3287,10 @@ export interface components {
          * @enum {integer}
          */
         RiskReviewMonths: 3 | 6 | 12;
+        /**
+         * @description Body of `/treated` and `/reopen`. A `reason` belongs to `/archive` only: sent here it is a `422` field
+         *     `reason`.
+         */
         RiskStatusChange: {
             /** @description The `version` that was read. */
             version: number;
@@ -3394,9 +3401,10 @@ export interface components {
             reviewMonths?: components["schemas"]["RiskReviewMonths"] | null;
             /**
              * @description Likelihood expected after the treatment (the residual risk), a `value` of the likelihood scale. Sent
-             *     together with `residualImpact`, or both null. Only one of them, a value off the scale or a residual
-             *     score (`residualLikelihood × residualImpact`) above the current `score` is a `422` field
-             *     `residualLikelihood`.
+             *     together with `residualImpact`, or both null. Only one of them, a new value off the scale or a
+             *     residual score (`residualLikelihood × residualImpact`) above the current `score` is a `422` field
+             *     `residualLikelihood`. On `updateRisk`, a stored residual the current scale no longer has (the matrix
+             *     was made smaller) may be sent back unchanged, as `likelihood` and `impact` may.
              */
             residualLikelihood?: number | null;
             /** @description Impact expected after the treatment; see `residualLikelihood`. */

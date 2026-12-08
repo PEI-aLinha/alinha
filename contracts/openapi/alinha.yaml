@@ -2175,8 +2175,11 @@ paths:
         data, so a stale form is a `409` even with invalid fields. A missing `version` is a `422` with `errors`
         field `version`; invalid data a `422` with one entry per field, as in `registerRisk`. A `likelihood` or
         `impact` the current scale no longer has (the matrix was made smaller) may be sent back unchanged; a new
-        value must be on the scale. Sending the data already saved changes nothing (`version` and `updatedAt`
-        stay) and writes no audit entry. Permission `risk:edit` (consultant).
+        value must be on the scale. The same holds for a stored `residualLikelihood`/`residualImpact`: sent back
+        unchanged it is accepted even off the current scale. Sending the data already saved changes nothing
+        (`version` and `updatedAt` stay) and writes no audit entry. Audited as `risk.updated`; when a new
+        `treatment` moves the `status` (a treated risk goes back to `in_treatment` or `accepted`), the entry also
+        carries the status `from` and `to`. Permission `risk:edit` (consultant).
       requestBody:
         required: true
         content:
@@ -5013,6 +5016,9 @@ components:
       description: Review period of a risk, in months.
     RiskStatusChange:
       type: object
+      description: |
+        Body of `/treated` and `/reopen`. A `reason` belongs to `/archive` only: sent here it is a `422` field
+        `reason`.
       required: [version]
       properties:
         version:
@@ -5195,9 +5201,10 @@ components:
           minimum: 1
           description: |
             Likelihood expected after the treatment (the residual risk), a `value` of the likelihood scale. Sent
-            together with `residualImpact`, or both null. Only one of them, a value off the scale or a residual
-            score (`residualLikelihood × residualImpact`) above the current `score` is a `422` field
-            `residualLikelihood`.
+            together with `residualImpact`, or both null. Only one of them, a new value off the scale or a
+            residual score (`residualLikelihood × residualImpact`) above the current `score` is a `422` field
+            `residualLikelihood`. On `updateRisk`, a stored residual the current scale no longer has (the matrix
+            was made smaller) may be sent back unchanged, as `likelihood` and `impact` may.
         residualImpact:
           type: [integer, 'null']
           minimum: 1
