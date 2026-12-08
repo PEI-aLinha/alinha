@@ -965,6 +965,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assessment/assessments/{assessmentId}/delegations": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The questions delegated to analysts
+         * @description The questions of this assessment the Designated Officer gave to analysts (assessment#4), open and done, by
+         *     question id. Each one is a task of the organization plugin (type `assessment-question`, reference
+         *     `<assessmentId>/<questionId>`). Permission `assessment:delegate` (Designated Officer).
+         */
+        get: operations["listQuestionDelegations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/delegations/{questionId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Delegate a question to an analyst
+         * @description Gives the question to an analyst of the organization as a task (assessment#4): the organization plugin creates
+         *     it, or reassigns and reopens the one the question had, and publishes `TaskAssigned`, so the analyst is
+         *     notified. The analyst then reads and answers it through `.../assigned-questions/{questionId}`; whoever had it
+         *     before no longer can. The same analyst and due date again change nothing.
+         *
+         *     Only while the assessment is a draft (`409`, `code` = `ASSESSMENT_NOT_EDITABLE`). `assigneeId` must be an
+         *     analyst of this organization, not the Designated Officer, a consultant or anyone else (`422`,
+         *     `code` = `VALIDATION_FAILED`, field `assigneeId`). Audited on the assessment
+         *     (`assessment.question.delegated`, with the question and task ids). Permission `assessment:delegate`
+         *     (Designated Officer).
+         */
+        put: operations["delegateQuestion"];
+        post?: never;
+        /**
+         * Take a delegated question back
+         * @description Removes the question's task, open or done (assessment#4): the analyst can no longer open it; an answer they
+         *     saved stays. Nothing happens without a task. Allowed in any status, so the Designated Officer can always clear
+         *     the analyst's list. Audited on the assessment (`assessment.question.undelegated`). Permission
+         *     `assessment:delegate` (Designated Officer).
+         */
+        delete: operations["undelegateQuestion"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assessment/assessments/{assessmentId}/submit": {
         parameters: {
             query?: never;
@@ -2413,7 +2491,9 @@ export interface components {
             title: string;
             /**
              * @description Where the work is done, as a path relative to the client area (e.g. `assessment/<id>`): no scheme, host,
-             *     leading, trailing or double slash, dots or query. The server refuses anything else when the task is created.
+             *     leading, trailing or double slash, segment starting with a dot (so no `.` or `..`) or query. Dots inside a
+             *     segment are allowed, for catalogue ids (`assessment/<id>/questions/GV.OC-01-Q1`). The server refuses
+             *     anything else when the task is created.
              */
             link: string | null;
             /**
@@ -2987,6 +3067,36 @@ export interface components {
             answeredAt: string | null;
             /** @description Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered. */
             version?: number;
+            /**
+             * @description Who saved `answer`: their token `sub`, named through `/api/users/names` (assessment#4), so the Designated
+             *     Officer sees which answers an analyst gave. Null while unanswered, and for answers saved before it was kept.
+             */
+            answeredBy?: string | null;
+        };
+        DelegateQuestionRequest: {
+            /** @description The analyst's `sub`, as `Member.id` in `GET /api/organization/members`. */
+            assigneeId: string;
+            /**
+             * Format: date
+             * @description When the analyst should answer by; none when omitted or null.
+             */
+            dueDate?: string | null;
+        };
+        QuestionDelegation: {
+            questionId: string;
+            /** @description The analyst's `sub` (no name or e-mail, RNF15); named through `/api/users/names`. */
+            assigneeId: string;
+            /** Format: date */
+            dueDate: string | null;
+            /**
+             * @description `done` once the analyst marked the task as done.
+             * @enum {string}
+             */
+            status: "open" | "done";
+            /** Format: date-time */
+            assignedAt: string;
+            /** Format: date-time */
+            completedAt: string | null;
         };
         SaveAnswerRequest: {
             answer: components["schemas"]["AnswerValue"];
@@ -5338,6 +5448,142 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    listQuestionDelegations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The delegations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionDelegation"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    delegateQuestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DelegateQuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description The delegation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionDelegation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `code` is `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["AssessmentNotEditableProblem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+            /**
+             * @description The team could not be read from the identity provider (`code` = `IDENTITY_UNAVAILABLE`), with
+             *     `Retry-After`.
+             */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undelegateQuestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
+                questionId: components["parameters"]["QuestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The question is no longer delegated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     submitAssessment: {
