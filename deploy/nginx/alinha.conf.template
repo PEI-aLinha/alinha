@@ -1,5 +1,5 @@
 # Nginx of the web image (deploy/Dockerfile.web). The nginx image runs envsubst on this template at startup;
-# only variables set in the environment are replaced, so $host and friends stay as they are.
+# only variables set in the environment are replaced, so $host and friends stay as they are.  # nosemgrep: generic.nginx.security.request-host-used.request-host-used
 #
 #   /          the shell (SPA)
 #   /api/ /oauth2/ /login/oauth2/ /auth/   the BFF (session cookie, OIDC login, token relay to the app)
