@@ -171,7 +171,7 @@ Served by the BFF or public, so not in the generated table:
 | `organization:register` | no | no | no | yes | 1 | 1 |
 | `plugins:read` | yes | yes | yes | yes | 1 | 1 |
 | `portfolio:read` | yes | no | no | no | 1 | 1 |
-| `risk:edit` | yes | no | no | no | 2 | none |
+| `risk:edit` | yes | no | no | no | 5 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
 | `risk:read-draft` | yes | no | no | no | none | none |
 | `roadmap:edit` | yes | no | no | no | 1 | none |
@@ -263,6 +263,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/risk-assets/risks` | `risk:edit` | yes | no | no | no |
 | `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
 | `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
+| `POST /api/risk-assets/risks/{riskId}/archive` | `risk:edit` | yes | no | no | no |
+| `POST /api/risk-assets/risks/{riskId}/reopen` | `risk:edit` | yes | no | no | no |
+| `POST /api/risk-assets/risks/{riskId}/treated` | `risk:edit` | yes | no | no | no |
 | `GET /api/risk-assets/services` | `critical-service:read` | yes | yes | yes | no |
 | `POST /api/risk-assets/services` | `critical-service:create` | no | yes | no | no |
 | `GET /api/risk-assets/services/{serviceId}` | `critical-service:read` | yes | yes | yes | no |

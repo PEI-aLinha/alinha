@@ -1491,6 +1491,7 @@ export interface paths {
          * The current organization's risk register
          * @description Highest `score` first, then most recently changed (risk-assets#4, FR36). Permission `risk:read`
          *     (consultant, Designated Officer). The Designated Officer reads it once the roadmap is validated (PRODUCT.md).
+         *     Archived risks are left out unless `includeArchived` is true (risk-assets#19).
          */
         get: operations["listRisks"];
         put?: never;
@@ -1500,7 +1501,8 @@ export interface paths {
          *     `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
          *     values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
          *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
-         *     `acceptanceJustification` or `plainLanguage`). Audited and published as
+         *     `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths` or `residualLikelihood`). The new
+         *     risk's `status` follows its `treatment`. Audited and published as
          *     `RiskRegistered`. Permission `risk:edit` (consultant).
          */
         post: operations["registerRisk"];
@@ -1543,6 +1545,103 @@ export interface paths {
          */
         put: operations["updateRisk"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risks/{riskId}/treated": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a risk as treated
+         * @description The linked actions are done (risk-assets#19). Needs a `treatment`; a risk already treated or archived is a
+         *     `409` (`code` = `INVALID_RISK_STATUS`). The risk stays treated when saved with the same treatment.
+         *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+         *     status before and after. Permission `risk:edit` (consultant).
+         */
+        post: operations["markRiskTreated"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risks/{riskId}/archive": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a risk
+         * @description The risk no longer exists (e.g. the equipment was retired). `reason` needs 10 to 500 characters (`422`
+         *     field `reason`). An archived risk leaves `listRisks` unless `includeArchived` is set, and is never
+         *     overdue for review. Archiving an archived risk is a `409` (`code` = `INVALID_RISK_STATUS`).
+         *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+         *     status before and after. Permission `risk:edit` (consultant).
+         */
+        post: operations["archiveRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risks/{riskId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a risk
+         * @description Reopens a treated or archived risk: its `status` follows its `treatment` again and `archivedReason` is
+         *     cleared. Any other status is a `409` (`code` = `INVALID_RISK_STATUS`).
+         *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+         *     status before and after. Permission `risk:edit` (consultant).
+         */
+        post: operations["reopenRisk"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3174,6 +3273,26 @@ export interface components {
          */
         RiskLevel: "low" | "medium" | "high";
         /**
+         * @description Where the risk is in its life (risk-assets#19). While open, it follows `treatment`: none is `open`,
+         *     `accept` is `accepted`, any other is `in_treatment`. `treated` and `archived` are set with
+         *     `markRiskTreated` and `archiveRisk`, and undone with `reopenRisk`.
+         * @enum {string}
+         */
+        RiskStatus: "open" | "in_treatment" | "treated" | "accepted" | "archived";
+        /**
+         * @description Review period of a risk, in months.
+         * @enum {integer}
+         */
+        RiskReviewMonths: 3 | 6 | 12;
+        RiskStatusChange: {
+            /** @description The `version` that was read. */
+            version: number;
+        };
+        RiskArchive: components["schemas"]["RiskStatusChange"] & {
+            /** @description Why the risk is archived (e.g. `Servidor desativado em novembro`). */
+            reason: string;
+        };
+        /**
          * @description ISO/IEC 27005 risk treatment option: reduce the risk (`mitigate`), keep it (`accept`), share it with
          *     someone else, such as an insurer or a supplier (`transfer`), or stop the activity that causes it (`avoid`).
          * @enum {string}
@@ -3266,6 +3385,22 @@ export interface components {
              *     `roadmapFramework`; a framework without a roadmap: `422` field `proposedActions`. Never stored.
              */
             roadmapFramework?: string | null;
+            /** @description What can happen and why, for the technical team. Blank is stored as null. */
+            description?: string | null;
+            /**
+             * @description Review the risk every 3, 6 or 12 months; `Risk.nextReviewAt` is set to today plus this period when it
+             *     is chosen or changed. Null: no review date. Another value: `422` field `reviewMonths`.
+             */
+            reviewMonths?: components["schemas"]["RiskReviewMonths"] | null;
+            /**
+             * @description Likelihood expected after the treatment (the residual risk), a `value` of the likelihood scale. Sent
+             *     together with `residualImpact`, or both null. Only one of them, a value off the scale or a residual
+             *     score (`residualLikelihood × residualImpact`) above the current `score` is a `422` field
+             *     `residualLikelihood`.
+             */
+            residualLikelihood?: number | null;
+            /** @description Impact expected after the treatment; see `residualLikelihood`. */
+            residualImpact?: number | null;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -3296,6 +3431,24 @@ export interface components {
              *     when the risk is saved with them again (see `RiskInput.actionIds`).
              */
             actionIds: string[];
+            description: string | null;
+            reviewMonths: components["schemas"]["RiskReviewMonths"] | null;
+            /**
+             * Format: date
+             * @description When the risk should be reviewed again (calendar day in Portugal); null without `reviewMonths`.
+             */
+            nextReviewAt: string | null;
+            /** @description `nextReviewAt` has passed and the risk is not archived ("Revisão atrasada"). */
+            reviewOverdue: boolean;
+            residualLikelihood: number | null;
+            residualImpact: number | null;
+            /** @description `residualLikelihood × residualImpact`, never above `score`; null without a residual risk. */
+            residualScore: number | null;
+            /** @description The matrix's level of `residualScore`. */
+            residualLevel: components["schemas"]["RiskLevel"] | null;
+            status: components["schemas"]["RiskStatus"];
+            /** @description Why the risk was archived; set only when `status` is `archived`. */
+            archivedReason: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -5814,6 +5967,8 @@ export interface operations {
                 page?: components["parameters"]["Page"];
                 /** @description Items per page. */
                 pageSize?: components["parameters"]["PageSize"];
+                /** @description Also list the risks with `status` = `archived`. */
+                includeArchived?: boolean;
             };
             header?: {
                 /**
@@ -5999,6 +6154,156 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    markRiskTreated: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskStatusChange"];
+            };
+        };
+        responses: {
+            /** @description The risk with its new status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The risk changed since it was read (`code` = `VERSION_CONFLICT`), or its status does not allow this
+             *     change (`code` = `INVALID_RISK_STATUS`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    archiveRisk: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskArchive"];
+            };
+        };
+        responses: {
+            /** @description The risk with its new status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The risk changed since it was read (`code` = `VERSION_CONFLICT`), or its status does not allow this
+             *     change (`code` = `INVALID_RISK_STATUS`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    reopenRisk: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskStatusChange"];
+            };
+        };
+        responses: {
+            /** @description The risk with its new status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The risk changed since it was read (`code` = `VERSION_CONFLICT`), or its status does not allow this
+             *     change (`code` = `INVALID_RISK_STATUS`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     getCodeRepositoryConnection: {
