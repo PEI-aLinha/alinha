@@ -1,0 +1,40 @@
+# Security checks in CI
+
+RNF06 (no high or critical OWASP Top 10 finding in the MVP), alinha#38. Four checks, each a script that also runs
+locally (Docker only). The first three block a PR; ZAP blocks main and the PRs that touch what it checks.
+
+| Check | What it reads | Fails on | Script | Where |
+|---|---|---|---|---|
+| Secrets (gitleaks) | the git history | any secret | `ci.yml` job `secrets` | every PR |
+| Static analysis (Semgrep) | the code of the repo and of every plugin: Kotlin, TS/React, Python, YAML, Nginx | an `ERROR` finding | `scripts/semgrep.sh` | every PR |
+| Dependencies (Trivy) | every lockfile: `gradle.lockfile`, `pnpm-lock.yaml`, `uv.lock`, `requirements*.txt` | a HIGH/CRITICAL with a fixed version | `scripts/dependency-scan.sh` | every PR |
+| Running stack (ZAP baseline) | the staging stack built from the commit: headers, cookies, information leaks | a High alert | `scripts/zap-baseline.sh` | `zap.yml`: main, weekly, by hand, PRs on `deploy/nginx` |
+
+The AI Service image also gets Trivy's image scan (`ci.yml` job `ai-service`, `ai-service/.trivyignore.yaml`).
+
+## When a check fails
+
+Fix it. If it cannot be fixed, say why where the next person will look, never by turning the check down:
+
+- **Semgrep false positive**: `nosemgrep: <full rule id>` at the end of the flagged line, and the reason in a comment
+  next to it. Never a bare `nosemgrep`, which hides every rule on that line.
+- **Vulnerable dependency**: upgrade it. When a BOM holds it back, add a platform above the BOM's version in
+  `gradle/libs.versions.toml`, as for Jackson, and drop it when the BOM catches up. A vulnerability with no fix,
+  or one that does not reach our code, goes in `.trivyignore.yaml` at the root with the reason and an
+  `expired_at` date to look again.
+- **ZAP rule that does not apply**: `IGNORE` in `deploy/zap/rules.tsv` (`<id>\tIGNORE\t(<reason>)`).
+
+## Findings and what was done (December 2026)
+
+High and critical first.
+
+| Finding | Severity | What was done |
+|---|---|---|
+| `jackson-core` / `jackson-databind` 3.2.1 (Spring Boot 4.1.3's BOM): CVE-2026-89407, CVE-2026-89425, CVE-2026-68497, CVE-2026-91776, CVE-2026-91777 | HIGH | **Fixed**: `jackson-bom` 3.2.4 over the Boot BOM in every module and plugin (`build.gradle.kts`) |
+| Semgrep `detected-google-gcm-service-account` in `ai-service/.trivyignore.yaml` | ERROR | False positive: a comment quoting `{"type": "service_account"}`, no key |
+| Semgrep `python-logger-credential-disclosure` in `ai_service/errors.py` | WARNING | False positive: logs the path of a request refused for its token, never the token |
+| Semgrep `react-dangerouslysetinnerhtml` in the Keycloak theme's `Info.tsx` | WARNING | Keycloak's message HTML goes through keycloakify's `kcSanitize` first |
+| Semgrep `spring-actuator-fully-enabled-yaml` in `application.yml` | WARNING | False positive: `include: "*"` lists health indicators of a group; only `health` is exposed on the web |
+| Semgrep `request-host-used` in `deploy/nginx/proxy-headers.conf` | WARNING | Accepted: Keycloak builds its links from `KC_HOSTNAME` and checks `redirect_uri`, so a forged `Host` gets nowhere |
+| Semgrep `github-actions-mutable-action-tag` (28) | WARNING | Not blocking: first-party actions on a major tag; third-party ones are pinned by commit already |
+| Semgrep supply-chain hints on `pnpm-workspace.yaml` and `dependabot.yml` (release age, trust policy, cooldown) | MEDIUM | Not blocking; follow-up |
