@@ -50,6 +50,17 @@ server {
         set $bff http://bff:8081;
         proxy_pass $bff;
         include /etc/nginx/snippets/proxy-headers.conf;
+
+        # The consultant's request for AI roadmap suggestions waits for the AI within the request: up to the core's
+        # alinha.ai-service.read-timeout (125 s). Nginx's default 60 s would answer 504 while the core still stores
+        # the suggestion, and a retry would call the AI again (alinha#357). Keep this above that timeout. Nested,
+        # because ^~ stops the search for regex locations at server level; `set` is not inherited, so it is repeated.
+        location ~ ^/api/assessment/assessments/[^/]+/ai-suggestions$ {
+            set $bff http://bff:8081;
+            proxy_pass $bff;
+            include /etc/nginx/snippets/proxy-headers.conf;
+            proxy_read_timeout 135s;
+        }
     }
 
     location ^~ /oauth2/ {
