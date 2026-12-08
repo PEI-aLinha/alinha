@@ -36,7 +36,7 @@ High and critical first.
 | Semgrep `react-dangerouslysetinnerhtml` in the Keycloak theme's `Info.tsx` | WARNING | Keycloak's message HTML goes through keycloakify's `kcSanitize` first |
 | Semgrep `spring-actuator-fully-enabled-yaml` in `application.yml` | WARNING | False positive: `include: "*"` lists health indicators of a group; only `health` is exposed on the web |
 | Semgrep `request-host-used` in `deploy/nginx/proxy-headers.conf` | WARNING | Accepted: Keycloak builds its links from `KC_HOSTNAME` and checks `redirect_uri`, so a forged `Host` gets nowhere |
-| Semgrep `github-actions-mutable-action-tag` (28) | WARNING | Not blocking: first-party actions on a major tag; third-party ones are pinned by commit already |
+| Semgrep `github-actions-mutable-action-tag` (every `actions/*@v4`) | WARNING | Not blocking: first-party actions on a major tag; third-party ones are pinned by commit already |
 | Semgrep supply-chain hints on `pnpm-workspace.yaml` and `dependabot.yml` (release age, trust policy, cooldown) | MEDIUM | Not blocking; follow-up |
 | ZAP 10055 CSP `style-src 'unsafe-inline'` on the shell | Medium | Accepted: React's `style` attributes need it (`deploy/nginx/spa-headers.conf`); scripts stay `'self'` only |
 | ZAP 90004 no `Cross-Origin-Embedder/Opener/Resource-Policy` | Low | Not blocking; follow-up (Spectre isolation headers in `security-headers.conf`) |
