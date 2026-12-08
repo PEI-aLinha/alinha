@@ -3,8 +3,9 @@
 # Released versions are listed in frameworks/RELEASES (one framework/vN per line).
 # Every list main has ever had counts (full history needed): unlisting a version stops new assessments only, and the
 # ones already pinned to it still read its folder, so it stays protected. The PR's own list is never read.
-# Also fails if a PR changes an evidence map (frameworks/<framework>/evidence-v<n>.yaml, alinha#29) without raising its
-# mappingVersion: the map may change, but one mappingVersion must always mean one map.
+# Also fails if a PR changes or re-creates an evidence map (frameworks/<framework>/evidence-v<n>.yaml, alinha#29)
+# without a mappingVersion above every one that path ever had on main: the map may change or be deleted, but one
+# mappingVersion must always mean one map, even after a delete and a re-add.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,13 +20,17 @@ if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
 fi
 
 mapping_version() { sed -n 's/^mappingVersion:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1; }
-base=$(git merge-base origin/main HEAD)
 map_fail=0
-for map in $(git diff --name-only --diff-filter=M --no-renames origin/main...HEAD -- 'frameworks/*/evidence-v*.yaml'); do
-  before=$(git show "$base:$map" | mapping_version)
+for map in $(git diff --name-only --diff-filter=AM --no-renames origin/main...HEAD -- 'frameworks/*/evidence-v*.yaml'); do
+  # The highest mappingVersion this path ever had on main (none for a map that is new).
+  highest=$(for revision in $(git log --format=%H origin/main -- "$map"); do
+    git show "$revision:$map" 2>/dev/null | mapping_version # the commit that deleted it
+  done | sort -n | tail -n 1)
+  [[ -n "$highest" ]] || continue
   after=$(git show "HEAD:$map" | mapping_version)
-  if [[ -z "$before" || -z "$after" || "$after" -le "$before" ]]; then
-    echo "ERROR: $map changed but its mappingVersion did not go up (${before:-?} -> ${after:-?}). Raise it (alinha#29)."
+  if [[ -z "$after" || "$after" -le "$highest" ]]; then
+    echo "ERROR: $map changed but its mappingVersion is not above $highest, the highest it had on main (now ${after:-?})." \
+      "Raise it (alinha#29)."
     map_fail=1
   fi
 done
