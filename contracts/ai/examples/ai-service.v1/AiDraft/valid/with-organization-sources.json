@@ -1,0 +1,14 @@
+{
+  "text": "O risco mais grave é o ransomware nos servidores [org:risks]. Adote medidas de gestão de risco [DL 125/2025, art. 27.º].",
+  "model": "fake/eu-model-1",
+  "promptVersion": "question.v4",
+  "sources": [
+    "DL 125/2025, art. 27.º"
+  ],
+  "organizationSources": [
+    { "kind": "organization", "id": "org:risks", "label": "Riscos" }
+  ],
+  "generatedAt": "2026-12-07T10:00:00Z",
+  "aiGenerated": true,
+  "requiresHumanReview": true
+}

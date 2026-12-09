@@ -100,7 +100,8 @@ management:
         # with. A missing consultants group is not, but it does turn /actuator/health DOWN (#212).
         # Nor is Redis refusing jobs for too long (jobsOutbox, #87): restarting would only restart-loop the container.
         runtime:
-          include: "*"
+          # A health group (which indicators), not web exposure: only health is exposed (above).
+          include: "*"  # nosemgrep: java.spring.security.audit.spring-actuator-fully-enabled-yaml.spring-actuator-fully-enabled-yaml
           exclude: consultantsGroup,jobsOutbox
         # What monitoring polls for the job queue (#87, docs/jobs.md): /actuator/health/jobs is 503 while jobs wait in
         # the outbox longer than alinha.jobs.monitoring.max-pending-age. Alert on it; never restart on it.

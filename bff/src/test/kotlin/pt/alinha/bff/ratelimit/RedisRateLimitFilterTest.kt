@@ -4,6 +4,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mockito
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -83,9 +85,9 @@ class RedisRateLimitFilterTest {
         principal: Any = UsernamePasswordAuthenticationToken("rui", null, emptyList()),
         tenant: String? = null,
     ) = MockServerWebExchange.builder(
-        // The assistant route only exists as a POST; every other test path is a plain GET.
+        // The assistant routes only exist as a POST; every other test path is a plain GET.
         MockServerHttpRequest.method(
-            if (path.startsWith("/api/ai/assistant/")) HttpMethod.POST else HttpMethod.GET,
+            if (path.startsWith("/api/ai/assistant/") || path.endsWith("/messages")) HttpMethod.POST else HttpMethod.GET,
             URI.create(path),
         ).apply { tenant?.let { header("X-Alinha-Tenant", it) } }.build(),
     )
@@ -218,14 +220,15 @@ class RedisRateLimitFilterTest {
         verify(chain).filter(exchange)
     }
 
-    @Test
-    fun `the assistant route counts against its own, tighter per-user bucket`() {
+    @ParameterizedTest
+    @ValueSource(strings = ["/api/ai/assistant/ask", "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/messages"])
+    fun `an assistant route counts against its own, tighter per-user bucket`(path: String) {
         redisAnswers(0)
         signedInAs("org-1")
         val oidc = mock(OidcUser::class.java)
         Mockito.`when`(oidc.subject).thenReturn("stable-sub")
         val exchange = exchange(
-            path = "/api/ai/assistant/ask",
+            path = path,
             principal = UsernamePasswordAuthenticationToken(oidc, null, emptyList()),
         )
 

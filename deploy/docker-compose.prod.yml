@@ -17,6 +17,8 @@ services:
     environment:
       # The top proxy's network: only it may set X-Forwarded-For.
       TRUSTED_PROXY_CIDR: ${TRUSTED_PROXY_CIDR:?}
+      # The upstreams get its host as Host and X-Forwarded-Host, never the one the client sent.
+      ALINHA_PUBLIC_URL: ${ALINHA_PUBLIC_URL:?}
     networks:
       alinha: {}
       proxy:

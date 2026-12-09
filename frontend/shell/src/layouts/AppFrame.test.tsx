@@ -131,3 +131,59 @@ describe('AppFrame header badge', () => {
     expect(screen.getAllByRole('link', { name: /^Alertas/ }).map((l) => l.getAttribute('aria-label'))).toEqual(Array(2).fill('Alertas: 9 por ler'))
   })
 })
+
+describe('AppFrame AI assistant (#350)', () => {
+  const ASSISTANT = ['plugins:read', 'session:read', 'conversation:read', 'conversation:write']
+  const EMPTY_LIST = { consultantEmail: null, conversations: [] }
+
+  function renderWithAssistant(url: string, role: 'responsible' | 'consultant', permissions: string[]) {
+    return renderApp({
+      url,
+      plugins: [bellPlugin(() => ({}))],
+      me: meFor(role, { permissions }),
+      api: async (path) => (path.startsWith('/api/assistant/conversations') ? json(EMPTY_LIST) : json({ status: 'UP' })),
+    })
+  }
+
+  const launchers = () => screen.getAllByRole('button', { name: 'Assistente IA' })
+
+  it('shows the launcher in the side bar and the mobile header when the person may read conversations', async () => {
+    renderWithAssistant('/org/acme/notifications', 'responsible', ASSISTANT)
+
+    await screen.findByRole('heading', { name: 'Página' })
+    expect(launchers()).toHaveLength(2)
+    launchers().forEach((button) => expect(button).toHaveAttribute('aria-expanded', 'false'))
+  })
+
+  it('hides the launcher without conversation:read', async () => {
+    renderWithAssistant('/org/acme/notifications', 'responsible', ['plugins:read', 'session:read'])
+
+    await screen.findByRole('heading', { name: 'Página' })
+    expect(screen.queryByRole('button', { name: 'Assistente IA' })).not.toBeInTheDocument()
+  })
+
+  it('opens and closes the chat, with one open state for both buttons', async () => {
+    renderWithAssistant('/org/acme/notifications', 'responsible', ASSISTANT)
+    await screen.findByRole('heading', { name: 'Página' })
+
+    act(() => launchers()[0]!.click())
+
+    expect(await screen.findByRole('dialog', { name: 'Assistente da aLinha' })).toBeInTheDocument()
+    launchers().forEach((button) => expect(button).toHaveAttribute('aria-expanded', 'true'))
+
+    act(() => screen.getByRole('button', { name: 'Fechar assistente' }).click())
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Assistente da aLinha' })).not.toBeInTheDocument())
+    launchers().forEach((button) => expect(button).toHaveAttribute('aria-expanded', 'false'))
+  })
+
+  it('is in the consultant\'s client area, but not on the portfolio', async () => {
+    const { unmount } = renderWithAssistant('/portfolio/acme/notifications', 'consultant', [...ASSISTANT, 'conversation:review'])
+    await waitFor(() => expect(launchers()).toHaveLength(2))
+    unmount()
+
+    renderWithAssistant('/portfolio/notifications', 'consultant', [...ASSISTANT, 'conversation:review', 'portfolio:read', 'notification:read'])
+    await screen.findByRole('heading', { name: 'Página' })
+    expect(screen.queryByRole('button', { name: 'Assistente IA' })).not.toBeInTheDocument()
+  })
+})

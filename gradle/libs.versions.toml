@@ -4,6 +4,9 @@
 [versions]
 kotlin = "2.4.21"
 spring-boot = "4.1.3"
+# Above the 3.2.1 of Spring Boot 4.1.3's BOM: five HIGH CVEs fixed in 3.2.2/3.2.3 (alinha#38, docs/security-checks.md).
+# Drop it, and its platform in build.gradle.kts, once the Boot BOM reaches it.
+jackson = "3.2.4"
 spring-modulith = "2.1.3"
 spring-cloud = "2025.1.5"
 archunit = "1.4.1"
@@ -12,6 +15,7 @@ kover = "0.9.11"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
 spring-modulith-bom = { module = "org.springframework.modulith:spring-modulith-bom", version.ref = "spring-modulith" }
 spring-cloud-bom = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
 
