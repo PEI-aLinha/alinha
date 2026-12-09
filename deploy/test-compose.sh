@@ -52,7 +52,7 @@ if ai.get("ports"):
     sys.exit("FAIL ai-service publishes ports")
 if set(ai["networks"]) != {"alinha"}:
     sys.exit("FAIL ai-service must be on the internal network only")
-if c["app"]["environment"].get("ALINHA_AI_BASE_URL") != "http://ai-service:8000":
+if c["app"]["environment"].get("ALINHA_AISERVICE_BASEURL") != "http://ai-service:8000":
     sys.exit("FAIL the app does not reach the AI Service inside the network")
 ' || exit 1
 done
