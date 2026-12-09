@@ -84,6 +84,17 @@ begin
     for t in select * from tenantless_child where child_column is null loop
         raise exception '% references % but has no tenant_id: its rows would be left behind. Give it a tenant_id or delete it in scripts/reset-demo.sh.', t.child, t.parent;
     end loop;
+    -- Only one level: a table that references one of those link tables would keep its rows too.
+    for t in
+        select con.conrelid::regclass as child, con.confrelid::regclass as parent
+        from pg_constraint con
+        where con.contype = 'f'
+          and con.confrelid in (select c.child from tenantless_child c)
+          and not exists (select 1 from pg_attribute a
+                          where a.attrelid = con.conrelid and a.attname = 'tenant_id' and not a.attisdropped)
+    loop
+        raise exception '% references % (which has no tenant_id) and has no tenant_id either: its rows would be left behind. Give it a tenant_id or delete it in scripts/reset-demo.sh.', t.child, t.parent;
+    end loop;
 
     -- Before their parents go: afterwards nothing says which rows were the demo tenants'.
     for t in select * from tenantless_child loop
