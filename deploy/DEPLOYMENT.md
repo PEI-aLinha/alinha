@@ -167,7 +167,7 @@ App connections then fail with `provider_not_configured` until a new key is set.
   went wrong". Use `kcadm.sh` inside the container instead, logged in with the bootstrap admin the container already
   has in its environment (nothing to type or copy):
   ```sh
-  ssh ubuntu@<vm> 'docker exec -it alinha-prod-keycloak-1 bash'
+  ssh -t ubuntu@<vm> 'docker exec -it alinha-prod-keycloak-1 bash'
   K=/opt/keycloak/bin/kcadm.sh; C="--config /tmp/kcadm.config"
   $K config credentials $C --server http://localhost:8080/kc --realm master \
     --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
@@ -212,16 +212,20 @@ recreated) and on production **before** deploying that release. Recreating the r
   # a new one: $K create users $C -r alinha -s username=<email> -s email=<email> -s firstName=.. -s lastName=.. \
   #   -s enabled=true -s emailVerified=true, then remove default-roles-alinha (deploy/keycloak/README.md):
   #   $K remove-roles $C -r alinha --uid $ID --rolename default-roles-alinha
-  GID=$($K get groups $C -r alinha -q search=consultants --fields id --format csv --noquotes | head -1)
-  $K update users/$ID/groups/$GID $C -r alinha -s realm=alinha -s userId=$ID -s groupId=$GID -n
+  GID=$($K get groups $C -r alinha -q search=consultants -q exact=true --fields id --format csv --noquotes)
+  $K update users/$ID/groups/${GID:?no consultants group} $C -r alinha -s realm=alinha -s userId=$ID -s groupId=$GID -n
   $K remove-roles $C -r alinha --uid $ID --rolename consultant   # the direct role, if any: it comes from the group
-  $K set-password $C -r alinha --userid $ID --new-password '<temporary>' --temporary
+  # a new one only (it replaces the password of an existing one):
+  #   $K set-password $C -r alinha --userid $ID --new-password '<temporary>' --temporary
   ```
   The group only brings organizations registered from then on. To give a consultant organizations that already
   exist, set their `tenants` (organization ids, `core.tenant`; the automatic assignment counts them as load). This
-  replaces the whole list, so include the ones they already have:
-  `$K update users/$ID $C -r alinha -s 'attributes.tenants=["<org-id>","<org-id>"]'`. It reaches the consultant's
-  token at their next login.
+  replaces the whole list, so read the user first and include the ones they already have:
+  ```sh
+  $K get users/$ID $C -r alinha   # attributes.tenants: the current list
+  $K update users/$ID $C -r alinha -s 'attributes.tenants=["<org-id>","<org-id>"]'
+  ```
+  It reaches the consultant's token at their next login.
 - **Consultant emergency phone (notifications#5, FR34).** Deadline reminders give the client their consultant's
   emergency phone, from the account attribute `emergency_phone`. Realm settings → User profile → Create attribute:
   name `emergency_phone`, display name `Contacto de emergência`, group `user-metadata`, not multivalued, view and
