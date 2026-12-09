@@ -71,7 +71,7 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 | `RiskRegistered` | risk-assets | dashboard-reports (read models, dashboard-reports #2) | | `riskId` | risk-assets #4, dashboard-reports #2 |
 | `AssessmentSubmitted` | assessment | notifications (e-mail and in-app notice to the organization's consultants, notifications #4) | | `assessmentId` | assessment #5, notifications #4 |
 | `AssessmentEvaluated` | assessment | dashboard-reports (read models, dashboard-reports #2) | | `assessmentId`, `framework`, `catalogueVersion`, `coverage`, `openGaps`, `engineVersion` (`coverage`, `openGaps` and `engineVersion` nullable, each on its own) | assessment #5, assessment #50 (the three figures), dashboard-reports #2 |
-| `RoadmapValidated` | assessment (defined with the roadmap; published by the validation step, assessment #8) | notifications (e-mail and in-app notice to the Designated Officer, notifications #4) | dashboard-reports (dashboard-reports #31) | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4 |
+| `RoadmapValidated` | assessment (defined with the roadmap; published by the validation step, assessment #8) | notifications (e-mail and in-app notice to the Designated Officer, notifications #4), dashboard-reports (read models: pending validations in the portfolio, dashboard-reports #31) | | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4, dashboard-reports #31 |
 | `EvidenceCollected` | code-repository, external-surface | dashboard-reports (read models and the traceability view's evidence, dashboard-reports #2) | assessment (verifies or pre-fills answers, assessment #10) | `provider`, `evidenceId`, `controlIds`, `outcome`, `strength` | code-repository #1, external-surface #1, assessment #10 |
 | `JobCompleted` / `JobFailed` | core (`core.jobs`) | code-repository, external-surface (each the plugin that dispatched the job: filter by `requestedBy`) | | `jobId`, `type`, `requestedBy`, `attempt` (+ `error` on `JobFailed`) | alinha #13 |
 | `CatalogueVersionPublished` | core (`core.compliance`) | none yet | | `framework`, `version`, `title` | alinha #21 |
@@ -88,7 +88,10 @@ listener also moves that consumer to "Consumed by" (as with `pnpm-lock.yaml`, pu
 not in a provider's `events/` package: every provider publishes the same event, so a consumer depends on
 `plugin-api` only and never on a provider plugin. One event per stored piece of evidence; the evidence itself stays
 in the provider's schema until the Policy & Evidence plugin exists (post-MVP). `outcome` is
-`SATISFIED` or `NOT_SATISFIED`: a failed check is evidence of a gap, never of compliance.
+`SATISFIED` or `NOT_SATISFIED`: a failed check is evidence of a gap, never of compliance. Which check is evidence for
+which control is set in the catalogue's evidence map (`frameworks/<framework>/evidence-vN.yaml`, alinha#29): a
+provider takes `controlIds` from it with `CatalogueRegistry.evidenceMap` (code-repository still has its own copy,
+`ControlMapping`, until it moves). Nothing checks `controlIds` against the map when the event is consumed.
 
 `RoadmapValidated` is also the consultant's approval of the AI-drafted roadmap: nothing AI-generated reaches the
 client before it (see `CLAUDE.md` > "AI drafts, humans decide").
