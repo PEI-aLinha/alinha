@@ -1033,8 +1033,9 @@ export interface paths {
         /**
          * Take a delegated question back
          * @description Removes the question's task, open or done (assessment#4): the analyst can no longer open it; an answer they
-         *     saved stays. Nothing happens without a task. Allowed in any status, so the Designated Officer can always clear
-         *     the analyst's list. Audited on the assessment (`assessment.question.undelegated`). Permission
+         *     saved stays. Nothing happens without a task, so a question that is not delegated, or not in this assessment,
+         *     is also 204 and nothing is audited. Allowed in any status, so the Designated Officer can always clear the
+         *     analyst's list. Audited on the assessment (`assessment.question.undelegated`). Permission
          *     `assessment:delegate` (Designated Officer).
          */
         delete: operations["undelegateQuestion"];
@@ -5573,7 +5574,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The question is no longer delegated. */
+            /** @description The question is no longer delegated (or never was). */
             204: {
                 headers: {
                     [name: string]: unknown;
