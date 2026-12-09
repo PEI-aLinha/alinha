@@ -30,6 +30,11 @@ browser ─► reverse proxy (TLS, PROXY_NETWORK) ─► web (alias alinha-web)
   network with that alias, so the proxy needs no change when the stack is redeployed.
 - The reverse proxy must send `X-Forwarded-For $remote_addr` (not `$proxy_add_x_forwarded_for`) in the
   `pei-alinha.duckdns.org` block, or a client can choose the address the BFF's rate limiter sees.
+- The reverse proxy must wait at least 135 s for an answer on
+  `/api/assessment/assessments/<id>/ai-suggestions` (`proxy_read_timeout 135s;`, or on the whole block). The
+  consultant's request for AI roadmap suggestions waits for the AI within the request (the core's
+  `alinha.ai-service.read-timeout`, 125 s), and `web` waits 135 s on that route. With Nginx's default 60 s, the
+  browser gets a 504 while the core still stores the suggestion, and a retry calls the AI again.
 - `web` trusts `X-Forwarded-For` only from `TRUSTED_PROXY_CIDR` (the proxy's network) and passes just
   the client address on. The app trusts it only from the BFF's fixed address (`172.31.0.10`).
 - `web` sends the host of `ALINHA_PUBLIC_URL` upstream as `Host` and `X-Forwarded-Host`, whatever `Host` the client
