@@ -110,6 +110,22 @@ def query_text(value: Any) -> str:
     return " ".join(parts)[:MAX_QUERY_CHARS].strip()
 
 
+# The embedding model does not know the acronym "NIS2": it reads it as "NIST" and returns the NIST annexes, never the
+# article that says the decree-law transposes the directive. A question that names one of these is also searched with
+# the words the legislation uses for it.
+_ACRONYM_QUERIES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        re.compile(r"\bnis[\s-]?2\b|\bdiretiva\s+sri\s*2\b", re.IGNORECASE),
+        "Diretiva (UE) 2022/2555 transposição regime jurídico da cibersegurança objeto",
+    ),
+)
+
+
+def _acronym_queries(question: str) -> list[str]:
+    """Extra queries for the acronyms in the question that the embedding model cannot match to the legislation."""
+    return [query for pattern, query in _ACRONYM_QUERIES if pattern.search(question)]
+
+
 def _question_first(context: dict[str, Any]) -> list[str]:
     """The free-form question as its own query.
 
@@ -126,9 +142,10 @@ def _question_first(context: dict[str, Any]) -> list[str]:
     # it follows. The follow-up is kept whole; the previous question gets what is left of the budget, so a long
     # earlier question never pushes the follow-up out of the query.
     budget = MAX_QUERY_CHARS - len(question) - 1
+    expansions = _acronym_queries(question)
     if not previous or budget <= 0:
-        return [question]
-    return [question, f"{previous[:budget].strip()} {question}".strip()]
+        return [question, *expansions]
+    return [question, *expansions, f"{previous[:budget].strip()} {question}".strip()]
 
 
 def _last_user_turn(history: Any) -> str:
