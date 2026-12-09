@@ -1,0 +1,221 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
+import { Maximize2, Minimize2, Minus, Sparkles } from 'lucide-react'
+import { ApiError, errorMessage, isAiUnavailable, useHost } from '@alinha/plugin-sdk'
+import { ErrorState, SkeletonRows, cn, useToast } from '@alinha/ui'
+import {
+  useConversations, useCreateConversation, useDeleteConversation, useRenameConversation, useReviewConversation,
+  useSendMessage, useStoreConversation, type Conversation, type ReviewBody,
+} from './api'
+import { ChatThread } from './ChatThread'
+import { ConversationSidebar, ConversationTabs, type ConversationNavProps } from './ConversationNav'
+import { suggestionsFor, type Suggestion } from './suggestions'
+
+const TITLE = 'Assistente da aLinha'
+/** Draft key of the new, not yet saved conversation. */
+const NEW = 'new'
+/** `?chat=<id>` (links in notifications) opens the assistant on that conversation. */
+export const CHAT_PARAM = 'chat'
+
+const UNAVAILABLE = 'O assistente não está disponível neste momento. A sua pergunta não foi enviada: tente de novo daqui a pouco.'
+
+function Failure({ error }: { error: unknown }) {
+  const unavailable = isAiUnavailable(error) || (error instanceof ApiError && error.status === 503)
+  return (
+    <p role="alert" className="rounded-[10px] border border-line bg-paper-soft px-3 py-2 text-[0.8125rem] font-semibold text-ink-soft">
+      {unavailable ? UNAVAILABLE : errorMessage(error)}
+    </p>
+  )
+}
+
+/** Returns focus to where it was before the panel opened, and closes on Esc. */
+function usePanelFocus(open: boolean, onClose: () => void) {
+  const before = useRef<Element | null>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (!open) return
+    before.current = document.activeElement
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current() }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      if (before.current instanceof HTMLElement) before.current.focus()
+    }
+  }, [open])
+}
+
+const GONE = 'Esta conversa já não existe.'
+
+interface DeepLinkList {
+  data?: { conversations: readonly Conversation[] }
+  dataUpdatedAt: number
+  errorUpdatedAt: number
+  isFetching: boolean
+  refetch: () => Promise<unknown>
+}
+
+/**
+ * Opens the conversation named in `?chat=`. The cached list may be stale (a notification about a conversation created
+ * or reviewed since), so the list is fetched again first and only a list fetched after the link was followed decides.
+ */
+function useDeepLink(list: DeepLinkList, select: (id: string) => void, open: () => void, onGone: () => void) {
+  const [params] = useSearchParams()
+  const wanted = params.get(CHAT_PARAM)
+  const handled = useRef<string | null>(null)
+  const requested = useRef<{ id: string; at: number } | null>(null)
+  const { refetch, isFetching, dataUpdatedAt, errorUpdatedAt, data } = list
+  useEffect(() => {
+    if (!wanted || handled.current === wanted || requested.current?.id === wanted) return
+    requested.current = { id: wanted, at: Date.now() }
+    void refetch()
+  }, [wanted, refetch])
+  useEffect(() => {
+    const request = requested.current
+    if (!wanted || handled.current === wanted || request?.id !== wanted || isFetching) return
+    if (Math.max(dataUpdatedAt, errorUpdatedAt) < request.at) return
+    handled.current = wanted
+    if (data?.conversations.some((c) => c.id === wanted)) select(wanted)
+    else if (dataUpdatedAt >= request.at) onGone()
+    open()
+  }, [wanted, isFetching, dataUpdatedAt, errorUpdatedAt, data, select, open, onGone])
+}
+
+/** Whether the panel is open lives in the frame (AppFrame), which also draws the «Assistente IA» header button. */
+export interface ChatWidgetProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+/**
+ * The global AI chat (#350): a floating panel (or full screen, with the conversations on the left) on every page of
+ * the client and consultant areas, part of the shell (AI is the core's, ADR 0016). Conversations live on the server
+ * (the core's `/api/assistant/conversations`) only.
+ */
+export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
+  const { can } = useHost()
+  const toast = useToast()
+  const canReview = can('conversation', 'review')
+  const list = useConversations(open)
+  const store = useStoreConversation()
+  const create = useCreateConversation()
+  const sendMessage = useSendMessage()
+  const rename = useRenameConversation()
+  const remove = useDeleteConversation()
+  const review = useReviewConversation()
+
+  const [expanded, setExpanded] = useState(false)
+  /** undefined: none chosen yet (the newest); null: a new conversation. */
+  const [choice, setChoice] = useState<string | null | undefined>(undefined)
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
+  const [pending, setPending] = useState<{ keys: readonly string[]; text: string } | null>(null)
+  const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null)
+
+  const conversations = list.data?.conversations
+  const [select] = useState(() => (id: string) => setChoice(id))
+  const [openPanel] = useState(() => () => onOpenChange(true))
+  const [onGone] = useState(() => () => toast.show(GONE, 'info'))
+  useDeepLink(list, select, openPanel, onGone)
+  usePanelFocus(open, () => onOpenChange(false))
+
+  if (!open) return null
+
+  const all = conversations ?? []
+  const active = choice === null ? undefined : all.find((c) => c.id === choice) ?? (choice === undefined ? all[0] : undefined)
+  const key = active?.id ?? NEW
+  const setDraft = (k: string, text: string) => setDrafts((d) => ({ ...d, [k]: text }))
+
+  const send = async (raw: string, suggestion?: Suggestion) => {
+    const text = raw.trim()
+    if (!text || pending) return
+    let target = key
+    setPending({ keys: [key], text })
+    setFailure(null)
+    setDraft(target, '')
+    try {
+      let id = active?.id
+      // Always a question: `policy_draft` waits for RF23's flow (#355), and the core refuses it until then.
+      if (!active) {
+        const created = await create.mutateAsync({ kind: 'question' })
+        // Shown under both keys, so the question never blinks while the new conversation takes over.
+        setPending({ keys: [key, created.id], text })
+        setChoice(created.id)
+        store(created)
+        id = created.id
+        target = created.id
+      }
+      store(await sendMessage.mutateAsync({ id: id as string, text }))
+    } catch (error) {
+      // Never lose what the person typed.
+      if (!suggestion) setDraft(target, text)
+      setFailure({ key: target, error })
+    } finally {
+      setPending(null)
+    }
+  }
+
+  const nav: ConversationNavProps = {
+    conversations: all,
+    activeId: active?.id ?? null,
+    onSelect: (id) => { setChoice(id); setFailure(null) },
+    onAdd: () => { setChoice(null); setFailure(null) },
+    onRename: (id, topic) => rename.mutate({ id, topic }, { onError: (e) => toast.show(errorMessage(e), 'error') }),
+    onDelete: (id) => remove.mutate({ id }, {
+      onSuccess: () => setChoice((c) => (c === id ? undefined : c)),
+      onError: (e) => toast.show(errorMessage(e), 'error'),
+    }),
+  }
+
+  const approve = (body: ReviewBody) => review.mutateAsync({ id: (active as Conversation).id, review: body })
+
+  let body: ReactNode
+  if (list.isPending) body = <div className="p-6"><SkeletonRows rows={3} label="A carregar as conversas…" /></div>
+  else if (list.isError) body = <div className="flex flex-1 items-center justify-center p-6"><ErrorState error={list.error} onRetry={() => void list.refetch()} /></div>
+  else {
+    const thread = (
+      <ChatThread
+        conversation={active}
+        expanded={expanded}
+        consultantEmail={list.data.consultantEmail}
+        canReview={canReview}
+        suggestions={suggestionsFor(canReview)}
+        draft={drafts[key] ?? ''}
+        onDraftChange={(text) => setDraft(key, text)}
+        onSend={(text, s) => void send(text, s)}
+        onApprove={approve}
+        pendingText={pending?.keys.includes(key) ? pending.text : null}
+        failure={failure?.key === key ? <Failure error={failure.error} /> : null}
+      />
+    )
+    body = expanded
+      ? <div className="flex min-h-0 flex-1"><ConversationSidebar {...nav} />{thread}</div>
+      : <><ConversationTabs {...nav} /><div className="flex min-h-0 flex-1">{thread}</div></>
+  }
+
+  const headerBtn = 'flex size-11 items-center justify-center rounded-[10px] text-white/80 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white'
+  return (
+    <section
+      role="dialog"
+      aria-label={TITLE}
+      className={cn('flex flex-col overflow-hidden bg-paper', expanded
+        ? 'fixed inset-0 z-[90] h-dvh w-dvw'
+        : 'fixed bottom-6 right-6 z-[90] h-[640px] max-h-[calc(100vh-48px)] w-[400px] max-w-[calc(100vw-48px)] rounded-[20px] border border-brand-soft shadow-[0_24px_60px_rgb(var(--shadow-rgb)/0.22)] max-sm:bottom-3 max-sm:right-3 max-sm:h-[calc(100vh-24px)] max-sm:w-[calc(100vw-24px)] max-sm:max-w-none')}
+    >
+      <header className="flex items-center gap-3 bg-brand py-4 pl-[18px] pr-3 text-white">
+        <span className="flex size-9 flex-none items-center justify-center rounded-full bg-white/20" aria-hidden><Sparkles className="size-[18px]" /></span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h2 className="text-[0.9375rem] font-extrabold">{TITLE}</h2>
+          <span className="text-[0.75rem] font-semibold text-white/75">NIS2 · RGPD · AI Act</span>
+        </div>
+        <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded}
+          aria-label={expanded ? 'Reduzir assistente' : 'Expandir assistente'} className={cn(headerBtn, 'max-md:hidden')}>
+          {expanded ? <Minimize2 className="size-[18px]" aria-hidden /> : <Maximize2 className="size-[18px]" aria-hidden />}
+        </button>
+        <button type="button" onClick={() => onOpenChange(false)} aria-label="Fechar assistente" className={headerBtn}>
+          <Minus className="size-[18px]" aria-hidden />
+        </button>
+      </header>
+      {body}
+    </section>
+  )
+}

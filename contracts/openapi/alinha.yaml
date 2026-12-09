@@ -45,7 +45,7 @@ tags:
   - name: users
     description: People's names for the ids the platform stores (core).
   - name: ai
-    description: The legal assistant, answering from the reference legislation (core AI Gateway).
+    description: The legal assistant and its conversations, answering from the reference legislation (core AI Gateway).
 
 security:
   - sessionCookie: []
@@ -1659,8 +1659,11 @@ paths:
         (NFR05), so removing a link puts the action back at once. When the risk register cannot be read, `rank`
         equals `baseRank`.
 
-        Permission `roadmap:read` (consultant only). Validating the assessment (assessment#8) does not grant it to the
-        Designated Officer: giving the client `roadmap:read` after validation is a later, additive change. No roadmap yet, or none of `framework` (also an unknown
+        Permission `roadmap:read`. Whoever edits the roadmap (`roadmap:edit`, the consultant) reads it at any time; the
+        Designated Officer (`responsible`) reads only a validated roadmap (RF22), otherwise `409`
+        (`code` = `ROADMAP_UNDER_REVIEW`): nothing AI-proposed reaches the client before the consultant approves it.
+        `aiOrder` is the AI's proposed order (RF22, provenance per RNF14); once its `status` is `ready`, `baseRank` is
+        that order. No roadmap yet, or none of `framework` (also an unknown
         framework id): `404` (`code` = `ROADMAP_NOT_FOUND`). An assessment evaluated before roadmaps existed gets none,
         since submit does not run again for it.
       parameters:
@@ -1687,6 +1690,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: The roadmap is not validated yet and the caller is not its reviewer (`code` = `ROADMAP_UNDER_REVIEW`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/assessment/roadmaps:
     parameters:
@@ -1698,7 +1707,8 @@ paths:
       description: |
         One entry per framework with a roadmap, `nis2-qnrcs` first, then by framework id; empty before any submit.
         For a page that offers one tab per framework, then reads each with `GET /roadmap?framework=`. Permission
-        `roadmap:read`.
+        `roadmap:read`. The Designated Officer (`responsible`, without `roadmap:edit`) gets only the validated ones
+        (RF22).
       responses:
         '200':
           description: The current roadmaps, one per framework.
@@ -2974,6 +2984,211 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /api/assistant/conversations:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [ai]
+      operationId: listConversations
+      summary: The caller's conversations with the AI assistant
+      description: |
+        The caller's own conversations, newest activity first, each with its messages (#350, ADR 0016). A consultant
+        (`conversation:review`) also gets the organization's conversations sent for review; once a conversation is
+        reviewed, the consultant sees only the messages up to the review. A reply held for review reaches its owner
+        as a `notice` message, without its text or sources. Permission `conversation:read` (consultant, Designated
+        Officer, analyst).
+      responses:
+        '200':
+          description: The conversations, and the consultant to ask.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [ai]
+      operationId: createConversation
+      summary: Start a conversation with the AI assistant
+      description: |
+        An empty conversation of the caller's. Its topic comes from the first question. `policy_draft` is reserved for
+        RF23's guided policy draft (#355) and refused until it exists: `422` with code `POLICY_DRAFT_NOT_AVAILABLE`.
+        Audited without any text. Permission `conversation:write`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewConversationRequest'
+      responses:
+        '201':
+          description: The new conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assistant/conversations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [ai]
+      operationId: renameConversation
+      summary: Rename one of the caller's conversations
+      description: |
+        Only the owner renames; anyone else gets a `404` (`code` = `CONVERSATION_NOT_FOUND`). The topic is 1 to 40
+        characters after trimming (`422`, `VALIDATION_FAILED`). Permission `conversation:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameConversationRequest'
+      responses:
+        '200':
+          description: The renamed conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+    delete:
+      tags: [ai]
+      operationId: deleteConversation
+      summary: Delete one of the caller's conversations
+      description: |
+        Deletes it with its messages (GDPR: deletion on request). Only the owner; anyone else gets a `404`.
+        Permission `conversation:write`.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/assistant/conversations/{id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: sendConversationMessage
+      summary: Ask the AI assistant, inside a conversation
+      description: |
+        Asks the AI Gateway with the conversation's earlier turns (only what the person was shown, in
+        question-and-answer pairs), then stores the question and the reply together, the reply labelled AI-generated
+        with its sources. A reply the checks reject, or longer than 20000 characters, is the platform's own "not
+        covered" text (`notAnswered`). A request to write a document (a policy, a letter or notification, a report, a
+        template), the question after one, and every reply of a `policy_draft` are held for the consultant (never in
+        a conversation of someone with `conversation:review`): the conversation moves to
+        `awaiting_review` and the core publishes `ConversationSubmittedForReview`. The audit trail records ids, flags
+        and provenance, never the text. Only the owner; anyone else gets a `404`. Permission `conversation:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendConversationMessageRequest'
+      responses:
+        '200':
+          description: The conversation with the question and the reply (or the notice that it waits for review).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The text is empty, has no letters, or is longer than 1000 characters (`code` = `VALIDATION_FAILED`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: >
+            The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored: the page keeps the question
+            to send again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /api/assistant/conversations/{id}/review:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: reviewConversation
+      summary: Approve the replies held for review
+      description: |
+        The consultant approves the held replies, optionally replacing the latest one's text (`editedText`, at most
+        20000 characters; the AI's text is kept) and adding a message of their own (at most 1000 characters). The
+        owner then reads them, and the core publishes `ConversationReviewed`. A conversation not awaiting review is a
+        `409` (`code` = `CONVERSATION_NOT_AWAITING_REVIEW`). Nobody reviews their own conversation: `403`
+        (`code` = `CONVERSATION_SELF_REVIEW`). Permission `conversation:review` (consultant).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewConversationRequest'
+      responses:
+        '200':
+          description: The reviewed conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
   /api/users/names:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -3437,7 +3652,7 @@ components:
           description: The organization it is about (the tenant it was left in).
         kind:
           type: string
-          enum: [task, assessment, roadmap, organization]
+          enum: [task, assessment, roadmap, organization, assistant]
         title:
           type: string
           maxLength: 200
@@ -5139,6 +5354,13 @@ components:
         rankingVersion:
           type: string
           description: Version of the rule that computed `rank` (e.g. `roadmap-ranking/1`).
+        validated:
+          type: boolean
+          description: |
+            The roadmap's assessment is validated by the consultant, so its order is the approved one (RF22). Optional
+            for compatibility.
+        aiOrder:
+          $ref: '#/components/schemas/AiOrder'
         rankingApplied:
           type: boolean
           description: |
@@ -5184,7 +5406,9 @@ components:
         baseRank:
           type: integer
           minimum: 1
-          description: Position from the roadmap rules alone (1 = first).
+          description: |
+            Position before the risks are taken into account (1 = first): the AI's proposed order once
+            `aiOrder.status` is `ready`, else the rules' order.
         rank:
           type: integer
           minimum: 1
@@ -5197,6 +5421,13 @@ components:
           description: Risks whose mitigation is linked to this action, highest level first.
           items:
             $ref: '#/components/schemas/LinkedRisk'
+        aiRank:
+          type: [integer, 'null']
+          minimum: 1
+          description: The AI's proposed position (1 = first) once `aiOrder.status` is `ready`; null for a proposed action.
+        aiRationale:
+          type: [string, 'null']
+          description: Why the AI put the action there. AI-generated (AI Act label in `aiOrder.aiGenerated`).
 
     LinkedRisk:
       type: object
@@ -5226,6 +5457,26 @@ components:
           type: [string, 'null']
           maxLength: 100
           description: Catalogue id of the roadmap that gets the action; missing or null is the default roadmap.
+
+    AiOrder:
+      type: object
+      description: The AI's proposed order of a roadmap and its provenance (RF22, RNF14).
+      required: [status, aiGenerated]
+      properties:
+        status:
+          type: string
+          enum: [pending, ready, failed, unavailable]
+          description: '`unavailable`: no AI order (planned before RF22, or an empty roadmap).'
+        aiGenerated:
+          type: boolean
+          description: Mandatory AI Act label; the order and rationales are AI-generated.
+        model:
+          type: [string, 'null']
+        promptVersion:
+          type: [string, 'null']
+        generatedAt:
+          type: [string, 'null']
+          format: date-time
 
     RoadmapSummary:
       type: object
@@ -5433,6 +5684,138 @@ components:
             Who to ask when the person wants to go further: the organization's own consultant, read per tenant
             (`ConsultantContacts`, #275). `alinha.assistant.consultant-email` is the fallback for an organization
             without one, and null when neither exists.
+
+    ConversationMessage:
+      type: object
+      description: One message of a conversation. `notice` stands for a reply the caller may not read yet.
+      required: [id, role, text, sources, organizationSources, aiGenerated, notAnswered, heldForReview, edited, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [user, assistant, consultant, notice]
+        text:
+          type: string
+        sources:
+          type: array
+          items:
+            type: string
+          description: The legislation excerpts an assistant reply cites. Empty otherwise.
+        organizationSources:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrganizationSource'
+          description: >
+            The sections of the organization's own data an assistant reply cites (ADR 0017), each cited in the
+            text as `[<id>]`. Empty otherwise.
+        aiGenerated:
+          type: boolean
+          description: Mandatory AI Act label, true for the assistant's replies.
+        notAnswered:
+          type: boolean
+        heldForReview:
+          type: boolean
+        edited:
+          type: boolean
+          description: A consultant changed the AI's text before approving it.
+        createdAt:
+          type: string
+          format: date-time
+
+    OrganizationSource:
+      type: object
+      description: A section of the organization's own data the assistant used (ADR 0017).
+      required: [id, label]
+      properties:
+        id:
+          type: string
+          description: '`org:<section>`, e.g. `org:risks`.'
+        label:
+          type: string
+          description: The section's name in European Portuguese, e.g. «Riscos».
+
+    Conversation:
+      type: object
+      required: [id, kind, topic, status, mine, createdAt, updatedAt, messages]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [question, policy_draft]
+        topic:
+          type: [string, 'null']
+          maxLength: 40
+        status:
+          type: string
+          enum: [open, awaiting_review, reviewed]
+        mine:
+          type: boolean
+          description: False when a consultant is looking at a client's conversation.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationMessage'
+
+    ConversationList:
+      type: object
+      required: [consultantEmail, conversations]
+      properties:
+        consultantEmail:
+          type: [string, 'null']
+          format: email
+          description: The organization's consultant, as in `AssistantAnswer`.
+        conversations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Conversation'
+
+    NewConversationRequest:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [question, policy_draft]
+          description: '`question` when absent. `policy_draft` is refused (422 `POLICY_DRAFT_NOT_AVAILABLE`) until RF23 (#355).'
+
+    RenameConversationRequest:
+      type: object
+      required: [topic]
+      properties:
+        topic:
+          type: string
+          minLength: 1
+          maxLength: 40
+
+    SendConversationMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    ReviewConversationRequest:
+      type: object
+      properties:
+        editedText:
+          type: string
+          maxLength: 20000
+          description: The latest held reply as the consultant approves it; the AI's text when absent.
+        message:
+          type: string
+          maxLength: 1000
+          description: A message of the consultant's to the conversation's owner.
 
     CodeRepositoryConnection:
       type: object

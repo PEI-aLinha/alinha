@@ -1,0 +1,19 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": ["Que riscos devo tratar primeiro?"],
+      "organization": [
+        {
+          "id": "org:risks",
+          "label": "Riscos",
+          "facts": [
+            { "label": "Total de riscos", "value": "4" },
+            { "label": "Ransomware nos servidores", "value": "nível: crítico; estado: em tratamento" }
+          ]
+        }
+      ]
+    },
+    "page": { "requirements": [] }
+  }
+}

@@ -34,3 +34,16 @@ private fun ControlStatus.reason(): GapReason? = when (this) {
     ControlStatus.PARTIAL -> GapReason.ANSWERED_PARTIAL
     else -> GapReason.ANSWERED_NO
 }
+
+/** A collector with no providers: a question gets no organization context, and nothing is looked up. */
+fun noOrganizationContext(): OrganizationContextCollector = OrganizationContextCollector(
+    emptyList(),
+    object : pt.alinha.core.tenant.TenantContext {
+        override fun current(): pt.alinha.pluginapi.TenantId = error("not used")
+        override fun <T> runAs(tenantId: pt.alinha.pluginapi.TenantId, block: () -> T): T = error("not used")
+        override fun <T> runAs(event: pt.alinha.pluginapi.DomainEvent, block: () -> T): T = error("not used")
+    },
+    object : pt.alinha.core.access.Permissions {
+        override fun has(resource: String, action: String): Boolean = error("not used")
+    },
+)

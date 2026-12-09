@@ -6,6 +6,7 @@ import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftItem
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
+import pt.alinha.core.aigateway.AiOrganizationSource
 import java.time.Instant
 
 /**
@@ -38,12 +39,18 @@ class AiOutputChecks(
      * (SOC-CMM) would otherwise always be refused. Whatever it does cite must still be a listed, known source.
      *
      * [allowNotAnswered]: true only for the question task (FR21), whose answer may say "not answered" with no sources.
+     *
+     * [organizationSections]: the organization sections the request sent (`untrusted.organization`, id -> label, ADR
+     * 0017). Each `organizationSources` entry must name one of them and be cited in the text as `[org:<id>]`, and every
+     * `[org:...]` cited must be listed: an unknown id is refused like an unknown legislation reference. A question
+     * answered from the organization's data alone may cite no legislation.
      */
     fun check(
         body: Map<String, Any?>,
         actionIds: Collection<String>? = null,
         ranked: Boolean = true,
         allowNotAnswered: Boolean = false,
+        organizationSections: Map<String, String> = emptyMap(),
     ): AiDraft {
         if (body["aiGenerated"] != true) reject(body, AiDraftRejection.NOT_LABELLED)
         try {
@@ -56,8 +63,9 @@ class AiOutputChecks(
         val sources = (body["sources"] as List<*>).map { it as String }
         // A "not sure" answer that still cites something is a guess dressed as an answer: the AI Service sends the
         // platform's own text and no sources, or it is refused.
+        val organizationIds = organizationIdsOf(body)
         if (allowNotAnswered && body["notAnswered"] == true) {
-            if (sources.isNotEmpty() || text.isBlank()) reject(body, AiDraftRejection.INVALID_FORMAT)
+            if (sources.isNotEmpty() || organizationIds.isNotEmpty() || text.isBlank()) reject(body, AiDraftRejection.INVALID_FORMAT)
             return AiDraft(
                 text = text,
                 model = body["model"] as String,
@@ -68,10 +76,22 @@ class AiOutputChecks(
             )
         }
 
-        if (sources.isEmpty() && actionIds == null) reject(body, AiDraftRejection.NO_SOURCES)
+        if (sources.isEmpty() && organizationIds.isEmpty() && actionIds == null) reject(body, AiDraftRejection.NO_SOURCES)
+        // Facts about the company need no legislation; a statement about the law does (same rule as the AI Service's
+        // `makes_uncited_legal_claim`).
+        if (sources.isEmpty() && organizationIds.isNotEmpty() && makesUncitedLegalClaim(text)) {
+            reject(body, AiDraftRejection.LEGAL_CLAIM_NOT_CITED)
+        }
         if (!sources.all(known::contains)) reject(body, AiDraftRejection.UNKNOWN_SOURCE)
+        if (!organizationIds.all { it in organizationSections }) reject(body, AiDraftRejection.UNKNOWN_SOURCE)
         val cited = citations(text)
         if (!sources.all { normaliseReference(it) in cited }) reject(body, AiDraftRejection.SOURCE_NOT_CITED)
+        if (!organizationIds.all { normaliseReference(it) in cited }) reject(body, AiDraftRejection.SOURCE_NOT_CITED)
+        // An `[org:...]` the answer cites must be one it lists, so none is made up.
+        val listedOrganization = organizationIds.map(::normaliseReference).toSet()
+        if ((cited + linkTexts(text)).any { it.startsWith(ORGANIZATION_PREFIX) && it !in listedOrganization }) {
+            reject(body, AiDraftRejection.CITATION_NOT_A_SOURCE)
+        }
         // Every reference cited must be a source, so none is made up or slipped past the known list (alinha#237).
         val listed = sources.map(::normaliseReference).toSet()
         if ((cited + linkTexts(text)).any { looksLikeReference(it) && it !in listed }) {
@@ -93,8 +113,16 @@ class AiOutputChecks(
             promptVersion = body["promptVersion"] as String,
             sources = java.util.List.copyOf(sources), // what was checked is what gets recorded
             generatedAt = Instant.parse(body["generatedAt"] as String),
+            // The label is the core's own, from the request: never what the AI Service says it is.
+            organizationSources = organizationIds.map { AiOrganizationSource(it, organizationSections.getValue(it)) },
         )
     }
+
+    /** The ids of `organizationSources` (contract: `{kind: organization, id, label?}`), each once. */
+    private fun organizationIdsOf(body: Map<String, Any?>): List<String> =
+        (body["organizationSources"] as List<*>?).orEmpty()
+            .map { ((it as Map<*, *>)["id"] as String) }
+            .distinct()
 
     /** [body] has passed the contract's schema, so every item has its fields with their types. */
     private fun itemsOf(body: Map<String, Any?>): List<AiDraftItem> =
@@ -123,6 +151,7 @@ class AiOutputChecks(
     }
 
     private companion object {
+        const val ORGANIZATION_PREFIX = OrganizationContextCollector.SOURCE_PREFIX
         val log = LoggerFactory.getLogger(AiOutputChecks::class.java)
     }
 }
@@ -143,6 +172,16 @@ private val REFERENCE_SHAPE = Regex(
         "[^/\\d]{0,40}\\d{1,6}/\\d{2,4}" +
         "|(?<!\\p{L})(?:art\\.|artigos?(?!\\p{L})|anexos?(?!\\p{L}))",
 )
+
+/** Words of a legal statement, as the AI Service's `_LEGAL_MARKER`. */
+private val LEGAL_MARKER = Regex(
+    "(?<![\\p{L}\\p{N}_])(?:artigos?|art\\.|decreto|decreto-lei|lei|leis|regulamento|rgpd|gdpr|nis\\s?2|diretiva|" +
+        "obrig[\\p{L}\\p{N}_]*|coimas?|prazos?)(?![\\p{L}\\p{N}_])",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Whether [text], its bracketed citations left out, speaks of the law. */
+internal fun makesUncitedLegalClaim(text: String): Boolean = LEGAL_MARKER.containsMatchIn(CITATION.replace(text, " "))
 
 /** Whether a normalised citation is shaped like a legal reference, so it must be one of the draft's sources. */
 internal fun looksLikeReference(citation: String): Boolean = REFERENCE_SHAPE.containsMatchIn(citation)
