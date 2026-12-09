@@ -29,7 +29,7 @@ FROM python:3.12-slim
 
 # Debian fixes the python image does not ship yet (the Trivy scan in CI refuses fixable HIGH and CRITICAL findings).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade libssl3t64 libzstd1 openssl openssl-provider-legacy \
+    && apt-get install -y --no-install-recommends --only-upgrade libc-bin libc6 libssl3t64 libzstd1 openssl openssl-provider-legacy \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --system --uid 10001 --no-create-home app

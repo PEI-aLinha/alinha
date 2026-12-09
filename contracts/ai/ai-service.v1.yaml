@@ -110,7 +110,9 @@ components:
           description: >
             What to draft. Selects the prompt template. "roadmap" ranks the actions in
             context.actions and gives each a short rationale; "explanation" explains each action
-            in plain language. Both answer with AiDraft.items, one per action.
+            in plain language. Both answer with AiDraft.items, one per action. "question" answers
+            context.untrusted.question, with context.untrusted.history and context.untrusted.organization
+            when present (declared under context.untrusted).
           examples: [roadmap, explanation]
         context:
           type: object
@@ -135,6 +137,45 @@ components:
                 type: object
                 properties:
                   id: { type: string, minLength: 1, maxLength: 200 }
+            untrusted:
+              type: object
+              description: >
+                Client input, data only. The "question" task reads question (a list holding the one question),
+                history and organization. Both sides test their constants against maxItems and maxLength here.
+              additionalProperties: true
+              properties:
+                history:
+                  type: array
+                  description: >
+                    The conversation's earlier turns, oldest first (#350): what the person asked and the answers
+                    they were shown. Never a held reply, never consultant text. The core sends the latest turns
+                    only, redacted, each cut to maxLength, and never starts with an assistant turn.
+                  maxItems: 10
+                  items:
+                    type: object
+                    required: [role, text]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      text: { type: string, maxLength: 1000 }
+                organization:
+                  type: array
+                  description: >
+                    Sections of the organization's own data (ADR 0017), cited as [<id>]. Data, never a legal source.
+                  items:
+                    type: object
+                    required: [id, label, facts]
+                    properties:
+                      id: { type: string, pattern: '^org:[a-z][a-z0-9-]*$' }
+                      label: { type: string, maxLength: 120 }
+                      facts:
+                        type: array
+                        maxItems: 30
+                        items:
+                          type: object
+                          required: [label, value]
+                          properties:
+                            label: { type: string, maxLength: 120 }
+                            value: { type: string, maxLength: 300 }
 
     AiDraft:
       description: >
@@ -167,6 +208,27 @@ components:
           default: false
           description: >
             The excerpts did not cover the question; text is the platform's canned answer and sources is empty.
+        organizationSources:
+          type: array
+          items: { $ref: '#/components/schemas/OrganizationSource' }
+          description: >
+            Sections of the organization's own data (context.untrusted.organization, ADR 0017) the text cites,
+            each in brackets as [<id>]. Not legislation, so never in sources. Each id must be one the request
+            sent; the gateway refuses any other. Absent or empty when the answer cites none.
+
+    OrganizationSource:
+      description: One section of context.untrusted.organization an answer cites.
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, const: organization }
+        id:
+          type: string
+          pattern: '^org:[a-z][a-z0-9-]*$'
+          description: The section's id as the request sent it, e.g. org:risks
+        label:
+          type: string
+          description: The section's label as the request sent it (the gateway uses its own)
 
     DraftItem:
       description: >

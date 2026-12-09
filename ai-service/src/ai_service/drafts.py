@@ -27,6 +27,7 @@ from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
 from ai_service.prompts import get_template
 from ai_service.providers.base import LlmProvider
+from ai_service.question_context import check_question_context
 from ai_service.structured import DraftItem, actions_of, parse_items, render_text
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
@@ -119,7 +120,25 @@ def _question_first(context: dict[str, Any]) -> list[str]:
     untrusted = context.get("untrusted")
     if not isinstance(untrusted, dict) or "question" not in untrusted:
         return []
-    return [query_text(untrusted["question"])]
+    question = query_text(untrusted["question"])
+    previous = _last_user_turn(untrusted.get("history"))
+    # A follow-up ("e isso aplica-se a mim?") names nothing the search can use: also search it with the question
+    # it follows. The follow-up is kept whole; the previous question gets what is left of the budget, so a long
+    # earlier question never pushes the follow-up out of the query.
+    budget = MAX_QUERY_CHARS - len(question) - 1
+    if not previous or budget <= 0:
+        return [question]
+    return [question, f"{previous[:budget].strip()} {question}".strip()]
+
+
+def _last_user_turn(history: Any) -> str:
+    """The text of the person's latest earlier question, or "" when the conversation has none."""
+    if not isinstance(history, list):
+        return ""
+    for turn in reversed(history):
+        if isinstance(turn, dict) and turn.get("role") == "user" and isinstance(turn.get("text"), str):
+            return turn["text"].strip()
+    return ""
 
 
 def build_queries(context: dict[str, Any]) -> list[str]:
@@ -163,6 +182,20 @@ def _citations(text: str) -> set[str]:
 def _link_texts(text: str) -> set[str]:
     """The text of every Markdown link, split and normalised like _citations: it must not show a made-up reference."""
     return {_normalise(part).strip() for group in _MARKDOWN_LINK.findall(text) for part in group.split(";")}
+
+
+# Words of a legal statement. An answer that cites only the organization's data states facts about the company; one that
+# also speaks of the law must cite an excerpt for it, or it is a legal claim without a source (ADR 0017).
+_LEGAL_MARKER = re.compile(
+    r"(?<!\w)(?:artigos?|art\.|decreto|decreto-lei|lei|leis|regulamento|rgpd|gdpr|nis\s?2|diretiva|obrig\w*|"
+    r"coimas?|prazos?)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def makes_uncited_legal_claim(text: str) -> bool:
+    """Whether text, its bracketed citations left out, speaks of the law: refused when it cites no legislation excerpt."""
+    return _LEGAL_MARKER.search(_CITATION.sub(" ", text)) is not None
 
 
 def looks_like_reference(citation: str) -> bool:
@@ -215,6 +248,47 @@ class DraftRequest(BaseModel):
         return value
 
 
+# ADR 0017: how a question cites a section of the organization's own data (context.untrusted.organization).
+ORGANIZATION_PREFIX = "org:"
+_ORGANIZATION_ID = re.compile(r"^org:[a-z][a-z0-9-]*$")
+
+
+class OrganizationSource(BaseModel):
+    """A section of the organization's data the answer cites (contract OrganizationSource)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["organization"] = "organization"
+    id: str
+    label: str
+
+
+def organization_sections(context: dict[str, Any]) -> dict[str, str]:
+    """The sections of ``context.untrusted.organization``, id -> label, in request order: only well-formed ids."""
+    untrusted = context.get("untrusted")
+    sections = untrusted.get("organization") if isinstance(untrusted, dict) else None
+    if not isinstance(sections, list):
+        return {}
+    found: dict[str, str] = {}
+    for section in sections:
+        if isinstance(section, dict) and isinstance(section.get("id"), str) and _ORGANIZATION_ID.match(section["id"]):
+            label = section.get("label")
+            found[section["id"]] = label if isinstance(label, str) else section["id"]
+    return found
+
+
+def cited_organization_sources(text: str, sections: dict[str, str]) -> list[OrganizationSource]:
+    """The sections the text cites as ``[org:<id>]``, in request order. An id the request did not send is never one."""
+    cited = _citations(text)
+    return [OrganizationSource(id=i, label=label) for i, label in sections.items() if _normalise(i).strip() in cited]
+
+
+def invented_organization_citations(text: str, sections: dict[str, str]) -> int:
+    """How many ``[org:...]`` citations name a section the request did not send: the core refuses those drafts."""
+    known = {_normalise(i).strip() for i in sections}
+    return sum(1 for c in _citations(text) | _link_texts(text) if c.startswith(ORGANIZATION_PREFIX) and c not in known)
+
+
 class AiDraft(BaseModel):
     """Mirrors pt.alinha.core.aigateway.AiDraft (AI Act labelling, RNF14 provenance)."""
 
@@ -231,6 +305,8 @@ class AiDraft(BaseModel):
     items: list[DraftItem] | None = None
     # Set when the excerpts did not cover a legal question: `text` is the platform's canned answer.
     not_answered: bool = False
+    # ADR 0017: the organization sections the text cites; left out of the JSON when there are none.
+    organization_sources: list[OrganizationSource] | None = None
 
 
 @router.post("/drafts", response_model=AiDraft, response_model_exclude_none=True)
@@ -244,6 +320,9 @@ async def create_draft(
         raise UnknownTask()
     # Checked before the search and the model: a structured task without actions has nothing to answer about.
     actions = actions_of(body.context) if template.output == "items" else []
+    # A question's history and organization data within the contract's limits, or 422 before any tokens are spent.
+    if body.task == "question":
+        check_question_context(body.context)
 
     settings = get_settings()
     queries = build_queries(body.context)
@@ -289,8 +368,16 @@ async def create_draft(
     if invented:
         # Only the count: the text may echo the client's context. The core refuses this draft.
         log.warning("draft cites %d reference(s) outside its excerpts", invented)
-    # A question citing no excerpt was not answered by the reference legislation: the text is the platform's, not a guess.
-    not_answered = body.task == QUESTION_TASK and not sources
+    sections = organization_sections(body.context) if body.task == QUESTION_TASK else {}
+    organization = cited_organization_sources(cited_text, sections)
+    invented_organization = invented_organization_citations(cited_text, sections)
+    if invented_organization:
+        log.warning("draft cites %d organization section(s) the request did not send", invented_organization)
+    # A question citing no excerpt and no section of the organization's data was not answered: the text is the
+    # platform's, not a guess.
+    not_answered = body.task == QUESTION_TASK and (
+        (not sources and not organization) or (not sources and makes_uncited_legal_claim(cited_text))
+    )
     return AiDraft(
         text=NOT_ANSWERED_TEXT if not_answered else text,
         model=result.model,
@@ -299,4 +386,5 @@ async def create_draft(
         generated_at=datetime.now(UTC),
         items=items,
         not_answered=not_answered,
+        organization_sources=None if not_answered else organization or None,
     )

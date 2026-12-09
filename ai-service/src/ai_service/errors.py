@@ -57,7 +57,8 @@ async def _invalid_context(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def _unauthorized(request: Request, exc: Exception) -> JSONResponse:
-    log.warning("Rejected request without a valid service token on %s", request.url.path)
+    # Logs the path only, never the token.
+    log.warning("Rejected request without a valid service token on %s", request.url.path)  # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
     response = error_response(401, "unauthorized", "Missing or invalid service token.")
     response.headers["WWW-Authenticate"] = "Bearer"
     return response

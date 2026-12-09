@@ -37,6 +37,8 @@ browser ─► reverse proxy (TLS, PROXY_NETWORK) ─► web (alias alinha-web)
   browser gets a 504 while the core still stores the suggestion, and a retry calls the AI again.
 - `web` trusts `X-Forwarded-For` only from `TRUSTED_PROXY_CIDR` (the proxy's network) and passes just
   the client address on. The app trusts it only from the BFF's fixed address (`172.31.0.10`).
+- `web` sends the host of `ALINHA_PUBLIC_URL` upstream as `Host` and `X-Forwarded-Host`, whatever `Host` the client
+  sent, so the BFF and Keycloak never build a URL from a client-chosen host.
 - Keycloak runs under `/kc` with `KC_HOSTNAME=https://pei-alinha.duckdns.org/kc`, so tokens carry the public issuer.
   The BFF and the app fetch tokens and keys from `http://keycloak:8080/kc/...` inside the network.
 
