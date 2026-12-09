@@ -51,6 +51,14 @@ test('an IGNOREd rule is dropped, even when High', () => {
   assert.equal(result.lines.length, 2)
 })
 
-test('a ZAP report with no site is a pass with no alert', () => {
-  assert.deepEqual(zapGate({}, '').lines, ['ZAP baseline: 0 alerts, 0 High (blocking)'])
+test('a ZAP report with no site fails: the target was not reached', () => {
+  for (const report of [{}, { site: [] }]) {
+    const result = zapGate(report, '')
+    assert.equal(result.ok, false)
+    assert.match(result.error, /scanned no site/)
+  }
+})
+
+test('a site with no alert is a pass', () => {
+  assert.equal(zapGate({ site: [{ alerts: [] }] }, '').ok, true)
 })

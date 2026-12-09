@@ -45,15 +45,18 @@ export function ignoredZapRules(tsv) {
 
 /**
  * `{ lines, ok, error }` for a ZAP JSON report. Its alerts include those of IGNOREd rules (`-c` only changes
- * zap-baseline.py's own summary), so they are dropped here. A High alert blocks.
+ * zap-baseline.py's own summary), so they are dropped here. A High alert blocks, and so does a report with no site: the
+ * spider reached nothing, which is a broken target, not a clean result.
  */
 export function zapGate(report, rulesTsv) {
   const ignored = ignoredZapRules(rulesTsv)
-  const alerts = (report.site ?? []).flatMap((site) => site.alerts ?? []).filter((a) => !ignored.has(String(a.pluginid)))
+  const sites = report.site ?? []
+  const alerts = sites.flatMap((site) => site.alerts ?? []).filter((a) => !ignored.has(String(a.pluginid)))
   const sorted = [...alerts].sort((a, b) => Number(b.riskcode) - Number(a.riskcode))
   const lines = sorted.map((a) => `${RISK[a.riskcode].padEnd(6)} ${String(a.pluginid).padStart(6)}  ${a.name} (${a.count})`)
   const high = alerts.filter((a) => String(a.riskcode) === '3').length
   lines.push(`ZAP baseline: ${alerts.length} alerts, ${high} High (blocking)`)
+  if (sites.length === 0) return { lines, ok: false, error: 'ZAP scanned no site: the target was not reached, not a clean result' }
   if (high > 0) return { lines, ok: false, error: 'fix each High alert above, or IGNORE its rule in deploy/zap/rules.tsv with the reason' }
   return { lines, ok: true }
 }
