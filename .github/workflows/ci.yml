@@ -207,6 +207,8 @@ jobs:
           retention-days: 1
       - run: pnpm typecheck
       - run: pnpm build
+      # The theme jar needs Maven (built in deploy/Dockerfile.keycloak); here we only check that the bundle builds (#130).
+      - run: pnpm --filter @alinha/keycloak-theme build
 
   ai-service:
     name: AI Service (pytest + coverage + Docker image)
