@@ -1,0 +1,2 @@
+# ZAP baseline rules to IGNORE (scripts/zap-baseline.sh, docs/security-checks.md), one per line:
+# <rule id>	IGNORE	(<why it does not apply>)

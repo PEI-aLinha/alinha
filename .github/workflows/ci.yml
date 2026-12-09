@@ -76,6 +76,31 @@ jobs:
           zricethezav/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
           git /repo --config /repo/.gitleaks.toml --redact --no-banner
 
+  sast:
+    name: Static analysis (Semgrep)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The plugins are scanned too.
+          submodules: recursive
+          token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
+      # OWASP Top 10 and the language rule sets; fails on an ERROR, HIGH or CRITICAL finding (alinha#38,
+      # scripts/security-gates.mjs, docs/security-checks.md).
+      - run: ./scripts/semgrep.sh
+
+  dependency-scan:
+    name: Dependency scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The plugins' lockfiles are scanned too.
+          submodules: recursive
+          token: ${{ secrets.ALINHA_READ_TOKEN || github.token }}
+      # HIGH/CRITICAL with a fix, in every lockfile; fails the build (alinha#38, docs/security-checks.md).
+      - run: ./scripts/dependency-scan.sh
+
   submodules:
     name: Submodule pointers
     runs-on: ubuntu-latest

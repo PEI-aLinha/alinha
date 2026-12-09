@@ -22,6 +22,8 @@ subprojects {
         }
         // Gradle's bundled launcher does not match JUnit 6 from the Boot BOM; align it explicitly.
         dependencies {
+            // Jackson above the Boot BOM's, in every module and plugin (libs.versions.toml says why).
+            "implementation"(platform(libs.jackson.bom))
             "testRuntimeOnly"(platform(libs.spring.boot.bom))
             "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
         }
