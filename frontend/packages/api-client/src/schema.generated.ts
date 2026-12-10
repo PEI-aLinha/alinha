@@ -1506,13 +1506,16 @@ export interface paths {
          *     own (RNF05), and it never shows an evaluation the consultant has not approved.
          *
          *     Names are read from the identity provider on each call, not stored: when it does not answer, the validator is
-         *     null and the report says "não disponível" instead of blocking the export.
+         *     null and the report writes "Nome indisponível" instead of blocking the export.
          *
          *     Before anything is validated the request is refused with `409 REPORT_NOT_VALIDATED`: there is no report to
          *     give a board yet. Only the current organization's data (the read models filter by tenant).
          *
          *     The export is a read that writes an audit entry (`report.export`), because an auditor's copy leaving the
          *     platform has to be on record. Permission `dashboard:read` (Designated Officer, consultant).
+         *
+         *     The dashboard names the file it saves from the organization's slug and ignores `Content-Disposition`; the header
+         *     is there for a client that downloads the URL directly.
          */
         get: operations["exportComplianceReport"];
         put?: never;
