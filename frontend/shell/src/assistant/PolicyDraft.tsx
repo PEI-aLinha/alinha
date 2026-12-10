@@ -66,7 +66,7 @@ export function PolicyDraftForm({ onSubmit }: { onSubmit: (draft: PolicyDraftBod
             <label htmlFor={id} className="text-[0.8125rem] font-bold">{q.label}</label>
             <TextArea id={id} rows={2} value={value} maxLength={MAX_ANSWER_LENGTH} disabled={busy}
               onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} aria-describedby={`${id}-count`}
-              className="resize-none text-[0.875rem]" />
+              className="resize-none text-[0.8125rem]" />
             <span id={`${id}-count`} className="self-end text-[0.6875rem] tabular-nums text-muted">{value.length}/{MAX_ANSWER_LENGTH}</span>
           </div>
         )

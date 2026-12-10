@@ -171,7 +171,7 @@ describe('ChatWidget', () => {
   })
 
   it('suggests the guided policy draft to a client, not to a consultant', async () => {
-    const asClient = { can: (_r: string, action: string) => action !== 'review' }
+    const asClient = { can: (_r: string, action?: string) => action !== 'review' }
     const { unmount } = renderWithHost(<Harness />, { host: { ...asClient, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
     expect(await screen.findByRole('button', { name: 'Redigir uma política' })).toBeInTheDocument()
     unmount()

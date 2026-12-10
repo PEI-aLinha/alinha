@@ -114,7 +114,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
 
   return (
     <section aria-label={`Operação proposta: ${action.title}`} className={frame}>
-      <div className="flex items-center gap-2"><AIBadge kind="proposal" /><span className="text-[0.875rem] font-extrabold">{action.title}</span></div>
+      <div className="flex items-center gap-2"><AIBadge kind="proposal" /><span className="text-[0.8125rem] font-extrabold">{action.title}</span></div>
       <p className="text-[0.8125rem] leading-normal">{action.summary}</p>
       <Details details={action.details ?? []} />
       {canAct && personal.map(({ name: p, label }) => {
