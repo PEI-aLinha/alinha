@@ -194,7 +194,7 @@ class DefaultAiGateway(
     ): Map<String, Any?> {
         // Limits first, on the raw context: redacting text that will be refused anyway is wasted work.
         requireWithinLimits(mapOf("task" to task.wireName, "context" to context))
-        val body = mapOf("task" to task.wireName, "context" to redactor.redact(context, personalData))
+        val body = mapOf("task" to task.wireName, "context" to redacted(task, context, personalData))
         requireWithinLimits(body) // placeholders can be longer than what they replace
         validator.validate("DraftRequest", body)
         return body
@@ -235,6 +235,19 @@ class DefaultAiGateway(
         // what the caller may do (ADR 0019).
         val proposed = assistantActions?.validate(answer["proposedActions"], offeredActionIds(context)).orEmpty()
         return if (proposed.isEmpty()) draft else draft.copy(proposedActions = proposed)
+    }
+
+    /**
+     * [context] redacted (RNF13), except the question's action catalogue: it is the core's own text, and its params are
+     * declared as `{"name": ...}`, which redaction reads as a person's name. The AI then could not fill any of them in,
+     * and every proposal with a required param was dropped.
+     */
+    private fun redacted(task: AiTask, context: Map<String, Any?>, personalData: Set<String>): Map<String, Any?> {
+        val safe = redactor.redact(context, personalData)
+        val actions = (context["assistant"] as? Map<*, *>)?.get("actions")
+        val assistant = safe["assistant"] as? Map<*, *>
+        if (task != AiTask.QUESTION || actions == null || assistant == null) return safe
+        return safe + ("assistant" to assistant + ("actions" to actions))
     }
 
     /** The ids of `context.assistant.actions`; null when the request offered no actions (the chat is the only one that does). */

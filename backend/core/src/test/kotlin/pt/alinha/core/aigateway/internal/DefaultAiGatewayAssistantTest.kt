@@ -83,6 +83,18 @@ class DefaultAiGatewayAssistantTest {
     }
 
     @Test
+    fun `redaction keeps the catalogue's param names, so the AI can fill them in`() {
+        stub.response = { answer("answerKind" to "guidance") }
+
+        ask()
+
+        val assistant = (stub.requests.single()["context"] as Map<*, *>)["assistant"] as Map<*, *>
+        val createAsset = (assistant["actions"] as List<*>).map { it as Map<*, *> }.single { it["id"] == "create-asset" }
+        assertThat((createAsset["params"] as List<*>).map { (it as Map<*, *>)["name"] })
+            .containsExactly("name", "type", "owner", "criticality", "description")
+    }
+
+    @Test
     fun `without the flag nothing is offered, and a proposal that comes back anyway is dropped`() {
         stub.response = { answer("answerKind" to "guidance", "proposedActions" to listOf(mapOf("actionId" to "create-asset", "params" to asset))) }
 

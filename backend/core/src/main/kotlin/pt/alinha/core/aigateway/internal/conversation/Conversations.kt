@@ -104,8 +104,8 @@ class Conversations(
      * the caller (503): the page keeps the question to send again, so a retry never stores it twice, and the history
      * never holds a question without its answer.
      *
-     * The AI is not called when a consultant is in the thread, or when the person asks for one ([HandoffRule]): the
-     * message is stored for the consultant and the conversation is handed off (ADR 0018). [route] is the page the
+     * The AI is not called when a consultant is in the thread (the message is stored for them), or when the person asks
+     * for one ([HandoffRule]): they are pointed to the consultant's e-mail (ADR 0021). [route] is the page the
      * person is on; the AI also gets the operations it may propose, filtered by the caller's permissions (ADR 0019).
      */
     fun send(
@@ -147,7 +147,7 @@ class Conversations(
             note?.let {
                 messages.save(Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, it, createdAt = now, shared = true))
             }
-            handOffNow(conversation, HandoffReason.REQUESTED, now.plusNanos(1_000), auto = false, withNote = note != null)
+            handOffNow(conversation, now.plusNanos(1_000), withNote = note != null)
         }
         view(conversation, caller)
     }!!
@@ -366,47 +366,38 @@ class Conversations(
     }
 
     /**
-     * The person's message while a consultant is in the thread, or asking for one: stored for the consultant, with no
-     * AI reply. Asking for a person while none is there hands the conversation off. Checked again under the lock.
+     * The person's message while a consultant is in the thread, stored for the consultant, or asking for one, answered
+     * with the platform's pointer to their e-mail (ADR 0021). No AI reply in either case. Checked under the lock.
      */
     private fun storeWithoutAi(caller: Caller, id: UUID, text: String): ConversationView {
         val conversation = owned(caller, id, lock = true)
         val now = clock.instant()
-        val saved = messages.save(Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now, shared = true))
+        val paused = conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive
+        val saved = messages.save(Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now, shared = paused))
         conversation.nameAfter(text)
         audit.record(MESSAGE_SENT, ENTITY, id.toString(), mapOf("messageId" to saved.id.toString(), "withoutAi" to true))
-        val paused = conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive
-        if (paused) {
-            conversation.touch(now)
-        } else {
-            handOffNow(conversation, HandoffReason.REQUESTED, now.plusNanos(1_000), auto = false, withNote = false)
-        }
+        if (!paused) messages.save(notice(id, CONTACT_NOTICE, now.plusNanos(1_000)))
+        conversation.touch(now)
         return view(conversation, caller)
     }
 
     /**
-     * Hands [conversation] off for [reason] (ADR 0018): everything said so far becomes visible to the consultant, the
-     * person is told in the thread, and the event goes out after the state change. Audited with ids and flags only.
+     * Hands [conversation] off because its owner asked to (ADR 0018): everything said so far becomes visible to the
+     * consultant, the person is told in the thread, and the event goes out after the state change. Audited with ids and
+     * flags only.
      */
-    private fun handOffNow(conversation: Conversation, reason: HandoffReason, now: Instant, auto: Boolean, withNote: Boolean) {
+    private fun handOffNow(conversation: Conversation, now: Instant, withNote: Boolean) {
+        val reason = HandoffReason.REQUESTED
         messages.findByConversationIdOrderByCreatedAtAscIdAsc(conversation.id).forEach { it.share() }
         if (!conversation.handOff(reason, now)) return
-        messages.save(notice(conversation.id, handoffNotice(reason), now))
+        messages.save(notice(conversation.id, REQUESTED_NOTICE, now))
         conversation.touch(now)
-        audit.record(
-            HANDED_OFF, ENTITY, conversation.id.toString(),
-            mapOf("reason" to reason.wireName, "auto" to auto, "withNote" to withNote),
-        )
+        audit.record(HANDED_OFF, ENTITY, conversation.id.toString(), mapOf("reason" to reason.wireName, "withNote" to withNote))
         events.publishEvent(ConversationHandedOff(tenants.current(), correlation.current(), now, conversation.id, conversation.ownerSub, reason))
     }
 
     private fun notice(conversationId: UUID, text: String, now: Instant) =
         Message(UUID.randomUUID(), conversationId, MessageRole.NOTICE, null, text, createdAt = now, shared = true)
-
-    private fun handoffNotice(reason: HandoffReason) = when (reason) {
-        HandoffReason.REQUESTED -> REQUESTED_NOTICE
-        else -> UNRELIABLE_NOTICE
-    }
 
     /**
      * Whether the reply to [text] waits for review. A reviewer's own conversation never does: the person drafting is
@@ -439,22 +430,12 @@ class Conversations(
         // Checked again under the lock: a draft request stored meanwhile (another tab) holds this reply too. And a
         // reply shaped like a document is held whatever was asked: the question rule fails open on unknown wording.
         val before = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
-        // What to do with the AI Service's signal (ADR 0018): the core decides. A consultant's own conversation is
-        // never handed off: they are the consultant.
-        val signal = draft?.handoff?.takeIf { it.suggested && !caller.reviewer }
-        val previousNotAnswered = before.lastOrNull { it.role == MessageRole.ASSISTANT }?.notAnswered == true
-        val autoHandoff = when (signal?.reason) {
-            HandoffReason.LOW_CONFIDENCE, HandoffReason.REQUESTED -> signal.reason
-            // The second reply in a row the assistant cannot give.
-            HandoffReason.OUT_OF_SCOPE -> signal.reason.takeIf { previousNotAnswered }
-            else -> null
-        }
-        val suggested = signal != null && autoHandoff == null
+        // The AI Service's signal only suggests the consultant (ADR 0021): nothing is handed off by itself, and a
+        // consultant's own conversation gets no suggestion.
+        val suggested = !caller.reviewer && draft?.handoff?.suggested == true
         val held = prepared ||
             holds(caller, conversation, text, before) ||
-            (!caller.reviewer && !notAnswered && ReviewRule.looksLikeDocument(draft!!.text)) ||
-            // Not reliable: the consultant reads this reply before the person does.
-            autoHandoff == HandoffReason.LOW_CONFIDENCE
+            (!caller.reviewer && !notAnswered && ReviewRule.looksLikeDocument(draft!!.text))
         val now = clock.instant()
         val question = messages.save(
             Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now, shared = held),
@@ -492,7 +473,6 @@ class Conversations(
             ),
             draft?.provenance(),
         )
-        autoHandoff?.let { handOffNow(conversation, it, now.plusNanos(2_000), auto = true, withNote = false) }
         // A run of refusals is the signal of a prompt-injection attempt: recorded like the core's assistant, no text.
         answer.rejected?.let {
             audit.record(AiRejections.ASSISTANT_REJECTED, ENTITY, id.toString(), AiRejections.details(it), null)
@@ -582,9 +562,8 @@ class Conversations(
         const val NO_REASON = "none"
         const val REQUESTED_NOTICE =
             "Passámos a conversa à equipa de consultoria. Um consultor vai responder aqui assim que possível; até lá, o assistente não responde."
-        const val UNRELIABLE_NOTICE =
-            "Não tenho a certeza de conseguir ajudar bem com isto, por isso passámos a conversa à equipa de consultoria. " +
-                "Um consultor vai responder aqui assim que possível; até lá, o assistente não responde."
+        const val CONTACT_NOTICE =
+            "Para falar com a equipa de consultoria, envie um e-mail pelo botão «Falar com a equipa de consultoria», no fundo desta janela."
         const val HANDBACK_NOTICE = "A equipa de consultoria devolveu a conversa ao assistente. Pode continuar a perguntar."
         const val EXPIRED = "assistant.conversations-expired"
         const val NOT_ANSWERED_TEXT =

@@ -199,10 +199,21 @@ private val REFERENCE_SHAPE = Regex(
         "|(?<!\\p{L})(?:art\\.|artigos?(?!\\p{L})|anexos?(?!\\p{L}))",
 )
 
-/** Words of a legal statement, as the AI Service's `_LEGAL_MARKER`. */
+/**
+ * What makes a text a legal statement: an article or act, an obligation, a prohibition, a penalty or a deadline. Naming a
+ * law, thanking or an undated "prazo" is not one. Same pattern as the AI Service's `_LEGAL_MARKER`.
+ */
 private val LEGAL_MARKER = Regex(
-    "(?<![\\p{L}\\p{N}_])(?:artigos?|art\\.|decreto|decreto-lei|lei|leis|regulamento|rgpd|gdpr|nis\\s?2|diretiva|" +
-        "obrig[\\p{L}\\p{N}_]*|coimas?|prazos?)(?![\\p{L}\\p{N}_])",
+    "(?<![\\p{L}\\p{N}_])(?:" +
+        "art\\.\\s*\\d+|artigos?\\s+\\d+|anexos?\\s+(?:[ivx]+|\\d+)|" +
+        "(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|portaria)[^/\\d.!?]{0,30}\\d{1,6}/\\d{2,4}|" +
+        "obrigatóri[oa]s?|obrigatoriedade|obrigação|obrigações|obriga|obrigam|" +
+        "obrigad[oa]s?\\s+(?:por\\s+lei|a\\s+\\p{L}+r(?:-\\p{L}+)?)|" +
+        "exige|exigem|exigid[oa]s?|proibid[oa]s?|proíbem?|coimas?|multas?|sanção|sanções|" +
+        "(?:a lei|o decreto-lei|o regulamento|a diretiva|o rgpd|o gdpr|a nis\\s?2|o ai act)\\s+" +
+        "(?:diz|prevê|determina|impõe|estabelece|permite|requer)|" +
+        "(?:em|de|até)\\s+\\d+\\s*(?:horas|dias|h)" +
+        ")(?![\\p{L}\\p{N}_])",
     RegexOption.IGNORE_CASE,
 )
 

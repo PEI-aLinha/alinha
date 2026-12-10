@@ -17,7 +17,7 @@ from ai_service import drafts
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.index import KnowledgeBase
 from ai_service.main import create_app
-from ai_service.prompts import QUESTION_V4, QUESTION_V5, TEMPLATES
+from ai_service.prompts import QUESTION_V4, QUESTION_V5, QUESTION_V6, TEMPLATES
 from ai_service.providers.fake import FakeProvider
 
 TOKEN = "test-service-token"
@@ -65,7 +65,7 @@ def test_question_citing_an_excerpt_is_answered():
     body = r.json()
     assert body["notAnswered"] is False
     assert body["sources"] == [ARTICLE]
-    assert body["promptVersion"] == "question.v5"
+    assert body["promptVersion"] == "question.v6"
 
 
 def test_question_ignores_instructions_inside_the_text():
@@ -104,17 +104,19 @@ def test_a_citation_that_does_not_match_an_excerpt_is_not_a_source():
 QUESTION_V4_SHA256 = "81efe82650d09fba470a6da11a7aff3a42ca1f286a4324c5519ec8480d503cf3"
 QUESTION_V5_SHA256 = "4bad7ed8430df12bf818448a9014c9f3596b92859d9d26c062de975096154da7"
 
+QUESTION_V6_SHA256 = "b8e91c11c9da8ad74c1647e22f2737642eae30065b7cec283961f6d202fc1fb8"
 
 def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
     assert hashlib.sha256(QUESTION_V5.system.encode()).hexdigest() == QUESTION_V5_SHA256
-    assert TEMPLATES["question"] is QUESTION_V5
+    assert hashlib.sha256(QUESTION_V6.system.encode()).hexdigest() == QUESTION_V6_SHA256
+    assert TEMPLATES["question"] is QUESTION_V6
 
 
 def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     system = TEMPLATES["question"].system
 
-    assert TEMPLATES["question"].version == "question.v5"
+    assert TEMPLATES["question"].version == "question.v6"
     assert "context.untrusted.question" in system
     assert "context.untrusted.history" in system
     assert "exactly as it is printed" in system

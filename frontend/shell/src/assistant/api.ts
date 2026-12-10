@@ -128,15 +128,6 @@ export function useSendMessage() {
   }))
 }
 
-/** The owner passes the conversation to the organization's consultant (one click). */
-export function useHandoff() {
-  const store = useStoreConversation()
-  return useAssistantMutation<{ id: string; note?: string }, Conversation>(
-    ({ id, note }) => ({ path: `${BASE}/${id}/handoff`, method: 'POST', body: note ? { note } : {} }),
-    store,
-  )
-}
-
 /** A consultant writes in a handed off conversation. */
 export function useConsultantReply() {
   const store = useStoreConversation()

@@ -4,7 +4,7 @@ The panel "Perguntar ao assistente" answers a free-form legal question in plain 
 the platform's reference legislation for anything it says about the law, marks the answer as AI-generated and lists the
 excerpts it used. When the legislation does not cover the question, it says so and offers to ask the consultant. The
 chat adds three things to this (ADR 0018, 0019): labelled answers that are not legal claims ("Answer kinds"), operations
-it proposes and the person confirms ("Actions"), and a consultant who can take over the conversation ("Handoff").
+it proposes and the person confirms ("Actions"), and the way to the consultant ("Contacting the consultant").
 
 ## Flow
 
@@ -209,20 +209,16 @@ the actions): `[{id, title, description, legislation, questions: [{id, label}]}]
   `ai.assistant-rejected`). Audited as `assistant.policy-drafted` with the message id, policy type, number of answers and
   the provenance, never an answer or the draft.
 
-## Handoff to a consultant (ADR 0018)
+## Contacting the consultant (ADR 0021, ADR 0018)
 
-A conversation can be handed off to the organization's consultant, who joins **the same thread**:
+The client has **one** control, "Falar com a equipa de consultoria" at the bottom of the chat: an e-mail to the
+consultant with their last question. Nothing is handed off by itself: the AI Service's `handoff {suggested, reason}`
+signal (never the model's confidence) only sets `handoffSuggested`. A message that `HandoffRule` recognises («quero falar
+com um consultor») is answered with a notice pointing to the button, without calling the AI.
 
-- **The person asks.** `POST /{id}/handoff` (owner, `conversation:write`, idempotent, optional `note` of 300 characters),
-  or a message that `HandoffRule` recognises («quero falar com um consultor», «passa isto ao consultor»...): then the AI
-  is **not called**. A message sent while the conversation is handed off is stored (shared) and the AI is not called
-  either.
-- **The assistant is unreliable.** The AI Service sends a `handoff {suggested, reason}` from deterministic signals (the
-  retrieval score, the output checks, a list of sensitive topics, the wording), never the model's own confidence. The
-  core decides: `low_confidence` hands off at once **and holds that reply** for the consultant (`heldForReview`; the
-  person sees the usual notice); `out_of_scope` hands off when the previous assistant reply was also not answered, and
-  otherwise only sets `handoffSuggested` on the message; `requested` hands off; `sensitive_topic` only sets
-  `handoffSuggested` (the page shows a one-click card). A consultant's own conversation is never handed off.
+The in-chat handoff of ADR 0018 stays in the API for conversations already handed off
+(`POST /{id}/handoff`, owner, `conversation:write`); the shell no longer calls it. While a conversation is handed off:
+
 - **What happens.** Status `handed_off` (`handoff {reason, at, active}`), every existing message is marked `shared` (the
   consultant sees the whole thread), a `notice` message tells the person in Portuguese, `ConversationHandedOff` is
   published and `assistant.conversation-handed-off` is audited (reason and flags, never text).

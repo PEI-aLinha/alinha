@@ -78,7 +78,7 @@ describe('honest copy and suggestions', () => {
     expect(await screen.findByText(GREETING)).toBeInTheDocument()
     expect(screen.getByText('NIS2 · Ajuda na plataforma')).toBeInTheDocument()
     expect(screen.queryByText(/RGPD/)).not.toBeInTheDocument()
-    for (const name of ['O que é a NIS2?', 'Registar um ativo', 'Onde vejo as minhas tarefas?', 'Falar com a equipa de consultoria']) {
+    for (const name of ['O que é a NIS2?', 'Registar um ativo', 'Onde vejo as minhas tarefas?']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
   })
@@ -232,38 +232,30 @@ describe('handoff', () => {
     messages: [message(), message({ id: 'c', role: 'consultant', text: 'Olá, sou a Ana.' })],
   })
 
-  it('the footer button hands the conversation off and the banner takes over', async () => {
-    const open = conversation({ messages: [message(), message({ id: 'm2', role: 'assistant', text: 'Resposta', aiGenerated: true })] })
-    const api = fakeApi({ [`GET ${BASE}`]: listOf(open), [`POST ${BASE}/c1/handoff`]: handedOff() })
-    renderWithHost(<Harness />, { host: { ...client, api } })
+  const CONSULTANT = 'Falar com a equipa de consultoria'
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Falar com a equipa de consultoria' }))
+  it('offers the consultant once, as an e-mail with the last question, whatever the assistant suggested', async () => {
+    const asked = conversation({ messages: [
+      message({ text: 'Primeira' }),
+      message({ id: 'm2', role: 'assistant', text: 'Não sei.', aiGenerated: true, notAnswered: true, handoffSuggested: true }),
+      message({ id: 'm3', text: 'Pergunta difícil' }),
+      message({ id: 'm4', role: 'assistant', text: 'Também não.', aiGenerated: true, notAnswered: true, handoffSuggested: true }),
+    ] })
+    renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf(asked) }) } })
 
-    expect(await screen.findByText('A equipa de consultoria está nesta conversa. O assistente está em pausa.')).toBeInTheDocument()
-    expect(screen.getByText(/ficou visível para a equipa/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Falar com a equipa de consultoria' })).not.toBeInTheDocument()
+    const link = await screen.findByRole('link', { name: CONSULTANT })
+    expect(screen.getAllByRole('link', { name: CONSULTANT })).toHaveLength(1)
+    expect(link).toHaveAttribute('href', expect.stringContaining('mailto:ana@consultora.pt'))
+    expect(link.getAttribute('href')).toContain(encodeURIComponent('Pergunta difícil'))
+    expect(screen.queryByRole('button', { name: CONSULTANT })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Sugestão do assistente' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Precisa de mais ajuda?' })).not.toBeInTheDocument()
   })
 
-  it('the suggestion starts a conversation and hands it off, without asking the assistant', async () => {
-    const api = fakeApi({
-      [`GET ${BASE}`]: listOf(),
-      [`POST ${BASE}`]: conversation({ id: 'c9', topic: null }),
-      [`POST ${BASE}/c9/handoff`]: handedOff({ id: 'c9' }),
-    })
-    renderWithHost(<Harness />, { host: { ...client, api } })
-    fireEvent.click(await screen.findByRole('button', { name: 'Falar com a equipa de consultoria' }))
-    expect(await screen.findByText(/O assistente está em pausa/)).toBeInTheDocument()
-    expect(callsTo(api, `${BASE}/c9/messages`)).toBe(0)
-  })
-
-  it('a suggested handoff shows a card with the same button, next to the mailto fallback', async () => {
-    const asked = conversation({ messages: [message(), message({ id: 'm2', role: 'assistant', text: 'Não sei.', aiGenerated: true, notAnswered: true, handoffSuggested: true })] })
-    const api = fakeApi({ [`GET ${BASE}`]: listOf(asked), [`POST ${BASE}/c1/handoff`]: handedOff() })
-    renderWithHost(<Harness />, { host: { ...client, api } })
-    const card = await screen.findByRole('region', { name: 'Sugestão do assistente' })
-    expect(screen.getByRole('link', { name: 'Perguntar à equipa de consultoria' })).toBeInTheDocument()
-    fireEvent.click(within(card).getByRole('button', { name: 'Falar com a equipa de consultoria' }))
-    await waitFor(() => expect(api).toHaveBeenCalledWith(`${BASE}/c1/handoff`, expect.anything()))
+  it('offers the e-mail before the person has written', async () => {
+    renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
+    const link = await screen.findByRole('link', { name: CONSULTANT })
+    expect(link).toHaveAttribute('href', expect.stringContaining('mailto:ana@consultora.pt'))
   })
 
   it('keeps writing to the team while handed off, with no assistant typing', async () => {

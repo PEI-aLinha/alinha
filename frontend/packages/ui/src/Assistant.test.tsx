@@ -54,7 +54,7 @@ describe('LegalAssistant', () => {
       consultantEmail: 'consultor@exemplo.pt',
     }))
 
-    const link = await screen.findByRole('link', { name: 'Perguntar à equipa de consultoria' })
+    const link = await screen.findByRole('link', { name: 'Falar com a equipa de consultoria' })
     expect(link).toHaveAttribute('href', expect.stringMatching(/^mailto:consultor@exemplo\.pt\?/))
     expect(link.getAttribute('href')).toContain(encodeURIComponent('Que medidas técnicas tenho de tomar?'))
     expect(screen.queryByRole('list', { name: 'Fontes da resposta' })).not.toBeInTheDocument()
@@ -63,7 +63,7 @@ describe('LegalAssistant', () => {
   it('also offers the consultant action after a cited answer', async () => {
     ask(async () => ({ ...ANSWER, consultantEmail: 'consultor@exemplo.pt' }))
 
-    const link = await screen.findByRole('link', { name: 'Perguntar à equipa de consultoria' })
+    const link = await screen.findByRole('link', { name: 'Falar com a equipa de consultoria' })
     expect(link).toHaveAttribute('href', expect.stringMatching(/^mailto:consultor@exemplo\.pt\?/))
   })
 
@@ -72,7 +72,7 @@ describe('LegalAssistant', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     ask(async () => ANSWER)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Perguntar à equipa de consultoria' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Falar com a equipa de consultoria' }))
 
     expect(writeText).toHaveBeenCalledWith('Que medidas técnicas tenho de tomar?')
     expect(await screen.findByText('Pergunta copiada. Envie-a à equipa de consultoria.')).toBeInTheDocument()
@@ -103,11 +103,11 @@ describe('LegalAssistant', () => {
       notAnswered: true,
       consultantEmail: 'consultor@exemplo.pt',
     }), 'Qual é o prazo de notificação?')
-    expect(await screen.findByRole('link', { name: 'Perguntar à equipa de consultoria' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Falar com a equipa de consultoria' })).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('A sua pergunta'), { target: { value: 'Outra coisa entretanto.' } })
 
-    const href = screen.getByRole('link', { name: 'Perguntar à equipa de consultoria' }).getAttribute('href')!
+    const href = screen.getByRole('link', { name: 'Falar com a equipa de consultoria' }).getAttribute('href')!
     expect(href).toContain(encodeURIComponent('Qual é o prazo de notificação?'))
     expect(href).not.toContain(encodeURIComponent('Outra coisa entretanto.'))
   })

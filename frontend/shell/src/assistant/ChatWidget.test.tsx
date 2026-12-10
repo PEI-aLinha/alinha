@@ -140,18 +140,16 @@ describe('ChatWidget', () => {
     expect(article).not.toHaveTextContent('[org:')
   })
 
-  it('offers the consultant under an answer it could not give, and on demand under others', async () => {
+  it('puts the question of the open conversation in the e-mail to the consultant', async () => {
     const api = fakeApi({ [`GET ${BASE}`]: listOf(reply('c1', 'Pergunta difícil', { notAnswered: true }), reply('c2', 'Outra')) })
-    renderWithHost(<Harness />, { host: { api } })
+    renderWithHost(<Harness />, { host: { api, can: (_r: string, action?: string) => action !== 'review' } })
+    const href = () => screen.getByRole('link', { name: 'Falar com a equipa de consultoria' }).getAttribute('href')
 
-    const link = await screen.findByRole('link', { name: 'Perguntar à equipa de consultoria' })
-    expect(link).toHaveAttribute('href', expect.stringContaining('mailto:ana@consultora.pt'))
-    expect(link.getAttribute('href')).toContain(encodeURIComponent('Pergunta difícil'))
+    await screen.findByRole('link', { name: 'Falar com a equipa de consultoria' })
+    expect(href()).toContain(encodeURIComponent('Pergunta difícil'))
 
     fireEvent.click(screen.getByRole('tab', { name: /Sobre a NIS2/, selected: false }))
-    expect(screen.queryByRole('link', { name: 'Perguntar à equipa de consultoria' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Precisa de mais ajuda?' }))
-    expect(screen.getByRole('link', { name: 'Perguntar à equipa de consultoria' })).toBeInTheDocument()
+    expect(href()).toContain(encodeURIComponent('Outra'))
   })
 
   it('a reply held for review shows the notice, not the AI text', async () => {
