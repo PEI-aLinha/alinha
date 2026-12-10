@@ -29,15 +29,23 @@ K=/opt/keycloak/bin/kcadm.sh; C="--config /tmp/kcadm.config"
 $K config credentials $C --server http://localhost:8080 --realm master --user admin --password admin
 CID=$($K get clients $C -r alinha -q clientId=bff --fields id --format csv --noquotes)
 $K update "clients/$CID" $C -r alinha -s directAccessGrantsEnabled=true
-UID=$($K get users $C -r alinha -q username=rui.santos@compagueda.pt -q exact=true --fields id --format csv --noquotes)
-$K update "users/$UID" $C -r alinha -s 'requiredActions=[]'
+USER_ID=$($K get users $C -r alinha -q username=rui.santos@compagueda.pt -q exact=true --fields id --format csv --noquotes)
+$K update "users/$USER_ID" $C -r alinha -s 'requiredActions=[]'
 rm -f /tmp/kcadm.config
 ```
+
+`USER_ID`, not `UID`: bash keeps `UID` read-only, so the assignment silently fails and the next line updates the wrong
+object.
 
 The client must stay `bff`: it is the only one with the `alinha-api` audience mapper, and the backend validates that
 audience (`backend/app/src/main/resources/application.yml`). The equivalent clicks in the admin console
 (`http://localhost:8180`, `admin`/`admin`) are *Clients → bff → Direct access grants* and *Users → Rui → Required
-user actions → remove "Configurar OTP"*. A container recreate re-imports the realm and undoes both.
+user actions → remove "Configurar OTP"*. A container recreate re-imports the realm and undoes both, so put the dev realm
+back when the run is over:
+
+```bash
+docker compose -f deploy/docker-compose.dev.yml up -d --force-recreate keycloak
+```
 
 ## 3. Run it
 
@@ -45,9 +53,10 @@ user actions → remove "Configurar OTP"*. A container recreate re-imports the r
 docker run --rm -v "$PWD/perf:/perf" --network host grafana/k6 run /perf/k6/smoke.js
 ```
 
-`--network host` is what lets the container reach `:8080` and `:8180` on the host; on macOS use
-`-e PERF_BASE_URL=http://host.docker.internal:8080 -e PERF_TOKEN_URL=http://host.docker.internal:8180/realms/alinha/protocol/openid-connect/token`
-instead. With k6 installed locally, plain `k6 run perf/k6/smoke.js` works too.
+`--network host` is what lets the container reach `:8080` and `:8180` on the host. **On macOS**, run k6 on the host
+instead (`brew install k6 && k6 run perf/k6/smoke.js`): the dev Keycloak builds the token's `iss` from the host the
+grant was requested on, so a token asked for over `host.docker.internal` names an issuer the backend does not accept
+and every request is a 401. On the host, the issuer is `http://localhost:8180/...`, which is the one it validates.
 
 Every setting is an environment variable (`-e NAME=value`), with these dev defaults:
 
@@ -108,6 +117,7 @@ http_req_duration........................: avg=… min=… med=… max=… p(90)
 ✓ http_req_duration{kind:read}: p(95)<500
 ✓ http_req_duration{kind:submit}: p(95)<2000
 ✓ checks{kind:submit}: rate==1
+✓ checks{kind:read}: rate>0.99
 ```
 
 - `http_req_duration{kind:read}` covers every read request, all six endpoints together, over the whole run. **Pass =
@@ -115,8 +125,8 @@ http_req_duration........................: avg=… min=… med=… max=… p(90)
 - `http_req_duration{kind:submit}` is the submit. **Pass = p(95) below 2000 ms.**
 - `checks{kind:submit}` must be `1/1`; a refused submit (409, 422) turns the run red instead of producing a fast
   number for a request that did nothing.
-- `checks{kind:read}` (`GET … is 200` per endpoint) is not thresholded: read it, because a wall of 401/403/500s would
-  otherwise pass the latency threshold.
+- `checks{kind:read}` (`GET … is 200` per endpoint) must stay above `0.99`: a 401/403/500 answers fast, so without
+  this threshold a wall of failures would pass the latency ones and exit 0.
 - A failed threshold makes k6 exit with status `99`, which is what a CI job or a human should look at.
 
 Copy the `{ kind:read }` and `{ kind:submit }` p95 values into [`results.md`](results.md), with the machine and the

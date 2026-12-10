@@ -43,6 +43,8 @@ export const options = {
     'http_req_duration{kind:submit}': ['p(95)<2000'],
     // One submit per run: if it is refused (409 after an earlier run, 422 unanswered questions) NFR16 is unmeasured.
     'checks{kind:submit}': ['rate==1'],
+    // A failed read answers fast; without this a wall of 401/403/500 would pass the latency thresholds.
+    'checks{kind:read}': ['rate>0.99'],
   },
 };
 
