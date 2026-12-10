@@ -1,4 +1,7 @@
 {
+  "assistant-param-unknown-type.json": [
+    "/context/assistant/actions/0/params/0/type: enum"
+  ],
   "context-not-object.json": [
     "/context: type"
   ],

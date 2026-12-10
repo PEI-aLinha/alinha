@@ -33,6 +33,8 @@ def test_index_dir(tmp_path_factory):
 def _test_knowledge(monkeypatch, test_index_dir):
     # Apps built without `knowledge=` load this small index with the fake embedder: never the real model.
     monkeypatch.setenv("KNOWLEDGE_DIR", str(test_index_dir))
+    # The hashing embedder and the tiny test index (every word is rare in it) score lower than the real index, for which the default is tuned (README).
+    monkeypatch.setenv("KNOWLEDGE_MIN_SCORE", "0.25")
     monkeypatch.setattr(main_module, "SentenceTransformerEmbedder", HashingEmbedder)
 
 

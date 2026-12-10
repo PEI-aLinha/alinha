@@ -7,6 +7,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.test.web.client.ExpectedCount
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
@@ -275,5 +276,48 @@ class HttpAiServiceClientTest {
 
         assertThat(e.status).isNull()
         assertThat(e.code).isEqualTo("unreachable")
+    }
+
+    @Test
+    fun `gets the excerpt of a reference with the bearer token, the reference encoded`() {
+        server.expect(requestTo("http://ai.test/v1/excerpts?reference=Lei%20n.%C2%BA%2046%2F2018%2C%20art.%2027.%C2%BA"))
+            .andExpect(method(HttpMethod.GET))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer t0k"))
+            .andRespond(withSuccess("""{"reference":"x","text":"Artigo 27.º ..."}""", MediaType.APPLICATION_JSON))
+
+        assertThat(client.getExcerpt("Lei n.º 46/2018, art. 27.º")).isEqualTo("Artigo 27.º ...")
+        server.verify()
+    }
+
+    @Test
+    fun `an unknown reference is null and is not an outage`() {
+        server.expect(ExpectedCount.times(5), requestTo("http://ai.test/v1/excerpts?reference=x"))
+            .andRespond(withStatus(HttpStatus.NOT_FOUND))
+        repeat(5) { assertThat(client.getExcerpt("x")).isNull() }
+        // The circuit is still closed: the next call reaches the service.
+        server.reset()
+        server.expect(requestTo("http://ai.test/v1/excerpts?reference=x")).andRespond(withSuccess("""{"text":"ok"}""", MediaType.APPLICATION_JSON))
+        assertThat(client.getExcerpt("x")).isEqualTo("ok")
+    }
+
+    @Test
+    fun `an excerpt error maps to the unavailable exception and a body without text is invalid`() {
+        server.expect(requestTo("http://ai.test/v1/excerpts?reference=x"))
+            .andRespond(withStatus(HttpStatus.BAD_GATEWAY).body("""{"code":"provider_error","detail":"secret"}""").contentType(MediaType.APPLICATION_JSON))
+        val outage = assertThrows<AiServiceUnavailableException> { client.getExcerpt("x") }
+        assertThat(outage.status).isEqualTo(502)
+        assertThat(outage.code).isEqualTo("provider_error")
+
+        server.reset()
+        server.expect(requestTo("http://ai.test/v1/excerpts?reference=x")).andRespond(withSuccess("""{"reference":"x"}""", MediaType.APPLICATION_JSON))
+        assertThat(assertThrows<AiServiceUnavailableException> { client.getExcerpt("x") }.code).isEqualTo("invalid_body")
+    }
+
+    @Test
+    fun `a blank token fails an excerpt without any HTTP call`() {
+        val unconfigured = HttpAiServiceClient(AiServiceProperties(baseUrl = "http://ai.test", token = ""), builder)
+
+        assertThat(assertThrows<AiServiceUnavailableException> { unconfigured.getExcerpt("x") }.code).isEqualTo("not_configured")
+        server.verify()
     }
 }

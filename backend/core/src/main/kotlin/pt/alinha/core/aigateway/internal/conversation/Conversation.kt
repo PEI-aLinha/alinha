@@ -7,6 +7,11 @@ import jakarta.persistence.Converter
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.ColumnTransformer
+import pt.alinha.core.aigateway.AnswerKind
+import pt.alinha.core.aigateway.HandoffReason
+import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedActionState
 import pt.alinha.core.tenant.TenantOwnedEntity
 import java.time.Instant
 import java.util.UUID
@@ -21,7 +26,10 @@ enum class ConversationKind(val value: String) {
 }
 
 enum class ConversationStatus(val value: String) {
-    OPEN("open"), AWAITING_REVIEW("awaiting_review"), REVIEWED("reviewed");
+    OPEN("open"), AWAITING_REVIEW("awaiting_review"), REVIEWED("reviewed"),
+
+    /** A consultant is in the thread (ADR 0018): the assistant does not answer while [Conversation.handoffActive]. */
+    HANDED_OFF("handed_off");
 
     companion object {
         fun of(value: String): ConversationStatus = entries.first { it.value == value }
@@ -29,7 +37,10 @@ enum class ConversationStatus(val value: String) {
 }
 
 enum class MessageRole(val value: String) {
-    USER("user"), ASSISTANT("assistant"), CONSULTANT("consultant");
+    USER("user"), ASSISTANT("assistant"), CONSULTANT("consultant"),
+
+    /** The platform's own line in the thread (a hand off, a hand back): never sent to the AI. */
+    NOTICE("notice");
 
     companion object {
         fun of(value: String): MessageRole = entries.first { it.value == value }
@@ -46,6 +57,12 @@ class ConversationKindConverter : AttributeConverter<ConversationKind, String> {
 class ConversationStatusConverter : AttributeConverter<ConversationStatus, String> {
     override fun convertToDatabaseColumn(attribute: ConversationStatus?) = attribute?.value
     override fun convertToEntityAttribute(dbData: String?) = dbData?.let(ConversationStatus::of)
+}
+
+@Converter
+class HandoffReasonConverter : AttributeConverter<HandoffReason, String> {
+    override fun convertToDatabaseColumn(attribute: HandoffReason?) = attribute?.wireName
+    override fun convertToEntityAttribute(dbData: String?) = HandoffReason.of(dbData)
 }
 
 @Converter
@@ -84,6 +101,37 @@ class Conversation(
     @Column(name = "reviewed_at") var reviewedAt: Instant? = null
         protected set
 
+    /** Why a consultant was called, kept after a hand back (ADR 0018). */
+    @Convert(converter = HandoffReasonConverter::class)
+    @Column(name = "handoff_reason") var handoffReason: HandoffReason? = null
+        protected set
+
+    @Column(name = "handoff_at") var handoffAt: Instant? = null
+        protected set
+
+    /** True while the assistant is paused because a consultant is in the thread. */
+    @Column(name = "handoff_active", nullable = false) var handoffActive: Boolean = false
+        protected set
+
+    /** True when this moved the conversation to `handed_off` (it was not already there, active). */
+    fun handOff(reason: HandoffReason, now: Instant): Boolean {
+        val moved = !(status == ConversationStatus.HANDED_OFF && handoffActive)
+        status = ConversationStatus.HANDED_OFF
+        if (moved) {
+            handoffReason = reason
+            handoffAt = now
+            handoffActive = true
+        }
+        return moved
+    }
+
+    /** The consultant is done. [heldReplies]: replies still waiting for approval keep the conversation reviewable. */
+    fun handBack(now: Instant, heldReplies: Boolean) {
+        handoffActive = false
+        reviewedAt = now
+        status = if (heldReplies) ConversationStatus.AWAITING_REVIEW else ConversationStatus.REVIEWED
+    }
+
     fun rename(newTopic: String, now: Instant) {
         topic = newTopic
         touch(now)
@@ -96,6 +144,8 @@ class Conversation(
 
     /** True when this moved the conversation to `awaiting_review` (it was not already waiting). */
     fun holdForReview(): Boolean {
+        // A consultant is already in the thread: the held reply waits for them, there is nobody else to alert.
+        if (status == ConversationStatus.HANDED_OFF) return false
         val moved = status != ConversationStatus.AWAITING_REVIEW
         status = ConversationStatus.AWAITING_REVIEW
         return moved
@@ -127,7 +177,51 @@ class Message(
     heldForReview: Boolean = false,
     @Column(name = "created_at", nullable = false, updatable = false) val createdAt: Instant,
     shared: Boolean = false,
+    /** What an assistant reply is (RF21 as amended); null for other roles and for "not answered". */
+    @Column(name = "answer_kind", updatable = false) val answerKind: String? = null,
+    /** The assistant suggests asking the consultant: the person sees a one-click card (ADR 0018). */
+    @Column(name = "handoff_suggested", nullable = false, updatable = false) val handoffSuggested: Boolean = false,
+    actions: List<ProposedAction> = emptyList(),
 ) : TenantOwnedEntity() {
+    /**
+     * The operations proposed with this reply, as the core validated them, with their state: JSON in a `jsonb` column
+     * (written with a cast: the column is not a JDBC `varchar`).
+     */
+    @Column(name = "actions", nullable = false, columnDefinition = "jsonb")
+    @ColumnTransformer(read = "actions::text", write = "cast(? as jsonb)")
+    var actionsJson: String = StoredActions.write(actions)
+        protected set
+
+    val actions: List<ProposedAction> get() = StoredActions.read(actionsJson)
+
+    /** Records what the person did with a proposed action. False when this message does not hold it or it is final. */
+    fun settle(actionId: java.util.UUID, state: ProposedActionState): Settled {
+        val all = actions
+        val found = all.firstOrNull { it.id == actionId } ?: return Settled.NOT_HERE
+        if (found.state != ProposedActionState.PENDING) return Settled.FINAL
+        actionsJson = StoredActions.write(all.map { if (it.id == actionId) it.copy(state = state) else it })
+        return Settled.DONE
+    }
+
+    enum class Settled { DONE, FINAL, NOT_HERE }
+
+    /** The owner's rating of this reply (a thumbs up or down); null when not rated. Never anything the person typed. */
+    @Column(name = "feedback_rating") var feedbackRating: String? = null
+        protected set
+
+    @Column(name = "feedback_reason") var feedbackReason: String? = null
+        protected set
+
+    @Column(name = "feedback_at") var feedbackAt: Instant? = null
+        protected set
+
+    /** Rates this reply, replacing any earlier rating. A reason is kept only with a thumbs down. */
+    fun rate(rating: FeedbackRating, reason: FeedbackReason?, now: Instant) {
+        feedbackRating = rating.wireName
+        feedbackReason = reason?.takeIf { rating == FeedbackRating.DOWN }?.wireName
+        feedbackAt = now
+    }
+
     /**
      * Seen by reviewers: part of an exchange held for review, or there when a review happened. After the first review
      * reviewers see only these, so the person's ordinary exchanges since then stay private (ADR 0016). Never unset.
@@ -164,6 +258,24 @@ class Message(
             notAnswered = false
         }
         heldForReview = false
+    }
+}
+
+/** The owner's verdict on an assistant reply. */
+enum class FeedbackRating(val wireName: String) {
+    UP("up"), DOWN("down");
+
+    companion object {
+        fun of(wireName: String?): FeedbackRating? = entries.firstOrNull { it.wireName == wireName }
+    }
+}
+
+/** Why a reply got a thumbs down. */
+enum class FeedbackReason(val wireName: String) {
+    WRONG("wrong"), INCOMPLETE("incomplete"), NOT_USEFUL("not_useful"), UNCLEAR("unclear"), OTHER("other");
+
+    companion object {
+        fun of(wireName: String?): FeedbackReason? = entries.firstOrNull { it.wireName == wireName }
     }
 }
 

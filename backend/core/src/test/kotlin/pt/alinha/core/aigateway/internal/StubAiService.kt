@@ -11,6 +11,15 @@ class StubAiService : AiServiceClient {
 
     var response: (Map<String, Any?>) -> Map<String, Any?> = { body -> validDraft(actionIds = actionIds(body)) }
 
+    /** What `GET /v1/excerpts` answers for a reference: its text, or null for "unknown"; throw to simulate an outage. */
+    var excerpts: (String) -> String? = { "Texto do artigo." }
+    val excerptRequests: MutableList<String> = CopyOnWriteArrayList()
+
+    override fun getExcerpt(reference: String): String? {
+        excerptRequests += reference
+        return excerpts(reference)
+    }
+
     override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
         requests += body
         return response(body)

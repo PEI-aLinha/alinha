@@ -3,8 +3,11 @@
 # changes or deletes one that is already there. Flyway runs with outOfOrder off, so a database that already applied
 # a newer migration refuses to start when an older one shows up later. Run it at the root of the repository to
 # check (the main repo or a plugin repo; pass the repository path as the first argument to check another one);
-# it looks at every .../db/migration/... folder.
+# it looks at every .../db/migration/... folder. An intentional change or removal is listed in
+# migration-exceptions.txt next to this script, as the repository path argument (if any) followed by the file.
 set -euo pipefail
+exceptions="$(cd "$(dirname "$0")" && pwd)/migration-exceptions.txt"
+prefix="${1:+${1%/}/}"
 cd "${1:-$(dirname "$0")/..}"
 
 if ! git rev-parse --verify --quiet origin/main >/dev/null; then
@@ -36,6 +39,7 @@ while IFS=$'\t' read -r status file; do
       fi
       ;;
     *)
+      if grep -qxF "$prefix$file" "$exceptions" 2>/dev/null; then continue; fi
       echo "ERROR: $file is already on main and cannot be changed or deleted. Add a new migration instead."
       fail=1
       ;;

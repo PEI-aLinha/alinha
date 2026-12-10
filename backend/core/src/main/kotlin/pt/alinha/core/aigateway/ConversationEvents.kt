@@ -26,3 +26,35 @@ data class ConversationReviewed(
     val conversationId: UUID,
     val ownerSub: String,
 ) : DomainEvent
+
+/**
+ * A conversation now waits for a consultant in the thread (ADR 0018): the person asked, or the assistant was not reliable
+ * enough ([reason]). Published only on the transition to `handed_off`, after the state change. Ids and the reason only:
+ * never a message. The assistant does not answer until [ConversationHandedBack].
+ */
+data class ConversationHandedOff(
+    override val tenantId: TenantId,
+    override val correlationId: UUID,
+    override val occurredAt: Instant,
+    val conversationId: UUID,
+    val ownerSub: String,
+    val reason: HandoffReason,
+) : DomainEvent
+
+/** A consultant gave the conversation back to the assistant (ADR 0018): it answers again. */
+data class ConversationHandedBack(
+    override val tenantId: TenantId,
+    override val correlationId: UUID,
+    override val occurredAt: Instant,
+    val conversationId: UUID,
+    val ownerSub: String,
+) : DomainEvent
+
+/** A consultant wrote in a handed-off conversation (ADR 0018): its owner has a new message. No text in the event. */
+data class ConversationConsultantReplied(
+    override val tenantId: TenantId,
+    override val correlationId: UUID,
+    override val occurredAt: Instant,
+    val conversationId: UUID,
+    val ownerSub: String,
+) : DomainEvent

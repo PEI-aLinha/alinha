@@ -47,6 +47,30 @@ class QuestionContextBuilderTest {
     }
 
     @Test
+    fun `the assistant's actions go beside untrusted, never in it, only when asked for`() {
+        val actions = AssistantActions(emptyList(), object : pt.alinha.core.access.Permissions {
+            override fun has(resource: String, action: String) = resource == "asset" && action == "create"
+        })
+        val withActions = QuestionContextBuilder(
+            CatalogueRegistry("../../frameworks", ApplicationEventPublisher {}, TransactionOperations.withoutTransaction())
+                .apply { onStartup() },
+            noOrganizationContext(),
+            assistantActions = actions,
+        )
+
+        val asked = withActions.build(AiQuestionRequest("Como registo um ativo?", page = "assets", includeAssistantActions = true))
+        val old = withActions.build(AiQuestionRequest("Como registo um ativo?", page = "assets"))
+
+        @Suppress("UNCHECKED_CAST")
+        val assistant = asked["assistant"] as Map<String, Any?>
+        assertThat((assistant["actions"] as List<*>).map { (it as Map<*, *>)["id"] }).containsExactly("create-asset")
+        assertThat(assistant["canHandoff"]).isEqualTo(true)
+        assertThat(assistant["page"]).isEqualTo(mapOf("route" to "assets"))
+        assertThat((asked["untrusted"] as Map<*, *>).keys).containsExactly("question")
+        assertThat(old.keys).containsExactly("untrusted", "page")
+    }
+
+    @Test
     fun `an unknown control id is refused`() {
         assertThrows<UnknownControlException> {
             builder.build(AiQuestionRequest("Que obrigações legais tenho?", "nis2-qnrcs", "XX-9"))

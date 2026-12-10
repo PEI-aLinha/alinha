@@ -12,5 +12,26 @@ class NotAwaitingReviewException : RuntimeException("conversation is not awaitin
 /** A reviewer asked to approve their own conversation: a person never approves the AI's drafts to themselves. */
 class SelfReviewException : RuntimeException("a conversation cannot be reviewed by its owner")
 
-/** `kind=policy_draft` is reserved for RF23's policy-draft flow (#355), not available yet. */
-class PolicyDraftNotAvailableException : RuntimeException("policy drafts are not available yet")
+/** A policy draft asked in a conversation that is not a `policy_draft`, or while a consultant is in the thread. */
+class NotPolicyDraftException : RuntimeException("conversation does not take a policy draft now")
+
+/** The rated message is not an assistant reply the owner can read in this conversation. */
+class MessageNotRatableException : RuntimeException("only an assistant reply can be rated")
+
+/** The AI Service could not give a policy draft or an excerpt (an outage, or an answer that failed the checks): a 502. */
+class AssistantUpstreamException : RuntimeException("the AI Service could not answer")
+
+/** A reference the knowledge base does not list: a plain 404. */
+class SourceNotFoundException : RuntimeException("source not found")
+
+/** A consultant wrote or handed back a conversation that is not handed off to a consultant (ADR 0018). */
+class NotHandedOffException : RuntimeException("conversation is not handed off")
+
+/** The action is not in this conversation (or its reply is still held): a plain 404. */
+class ActionNotFoundException : RuntimeException("proposed action not found")
+
+/** What the person did with a proposed action was already reported: a state is final (ADR 0019). */
+class ActionResultFinalException : RuntimeException("proposed action already settled")
+
+/** Not a message of this conversation the owner can read: a plain 404. */
+class MessageNotFoundException : RuntimeException("message not found")

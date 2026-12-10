@@ -1,8 +1,10 @@
 # Legal assistant (RF21)
 
 The panel "Perguntar ao assistente" answers a free-form legal question in plain European Portuguese, using **only**
-the platform's reference legislation, marks the answer as AI-generated and lists the excerpts it used. When the
-legislation does not cover the question, it says so and offers to ask the consultant.
+the platform's reference legislation for anything it says about the law, marks the answer as AI-generated and lists the
+excerpts it used. When the legislation does not cover the question, it says so and offers to ask the consultant. The
+chat adds three things to this (ADR 0018, 0019): labelled answers that are not legal claims ("Answer kinds"), operations
+it proposes and the person confirms ("Actions"), and a consultant who can take over the conversation ("Handoff").
 
 ## Flow
 
@@ -24,7 +26,9 @@ legislation does not cover the question, it says so and offers to ask the consul
    `sources` holds the references of the excerpts the answer cites — and nothing else. When it cites none, the service
    replaces the text with its own "não tenho essa informação; pergunte à equipa de consultoria" and sets `notAnswered`.
 6. `AiOutputChecks` refuses an answer whose `notAnswered` is `true` with sources or with a blank text, and only
-   accepts the not-answered outcome on the question path: a roadmap draft with no sources is still a failure.
+   accepts the not-answered outcome on the question path: a roadmap draft with no sources is still a failure. On the
+   question path an answer with no source at all is accepted only when the service declares it `guidance` or
+   `conversation` (see "Answer kinds"); any other uncited answer is `NO_SOURCES` as before.
 
 ## What leaves the core
 
@@ -69,8 +73,11 @@ The panels on the question and scope pages send no history; the shell's «Assist
 in the core and sends it (ADR 0016 replaces the "ephemeral" part of ADR 0011).
 
 The chat's API is the core's (`core.aigateway.internal.conversation`), under `/api/assistant/conversations`
-(`GET`/`POST`, `PATCH`/`DELETE /{id}`, `POST /{id}/messages`, `POST /{id}/review`), with `conversation:read` and
-`conversation:write` (consultant, responsible, analyst) and `conversation:review` (consultant). The tables are
+(`GET`/`POST`, `PATCH`/`DELETE /{id}`, `POST /{id}/messages`, `POST /{id}/review`, and for ADR 0018/0019
+`POST /{id}/handoff`, `/reply`, `/handback` and `/actions/{actionId}/result`, and for wave 2
+`PUT /{id}/messages/{messageId}/feedback` and `POST /{id}/policy-draft`, below), with `conversation:read` and
+`conversation:write` (consultant, responsible, analyst) and `conversation:review` (consultant, which also covers
+`reply` and `handback`). The tables are
 `core.assistant_conversation` and `core.assistant_message`; conversations without activity for
 `alinha.assistant.retention` (180 days) are deleted at `alinha.assistant.retention-cron`. A reply to a request for a
 draft is held for review: the client gets a notice instead, another consultant (never the owner) may edit and approve
@@ -80,6 +87,158 @@ and on replies shaped like a document (headings, letter lines, blanks to fill in
 `question.v4` refuses to write documents in a question conversation. A refused answer is audited as
 `ai.assistant-rejected`, like the page assistant's. The question and its reply are stored
 together after the AI answers: when the AI is unavailable nothing is stored. The audit trail never holds the text.
+
+## Progress while the assistant works (ADR 0020)
+
+`POST /api/assistant/conversations/{id}/messages/stream` takes the same body as `.../messages` and runs the same
+`Conversations.send` (permission, tenant, audit, held for review, handoff). It answers with Server-Sent Events:
+`event: status` (`{"stage":"retrieving"|"drafting"|"verifying"}`, no text), then one `event: message` (the plain
+endpoint's JSON) or `event: error` (its problem JSON). No model token is ever streamed: the reply is validated and
+stored before any of it is written. `422` is refused as a normal response before the stream starts, and a client that
+disconnects does not cancel the work. The shell (`frontend/shell/src/assistant/stream.ts`) shows the stage under the
+pending question and falls back to the plain request if the stream fails before its first event.
+
+## Answer kinds (RF21 as amended, ADR 0019)
+
+Every answered reply of the chat has an `answerKind`, derived from what the answer really cites, never chosen by the
+model. The AI Service derives it and `AiOutputChecks` derives it again:
+
+| Kind | What it is | Cites |
+|---|---|---|
+| `legal` | says something about the law | legislation excerpts (`[<reference>]`), checked as always |
+| `organization` | says something about the company | only `[org:<id>]` sections the request sent (ADR 0017) |
+| `guidance` | general good practice, labelled "orientação geral, não é aconselhamento legal" | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
+| `conversation` | a greeting, thanks or a clarifying question | nothing |
+
+A `not answered` reply has no kind and keeps the platform's own sentence. RF21 said "apenas na legislação de
+referência": the amendment is that the assistant may also give labelled guidance that claims nothing about the law,
+and may talk. Nothing about the law is said without a citation, and invented citations are still refused. The tests
+for it are `DefaultAiGatewayAssistantTest` and `AiContractValidatorTest`.
+
+## Actions and the confirmation flow (ADR 0019)
+
+The chat can **propose** an operation (open a page, register an asset, start an assessment...). It never executes one.
+
+1. **The catalogue.** `contracts/assistant/actions.v1.yaml` (shipped in the core jar, read at runtime, like
+   `contracts/ai`) lists the operations: id, kind (`navigate` or `write`), a Portuguese label, an English description for
+   the model, the permission, the request the shell will call (`method`, `path` with optional `{param}` placeholders)
+   and typed params (`string`, `integer`, `enum`, with limits). A plugin adds its own by contributing an
+   `AssistantActionProvider` bean (same spec shape, `core.aigateway`), with no core change. No MVP plugin needs to.
+2. **What is offered.** `AssistantActions.contextActions()` lists the specs the **caller** may use (`Permissions.has`;
+   `open-page` only for the pages the caller may open, from `pagePermissions`) as `context.assistant.actions`, with
+   `canHandoff` and the page's `route` (a typed field validated against `^[A-Za-z0-9/_:.-]{0,200}$`). It sits beside
+   `untrusted`, not in it, and carries no personal data. Only the chat sets `includeAssistantActions`: the one-off panels
+   never offer actions.
+3. **Validated again.** The AI Service returns at most 3 `proposedActions` (`actionId`, `params`). The core trusts none:
+   the id must be known, offered in this request and permitted to the caller; params are checked against the spec
+   (type, enum, range, length; nothing coerced or cut); unknown params are dropped; a `personal` param (e-mail, NIF,
+   phone) is removed and listed in `personalParams`, because the person types it in the card (RNF13); a missing required
+   param drops the proposal. An invalid proposal is dropped and only the count is logged.
+4. **The card.** Each survivor becomes a `ProposedAction` with a new id, the label as title, a Portuguese `summary`
+   built by the core from the validated params (never AI text), for `navigate` the `route`, for `write` the
+   `request {method, path, body}` (placeholders filled and URL-encoded, the body without them) and `state: pending`.
+   Only the owner sees the cards.
+5. **The click.** The shell shows the card; on confirmation it calls `request` with **the person's own session**
+   (so the plugin's `@RequiresPermission`, tenant filter and audit apply as for any click; the write is audited by the
+   plugin as the person's) and reports the outcome with `POST .../actions/{actionId}/result` (`executed`, `dismissed`,
+   `failed`). The core stores the state, audits `assistant.action-<outcome>` with the action id and the conversation id
+   only, and refuses a second report (`409`): a state is final.
+
+What the AI never does: **validate** results or roadmaps (the consultant's explicit act, RNF12), **connect** external
+systems (credentials and OAuth stay in the plugin's page, RNF09), **authorise** a domain (ADR 0009), set a control status
+or level (Compliance Engine only, RNF05), or see a personal value. A confirmation card is not an approval.
+
+## Card details and personal fields (wave 2)
+
+A `ProposedAction` carries what the card lists, built by the core from the catalogue (`label`, `valueLabels` of
+`actions.v1.yaml`), never from AI text: `details` (`[{label, value}]`, one line per validated param) and
+`personalFields` (`[{name, label}]`). A reply stored before this reads with both empty; its `summary` still says what
+it does.
+
+## Feedback on replies (wave 2, ADR 0020)
+
+The owner rates an assistant reply with a thumbs up or down and, for a down, a reason (`wrong`, `incomplete`,
+`not_useful`, `unclear`, `other`): `PUT /api/assistant/conversations/{id}/messages/{messageId}/feedback`
+(`conversation:write`). Only the owner (`404` for anyone else, a consultant included), only an assistant reply the
+owner can read (`422 MESSAGE_NOT_RATABLE` for a user message; a held reply is a `404`, it is a notice to the owner),
+and rating again replaces the rating. It is stored on the message (`feedback_rating`, `feedback_reason`,
+`feedback_at`) and served in `ConversationMessage.feedback` to the owner only. The audit event
+`assistant.message-rated` is written in the same transaction with the message id, the rating and the reason: never the
+text. `GET /api/assistant/feedback/summary` (`conversation:review`) gives the consultant counts for the organization of
+the request: `{up, down, reasons: {wrong, incomplete, not_useful, unclear, other, none}}`, every reason always present.
+
+## Sources (wave 2)
+
+`GET /api/assistant/sources?reference=` (`assistant:ask`) shows the text behind a citation. The reference must be one
+`KnownSources` lists (`404 SOURCE_NOT_FOUND` otherwise, also when the AI Service does not know it); the call goes
+through `AiGateway.excerpt` to the AI Service's `GET /v1/excerpts` (the gateway is the only caller, RNF11), reusing the
+circuit breaker, and answers `{reference, text}`, the text cut at 20 000 characters. A failure is `502 AI_UNAVAILABLE`.
+Only public legislation text leaves the AI Service: no tenant data goes in.
+
+## The consultant's inbox (wave 2)
+
+`GET /api/assistant/handoffs` (`conversation:review`, `@TenantAgnostic`, ADR 0010) lists the conversations waiting for a
+consultant (`handed_off` with the handoff active), oldest first, across the organizations of the token's `tenants`
+claim. Like the notifications' portfolio it uses `AssignedTenantReads.readEach`: each organization is read as itself, in
+a read-only transaction, so the tenant filter applies; a token without assigned organizations gets an empty list. Each
+item is `{conversationId, organizationId, organizationName, reason, handedOffAt}`: no text and no owner. The core holds
+no organization names, so `OrganizationNames` reads the «Nome» fact of the `organization` assistant context provider
+(ADR 0017); without it the name is «Organização».
+
+## Guided policy drafts (wave 2, RF23, ADR 0020)
+
+`GET /api/assistant/policies` (`assistant:ask`) serves `contracts/assistant/policies.v1.yaml` (shipped in the jar, like
+the actions): `[{id, title, description, legislation, questions: [{id, label}]}]`. A conversation of kind `policy_draft`
+(`POST /api/assistant/conversations` with `{"kind":"policy_draft"}`) takes
+`POST /api/assistant/conversations/{id}/policy-draft` (`conversation:write`, owner only) with
+`{policyType, answers: [{questionId, answer}]}`:
+
+- `404` when the conversation is not the caller's, `409 CONVERSATION_NOT_POLICY_DRAFT` when it is not a policy
+  conversation (or a consultant is in the thread), `422` for an unknown policy type, a question that is not the
+  policy's, a repeated question, an answer over 500 characters or no answer at all (blank answers are dropped: the
+  draft leaves a visible placeholder for what the answers do not say).
+- The core calls `AiGateway.draftPolicy`: task `policy`, `context.policy` is the catalogue entry (trusted) and
+  `context.untrusted.policy.answers` the person's answers (data, never instructions), redacted like the rest (RNF13).
+  The output is checked as every free-text draft: AI label, contract, at least one known legislation source, each cited
+  in the text, no citation that is not a source; `[Nome da empresa]`-style placeholders are left alone.
+- The reply is **always held for a consultant** (RNF12, ADR 0016): the owner gets the conversation back in
+  `awaiting_review` with the held notice «A aguardar que a equipa de consultoria verifique e aprove.» and reads the text
+  only after another consultant approves it (`POST .../review`); `ConversationSubmittedForReview` is published. The one
+  exception is the existing one: a consultant's own conversation is not held, there is no client to protect.
+- Nothing is stored when the AI Service fails or its draft is refused: `502 AI_UNAVAILABLE` (a refusal is audited as
+  `ai.assistant-rejected`). Audited as `assistant.policy-drafted` with the message id, policy type, number of answers and
+  the provenance, never an answer or the draft.
+
+## Handoff to a consultant (ADR 0018)
+
+A conversation can be handed off to the organization's consultant, who joins **the same thread**:
+
+- **The person asks.** `POST /{id}/handoff` (owner, `conversation:write`, idempotent, optional `note` of 300 characters),
+  or a message that `HandoffRule` recognises («quero falar com um consultor», «passa isto ao consultor»...): then the AI
+  is **not called**. A message sent while the conversation is handed off is stored (shared) and the AI is not called
+  either.
+- **The assistant is unreliable.** The AI Service sends a `handoff {suggested, reason}` from deterministic signals (the
+  retrieval score, the output checks, a list of sensitive topics, the wording), never the model's own confidence. The
+  core decides: `low_confidence` hands off at once **and holds that reply** for the consultant (`heldForReview`; the
+  person sees the usual notice); `out_of_scope` hands off when the previous assistant reply was also not answered, and
+  otherwise only sets `handoffSuggested` on the message; `requested` hands off; `sensitive_topic` only sets
+  `handoffSuggested` (the page shows a one-click card). A consultant's own conversation is never handed off.
+- **What happens.** Status `handed_off` (`handoff {reason, at, active}`), every existing message is marked `shared` (the
+  consultant sees the whole thread), a `notice` message tells the person in Portuguese, `ConversationHandedOff` is
+  published and `assistant.conversation-handed-off` is audited (reason and flags, never text).
+- **The consultant.** `POST /{id}/reply` (`conversation:review`, only while handed off, never in their own conversation:
+  `403 CONVERSATION_SELF_REVIEW`; `409 CONVERSATION_NOT_HANDED_OFF` otherwise) writes a `consultant` message, shared.
+  `POST /{id}/handback` returns the conversation to `reviewed` (`active: false`, a notice, `ConversationHandedBack`) and
+  the assistant answers again. If a held reply is still waiting, the conversation goes to `awaiting_review` instead, so
+  it stays reachable for `POST /{id}/review`, which also accepts a handed-off conversation that holds a reply (approving
+  it keeps the consultant in the thread until the hand back).
+- **The AI never sees** consultant messages or notices: the history sent to the AI is the question-and-answer pairs the
+  person was shown, as before.
+- **Visibility.** Reviewers list their own conversations, the ones awaiting review, the reviewed ones and the handed-off
+  ones. Retention (180 days without activity) deletes a handed-off conversation like any other.
+
+Events: `ConversationHandedOff`, `ConversationHandedBack`, `ConversationConsultantReplied` (ids and reason only; see
+`docs/events.md`). No plugin consumes them yet: the notifications plugin is the natural one.
 
 ## The organization's own data (ADR 0017)
 The chat's question also carries what the plugins know about the organization: each `AssistantContextProvider`
