@@ -2143,7 +2143,7 @@ paths:
         own (RNF05), and it never shows an evaluation the consultant has not approved.
 
         Names are read from the identity provider on each call, not stored: when it does not answer, the validator is
-        null and the report says "não disponível" instead of blocking the export.
+        null and the report writes "Nome indisponível" instead of blocking the export.
 
         Before anything is validated the request is refused with `409 REPORT_NOT_VALIDATED`: there is no report to
         give a board yet. Only the current organization's data (the read models filter by tenant).
