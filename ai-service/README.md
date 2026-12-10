@@ -93,8 +93,10 @@ runs in a worker thread, off the event loop.
 
 **What goes in** (`scripts/ingest.py`):
 
-- `knowledge/sources/*.md`: reference texts converted by hand (one file per law or guide), copied as
-  published
+- `knowledge/sources/*.md`: reference texts (one file per law or guide), copied as published: DL 125/2025 and
+  Regulamento 756/2026 converted by hand, and the two EU regulations (RGPD (UE) 2016/679, 99 articles; AI Act
+  (UE) 2024/1689, 113 articles and 13 annexes) generated from the Publications Office XHTML with
+  `scripts/convert_eur_lex.py` (see below)
 - the control catalogues listed in `CATALOGUES`, as folders under `frameworks/` (today `nis2-qnrcs/v1`):
   one excerpt per `requirements[]` entry, with its `reference`
 
@@ -127,6 +129,28 @@ uv run python scripts/eval_retrieval.py  # recall@8 over eval/questions.yaml and
 `tests/test_ingest.py` fails while the committed index is older than its sources. Do not change the
 questions in `eval/questions.yaml` or the contexts in `eval/contexts.yaml` (real-shaped roadmap
 contexts, with ids and statuses, searched the way the service does) to make the score go up.
+
+**EU regulations:** download the Portuguese "formatted XHTML" of each act from eur-lex.europa.eu and run
+`python -I scripts/convert_eur_lex.py --all rgpd.xhtml ai-act.xhtml` (standard library only, no network). It writes
+`rgpd-2016-679.md` and `ai-act-2024-1689.md` with headings such as `## art. 33.º — Notificação ...` and
+`## anexo III — ...`, so references read `RGPD (UE) 2016/679, art. 33.º`. Recitals (considerandos) are not indexed:
+they explain the act but are not the legal obligations. `tests/test_convert_eur_lex.py` checks the article counts.
+
+**Thresholds** (measured with the real model, `eval/questions.yaml`, 55 questions, top 8, min_score 0):
+
+| Hits | n | min | p10 | median | max |
+|---|---|---|---|---|---|
+| top hit is an expected source | 31 | 0.57 | 0.63 | 0.74 | 0.89 |
+| top hit is not an expected source | 24 | 0.50 | 0.63 | 0.73 | 0.82 |
+| expected source at any rank | 61 | 0.54 | 0.58 | 0.73 | 0.89 |
+| other excerpts in the top 8 | 379 | 0.44 | 0.52 | 0.65 | 0.82 |
+
+Off-topic questions (capital of France, a cake recipe, VAT, working hours) score 0.11 to 0.49. The score does
+not tell a right top hit from a wrong one (the distributions overlap), so it is only a coarse filter:
+`KNOWLEDGE_MIN_SCORE=0.50` drops everything off-topic and keeps every expected source (lowest 0.54); the old 0.35
+let off-topic text through. `KNOWLEDGE_LOW_SCORE=0.60` flags an answer whose best cited excerpt is below the
+10th percentile of correct top hits (0.63), where the best excerpt is rarely the right one (0.45 never fired:
+only 1% of excerpts score under it). Re-measure after changing the model or the sources.
 
 **Local model:** embeddings come from `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`,
 pinned to a commit in `knowledge/embedder.py` and run on CPU inside the service: no text leaves it.
@@ -258,8 +282,8 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |
 | `KNOWLEDGE_DIR` | no | `knowledge/index` next to `src/` (`/app/knowledge/index` in the image) |
 | `KNOWLEDGE_TOP_K` | no | `8` (max `50`): least legislation excerpts sent to the LLM per draft (2 per gap, up to 24, when there are more gaps) |
-| `KNOWLEDGE_MIN_SCORE` | no | `0.35`: excerpts with a lower cosine similarity are not sent |
-| `KNOWLEDGE_LOW_SCORE` | no | `0.45`: a legal chat answer whose best cited excerpt scores lower suggests a consultant (`handoff.reason = low_confidence`) |
+| `KNOWLEDGE_MIN_SCORE` | no | `0.50`: excerpts with a lower cosine similarity are not sent |
+| `KNOWLEDGE_LOW_SCORE` | no | `0.60`: a legal chat answer whose best cited excerpt scores lower suggests a consultant (`handoff.reason = low_confidence`) |
 | `BAO_ADDR` | no | `http://localhost:8200` |
 | `BAO_TOKEN` | always (dev: `dev-ai-token`) | — |
 

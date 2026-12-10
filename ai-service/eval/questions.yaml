@@ -63,3 +63,152 @@
 - question: "Os registos (logs) dos sistemas têm de ser guardados e revistos?"
   expected_sources:
     - "Regulamento 756/2026, anexos I e III, PR.SP-2"
+
+# --- RGPD, AI Act and cross-framework questions (added with the EU regulations; expected sources checked against the article text) ---
+- question: "Precisamos do consentimento dos clientes para lhes enviar newsletters?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 6.º"
+    - "RGPD (UE) 2016/679, art. 7.º"
+    - "RGPD (UE) 2016/679, art. 4.º"
+- question: "Como se prova que o cliente deu consentimento e como o pode retirar?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 7.º"
+- question: "Quando é que a empresa é obrigada a nomear um encarregado de proteção de dados?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 37.º"
+- question: "Quais são as funções do encarregado de proteção de dados (DPO)?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 39.º"
+    - "RGPD (UE) 2016/679, art. 38.º"
+- question: "Quanto tempo temos para avisar a autoridade quando há uma fuga de dados pessoais?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 33.º"
+- question: "Temos de informar os clientes se os seus dados foram roubados num ataque informático?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 34.º"
+- question: "Em que situações podemos tratar dados pessoais? Que fundamentos legais existem?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 6.º"
+- question: "Podemos tratar dados de saúde dos trabalhadores?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 9.º"
+- question: "Um cliente pediu para ver todos os dados que temos sobre ele. Somos obrigados a dar?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 15.º"
+    - "RGPD (UE) 2016/679, art. 12.º"
+- question: "O cliente quer que apaguemos os seus dados. Temos de o fazer?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 17.º"
+- question: "Que direitos têm as pessoas sobre os seus dados pessoais e em quanto tempo temos de responder?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 12.º"
+    - "RGPD (UE) 2016/679, art. 15.º"
+    - "RGPD (UE) 2016/679, art. 16.º"
+    - "RGPD (UE) 2016/679, art. 17.º"
+    - "RGPD (UE) 2016/679, art. 18.º"
+    - "RGPD (UE) 2016/679, art. 20.º"
+    - "RGPD (UE) 2016/679, art. 21.º"
+- question: "Um cliente quer levar os seus dados para outra empresa, temos de os fornecer?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 20.º"
+- question: "Uma empresa externa trata os dados dos nossos clientes por nossa conta. Que contrato é preciso?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 28.º"
+- question: "Que responsabilidades tem o subcontratante que processa dados em nome da empresa?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 28.º"
+    - "RGPD (UE) 2016/679, art. 29.º"
+- question: "Quando é obrigatório fazer uma avaliação de impacto sobre a proteção de dados?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 35.º"
+- question: "Qual é a coima máxima por violar o RGPD?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 83.º"
+- question: "Que sanções podem aplicar à empresa por não cumprir as regras de proteção de dados?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 83.º"
+    - "RGPD (UE) 2016/679, art. 84.º"
+    - "RGPD (UE) 2016/679, art. 58.º"
+- question: "A empresa tem de manter um registo das atividades de tratamento de dados?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 30.º"
+- question: "Que informação temos de dar às pessoas quando recolhemos os seus dados?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 13.º"
+    - "RGPD (UE) 2016/679, art. 14.º"
+- question: "Que medidas de segurança técnicas exige o RGPD para proteger dados pessoais?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 32.º"
+- question: "Podemos enviar dados de clientes para um serviço na nuvem fora da União Europeia?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 44.º"
+    - "RGPD (UE) 2016/679, art. 45.º"
+    - "RGPD (UE) 2016/679, art. 46.º"
+- question: "O que quer dizer proteção de dados desde a conceção e por defeito?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 25.º"
+- question: "Quem é considerado responsável pelo tratamento de dados pessoais?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 4.º"
+    - "RGPD (UE) 2016/679, art. 24.º"
+- question: "O que é considerado um sistema de IA de risco elevado?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 6.º"
+    - "AI Act (UE) 2024/1689, anexo III"
+- question: "Quais são as práticas de inteligência artificial proibidas?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 5.º"
+- question: "A empresa pode usar IA para reconhecer emoções dos trabalhadores no escritório?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 5.º"
+    - "AI Act (UE) 2024/1689, anexo III"
+- question: "Que obrigações tem uma empresa que utiliza um sistema de IA de risco elevado de um fornecedor?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 26.º"
+- question: "Somos obrigados a avisar os clientes de que estão a falar com um chatbot?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 50.º"
+- question: "Conteúdos gerados por IA, como imagens ou textos, têm de ser identificados?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 50.º"
+- question: "Os trabalhadores que usam IA precisam de formação específica?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 4.º"
+- question: "O que é a literacia em matéria de IA que a empresa tem de assegurar?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 4.º"
+    - "AI Act (UE) 2024/1689, art. 3.º"
+- question: "Que multas se aplicam por violar as regras da lei da inteligência artificial?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 99.º"
+- question: "Usar IA para triagem de candidatos a emprego é de risco elevado?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, anexo III"
+    - "AI Act (UE) 2024/1689, art. 6.º"
+- question: "Que supervisão humana é exigida nos sistemas de IA de risco elevado?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 14.º"
+    - "AI Act (UE) 2024/1689, art. 26.º"
+- question: "O que significa 'responsável pela implantação' de um sistema de IA?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 3.º"
+- question: "A IA da empresa trata dados pessoais: aplica-se também o RGPD e a lei da IA?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 2.º"
+    - "AI Act (UE) 2024/1689, art. 10.º"
+    - "RGPD (UE) 2016/679, art. 6.º"
+- question: "Quando é que a empresa deve notificar um incidente de cibersegurança significativo à autoridade?"
+  expected_sources:
+    - "DL 125/2025, art. 40.º"
+    - "DL 125/2025, art. 42.º"
+    - "DL 125/2025, art. 41.º"
+- question: "Uma fuga de dados também é um incidente de cibersegurança? Que notificações temos de fazer?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 33.º"
+    - "DL 125/2025, art. 40.º"
+    - "DL 125/2025, art. 42.º"
+- question: "Que coimas há por incumprimento do regime de cibersegurança?"
+  expected_sources:
+    - "DL 125/2025, art. 61.º"
+    - "DL 125/2025, art. 62.º"
+    - "DL 125/2025, art. 63.º"
