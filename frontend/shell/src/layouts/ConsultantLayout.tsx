@@ -3,6 +3,7 @@ import { Link, Navigate, Outlet, useNavigate, useParams } from 'react-router'
 import { Briefcase, Building2, ChevronRight } from 'lucide-react'
 import type { OrganizationRefDto } from '@alinha/api-client'
 import type { FrontendPlugin } from '@alinha/plugin-sdk'
+import { HandoffInbox } from '../assistant/HandoffInbox'
 import { HostProvider } from '../host'
 import { useServedPlugins } from '../routing/servedNav'
 import { ForbiddenPage } from '../pages/StatusPages'
@@ -60,7 +61,7 @@ export function ConsultantLayout({ plugins: ownPlugins }: { plugins: readonly Fr
   // key: another organization remounts every plugin page, so no local state (e.g. a form draft) carries over.
   return (
     <HostProvider key={organization?.id ?? 'portfolio'} organization={organization ?? null}>
-      <AppFrame sections={sections} actions={headerLinks(plugins, 'portfolio', can, '/portfolio')} subtitle={roleLabel(me.roles)} tools={<OrgSwitcher organizations={me.organizations} current={organization?.slug} />}>
+      <AppFrame sections={sections} actions={headerLinks(plugins, 'portfolio', can, '/portfolio')} subtitle={roleLabel(me.roles)} tools={<div className="flex flex-col gap-4"><HandoffInbox /><OrgSwitcher organizations={me.organizations} current={organization?.slug} /></div>}>
         {content}
       </AppFrame>
     </HostProvider>

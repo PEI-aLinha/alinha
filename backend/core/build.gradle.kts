@@ -51,6 +51,11 @@ tasks.processResources {
         include("*.yaml")
         into("contracts/ai")
     }
+    // The operations the assistant may propose (ADR 0019): data, read at runtime.
+    from(rootProject.file("contracts/assistant")) {
+        include("*.yaml")
+        into("contracts/assistant")
+    }
     // The legislation references of the AI Service's knowledge index (written by ai-service/scripts/ingest.py): the
     // AI Gateway refuses a draft whose sources are not in this list.
     from(rootProject.file("ai-service/knowledge/index/references.json")) {

@@ -69,7 +69,57 @@ interface AiGateway {
      * (a copy, changed or not, is refused): only a checked draft gets provenance (alinha#237).
      */
     fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
+
+    /**
+     * The text of one knowledge-base excerpt (public legislation), so the person can read what an answer cites. The
+     * reference must be one the knowledge base lists: this is how the answer's `sources` are shown, never a search.
+     * Read-only, no LLM and no tenant data leave the core. Call it outside a transaction.
+     * @throws UnknownSourceException when the knowledge base does not list [reference].
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     */
+    fun excerpt(reference: String): SourceExcerpt = throw UnsupportedOperationException("excerpts are not supported by ${this::class.simpleName}")
+
+    /**
+     * Drafts a policy document (RF23) from the person's [AiPolicyRequest.answers], the answers being untrusted data.
+     * Same rules as [ask]: no transaction, redacted before it leaves the core, the output checked before it is
+     * trusted (it must cite legislation). Whatever it returns is a draft for a consultant to approve (RNF12): the caller
+     * holds it, never showing it to the client first.
+     * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     */
+    fun draftPolicy(request: AiPolicyRequest): AiDraft = throw UnsupportedOperationException("policy drafts are not supported by ${this::class.simpleName}")
 }
+
+/** A knowledge-base excerpt as the AI Service holds it: public legislation text. */
+data class SourceExcerpt(val reference: String, val text: String)
+
+/** The knowledge base does not list the reference. The message never carries it back. */
+class UnknownSourceException : RuntimeException("unknown source reference")
+
+/** One question of a policy type (`contracts/assistant/policies.v1.yaml`). [label] is European Portuguese. */
+data class PolicyQuestion(val id: String, val label: String)
+
+/** A policy the assistant can draft: a trusted catalogue entry, data and not code (RNF18). */
+data class PolicyType(
+    val id: String,
+    val title: String,
+    val description: String,
+    val legislation: List<String>,
+    val questions: List<PolicyQuestion>,
+)
+
+/** What the person answered to one question of the policy type. Untrusted client text. */
+data class PolicyAnswer(val questionId: String, val answer: String)
+
+/**
+ * A guided policy draft (RF23). [policy] is trusted (the core's catalogue); [answers] are client text: they travel
+ * under `untrusted` and are redacted (RNF13). [personalData] as for [AiQuestionRequest.personalData].
+ */
+data class AiPolicyRequest(
+    val policy: PolicyType,
+    val answers: List<PolicyAnswer>,
+    val personalData: Set<String> = emptySet(),
+)
 
 /** What to draft. Selects the AI Service's prompt: never taken from text the client wrote. */
 enum class AiTask(val wireName: String, val ranked: Boolean) {
@@ -81,6 +131,9 @@ enum class AiTask(val wireName: String, val ranked: Boolean) {
 
     /** A free-form legal question from one page (FR21): free text, no items. */
     QUESTION("question", ranked = false),
+
+    /** A policy document from the person's answers (RF23): free text that cites legislation, no items. */
+    POLICY("policy", ranked = false),
 }
 
 data class AiRequest(
@@ -139,7 +192,27 @@ data class AiQuestionRequest(
      * section the caller may read, under `untrusted.organization`, redacted like the rest. The chat sets it.
      */
     val includeOrganizationContext: Boolean = false,
-)
+    /**
+     * The route the person is on, relative to the area (`risks`): a typed field, validated against
+     * `^[A-Za-z0-9/_:.-]{0,200}$`, sent as `context.assistant.page.route` and never read from the question.
+     */
+    val page: String? = null,
+    /**
+     * Whether to offer the assistant's actions (ADR 0019): the catalogue filtered by the caller's permissions goes
+     * under `context.assistant`, and the answer may carry validated [AiDraft.proposedActions]. The chat sets it; the
+     * one-off panels do not.
+     */
+    val includeAssistantActions: Boolean = false,
+) {
+    init {
+        require(page == null || PAGE_ROUTE.matches(page)) { "page is not a valid route" }
+    }
+
+    companion object {
+        /** The contract's `SendConversationMessageRequest.page.route`. */
+        val PAGE_ROUTE = Regex("^[A-Za-z0-9/_:.-]{0,200}$")
+    }
+}
 
 /** Who wrote a turn of a conversation with the assistant. */
 enum class AiTurnRole(val wireName: String) { USER("user"), ASSISTANT("assistant") }
@@ -171,6 +244,15 @@ data class AiDraft(
      * `[org:<id>]`. Not legislation, so never in [sources]; the label is the core's, never the AI Service's.
      */
     val organizationSources: List<AiOrganizationSource> = emptyList(),
+    /** Question task only: what the answer is. Null when [notAnswered], or from a service that does not say. */
+    val answerKind: AnswerKind? = null,
+    /**
+     * Operations the assistant proposes (ADR 0019), already validated by the core against the catalogue and the
+     * caller's permissions: at most 3, nothing for a request that did not offer actions. The person confirms each.
+     */
+    val proposedActions: List<ProposedAction> = emptyList(),
+    /** The AI Service's deterministic signal that a consultant should step in (ADR 0018); the core decides. */
+    val handoff: HandoffSignal? = null,
 ) {
     /** The organization sections cited are recorded with the legislation, by id only (RNF14). */
     fun provenance() = AiProvenance(model, promptVersion, sources + organizationSources.map { it.id }, generatedAt)

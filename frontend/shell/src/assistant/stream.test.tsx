@@ -1,0 +1,185 @@
+import { useState } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { ApiError } from '@alinha/plugin-sdk'
+import type { Conversation } from './api'
+import { ChatWidget } from './ChatWidget'
+import { parseEvents, streamMessage, StreamUnavailableError, type Stage } from './stream'
+import { fakeApi, renderWithHost } from './test/renderWithHost'
+
+const BASE = '/assistant/conversations'
+const NOW = '2026-12-01T10:00:00Z'
+
+const answered = (id: string): Conversation => ({
+  id, kind: 'question', topic: 'Sobre a NIS2', status: 'open', mine: true, createdAt: NOW, updatedAt: NOW,
+  messages: [
+    { id: 'q', role: 'user', text: 'O que é a NIS2?', sources: [], organizationSources: [], aiGenerated: false, notAnswered: false, heldForReview: false, edited: false, createdAt: NOW },
+    { id: 'a', role: 'assistant', text: 'Uma diretiva europeia.', sources: ['Diretiva (UE) 2022/2555, art. 21.º'], organizationSources: [], aiGenerated: true, notAnswered: false, heldForReview: false, edited: false, createdAt: NOW },
+  ],
+})
+
+const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+
+/** A fetch answering with a stream the test pushes into, chunk by chunk. */
+function controlledStream() {
+  const encoder = new TextEncoder()
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({ start: (c) => { controller = c } })
+  return {
+    response: () => new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+    push: (text: string) => controller.enqueue(encoder.encode(text)),
+    close: () => controller.close(),
+  }
+}
+
+function textStream(text: string, status = 200, type = 'text/event-stream') {
+  return new Response(text, { status, headers: { 'Content-Type': type } })
+}
+
+describe('parseEvents', () => {
+  it('splits events, keeps an unfinished one, and ignores comments', () => {
+    const { events, rest } = parseEvents(': keep-alive\n\nevent: status\ndata: {"stage":"drafting"}\n\nevent: message\ndata: {"a"')
+    expect(events).toEqual([{ event: 'status', data: '{"stage":"drafting"}' }])
+    expect(rest).toBe('event: message\ndata: {"a"')
+  })
+
+  it('reads CRLF and joins several data lines', () => {
+    expect(parseEvents('event: x\r\ndata: 1\r\ndata: 2\r\n\r\n').events).toEqual([{ event: 'x', data: '1\n2' }])
+  })
+})
+
+describe('streamMessage', () => {
+  const options = (fetchFn: typeof fetch, onStage: (s: Stage) => void = () => {}) => ({
+    tenantId: 't1', conversationId: 'c1', body: { text: 'Olá' }, onStage, fetchFn,
+  })
+
+  it('posts with the session, the organization and the stream Accept, and returns the final message', async () => {
+    const stages: Stage[] = []
+    const fetchFn = vi.fn(async () => textStream(
+      sse('status', { stage: 'retrieving' }) + sse('status', { stage: 'drafting' }) + sse('status', { stage: 'verifying' }) + sse('message', answered('c1')),
+    ))
+
+    const result = await streamMessage(options(fetchFn as unknown as typeof fetch, (s) => stages.push(s)))
+
+    expect(result).toEqual(answered('c1'))
+    expect(stages).toEqual(['retrieving', 'drafting', 'verifying'])
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/assistant/conversations/c1/messages/stream')
+    expect(init.method).toBe('POST')
+    expect(init.credentials).toBe('include')
+    const headers = init.headers as Headers
+    expect(headers.get('X-Alinha-Tenant')).toBe('t1')
+    expect(headers.get('Accept')).toContain('text/event-stream')
+    expect(JSON.parse(init.body as string)).toEqual({ text: 'Olá' })
+  })
+
+  it('reads events split across chunks', async () => {
+    const stream = controlledStream()
+    const stages: Stage[] = []
+    const result = streamMessage(options((async () => stream.response()) as typeof fetch, (s) => stages.push(s)))
+    const text = sse('status', { stage: 'drafting' }) + sse('message', answered('c1'))
+    stream.push(text.slice(0, 20))
+    stream.push(text.slice(20))
+    stream.close()
+    expect((await result).id).toBe('c1')
+    expect(stages).toEqual(['drafting'])
+  })
+
+  it('turns an error event into the ApiError of the problem', async () => {
+    const problem = { status: 503, code: 'AI_UNAVAILABLE', title: 'Service Unavailable', detail: 'Indisponível' }
+    const fetchFn = (async () => textStream(sse('status', { stage: 'retrieving' }) + sse('error', problem))) as typeof fetch
+
+    const error = await streamMessage(options(fetchFn)).catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(503)
+    expect((error as ApiError).problem?.code).toBe('AI_UNAVAILABLE')
+  })
+
+  it('is unavailable (so the plain endpoint is used) on a network failure, a refusal or a foreign body', async () => {
+    const network = (async () => { throw new TypeError('offline') }) as typeof fetch
+    await expect(streamMessage(options(network))).rejects.toBeInstanceOf(StreamUnavailableError)
+    const refused = (async () => textStream('{}', 403, 'application/problem+json')) as typeof fetch
+    await expect(streamMessage(options(refused))).rejects.toBeInstanceOf(StreamUnavailableError)
+    const html = (async () => textStream('<html>', 200, 'text/html')) as typeof fetch
+    await expect(streamMessage(options(html))).rejects.toBeInstanceOf(StreamUnavailableError)
+    const empty = (async () => textStream('')) as typeof fetch
+    await expect(streamMessage(options(empty))).rejects.toBeInstanceOf(StreamUnavailableError)
+  })
+
+  it('does not fall back once an event arrived: a stream that dies is a failure', async () => {
+    const fetchFn = (async () => textStream(sse('status', { stage: 'retrieving' }))) as typeof fetch
+    const error = await streamMessage(options(fetchFn)).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(Error)
+    expect(error).not.toBeInstanceOf(StreamUnavailableError)
+  })
+})
+
+function Harness() {
+  const [open, setOpen] = useState(true)
+  return <ChatWidget open={open} onOpenChange={setOpen} />
+}
+
+describe('ChatWidget with the message stream', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const ask = async (api: ReturnType<typeof fakeApi>) => {
+    renderWithHost(<Harness />, { host: { api } })
+    fireEvent.change(await screen.findByRole('textbox', { name: 'A sua pergunta' }), { target: { value: 'O que é a NIS2?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+  }
+
+  const routes = (extra: Record<string, unknown> = {}) => fakeApi({
+    [`GET ${BASE}`]: { consultantEmail: null, conversations: [answered('c9')].map((c) => ({ ...c, messages: [] })) },
+    ...extra,
+  })
+
+  it('shows the status line under the pending question, then replaces it with the validated reply', async () => {
+    const stream = controlledStream()
+    const fetchFn = vi.fn(async () => stream.response())
+    vi.stubGlobal('fetch', fetchFn)
+    const api = routes()
+
+    await ask(api)
+    await waitFor(() => expect(fetchFn).toHaveBeenCalled())
+    stream.push(sse('status', { stage: 'retrieving' }))
+    expect(await screen.findByText('A procurar na legislação…')).toBeInTheDocument()
+    stream.push(sse('status', { stage: 'drafting' }))
+    expect(await screen.findByText('A redigir a resposta…')).toBeInTheDocument()
+    stream.push(sse('status', { stage: 'verifying' }))
+    expect(await screen.findByText('A verificar as fontes…')).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Resposta do assistente' })).not.toBeInTheDocument()
+
+    stream.push(sse('message', answered('c9')))
+    stream.close()
+
+    const article = await screen.findByRole('article', { name: 'Resposta do assistente' })
+    expect(within(article).getByText('Uma diretiva europeia.')).toBeInTheDocument()
+    expect(screen.queryByText('A verificar as fontes…')).not.toBeInTheDocument()
+    // The plain endpoint was not used.
+    expect(api).not.toHaveBeenCalledWith(`${BASE}/c9/messages`, expect.anything())
+  })
+
+  it('falls back to the plain endpoint when the stream fails before any event', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline') }))
+    const api = routes({ [`POST ${BASE}/c9/messages`]: answered('c9') })
+
+    await ask(api)
+
+    expect(await screen.findByRole('article', { name: 'Resposta do assistente' })).toBeInTheDocument()
+    expect(api).toHaveBeenCalledWith(`${BASE}/c9/messages`, expect.anything())
+  })
+
+  it('shows the unavailable notice for an error event and keeps what was typed', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => textStream(
+      sse('status', { stage: 'retrieving' }) + sse('error', { status: 503, code: 'AI_UNAVAILABLE' }),
+    )))
+    const api = routes()
+
+    await ask(api)
+
+    expect(await screen.findByText(/O assistente não está disponível neste momento/)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'A sua pergunta' })).toHaveValue('O que é a NIS2?')
+    expect(api).not.toHaveBeenCalledWith(`${BASE}/c9/messages`, expect.anything())
+  })
+})

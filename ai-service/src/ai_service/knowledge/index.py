@@ -12,6 +12,7 @@ searches it (RNF11: the AI Service writes no platform data). Files in the index 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -19,10 +20,22 @@ import numpy as np
 
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.embedder import Embedder
+from ai_service.knowledge.lexical import LexicalIndex, expand_query
 
 CHUNKS_FILE = "chunks.jsonl"
 EMBEDDINGS_FILE = "embeddings.npy"
 MANIFEST_FILE = "manifest.json"
+
+# How much of a hit's score is the keyword coverage (knowledge/lexical.py); the rest is the embedding's cosine. Measured over
+# eval/questions.yaml (README, "Thresholds"): 0 is the embedding alone, and recall@8 is flat from 0.4 to 0.5.
+LEXICAL_WEIGHT = 0.4
+
+# The longest text of one article sent to the LLM when a hit is expanded to its whole article (see expand).
+MAX_ARTICLE_CHARS = 2500
+
+
+# A reference that ends at an article: "DL 125/2025, art. 27.º" or "Decreto-Lei n.º 125/2025, artigo 27.º".
+_ARTICLE_END = re.compile(r"(?:art\.|artigo)\s*(\d{1,3})\.?º?$", re.IGNORECASE)
 
 
 class KnowledgeIndexError(Exception):
@@ -37,10 +50,17 @@ class Hit:
 
 
 class KnowledgeBase:
-    def __init__(self, chunks: list[Chunk], vectors: np.ndarray, embedder: Embedder) -> None:
+    def __init__(
+        self, chunks: list[Chunk], vectors: np.ndarray, embedder: Embedder, lexical_weight: float = LEXICAL_WEIGHT
+    ) -> None:
         self._chunks = chunks
         self._vectors = vectors
         self._embedder = embedder
+        self._lexical_weight = lexical_weight
+        self._lexical = LexicalIndex(c.text for c in chunks) if lexical_weight > 0 else None
+        self._by_reference: dict[str, list[int]] = {}
+        for i, chunk in enumerate(chunks):
+            self._by_reference.setdefault(chunk.reference, []).append(i)
 
     @classmethod
     def build(cls, chunks: list[Chunk], embedder: Embedder) -> KnowledgeBase:
@@ -101,7 +121,7 @@ class KnowledgeBase:
         """
         if not self._chunks or not queries or k <= 0:
             return []
-        scores = self._vectors @ self._embedder.embed(queries).T  # (chunks, queries)
+        scores = self._scores(queries)  # (chunks, queries)
         ranked = [self._ranked(scores[:, q], k, min_score) for q in range(len(queries))]
         hits: list[Hit] = []
         seen: set[str] = set()
@@ -113,6 +133,19 @@ class KnowledgeBase:
                     if len(hits) == k:
                         return hits
         return hits
+
+    def _scores(self, queries: list[str]) -> np.ndarray:
+        """The score of every chunk for every query, (chunks, queries): the cosine blended with the keyword coverage.
+
+        ``(1 - w) * cosine + w * coverage``, so a score stays between 0 and 1 and a chunk the embedding barely sees
+        ("registar" against "dever de registo") can still be found by its words. The thresholds are on this score.
+        """
+        queries = [expand_query(q) for q in queries]
+        cosine = self._vectors @ self._embedder.embed(queries).T
+        if self._lexical is None:
+            return cosine
+        coverage = np.stack([self._lexical.coverage(q) for q in queries], axis=1)
+        return (1 - self._lexical_weight) * cosine + self._lexical_weight * coverage
 
     def _ranked(self, scores: np.ndarray, k: int, min_score: float) -> list[Hit]:
         hits: list[Hit] = []
@@ -140,6 +173,47 @@ class KnowledgeBase:
             first.setdefault(chunk.reference, chunk)
         wanted = [first[r] for r in dict.fromkeys(references) if r in first]
         return [Hit(reference=c.reference, text=c.text, score=1.0) for c in wanted]
+
+    def expand(self, hit: Hit, max_chars: int = MAX_ARTICLE_CHARS) -> Hit:
+        """``hit`` with the text of every chunk of its reference, in index order, cut at ``max_chars``.
+
+        Search finds the best chunk of an article, which can be the middle of a long one. The model answers better with the
+        whole article. The reference and the score stay the ones of the hit, so citations and the retrieval signals are
+        unaffected. A chunk repeats its article's heading and the last sentence of the one before it (chunking.py): the
+        heading is dropped from the later chunks. Whole chunks only: the text stops before the one that would pass the cap
+        (the first chunk is always kept).
+        """
+        indices = self._by_reference.get(hit.reference)
+        if not indices or len(indices) == 1:
+            return hit
+        heading = self._chunks[indices[0]].text.split("\n", 1)[0]
+        parts: list[str] = []
+        total = 0
+        for n, i in enumerate(indices):
+            text = self._chunks[i].text
+            if n and text.startswith(heading + "\n"):
+                text = text[len(heading) + 1 :]
+            if parts and total + len(text) + 1 > max_chars:
+                break
+            parts.append(text)
+            total += len(text) + 1
+        return Hit(reference=hit.reference, text="\n".join(parts), score=hit.score)
+
+    def articles(self, numbers: list[str]) -> list[Hit]:
+        """The first chunk of each reference that is exactly article N of a law ("... art. 27.º" or "..., artigo 27.º").
+
+        For an article the question names itself ("artigo 27", "art. 27.º"): a direct lookup in every document, ahead of the
+        semantic hits. Paragraph references ("art. 27.º, n.º 1") are not matched: they are found by search. Score 1.0, as in
+        ``excerpts``. Each reference once, in index order.
+        """
+        wanted = {n.lstrip("0") for n in numbers if n}
+        found: list[Hit] = []
+        for reference, indices in self._by_reference.items():
+            match = _ARTICLE_END.search(reference)
+            if match and match.group(1) in wanted:
+                chunk = self._chunks[indices[0]]
+                found.append(Hit(reference=reference, text=chunk.text, score=1.0))
+        return found
 
     @property
     def references(self) -> set[str]:

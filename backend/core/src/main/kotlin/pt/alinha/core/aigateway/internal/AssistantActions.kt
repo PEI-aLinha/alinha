@@ -1,0 +1,335 @@
+package pt.alinha.core.aigateway.internal
+
+import org.slf4j.LoggerFactory
+import org.springframework.core.io.ClassPathResource
+import org.springframework.stereotype.Component
+import pt.alinha.core.access.Permissions
+import pt.alinha.core.aigateway.AssistantActionKind
+import pt.alinha.core.aigateway.AssistantActionProvider
+import pt.alinha.core.aigateway.AssistantActionSpec
+import pt.alinha.core.aigateway.AssistantParamSpec
+import pt.alinha.core.aigateway.AssistantParamType
+import pt.alinha.core.aigateway.AssistantPermissionSpec
+import pt.alinha.core.aigateway.AssistantRequestSpec
+import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedDetail
+import pt.alinha.core.aigateway.ProposedPersonalField
+import pt.alinha.core.aigateway.ProposedRequest
+import tools.jackson.databind.JsonNode
+import tools.jackson.dataformat.yaml.YAMLMapper
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.UUID
+
+/**
+ * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v1.yaml` (shipped in
+ * the jar) plus every [AssistantActionProvider] bean. It does three things, and never trusts the AI Service:
+ *
+ * 1. [contextActions]: the specs the caller may use, as `context.assistant.actions` of the AI contract.
+ * 2. [validate]: what the AI proposed, checked again: a known and offered id, a permitted caller, params that fit the
+ *    spec (unknown ones dropped, `personal` ones removed), at most [MAX_PROPOSALS]; an invalid proposal is dropped.
+ * 3. The [ProposedAction] the person confirms: a fresh id, the core's Portuguese summary, the page or the request.
+ *
+ * Nothing is executed here, and nothing logged but counts: params are what the person asked for.
+ */
+@Component
+class AssistantActions(
+    private val providers: List<AssistantActionProvider>,
+    private val permissions: Permissions,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val specs: List<AssistantActionSpec> by lazy { merge() }
+
+    /** Every valid spec, whoever may use it. */
+    fun all(): List<AssistantActionSpec> = specs
+
+    /** The specs the caller of the current request may confirm: `navigate` keeps only the pages they may open. */
+    fun allowed(): List<AssistantActionSpec> = specs.mapNotNull(::allowedVersion)
+
+    /** `context.assistant.actions`: the allowed specs shaped as the AI contract wants them. */
+    fun contextActions(): List<Map<String, Any?>> = allowed().take(MAX_CONTEXT_ACTIONS).map { spec ->
+        mapOf(
+            "id" to spec.id,
+            "label" to spec.label,
+            "description" to spec.description,
+            "params" to spec.params.map(::paramOf),
+        )
+    }
+
+    /**
+     * Validates [raw] (`AiDraft.proposedActions`, already checked against the contract's shape) for the current caller.
+     * [offered] are the ids that went out in `context.assistant.actions`: a proposal for another one is dropped, as is
+     * everything when null (the request offered no actions).
+     */
+    fun validate(raw: Any?, offered: Collection<String>?): List<ProposedAction> {
+        val proposals = raw as? List<*> ?: return emptyList()
+        if (proposals.isEmpty() || offered == null) return emptyList()
+        val allowed = allowed().associateBy { it.id }
+        val kept = LinkedHashMap<Pair<String, Map<String, Any?>>, ProposedAction>()
+        var dropped = 0
+        for (proposal in proposals) {
+            val built = (proposal as? Map<*, *>)?.let { build(it, allowed, offered.toSet()) }
+            if (built == null) {
+                dropped++
+                continue
+            }
+            // The same operation twice is one card.
+            kept.putIfAbsent(built.actionId to built.params, built)
+        }
+        if (dropped > 0) log.info("Assistant proposals dropped by validation: {}", dropped)
+        return kept.values.take(MAX_PROPOSALS)
+    }
+
+    private fun build(
+        proposal: Map<*, *>,
+        allowed: Map<String, AssistantActionSpec>,
+        offered: Set<String>,
+    ): ProposedAction? {
+        val id = proposal["actionId"] as? String ?: return null
+        if (id !in offered) return null
+        val spec = allowed[id] ?: return null
+        val given = proposal["params"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
+        val params = LinkedHashMap<String, Any?>()
+        for (param in spec.params) {
+            if (param.personal) continue // the AI never fills them in, whatever it sent
+            val value = given[param.name]
+            val valid = if (value == null) null else check(param, value, spec)
+            when {
+                valid != null -> params[param.name] = valid
+                param.required -> return null
+            }
+        }
+        val personal = spec.params.filter { it.personal }.map { it.name }
+        val details = detailsOf(spec, params)
+        val fields = spec.params.filter { it.personal }.map { ProposedPersonalField(it.name, it.label ?: it.name) }
+        return when (spec.kind) {
+            AssistantActionKind.NAVIGATE -> {
+                val page = params["page"] as? String ?: return null
+                ProposedAction(
+                    UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params), params, personal,
+                    route = page, request = null, details = details, personalFields = fields,
+                )
+            }
+            AssistantActionKind.WRITE -> {
+                val request = spec.request ?: return null
+                val placeholders = PLACEHOLDER.findAll(request.path).map { it.groupValues[1] }.toSet()
+                // Encoding leaves dots alone, and a "." or ".." segment would reach another endpoint with the person's session.
+                if (placeholders.any { params[it].toString() in DOT_SEGMENTS }) return null
+                val path = PLACEHOLDER.replace(request.path) { match ->
+                    URLEncoder.encode(params[match.groupValues[1]].toString(), StandardCharsets.UTF_8).replace("+", "%20")
+                }
+                val bodyParams = spec.params.filter { it.name !in placeholders }
+                val body = if (bodyParams.isEmpty() || request.method == "DELETE") null
+                else params.filterKeys { it !in placeholders }
+                ProposedAction(
+                    UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params), params, personal,
+                    route = null, request = ProposedRequest(request.method, path, body),
+                    details = details, personalFields = fields,
+                )
+            }
+        }
+    }
+
+    /**
+     * One line per validated param, in the spec's order: the catalogue's label and, for an enum, the catalogue's label
+     * of the value. Built from the spec, never from AI text; a value without a label is shown as given.
+     */
+    private fun detailsOf(spec: AssistantActionSpec, params: Map<String, Any?>): List<ProposedDetail> =
+        spec.params.filter { !it.personal && params[it.name] != null }.map { param ->
+            val value = params.getValue(param.name).toString()
+            ProposedDetail(param.label ?: param.name, param.valueLabels[value] ?: value)
+        }
+
+    /** The value when it fits [param]'s declaration (nothing is coerced or cut), null otherwise. */
+    private fun check(param: AssistantParamSpec, value: Any, spec: AssistantActionSpec): Any? = when (param.type) {
+        AssistantParamType.STRING -> (value as? String)?.trim()?.takeIf {
+            it.isNotEmpty() && it.length <= (param.maxLength ?: DEFAULT_MAX_STRING) && it.none(::isControl)
+        }
+        // Only types a Long holds exactly: toLong() would wrap a BigInteger into the bounds.
+        AssistantParamType.INTEGER -> (value as? Number)?.takeIf { it is Int || it is Long || it is Short || it is Byte }?.toLong()?.takeIf {
+            it >= (param.minimum ?: Int.MIN_VALUE) && it <= (param.maximum ?: Int.MAX_VALUE)
+        }?.toInt()
+        AssistantParamType.ENUM -> (value as? String)?.takeIf { it in enumValues(param, spec) }
+    }
+
+    /** An enum's values; a `navigate` action's page only among those the caller may open. */
+    private fun enumValues(param: AssistantParamSpec, spec: AssistantActionSpec): List<String> =
+        if (spec.kind == AssistantActionKind.NAVIGATE && param.name == PAGE_PARAM) pagesAllowed(spec) else param.values
+
+    private fun isControl(c: Char) = Character.isISOControl(c) && c != '\n' && c != '\t'
+
+    private fun allowedVersion(spec: AssistantActionSpec): AssistantActionSpec? = when (spec.kind) {
+        AssistantActionKind.WRITE -> spec.takeIf { it.permission?.let(::has) == true }
+        AssistantActionKind.NAVIGATE -> {
+            val pages = pagesAllowed(spec)
+            if (pages.isEmpty()) null
+            else spec.copy(params = spec.params.map { if (it.name == PAGE_PARAM) it.copy(values = pages) else it })
+        }
+    }
+
+    private fun pagesAllowed(spec: AssistantActionSpec): List<String> {
+        val declared = spec.params.firstOrNull { it.name == PAGE_PARAM }?.values.orEmpty()
+        return declared.filter { page ->
+            val permission = spec.pagePermissions[page] ?: spec.permission
+            permission != null && has(permission)
+        }
+    }
+
+    private fun has(permission: AssistantPermissionSpec) = permissions.has(permission.resource, permission.action)
+
+    private fun paramOf(param: AssistantParamSpec): Map<String, Any?> = buildMap {
+        put("name", param.name)
+        put("type", param.type.wireName)
+        put("required", param.required)
+        put("personal", param.personal)
+        if (param.description.isNotBlank()) put("description", param.description)
+        if (param.values.isNotEmpty()) put("values", param.values)
+        param.minimum?.let { put("minimum", it) }
+        param.maximum?.let { put("maximum", it) }
+        param.maxLength?.let { put("maxLength", it) }
+    }
+
+    /** The core's sentence for the card: the spec's template, or the label and the values. Never the AI's own text. */
+    private fun summaryOf(spec: AssistantActionSpec, params: Map<String, Any?>): String {
+        fun shown(name: String) = SummaryWords.show(params[name])
+        val template = spec.summary ?: SummaryWords.templateOf(spec.id)
+        val text = if (template != null) {
+            PLACEHOLDER.replace(template) { shown(it.groupValues[1]) }
+        } else {
+            val details = params.entries.joinToString(", ") { "${it.key}: ${SummaryWords.show(it.value)}" }
+            if (details.isEmpty()) spec.label else "${spec.label} ($details)"
+        }
+        return text.take(MAX_SUMMARY)
+    }
+
+    private fun merge(): List<AssistantActionSpec> {
+        val merged = LinkedHashMap<String, AssistantActionSpec>()
+        fun add(spec: AssistantActionSpec, source: String) {
+            when {
+                !valid(spec) -> log.warn("Assistant action {} from {} skipped: invalid spec", spec.id, source)
+                spec.id in merged -> log.warn("Assistant action {} from {} skipped: id already taken", spec.id, source)
+                else -> merged[spec.id] = spec
+            }
+        }
+        ActionCatalogue.load().forEach { add(it, "the catalogue") }
+        for (provider in providers) {
+            val contributed = try {
+                provider.actions()
+            } catch (error: RuntimeException) {
+                log.warn("Assistant action provider {} failed ({}): skipped", provider.javaClass.simpleName, error.javaClass.simpleName)
+                continue
+            }
+            contributed.forEach { add(it, provider.javaClass.simpleName) }
+        }
+        return merged.values.toList()
+    }
+
+    /** The limits of the AI contract (`context.assistant.actions`) and of what the core can fill in. */
+    internal fun valid(spec: AssistantActionSpec): Boolean {
+        if (!ID.matches(spec.id) || spec.label.isBlank() || spec.label.length > 120 || spec.description.length > 400) return false
+        if (spec.params.size > 12 || spec.params.map { it.name }.toSet().size != spec.params.size) return false
+        if (spec.params.any { it.name.isBlank() || it.name.length > 40 || it.description.length > 200 || it.values.size > 30 }) return false
+        if (spec.params.any { it.values.any { v -> v.length > 60 } }) return false
+        if (spec.params.any { (it.label?.length ?: 0) > 80 || it.valueLabels.any { (v, l) -> v !in it.values || l.isBlank() || l.length > 120 } }) return false
+        if (spec.params.any { it.type == AssistantParamType.ENUM && it.values.isEmpty() }) return false
+        return when (spec.kind) {
+            AssistantActionKind.NAVIGATE ->
+                spec.request == null && spec.params.any { it.name == PAGE_PARAM && it.type == AssistantParamType.ENUM } &&
+                    (spec.permission != null || spec.pagePermissions.isNotEmpty())
+            AssistantActionKind.WRITE -> {
+                val request = spec.request
+                val placeholders = request?.let { PLACEHOLDER.findAll(it.path).map { m -> m.groupValues[1] }.toSet() }.orEmpty()
+                request != null && spec.permission != null && request.method in METHODS && request.path.startsWith("/") &&
+                    placeholders.all { name -> spec.params.any { it.name == name && !it.personal && it.required } }
+            }
+        }
+    }
+
+    companion object {
+        const val MAX_PROPOSALS = 3
+        private val DOT_SEGMENTS = setOf(".", "..")
+        /** The AI contract's `context.assistant.actions` maxItems. */
+        const val MAX_CONTEXT_ACTIONS = 40
+        private const val MAX_SUMMARY = 300
+        private const val DEFAULT_MAX_STRING = 500
+        private const val PAGE_PARAM = "page"
+        private val ID = Regex("^[a-z][a-z0-9-]{0,63}$")
+        private val PLACEHOLDER = Regex("\\{([A-Za-z][A-Za-z0-9]*)}")
+        private val METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
+    }
+}
+
+/** Reads `contracts/assistant/actions.v1.yaml` from the jar (RNF18: data, not code). */
+internal object ActionCatalogue {
+    private const val RESOURCE = "contracts/assistant/actions.v1.yaml"
+
+    fun load(): List<AssistantActionSpec> {
+        val resource = ClassPathResource(RESOURCE)
+        require(resource.exists()) { "No assistant action catalogue $RESOURCE" }
+        val root = resource.inputStream.use { YAMLMapper.builder().build().readTree(it) }
+        return root.get("actions").toList().map(::specOf)
+    }
+
+    private fun specOf(node: JsonNode): AssistantActionSpec = AssistantActionSpec(
+        id = node.get("id").asString(),
+        kind = requireNotNull(AssistantActionKind.of(node.get("kind").asString())) { "unknown action kind" },
+        label = node.get("label").asString(),
+        description = node.get("description").asString(),
+        permission = node.get("permission")?.let(::permissionOf),
+        request = node.get("request")?.let { AssistantRequestSpec(it.get("method").asString(), it.get("path").asString()) },
+        params = node.get("params").orEmpty().map(::paramOf),
+        pagePermissions = node.get("pagePermissions")?.properties().orEmpty().associate { (page, permission) -> page to permissionOf(permission) },
+        summary = node.get("summary")?.asString(),
+    )
+
+    private fun permissionOf(node: JsonNode) = AssistantPermissionSpec(node.get("resource").asString(), node.get("action").asString())
+
+    private fun paramOf(node: JsonNode) = AssistantParamSpec(
+        name = node.get("name").asString(),
+        type = requireNotNull(AssistantParamType.of(node.get("type").asString())) { "unknown param type" },
+        required = node.get("required")?.asBoolean() ?: false,
+        personal = node.get("personal")?.asBoolean() ?: false,
+        description = node.get("description")?.asString().orEmpty(),
+        values = node.get("values").orEmpty().map { it.asString() },
+        minimum = node.get("minimum")?.asInt(),
+        maximum = node.get("maximum")?.asInt(),
+        maxLength = node.get("maxLength")?.asInt(),
+        label = node.get("label")?.asString(),
+        valueLabels = node.get("valueLabels")?.properties().orEmpty().associate { (value, label) -> value to label.asString() },
+    )
+
+    private fun JsonNode?.orEmpty(): List<JsonNode> = this?.toList().orEmpty()
+}
+
+/** Portuguese words for the catalogue's enum values, and the card sentence of each catalogue action. */
+internal object SummaryWords {
+    private val VALUES = mapOf(
+        "low" to "baixa", "medium" to "média", "high" to "alta",
+        "server" to "servidor", "network" to "rede", "application" to "aplicação", "database" to "base de dados",
+        "equipment" to "equipamento", "cloud-service" to "serviço na nuvem", "storage" to "armazenamento",
+        "ot-system" to "sistema industrial (OT)", "other" to "outro",
+        "nis2-qnrcs" to "NIS2/QNRCS", "soc-cmm" to "SOC-CMM",
+        "dashboard" to "Painel", "assets" to "Ativos", "risks" to "Riscos", "assessment" to "Avaliação",
+        "assessment/results" to "Resultados da avaliação", "tasks" to "Tarefas", "team" to "Equipa",
+        "organization" to "Organização", "organization/scope" to "Âmbito regulatório", "notifications" to "Notificações",
+        "traceability" to "Rastreabilidade", "history" to "Histórico",
+    )
+
+    private val TEMPLATES = mapOf(
+        "open-page" to "Abrir a página «{page}».",
+        "create-asset" to "Registar o ativo «{name}» (tipo: {type}, criticidade: {criticality}, responsável: {owner}).",
+        "create-service" to "Registar o serviço crítico «{name}» (criticidade: {criticality}, responsável: {owner}).",
+        "create-risk" to "Registar o risco «{threat}» (probabilidade {likelihood} de 5, impacto {impact} de 5).",
+        "start-assessment" to "Iniciar uma avaliação de {framework}.",
+        "invite-analyst" to "Convidar um colega como analista. Indique o e-mail antes de confirmar.",
+        "mark-notifications-read" to "Marcar todas as suas notificações como lidas.",
+    )
+
+    fun templateOf(actionId: String): String? = TEMPLATES[actionId]
+
+    fun show(value: Any?): String = when (value) {
+        null -> "-"
+        is String -> VALUES[value] ?: value
+        else -> value.toString()
+    }
+}

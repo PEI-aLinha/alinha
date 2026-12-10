@@ -1,0 +1,47 @@
+# Guided policy drafts (RF23 / US18). Data, not code: the core serves it and validates the answers against it.
+# Questions are shown to the person in European Portuguese. The AI writes the document from the answers
+# (untrusted data); a consultant always approves the result before the person sees it (RNF12).
+version: 1
+policies:
+  - id: backup
+    title: Política de cópias de segurança
+    description: Como e com que frequência os dados importantes são copiados e recuperados.
+    legislation: [NIS2, RGPD]
+    questions:
+      - { id: data, label: "Que dados ou sistemas importantes têm de ser copiados?" }
+      - { id: frequency, label: "Com que frequência são feitas as cópias?" }
+      - { id: location, label: "Onde ficam guardadas as cópias (por exemplo, noutro local ou na nuvem)?" }
+      - { id: restore-test, label: "Já testaram recuperar uma cópia? Quando foi a última vez?" }
+      - { id: owner, label: "Quem é a pessoa responsável pelas cópias?" }
+  - id: access-control
+    title: Política de controlo de acessos
+    description: Quem pode aceder a quê, e como se atribuem e retiram acessos.
+    legislation: [NIS2, RGPD]
+    questions:
+      - { id: systems, label: "A que sistemas ou aplicações é preciso controlar o acesso?" }
+      - { id: authentication, label: "Como é que as pessoas se autenticam (palavra-passe, segundo fator)?" }
+      - { id: joiners-leavers, label: "O que acontece aos acessos quando alguém entra ou sai da organização?" }
+      - { id: privileged, label: "Quem tem acessos de administrador?" }
+      - { id: review, label: "Os acessos são revistos? Com que frequência?" }
+  - id: incident-response
+    title: Política de resposta a incidentes
+    description: O que fazer, e quem avisar, quando acontece um incidente de segurança.
+    legislation: [NIS2, RGPD]
+    questions:
+      - { id: contact, label: "Quem deve ser avisado primeiro quando há um incidente?" }
+      - { id: detection, label: "Como é que a organização se apercebe de um incidente?" }
+      - { id: notification, label: "Quem decide avisar as autoridades ou os clientes?" }
+      - { id: continuity, label: "Que serviços têm de voltar a funcionar primeiro?" }
+      - { id: records, label: "Os incidentes ficam registados? Onde?" }
+  - id: awareness-training
+    title: Política de sensibilização e formação
+    description: Como as pessoas são formadas para reconhecer e evitar riscos de segurança.
+    legislation: [NIS2, RGPD]
+    questions:
+      - { id: audience, label: "Quem deve receber formação (todos, equipa técnica, direção)?" }
+      - { id: topics, label: "Que temas já são abordados (phishing, palavras-passe, dados pessoais)?" }
+      - { id: frequency, label: "Com que frequência é feita a formação?" }
+      - { id: onboarding, label: "Os novos colaboradores recebem formação ao entrar?" }
+      - { id: evidence, label: "Como se regista quem fez a formação?" }
+limits:
+  maxAnswerLength: 500

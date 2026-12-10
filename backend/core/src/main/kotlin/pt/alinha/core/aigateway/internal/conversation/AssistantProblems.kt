@@ -33,11 +33,25 @@ class AssistantProblems {
         }
 
     @ExceptionHandler
-    fun policyDraft(e: PolicyDraftNotAvailableException) =
-        problem(
-            HttpStatus.UNPROCESSABLE_CONTENT, "POLICY_DRAFT_NOT_AVAILABLE",
-            "A preparação de políticas com o assistente ainda não está disponível.",
-        )
+    fun notPolicyDraft(e: NotPolicyDraftException) =
+        problem(HttpStatus.CONFLICT, "CONVERSATION_NOT_POLICY_DRAFT", "Esta conversa não pode preparar uma política agora.")
+
+    @ExceptionHandler
+    fun messageNotFound(e: MessageNotFoundException) =
+        problem(HttpStatus.NOT_FOUND, "MESSAGE_NOT_FOUND", "Esta mensagem não existe nesta conversa.")
+
+    @ExceptionHandler
+    fun notRatable(e: MessageNotRatableException) =
+        problem(HttpStatus.UNPROCESSABLE_CONTENT, "MESSAGE_NOT_RATABLE", "Só pode avaliar as respostas do assistente.")
+
+    @ExceptionHandler
+    fun sourceNotFound(e: SourceNotFoundException) =
+        problem(HttpStatus.NOT_FOUND, "SOURCE_NOT_FOUND", "Esta fonte não existe na legislação de referência da plataforma.")
+
+    /** A 502, not the chat's 503 (the contract of these endpoints): the request itself was fine, what it asked of the AI Service failed. */
+    @ExceptionHandler
+    fun upstream(e: AssistantUpstreamException) =
+        problem(HttpStatus.BAD_GATEWAY, "AI_UNAVAILABLE", "O assistente não conseguiu responder neste momento. Tente de novo daqui a pouco.")
 
     @ExceptionHandler
     fun notFound(e: ConversationNotFoundException) =
@@ -50,6 +64,18 @@ class AssistantProblems {
     @ExceptionHandler
     fun selfReview(e: SelfReviewException) =
         problem(HttpStatus.FORBIDDEN, "CONVERSATION_SELF_REVIEW", "Não pode aprovar uma conversa sua: tem de ser revista por outra pessoa da equipa de consultoria.")
+
+    @ExceptionHandler
+    fun notHandedOff(e: NotHandedOffException) =
+        problem(HttpStatus.CONFLICT, "CONVERSATION_NOT_HANDED_OFF", "Esta conversa não está passada à equipa de consultoria.")
+
+    @ExceptionHandler
+    fun actionNotFound(e: ActionNotFoundException) =
+        problem(HttpStatus.NOT_FOUND, "ACTION_NOT_FOUND", "Esta ação não existe nesta conversa.")
+
+    @ExceptionHandler
+    fun actionFinal(e: ActionResultFinalException) =
+        problem(HttpStatus.CONFLICT, "ACTION_RESULT_FINAL", "O resultado desta ação já foi registado.")
 
     /** Nothing was stored: the page keeps the question in the input to send again, with the "AI unavailable" notice (#35). */
     @ExceptionHandler

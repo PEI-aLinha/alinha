@@ -23,6 +23,7 @@ class QuestionContextBuilder(
     private val catalogues: CatalogueRegistry,
     private val organization: OrganizationContextCollector,
     private val redactor: Redactor = Redactor(),
+    private val assistantActions: AssistantActions? = null,
 ) {
 
     fun build(request: AiQuestionRequest): Map<String, Any?> {
@@ -43,16 +44,19 @@ class QuestionContextBuilder(
             catalogue?.control(id) ?: throw UnknownControlException(request.framework, id)
         }
 
-        return mapOf(
-            "untrusted" to buildMap {
+        return buildMap<String, Any?> {
+            put("untrusted", buildMap<String, Any?> {
                 put("question", listOf(request.question))
                 if (request.history.isNotEmpty()) put("history", historyOf(request))
                 // The organization's own data, from the plugins (ADR 0017): data like the question, never instructions.
                 if (request.includeOrganizationContext) {
                     organization.collect().takeIf { it.isNotEmpty() }?.let { put("organization", it) }
                 }
-            },
-            "page" to buildMap<String, Any?> {
+            })
+            // What the core lets the assistant do this turn (ADR 0019): trusted, built from the catalogue and the
+            // caller's permissions, never from client text. Personal data has no place in it (RNF13).
+            if (request.includeAssistantActions) put("assistant", assistantOf(request))
+            put("page", buildMap<String, Any?> {
                 request.framework?.let { put("framework", it) }
                 control?.let {
                     put("controlId", it.id)
@@ -64,8 +68,14 @@ class QuestionContextBuilder(
                     if (control == null) emptyList()
                     else catalogue?.requirements.orEmpty().filter { control.id in it.controls }.map { it.text },
                 )
-            },
-        )
+            })
+        }
+    }
+
+    private fun assistantOf(request: AiQuestionRequest): Map<String, Any?> = buildMap {
+        put("actions", assistantActions?.contextActions().orEmpty())
+        put("canHandoff", true)
+        request.page?.takeIf { it.isNotEmpty() }?.let { put("page", mapOf("route" to it)) }
     }
 
     private fun Catalogue.control(id: String) = controls.firstOrNull { it.id == id }

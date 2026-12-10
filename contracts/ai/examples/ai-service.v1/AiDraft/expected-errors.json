@@ -2,6 +2,9 @@
   "generated-at-not-date-time.json": [
     "/generatedAt: format"
   ],
+  "handoff-unknown-reason.json": [
+    "/handoff/reason: enum"
+  ],
   "item-rank-zero.json": [
     "/items/0/rank: minimum"
   ],
@@ -22,5 +25,8 @@
   ],
   "organization-source-wrong-kind.json": [
     "/organizationSources/0/kind: const"
+  ],
+  "proposed-actions-more-than-three.json": [
+    "/proposedActions: maxItems"
   ]
 }
