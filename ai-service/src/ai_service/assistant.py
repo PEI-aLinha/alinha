@@ -22,7 +22,7 @@ MAX_PROPOSED_ACTIONS = 3
 HANDOFF_REASONS = ("low_confidence", "sensitive_topic", "out_of_scope", "requested")
 
 # `<action id="x">`, `<action id='x'>`, `<action id=x>` and the self-closing `<action id="x"/>`.
-_ACTION_OPEN = re.compile(r"<action\s+id\s*=\s*(?:\"([^\"<>]*)\"|'([^'<>]*)'|([^\s\"'<>/]+))\s*(/?)\s*>", re.IGNORECASE)
+_ACTION_OPEN = re.compile(r"<action\s+id\s*=\s*(?:\"([^\"<>]*)\"|'([^'<>]*)'|([^\s\"'<>/{]+))\s*(?:(/?)\s*>|(?=\{))", re.IGNORECASE)
 _ACTION_CLOSE = re.compile(r"</action\s*>", re.IGNORECASE)
 _HANDOFF = re.compile(r"<handoff\b[^<>]*?/?>(?:\s*</handoff\s*>)?", re.IGNORECASE)
 _HANDOFF_REASON = re.compile(r"reason\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'/>]+))", re.IGNORECASE)
@@ -30,6 +30,9 @@ _HANDOFF_REASON = re.compile(r"reason\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'/>
 _STRAY_TAG = re.compile(r"</?(?:action|handoff)\b[^<>]*>?", re.IGNORECASE)
 _BLANK_LINES = re.compile(r"\n{3,}")
 _SPACES = re.compile(r"\s+")
+_TAG_END = re.compile(r"\s*/?>")
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+_UUID_LENGTH = 36
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,8 @@ def _read_params(text: str, start: int) -> tuple[dict[str, Any] | None, int]:
         end = offset + used
     if closing and end <= closing.start():
         end = closing.end()  # skip whatever sits between the object and the closing tag
+    elif params is not None and (tail := _TAG_END.match(text, end)):
+        end = tail.end()  # the "/>" of a tag that never got its ">" before the object
     return params, end
 
 
@@ -182,6 +187,10 @@ def _fit_value(spec: dict[str, Any], value: Any) -> Any:
         return next((v for v in allowed if v == value or v.casefold() == value.casefold()), None)
     if kind == "string":
         limit = spec.get("maxLength")
+        # An id copied with its fact's label ("id=<uuid>; NIS2 ..."): keep the id when there is exactly one.
+        if limit == _UUID_LENGTH and len(value) > limit:
+            ids = _UUID.findall(value)
+            value = ids[0] if len(ids) == 1 else value
         return None if isinstance(limit, int) and len(value) > limit else value
     return None
 

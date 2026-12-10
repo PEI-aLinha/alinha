@@ -206,7 +206,7 @@ private val REFERENCE_SHAPE = Regex(
 private val LEGAL_MARKER = Regex(
     "(?<![\\p{L}\\p{N}_])(?:" +
         "art\\.\\s*\\d+|artigos?\\s+\\d+|anexos?\\s+(?:[ivx]+|\\d+)|" +
-        "(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|portaria)[^/\\d.!?]{0,30}\\d{1,6}/\\d{2,4}|" +
+        "(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|portaria)[^/\\d.!?]{0,30}(?:\\.\\s*[º°]\\s*)?\\d{1,6}/\\d{2,4}|" +
         "obrigatóri[oa]s?|obrigatoriedade|obrigação|obrigações|obriga|obrigam|" +
         "obrigad[oa]s?\\s+(?:por\\s+lei|a\\s+\\p{L}+r(?:-\\p{L}+)?)|" +
         "exige|exigem|exigid[oa]s?|proibid[oa]s?|proíbem?|coimas?|multas?|sanção|sanções|" +

@@ -25,6 +25,7 @@ it proposes and the person confirms ("Actions"), and the way to the consultant (
    A follow-up is also searched together with the person's previous question (see "Conversations").
    `sources` holds the references of the excerpts the answer cites — and nothing else. When it cites none, the service
    replaces the text with its own "não tenho essa informação; pergunte à equipa de consultoria" and sets `notAnswered`.
+   A valid action proposal survives this: the text is replaced, the card stays.
 6. `AiOutputChecks` refuses an answer whose `notAnswered` is `true` with sources or with a blank text, and only
    accepts the not-answered outcome on the question path: a roadmap draft with no sources is still a failure. On the
    question path an answer with no source at all is accepted only when the service declares it `guidance` or

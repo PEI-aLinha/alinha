@@ -255,6 +255,9 @@ handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the a
 - **`notAnswered`** (canned text, no sources) only when the answer is empty, or makes a legal claim no excerpt supports
   (an article or act number, an obligation, a prohibition, a fine or a deadline in hours or days, or a citation shaped like a reference that is not an excerpt; naming a law is not one). Uncited text
   that claims nothing about the law is kept as guidance.
+  When a refused or empty text comes with a valid proposal, the proposal is kept with the platform's own short text
+  instead, and the answer is not `notAnswered`.
+  A reply that states the prompt example's risk as the company's own, when the request never said it, is refused.
 - **`handoff`** `{suggested, reason}`, by priority: `requested` (the question asks for a consultant/human, or the model wrote
   `<handoff reason="requested"/>`; always honoured), `low_confidence` (a `legal` answer whose best cited excerpt scores below
   `KNOWLEDGE_LOW_SCORE`), `out_of_scope` (`notAnswered`), `sensitive_topic` (coima, multa/multados, sanção, incidente, violação ou fuga de dados ou de informação, ransomware, fomos atacados/hackeados, CNPD...,

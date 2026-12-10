@@ -13,6 +13,7 @@ from pydantic import SecretStr
 
 from fakes import HashingEmbedder
 
+from ai_service import prompts
 from ai_service import drafts
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.index import KnowledgeBase
@@ -104,7 +105,7 @@ def test_a_citation_that_does_not_match_an_excerpt_is_not_a_source():
 QUESTION_V4_SHA256 = "81efe82650d09fba470a6da11a7aff3a42ca1f286a4324c5519ec8480d503cf3"
 QUESTION_V5_SHA256 = "4bad7ed8430df12bf818448a9014c9f3596b92859d9d26c062de975096154da7"
 
-QUESTION_V6_SHA256 = "b8e91c11c9da8ad74c1647e22f2737642eae30065b7cec283961f6d202fc1fb8"
+QUESTION_V6_SHA256 = "908b4ca6a5528d250a11b32ca4c5efe45e64475164108a38379a1888cb3e682b"
 
 def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
@@ -262,3 +263,7 @@ def test_a_request_to_rephrase_searches_with_the_history_and_without_one_searche
     assert drafts.build_queries({"untrusted": {"question": ["pode explicar melhor?"]}}) == []
     queries = drafts.build_queries({"untrusted": {"question": ["pode explicar melhor?"], "history": HISTORY}})
     assert queries[0] == f"{HISTORY[0]['text']} pode explicar melhor?"
+
+
+def test_v6_tells_the_model_not_to_propose_the_example_or_anything_unasked():
+    assert "Propose only what this question asks for" in prompts.QUESTION_V6.system

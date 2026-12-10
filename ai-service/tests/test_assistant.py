@@ -9,6 +9,7 @@ from fakes import HashingEmbedder
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from ai_service import prompts
 from ai_service import drafts
 from ai_service.assistant import (
     MAX_PROPOSED_ACTIONS,
@@ -302,13 +303,14 @@ def test_a_personal_value_the_model_writes_never_reaches_the_response():
     assert "joao@empresa.pt" not in str(body)
 
 
-def test_a_not_answered_question_proposes_nothing():
+def test_a_refused_text_keeps_its_valid_card_and_says_the_law_does_not_cover_it():
     provider = FakeProvider(text=f'A lei obriga a isto. <action id="open-page">{{"page":"risks"}}</action>')
 
     body = ask(provider, assistant=assistant_context(OPEN_PAGE))
 
-    assert body["notAnswered"] is True
-    assert "proposedActions" not in body
+    assert body["text"] == drafts.REFUSED_WITH_CARD_TEXT
+    assert body["notAnswered"] is False and body["sources"] == []
+    assert [a["actionId"] for a in body["proposedActions"]] == ["open-page"]
 
 
 # --- answerKind and notAnswered -----------------------------------------------------------------------------------------
@@ -411,12 +413,12 @@ def test_an_invented_citation_without_a_source_is_not_answered():
     assert body["notAnswered"] is True and body["sources"] == []
 
 
-def test_a_text_empty_after_stripping_the_tags_is_not_answered():
+def test_a_reply_that_is_only_a_valid_card_shows_the_card():
     body = ask(FakeProvider(text='<action id="open-page">{"page":"risks"}</action>'), assistant=assistant_context(OPEN_PAGE))
 
-    assert body["notAnswered"] is True
-    assert body["text"] == drafts.NOT_ANSWERED_TEXT
-    assert "proposedActions" not in body
+    assert body["notAnswered"] is False
+    assert body["text"] == drafts.CARD_TEXT
+    assert [a["actionId"] for a in body["proposedActions"]] == ["open-page"]
 
 
 def test_sources_are_still_only_from_the_excerpts_and_citations_count_once():
@@ -786,6 +788,8 @@ def test_naming_a_law_thanking_or_pointing_to_a_page_is_not_a_legal_claim(text):
         "O artigo 27 trata disso.",
         "Ver o art. 42.º.",
         "O DL 125/2025 aplica-se.",
+        "O Decreto-Lei n.º 125/2025 aplica-se.",
+        "Ver a Lei n.º 46/2018.",
         "É obrigatório notificar o CNCS.",
         "A empresa tem a obrigação de registar-se.",
         "A empresa está obrigada a notificar.",
@@ -799,3 +803,40 @@ def test_naming_a_law_thanking_or_pointing_to_a_page_is_not_a_legal_claim(text):
 )
 def test_an_article_an_obligation_a_fine_or_a_deadline_is_a_legal_claim(text):
     assert drafts.makes_uncited_legal_claim(text)
+
+
+# Light models break the tag: no ">" before the object, closed as if self-closing.
+def test_a_tag_without_its_closing_bracket_before_the_params_is_still_read():
+    parsed = parse_answer('Confirme no cartão.\n<action id="open-page"{"page":"assessment/results"}/>')
+
+    assert parsed.proposals == [("open-page", {"page": "assessment/results"})]
+    assert parsed.text == "Confirme no cartão."
+
+
+def test_an_id_param_copied_with_its_label_keeps_only_the_id():
+    uuid = "de330000-0000-4000-8000-000000000001"
+    catalogue = {"submit-assessment": {"id": "submit-assessment", "params": [
+        {"name": "assessmentId", "type": "string", "required": True, "maxLength": 36}]}}
+
+    proposals = validate_proposals(
+        [("submit-assessment", {"assessmentId": f"id={uuid}; NIS2 - Regime Jurídico"})], catalogue
+    )
+
+    assert proposals == [{"actionId": "submit-assessment", "params": {"assessmentId": uuid}}]
+
+
+# A light model answered with the prompt example's own risk, citing a register that only said it was not released yet.
+def test_the_prompt_examples_risk_copied_into_a_reply_is_refused():
+    organization = [{"id": "org:risks", "label": "Riscos", "facts": [{"label": "Registo de riscos", "value": "por validar"}]}]
+    provider = FakeProvider(text="O risco mais alto registado é o phishing nos e-mails [org:risks].")
+    app = create_app(provider=provider, service_token=SecretStr(TOKEN), knowledge=knowledge())
+    context = {"untrusted": {"question": ["Quais são os meus maiores riscos?"], "organization": organization}}
+
+    with TestClient(app) as c:
+        body = c.post("/v1/drafts", json={"task": "question", "context": context}, headers={"Authorization": f"Bearer {TOKEN}"}).json()
+
+    assert body["notAnswered"] is True and body["text"] == drafts.NOT_ANSWERED_TEXT
+
+
+def test_the_guarded_risk_is_the_one_the_prompt_example_shows():
+    assert drafts.EXAMPLE_RISK in prompts.TEMPLATES["question"].system.casefold()

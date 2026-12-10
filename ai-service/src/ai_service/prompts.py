@@ -357,6 +357,10 @@ by e-mail with the button at the bottom of this window, and end with <handoff re
 conversation was passed on."""
 
 _ASSISTANT_RULES_V6 = re.sub(r"(?s)^5\. .*?(?=^6\. )", lambda _: _RULE_5 + "\n", _ASSISTANT_RULES, flags=re.MULTILINE)
+# A light model copied the example's proposal into unrelated requests.
+_ASSISTANT_RULES_V6 += """
+7. Propose only what this question asks for. Never copy the names or values of the example below: take them from the \
+question, and propose nothing when the question asks for no operation."""
 _ASSISTANT_EXAMPLE_V6 = _ASSISTANT_EXAMPLE.replace(
     "Vou passar a conversa à equipa de consultoria.",
     "Pode escrever à equipa de consultoria por e-mail, com o botão no fundo desta janela.",

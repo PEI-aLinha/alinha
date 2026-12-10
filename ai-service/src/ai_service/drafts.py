@@ -72,6 +72,12 @@ MAX_ARTICLE_LOOKUPS = 3
 
 # The text of a request for a person when the model wrote only the tag: the platform's own sentence.
 HANDOFF_TEXT = "Pode falar com a equipa de consultoria por e-mail, com o botão no fundo desta janela."
+# The risk the prompt's worked example shows (prompts._ORGANIZATION_RULES' example): a light model copies it as a fact.
+EXAMPLE_RISK = "phishing nos e-mails"
+CARD_TEXT = "Pode avançar com a sugestão abaixo."
+REFUSED_WITH_CARD_TEXT = (
+    "Não encontrei essa explicação na legislação de referência da plataforma, mas pode avançar com a sugestão abaixo."
+)
 COURTESY_TEXT = "Estou aqui para ajudar. Se tiver outra pergunta, diga."
 
 # FR21: the platform's own answer when the reference legislation does not cover the question. Produced here, never by
@@ -277,7 +283,7 @@ def _link_texts(text: str) -> set[str]:
 _LEGAL_MARKER = re.compile(
     r"(?<!\w)(?:"
     r"art\.\s*\d+|artigos?\s+\d+|anexos?\s+(?:[ivx]+|\d+)|"
-    r"(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|portaria)[^/\d.!?]{0,30}\d{1,6}/\d{2,4}|"
+    r"(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|portaria)[^/\d.!?]{0,30}(?:\.\s*[º°]\s*)?\d{1,6}/\d{2,4}|"
     r"obrigatóri[oa]s?|obrigatoriedade|obrigação|obrigações|obriga|obrigam|"
     r"obrigad[oa]s?\s+(?:por\s+lei|a\s+\w+r(?:-\w+)?)|"
     r"exige|exigem|exigid[oa]s?|proibid[oa]s?|proíbem?|coimas?|multas?|sanção|sanções|"
@@ -556,6 +562,15 @@ async def create_draft(
     )
 
 
+def _copies_the_example(text, context) -> bool:
+    """Whether text states the prompt example's risk as the company's own when nothing the request sent says it."""
+    return (
+        "[org:risks]" in text
+        and EXAMPLE_RISK in text.casefold()
+        and EXAMPLE_RISK not in str(context.get("untrusted")).casefold()
+    )
+
+
 def _question_draft(
     context, prompt_version, model, parsed, text, sources, organization, hits, settings, unsupported
 ) -> AiDraft:
@@ -567,9 +582,14 @@ def _question_draft(
     # A thank-you or a greeting has no excerpts, so a light model may answer it with the "not answered" line.
     if is_courtesy(question) and (not text or text.startswith(NOT_ANSWERED_TEXT)):
         text = COURTESY_TEXT
+    unsupported = unsupported or _copies_the_example(text, context)
     # Not answered: nothing at all, or a legal claim (or a citation) no excerpt supports (the text is then the platform's, not a guess).
     # Text that cites nothing and claims nothing about the law is guidance or conversation, and is kept (RF21 as amended).
     not_answered = not text or (not sources and (unsupported or makes_uncited_legal_claim(text)))
+    proposed = validate_proposals(parsed.proposals, catalogue_of(context))
+    # A card is safe to show (the person confirms it): only the model's text is replaced.
+    if not_answered and proposed:
+        text, sources, organization, not_answered = REFUSED_WITH_CARD_TEXT if text else CARD_TEXT, [], [], False
     kind = None if not_answered else answer_kind_of(question, sources, organization)
     cited_scores = [h.score for h in hits if h.reference in sources]
     reason = handoff_reason(
@@ -581,7 +601,6 @@ def _question_draft(
         not_answered=not_answered,
         suggestions=can_handoff(context),
     )
-    proposed = [] if not_answered else validate_proposals(parsed.proposals, catalogue_of(context))
     return AiDraft(
         text=NOT_ANSWERED_TEXT if not_answered else text,
         model=model,
