@@ -146,15 +146,15 @@ Served by the BFF or public, so not in the generated table:
 | `asset:delete` | no | yes | no | no | 1 | none |
 | `asset:edit` | no | yes | yes | no | 1 | none |
 | `asset:read` | yes | yes | yes | no | 3 | none |
-| `assistant:ask` | yes | yes | yes | no | 1 | none |
+| `assistant:ask` | yes | yes | yes | no | 3 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
 | `audit:read-all` | yes | no | no | no | none | none |
 | `code-repository:assign` | yes | yes | no | no | 2 | none |
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
 | `code-repository:read` | yes | yes | yes | no | 3 | none |
 | `conversation:read` | yes | yes | yes | no | 1 | none |
-| `conversation:review` | yes | no | no | no | 3 | none |
-| `conversation:write` | yes | yes | yes | no | 6 | none |
+| `conversation:review` | yes | no | no | no | 5 | 1 |
+| `conversation:write` | yes | yes | yes | no | 8 | none |
 | `critical-service:create` | no | yes | no | no | 1 | none |
 | `critical-service:delete` | no | yes | no | no | 1 | none |
 | `critical-service:edit` | no | yes | no | no | 1 | none |
@@ -217,8 +217,14 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/assistant/conversations/{id}/handback` | `conversation:review` | yes | no | no | no |
 | `POST /api/assistant/conversations/{id}/handoff` | `conversation:write` | yes | yes | yes | no |
 | `POST /api/assistant/conversations/{id}/messages` | `conversation:write` | yes | yes | yes | no |
+| `PUT /api/assistant/conversations/{id}/messages/{messageId}/feedback` | `conversation:write` | yes | yes | yes | no |
+| `POST /api/assistant/conversations/{id}/policy-draft` | `conversation:write` | yes | yes | yes | no |
 | `POST /api/assistant/conversations/{id}/reply` | `conversation:review` | yes | no | no | no |
 | `POST /api/assistant/conversations/{id}/review` | `conversation:review` | yes | no | no | no |
+| `GET /api/assistant/feedback/summary` | `conversation:review` | yes | no | no | no |
+| `GET /api/assistant/handoffs` | `conversation:review` | yes | no | no | no |
+| `GET /api/assistant/policies` | `assistant:ask` | yes | yes | yes | no |
+| `GET /api/assistant/sources` | `assistant:ask` | yes | yes | yes | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |
 | `DELETE /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |

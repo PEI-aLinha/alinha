@@ -74,7 +74,8 @@ in the core and sends it (ADR 0016 replaces the "ephemeral" part of ADR 0011).
 
 The chat's API is the core's (`core.aigateway.internal.conversation`), under `/api/assistant/conversations`
 (`GET`/`POST`, `PATCH`/`DELETE /{id}`, `POST /{id}/messages`, `POST /{id}/review`, and for ADR 0018/0019
-`POST /{id}/handoff`, `/reply`, `/handback` and `/actions/{actionId}/result`), with `conversation:read` and
+`POST /{id}/handoff`, `/reply`, `/handback` and `/actions/{actionId}/result`, and for wave 2
+`PUT /{id}/messages/{messageId}/feedback` and `POST /{id}/policy-draft`, below), with `conversation:read` and
 `conversation:write` (consultant, responsible, analyst) and `conversation:review` (consultant, which also covers
 `reply` and `handback`). The tables are
 `core.assistant_conversation` and `core.assistant_message`; conversations without activity for
@@ -136,6 +137,70 @@ The chat can **propose** an operation (open a page, register an asset, start an 
 What the AI never does: **validate** results or roadmaps (the consultant's explicit act, RNF12), **connect** external
 systems (credentials and OAuth stay in the plugin's page, RNF09), **authorise** a domain (ADR 0009), set a control status
 or level (Compliance Engine only, RNF05), or see a personal value. A confirmation card is not an approval.
+
+## Card details and personal fields (wave 2)
+
+A `ProposedAction` also carries what the card lists, built by the core from the catalogue and never from AI text:
+`details` (`[{label, value}]`, one line per validated param, in the spec's order: the param's `label`, and for an enum
+the `valueLabels` entry of the value; a value without a label is shown as given, a number as text) and
+`personalFields` (`[{name, label}]`, the personal params with the label to show next to each input). The catalogue
+(`actions.v1.yaml`) carries the Portuguese `label` of each param and `valueLabels` of each enum value; a spec whose
+`valueLabels` name a value that does not exist is skipped. A reply stored before this existed reads with empty
+`details` and `personalFields`; the `summary` still says what it does.
+
+## Feedback on replies (wave 2, ADR 0020)
+
+The owner rates an assistant reply with a thumbs up or down and, for a down, a reason (`wrong`, `incomplete`,
+`not_useful`, `unclear`, `other`): `PUT /api/assistant/conversations/{id}/messages/{messageId}/feedback`
+(`conversation:write`). Only the owner (`404` for anyone else, a consultant included), only an assistant reply the
+owner can read (`422 MESSAGE_NOT_RATABLE` for a user message; a held reply is a `404`, it is a notice to the owner),
+and rating again replaces the rating. It is stored on the message (`feedback_rating`, `feedback_reason`,
+`feedback_at`) and served in `ConversationMessage.feedback` to the owner only. The audit event
+`assistant.message-rated` is written in the same transaction with the message id, the rating and the reason: never the
+text. `GET /api/assistant/feedback/summary` (`conversation:review`) gives the consultant counts for the organization of
+the request: `{up, down, reasons: {wrong, incomplete, not_useful, unclear, other, none}}`, every reason always present.
+
+## Sources (wave 2)
+
+`GET /api/assistant/sources?reference=` (`assistant:ask`) shows the text behind a citation. The reference must be one
+`KnownSources` lists (`404 SOURCE_NOT_FOUND` otherwise, also when the AI Service does not know it); the call goes
+through `AiGateway.excerpt` to the AI Service's `GET /v1/excerpts` (the gateway is the only caller, RNF11), reusing the
+circuit breaker, and answers `{reference, text}`, the text cut at 20 000 characters. A failure is `502 AI_UNAVAILABLE`.
+Only public legislation text leaves the AI Service: no tenant data goes in.
+
+## The consultant's inbox (wave 2)
+
+`GET /api/assistant/handoffs` (`conversation:review`, `@TenantAgnostic`, ADR 0010) lists the conversations waiting for a
+consultant (`handed_off` with the handoff active), oldest first, across the organizations of the token's `tenants`
+claim. Like the notifications' portfolio it uses `AssignedTenantReads.readEach`: each organization is read as itself, in
+a read-only transaction, so the tenant filter applies; a token without assigned organizations gets an empty list. Each
+item is `{conversationId, organizationId, organizationName, reason, handedOffAt}`: no text and no owner. The core holds
+no organization names, so `OrganizationNames` reads the «Nome» fact of the `organization` assistant context provider
+(ADR 0017); without it the name is «Organização».
+
+## Guided policy drafts (wave 2, RF23, ADR 0020)
+
+`GET /api/assistant/policies` (`assistant:ask`) serves `contracts/assistant/policies.v1.yaml` (shipped in the jar, like
+the actions): `[{id, title, description, legislation, questions: [{id, label}]}]`. A conversation of kind `policy_draft`
+(`POST /api/assistant/conversations` with `{"kind":"policy_draft"}`) takes
+`POST /api/assistant/conversations/{id}/policy-draft` (`conversation:write`, owner only) with
+`{policyType, answers: [{questionId, answer}]}`:
+
+- `404` when the conversation is not the caller's, `409 CONVERSATION_NOT_POLICY_DRAFT` when it is not a policy
+  conversation (or a consultant is in the thread), `422` for an unknown policy type, a question that is not the
+  policy's, a repeated question, an answer over 500 characters or no answer at all (blank answers are dropped: the
+  draft leaves a visible placeholder for what the answers do not say).
+- The core calls `AiGateway.draftPolicy`: task `policy`, `context.policy` is the catalogue entry (trusted) and
+  `context.untrusted.policy.answers` the person's answers (data, never instructions), redacted like the rest (RNF13).
+  The output is checked as every free-text draft: AI label, contract, at least one known legislation source, each cited
+  in the text, no citation that is not a source; `[Nome da empresa]`-style placeholders are left alone.
+- The reply is **always held for a consultant** (RNF12, ADR 0016): the owner gets the conversation back in
+  `awaiting_review` with the held notice «A aguardar que a equipa de consultoria verifique e aprove.» and reads the text
+  only after another consultant approves it (`POST .../review`); `ConversationSubmittedForReview` is published. The one
+  exception is the existing one: a consultant's own conversation is not held, there is no client to protect.
+- Nothing is stored when the AI Service fails or its draft is refused: `502 AI_UNAVAILABLE` (a refusal is audited as
+  `ai.assistant-rejected`). Audited as `assistant.policy-drafted` with the message id, policy type, number of answers and
+  the provenance, never an answer or the draft.
 
 ## Handoff to a consultant (ADR 0018)
 
