@@ -452,7 +452,7 @@ def test_low_confidence_when_the_best_cited_excerpt_scores_below_the_threshold(l
 
 
 def test_no_low_confidence_when_the_cited_excerpt_scores_above_the_threshold():
-    assert get_settings().knowledge_low_score == 0.60
+    assert get_settings().knowledge_low_score == 0.40
 
     body = ask(FakeProvider(text=f"Adote medidas [{ARTICLE}]."))
 

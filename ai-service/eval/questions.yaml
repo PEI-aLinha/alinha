@@ -212,3 +212,79 @@
     - "DL 125/2025, art. 61.º"
     - "DL 125/2025, art. 62.º"
     - "DL 125/2025, art. 63.º"
+
+# --- obligations, registration, scope, transfers, legal basis and security of processing (added after the conversation
+# evaluation found retrieval misses; written before looking at what the search returns, expected sources checked against the article text) ---
+- question: "Temos de nos registar em algum sítio por causa da NIS2?"
+  expected_sources:
+    - "DL 125/2025, art. 35.º"
+- question: "A minha empresa é entidade essencial ou importante?"
+  expected_sources:
+    - "DL 125/2025, art. 6.º"
+- question: "Se pusermos um chatbot no site, temos de avisar que é uma IA?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 50.º"
+- question: "A lei da cibersegurança aplica-se a uma empresa pequena como a nossa?"
+  expected_sources:
+    - "DL 125/2025, art. 3.º"
+- question: "Temos de nomear alguém responsável pela cibersegurança na empresa?"
+  expected_sources:
+    - "DL 125/2025, art. 31.º"
+- question: "Precisamos de indicar um contacto permanente para falar com o Centro Nacional de Cibersegurança?"
+  expected_sources:
+    - "DL 125/2025, art. 32.º"
+- question: "Uma empresa sediada fora da União Europeia, que presta serviços em Portugal, tem de cumprir estas regras?"
+  expected_sources:
+    - "DL 125/2025, art. 4.º"
+    - "DL 125/2025, art. 5.º"
+- question: "O nosso fornecedor de correio eletrónico guarda os dados nos Estados Unidos. Isso é permitido?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 44.º"
+    - "RGPD (UE) 2016/679, art. 45.º"
+    - "RGPD (UE) 2016/679, art. 46.º"
+- question: "Podemos usar os contactos dos clientes para campanhas de marketing sem pedir autorização?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 6.º"
+    - "RGPD (UE) 2016/679, art. 7.º"
+    - "RGPD (UE) 2016/679, art. 21.º"
+- question: "Que cuidados temos de ter para manter seguros os dados pessoais que guardamos?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 32.º"
+- question: "Durante quanto tempo podemos guardar os dados pessoais dos clientes?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 5.º"
+- question: "Uma empresa que só usa ferramentas de IA como o ChatGPT no trabalho tem obrigações perante a lei da IA?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 4.º"
+    - "AI Act (UE) 2024/1689, art. 26.º"
+
+# --- written after the keyword search and the lay-word glossary (knowledge/lexical.py) were in place and before measuring them on
+# these: the only questions that did not shape the search ---
+- question: "Se um colaborador perder o telemóvel com e-mails de clientes, temos de comunicar a alguém?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 33.º"
+    - "RGPD (UE) 2016/679, art. 34.º"
+- question: "Temos de fazer uma avaliação de risco aos nossos sistemas de informação?"
+  expected_sources:
+    - "DL 125/2025, art. 26.º"
+    - "DL 125/2025, art. 27.º"
+- question: "Que informação é preciso entregar à autoridade depois de resolvermos um incidente grave?"
+  expected_sources:
+    - "DL 125/2025, art. 44.º"
+- question: "Os dados dos candidatos a emprego podem ser guardados depois de o processo de recrutamento terminar?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 5.º"
+    - "RGPD (UE) 2016/679, art. 17.º"
+- question: "Podemos usar uma ferramenta de IA para gerar imagens de pessoas na publicidade sem avisar ninguém?"
+  expected_sources:
+    - "AI Act (UE) 2024/1689, art. 50.º"
+- question: "A administração responde pessoalmente se a empresa falhar nas medidas de cibersegurança?"
+  expected_sources:
+    - "DL 125/2025, art. 25.º"
+- question: "É obrigatório comunicar as vulnerabilidades que encontrarmos nos nossos sistemas?"
+  expected_sources:
+    - "DL 125/2025, art. 38.º"
+    - "DL 125/2025, art. 39.º"
+- question: "Um trabalhador pode exigir que corrijamos os dados errados que temos sobre ele?"
+  expected_sources:
+    - "RGPD (UE) 2016/679, art. 16.º"
