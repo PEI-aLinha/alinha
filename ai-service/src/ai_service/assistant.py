@@ -13,6 +13,7 @@ checks), never from the model's own confidence.
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,6 +29,7 @@ _HANDOFF_REASON = re.compile(r"reason\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'/>
 # A leftover of a tag the model broke (only the closing tag, say).
 _STRAY_TAG = re.compile(r"</?(?:action|handoff)\b[^<>]*>?", re.IGNORECASE)
 _BLANK_LINES = re.compile(r"\n{3,}")
+_SPACES = re.compile(r"\s+")
 
 
 @dataclass(frozen=True)
@@ -199,49 +201,121 @@ def _as_int(value: Any) -> int | None:
 # --- deterministic signals from the question ------------------------------------------------------------------------------
 
 _TRAILING = re.compile(r"[\s.!?,;:]+$")
-# A whole message that is only a greeting, thanks, an acknowledgement or a request to rephrase what was said.
-_CHITCHAT = re.compile(
+# A whole message that asks to rephrase or shorten what was said: it talks about the answer, not about the law.
+_REPHRASE = re.compile(
     r"^(?:"
-    r"(?:olá|ola|oi|hey|hello|hi|bom dia|boa tarde|boa noite)(?:\s+\w+){0,2}"
-    r"|(?:muito\s+)?obrigad[oa](?:\s+(?:pela\s+ajuda|por\s+tudo|mesmo))?"
-    r"|(?:ok|okay|certo|entendi|percebi|perfeito|boa|combinado|tudo\s+bem|está\s+bem|claro)(?:[\s,]+obrigad[oa])?"
-    r"|(?:(?:podes|pode|consegues|consegue)\s+)?explica(?:r)?(?:-me)?(?:\s+isso)?\s+(?:melhor|de\s+novo|outra\s+vez|mais\s+simples|mais\s+devagar)"
+    r"(?:(?:podes|pode|consegues|consegue)\s+)?explica(?:r)?(?:-me)?(?:\s+isso)?\s+(?:melhor|de\s+novo|outra\s+vez|mais\s+simples|mais\s+devagar)"
     r"|(?:podes|pode)?\s*(?:resumir|resume|resumes)(?:-me)?(?:\s+(?:isso|tudo|em\s+poucas\s+palavras))?"
     r"|(?:(?:podes|pode)\s+)?(?:dar|dá|da)(?:-me)?\s+um\s+exemplo(?:\s+(?:concreto|prático))?"
     r")$",
     re.IGNORECASE,
 )
+# A greeting that opens the message ("olá", "bom dia"), followed by at most two words: a name ("olá Maria") or courtesy.
+_GREETING = re.compile(r"^(?:olá|ola|oi|hey|hello|hi|bom dia|boa tarde|boa noite)(?P<rest>(?:[\s,]+\w+){0,2})$", re.IGNORECASE)
+# Phrases of thanks that name what is thanked: taken out before the words are checked ("pela ajuda" holds a word, "ajuda",
+# that would be a request on its own: "preciso de ajuda").
+_THANKED = re.compile(r"\b(?:pela|pelo|por)\s+(?:ajuda|tudo|esclarecimento|resposta|explicacao|atencao|paciencia|disponibilidade)(?:\s+toda)?\b|\bde\s+nada\b")
+# The words of a courtesy message: thanks, greetings, acknowledgements, praise and goodbyes (no accents, lower case).
+# COURTESY_CORE names the message as one (at least one of them is needed); the rest may only accompany them. Everything
+# else (a topic, a verb of asking, "mas", "não") makes it a message with content: a real question that merely starts
+# with "obrigado, mas..." is not courtesy.
+_COURTESY_CORE = frozenset(
+    "obrigado obrigada obrigadinho obrigadinha obrigadissimo obrigadissima agradeco agradecido agradecida grato grata gratos "
+    "gratas valeu thanks thank merci ola oi hey hello hi ok okay certo entendi percebi perfeito perfeita combinado "
+    "excelente otimo otima fantastico fantastica maravilha fixe pronto entendido compreendido exato exatamente claro "
+    "tchau adeus cumprimentos ajudou ajudaste util uteis esclarecedor esclarecedora".split()
+)
+_COURTESY_FILLER = frozenset(
+    "muito muita muitas muitos mesmo isso isto era foi e eh ja agora assim tudo bem esta sim boa bom dia tarde noite ate logo "
+    "amanha semana proxima fim trabalho que queria precisava nao equipa o a as os um uma de da do em me te nos vos tambem so mais "
+    "super imenso imensamente ficou".split()
+)
+_MAX_COURTESY_WORDS = 10
+_WORD = re.compile(r"\w+")
+
+
+def _plain(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", text.casefold()) if unicodedata.category(c) != "Mn")
+
+
+def is_courtesy(question: str) -> bool:
+    """Whether the whole message is a greeting, thanks or an acknowledgement, with no question and nothing else in it.
+
+    "obrigado, ajudou muito!", "Obrigada!! Era isto mesmo", "ok, perfeito, obrigado", "bom dia". A "?" before the end, or any
+    word that is not courtesy ("obrigado, mas o prazo?", "obrigado, e a NIS2?", "ok, regista o ativo"), makes it a real
+    message. Such a message needs no legislation: the search is skipped (drafts.py) and the answer is a `conversation`.
+    """
+    text = _TRAILING.sub("", question.strip()).strip()
+    if not text or "?" in text:
+        return False
+    greeting = _GREETING.match(text)
+    if greeting and all(w[0].isupper() or _plain(w) in _COURTESY_CORE | _COURTESY_FILLER for w in _WORD.findall(greeting["rest"])):
+        return True
+    words = _WORD.findall(_THANKED.sub(" ", _plain(text)))
+    if not words or len(words) > _MAX_COURTESY_WORDS:
+        return False
+    return all(w in _COURTESY_CORE or w in _COURTESY_FILLER for w in words) and any(w in _COURTESY_CORE for w in words)
 
 
 def is_chitchat(question: str) -> bool:
-    """Whether the whole question is a greeting, thanks, an acknowledgement or 'explain better / summarise / an example'."""
+    """Whether the whole question is courtesy (see is_courtesy) or 'explain better / summarise / an example'."""
+    if is_courtesy(question):
+        return True
     text = _TRAILING.sub("", question.strip()).strip()
-    return bool(text) and _CHITCHAT.match(text) is not None
+    return bool(text) and _REPHRASE.match(text) is not None
 
 
-_PERSON = r"(?:consultor(?:a|es|as)?|humano|humana|pessoa(?!\s+(?:responsável|designada))|alguém|equipa)"
+# What a request for a person says. The core has the same rule (HandoffRule.kt, on the text without accents): keep the two
+# in step. Advice about seeing one ("devo falar com um consultor?") is a question, not a request.
+_WHO = (
+    r"(?:(?:meu|minha|nosso|nossa)\s+)?(?:consultor(?:a|es|as)?|humano|humana|pessoa(?!\s+(?:responsavel|designada))|alguem|"
+    r"tecnico|tecnica|equipa(?:\s+de\s+consultoria)?)"
+)
+_THE = r"(?:(?:um|uma|o|a)\s+)?"
+_ASKS_ADVICE = re.compile(r"^(?:sera\s+que\s+)?(?:devo|deverei|devemos|e\s+necessario|tenho\s+de|temos\s+de|e\s+obrigatorio)\s")
 _HUMAN = re.compile(
-    rf"\b(?:falar|conversar|passa\w*|transfer\w*|encaminh\w*)\b[^.?!]{{0,40}}?\b{_PERSON}\b"
-    rf"|\b(?:quero|preciso|queria|gostava)\b[^.?!]{{0,20}}?\b{_PERSON}\b",
-    re.IGNORECASE,
+    rf"\b(?:falar|conversar|contactar|contatar|ligar)\s+(?:com|a|para)\s+{_THE}{_WHO}\b"
+    rf"|\b(?:quero|queria|gostava\s+de\s+ter|preciso\s+de|precisava\s+de|necessito\s+de)\s+{_THE}{_WHO}\b"
+    r"|\b(?:quero|queria|preciso\s+de|precisava\s+de)\s+(?:de\s+)?atendimento\s+humano\b"
+    rf"|\b(?:passa|passar|passe|passem)(?:-me)?(?:\s+(?:isto|isso|a\s+conversa|esta\s+conversa|a\s+minha\s+conversa))?"
+    rf"\s+(?:ao|a|para\s+o|para\s+a|para\s+um|para\s+uma|a\s+um|a\s+uma)\s+{_THE}{_WHO}\b"
+    rf"|\b(?:transfere|transferir|transfira|transfiram)(?:-me)?(?:\s+(?:isto|isso|a\s+conversa|esta\s+conversa))?"
+    rf"\s+(?:ao|a|para\s+o|para\s+a|para\s+um|para\s+uma|a\s+um|a\s+uma)\s+{_THE}{_WHO}\b"
+    rf"|\bchama(?:r|m)?\s+{_THE}{_WHO}\b"
+    rf"|\bencaminh(?:a|ar|e|em)\b.{{0,30}}\b(?:para|ao|a)\s+{_THE}{_WHO}\b"
 )
 
 
 def asks_for_a_person(question: str) -> bool:
     """Whether the question asks to talk to a consultant or a human."""
-    return _HUMAN.search(question) is not None
+    plain = _SPACES.sub(" ", _plain(question)).strip()
+    return _ASKS_ADVICE.search(plain) is None and _HUMAN.search(plain) is not None
 
 
+# Sanctions, incidents, breaches and liability: what a consultant should see. The text is searched without accents or case,
+# so "sanção", "sancao" and "SANÇÃO" are the same; each alternative is a stem, so "multados" and "multa" both match.
 _SENSITIVE = re.compile(
-    r"(?<!\w)(?:coimas?|sanç(?:ão|ões)|multas?|responsabilidade|viola[çc](?:ão|ões)\s+de\s+dados|"
-    r"fugas?\s+de\s+dados|incidentes?|ransomware|ciberataques?|notificar\s+o\s+cncs|cnpd)(?!\w)",
-    re.IGNORECASE,
+    r"(?<!\w)(?:"
+    r"coima\w*|sanc(?:ao|oes)|sancionad\w*|multa\w*|contraordena\w+|"  # penalties
+    r"responsabilidade|responsabilizad\w*|"  # liability
+    r"viola(?:cao|coes)\s+(?:de|dos|do)\s+(?:dados|seguranca)|"  # breaches
+    r"(?:fuga|fugas|vazamento|vazamentos|roubo|perda)\s+(?:de|dos|do)\s+(?:dados|informacao|informacoes)|"
+    r"(?:dados|informacao|informacoes)\s+(?:\w+\s+){0,2}(?:vazad|roubad|exposto|perdid|comprometid|sequestrad|encriptad|cifrad)\w*|"
+    r"incidentes?|ransomware|ciberataques?|ciber-ataques?|"  # incidents
+    r"(?:fomos|foi|fui|estamos?\s+a\s+ser|somos|vamos\s+ser|podemos\s+ser|ser)\s+(?:\w+\s+)?(?:atacad|hackead|infetad|invadid|vitimas?\s+d)\w*|"
+    r"hackead\w+|hackers?|"
+    r"notificar\s+o\s+cncs|cnpd"
+    r")(?!\w)",
 )
 
 
 def is_sensitive_topic(question: str) -> bool:
-    """Whether the question is about sanctions, incidents, data breaches or liability: a consultant should see it."""
-    return _SENSITIVE.search(question) is not None
+    """Whether the question is about sanctions, incidents, data breaches or liability: a consultant should see it.
+
+    Only ever a suggestion (ADR 0018): the person stays in control, so an educational mention ("o que é uma multa?") is
+    offered the card too, and never handed off.
+    """
+    return _SENSITIVE.search(_plain(question)) is not None
 
 
 def handoff_reason(

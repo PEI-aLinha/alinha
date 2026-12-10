@@ -15,6 +15,7 @@ from ai_service.assistant import (
     asks_for_a_person,
     handoff_reason,
     is_chitchat,
+    is_courtesy,
     is_sensitive_topic,
     parse_answer,
     validate_proposals,
@@ -343,7 +344,45 @@ def test_uncited_text_without_a_legal_claim_is_kept_as_guidance():
     assert body["sources"] == []
 
 
-@pytest.mark.parametrize("question", ["Olá!", "obrigado", "ok", "explica melhor", "resume", "dá um exemplo"])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Olá!", "obrigado", "ok", "explica melhor", "resume", "dá um exemplo",
+        # thanks and acknowledgements with a few more words
+        "obrigado, ajudou muito!", "Obrigada!! Era isto mesmo", "ok, perfeito, obrigado", "OBRIGADO!!!", "Obrigadíssimo!",
+        "muito obrigado pela ajuda toda", "Boa tarde, obrigada", "Ótimo, obrigado!", "Excelente, era isto que queria",
+        "Valeu!", "Já percebi, obrigada", "tudo bem, obrigado", "obrigado e até amanhã", "Muito obrigado, foi muito útil",
+        "obrigado... ", "Bom dia, equipa", "olá Maria", "Perfeito.", "nao, obrigado", "não, obrigado",
+    ],
+)
+def test_courtesy_is_chit_chat(question):
+    assert is_chitchat(question) is True
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # a question that merely starts with thanks, or has any content in it
+        "obrigado, mas e o prazo?", "Obrigado, mas isso aplica-se a mim?", "obrigado, e a NIS2 aplica-se a nós",
+        "Obrigado. Quanto é a coima?", "ok mas quanto tempo temos?", "obrigado, vamos ser multados?",
+        "Perfeito, e o artigo 27?", "obrigado, mas não percebi", "obrigado, preciso de ajuda com o RGPD",
+        "preciso de ajuda", "ok, regista o servidor como ativo", "olá quero registar um ativo", "obrigado? e agora?",
+        "obrigado, o que diz o artigo 5.º", "", "   ", "e isso?",
+    ],
+)
+def test_a_message_with_content_is_not_chit_chat(question):
+    assert is_chitchat(question) is False
+
+
+def test_chit_chat_is_a_conversation_whatever_its_wording():
+    body = ask(FakeProvider(text="De nada!"), "Obrigada!! Era isto mesmo", assistant=assistant_context())
+
+    assert body["answerKind"] == "conversation"
+    assert body["notAnswered"] is False
+    assert "handoff" not in body
+
+
+@pytest.mark.parametrize("question", ["Olá!", "obrigado"])
 def test_chit_chat_is_a_conversation(question):
     body = ask(FakeProvider(text="Com certeza, diga-me em que ajudo."), question)
 
@@ -404,6 +443,34 @@ def test_sources_are_still_only_from_the_excerpts_and_citations_count_once():
 )
 def test_asking_for_a_person_is_detected(question):
     assert asks_for_a_person(question) is True
+
+
+# The same wording as the core's HandoffRuleTest (backend/core/.../conversation/HandoffRuleTest.kt): the two rules are kept in step.
+CORE_REQUESTS = [
+    "Quero falar com um consultor", "quero falar com a consultora", "Preciso de falar com uma pessoa, por favor",
+    "Posso falar com um humano?", "gostava de falar com o meu consultor", "Quero um consultor",
+    "preciso de um consultor para isto", "Quero atendimento humano", "Passa isto ao consultor",
+    "passa a conversa para o consultor", "Passem-me para um consultor", "passa-me para uma pessoa", "Chama um consultor",
+    "podem chamar o consultor?", "encaminha isto para a equipa de consultoria", "QUERO FALAR COM O CONSULTOR!",
+    "Quero  falar   com um consultor, sff", "Quero falar com um técnico", "passa-me a alguém da equipa por favor",
+    "passa isto à equipa", "transfere-me para um consultor", "Transfere a conversa para a equipa",
+]
+CORE_ORDINARY = [
+    "O que faz um consultor?", "O consultor pode ver os meus dados?", "Quem é o meu consultor?",
+    "Devo falar com um consultor jurídico sobre a NIS2?", "Tenho de falar com um consultor antes de responder?",
+    "O que é a NIS2 e a quem se aplica?", "Como passo a avaliação para o estado concluído?",
+    "Quais são os prazos para notificar um incidente?", "falar com clientes sobre o incidente", "falar com a pessoa responsável", "",
+]
+
+
+@pytest.mark.parametrize("question", CORE_REQUESTS)
+def test_every_request_the_core_recognises_is_one_here_too(question):
+    assert asks_for_a_person(question) is True
+
+
+@pytest.mark.parametrize("question", CORE_ORDINARY)
+def test_every_ordinary_question_of_the_core_is_one_here_too(question):
+    assert asks_for_a_person(question) is False
 
 
 @pytest.mark.parametrize("question", ["o que é um backup?", "quem é a pessoa responsável pela segurança?", "falar com a pessoa responsável", "quero uma consultoria"])
@@ -485,7 +552,14 @@ def test_out_of_scope_when_not_answered():
 
 @pytest.mark.parametrize(
     "question",
-    ["Qual é a coima?", "E se houver uma sanção?", "tivemos um incidente", "fomos vítimas de ransomware", "houve uma fuga de dados", "Tenho de notificar o CNCS?", "e a CNPD?", "Quem tem responsabilidade?"],
+    [
+        "Qual é a coima?", "E se houver uma sanção?", "tivemos um incidente", "fomos vítimas de ransomware",
+        "houve uma fuga de dados", "Tenho de notificar o CNCS?", "e a CNPD?", "Quem tem responsabilidade?",
+        "vamos ser multados?", "fomos multados", "Podemos ser multados?", "coima", "sancao", "SANÇÃO", "sanções",
+        "recebemos um processo da CNPD", "violação de dados", "violacao de dados pessoais", "fuga de informação",
+        "houve um vazamento de dados", "ransomware", "fomos atacados", "fomos hackeados", "o servidor foi atacado",
+        "os nossos dados foram roubados", "o nosso site foi infetado", "ciberataque", "Há um processo de contraordenação",
+    ],
 )
 def test_sensitive_topic_is_suggested(question):
     assert is_sensitive_topic(question) is True
@@ -494,6 +568,28 @@ def test_sensitive_topic_is_suggested(question):
 
     assert body["answerKind"] == "legal"
     assert body["handoff"] == {"suggested": True, "reason": "sensitive_topic"}
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["o que é um backup?", "como registo um ativo?", "o que é a NIS2?", "Obrigado, ajudou muito!", "quais os prazos da avaliação?", "O que é um ataque de phishing?"],
+)
+def test_ordinary_questions_are_not_a_sensitive_topic(question):
+    assert is_sensitive_topic(question) is False
+
+
+def test_an_educational_mention_is_only_ever_a_suggestion():
+    # "o que é uma multa?" matches (the person may want a consultant), but nothing ever hands off by itself: only `requested` does.
+    assert is_sensitive_topic("o que é uma multa?") is True
+    reason = handoff_reason(
+        question="o que é uma multa?", model_asked=False, answer_kind="guidance", best_cited_score=None, low_score=0.4,
+        not_answered=False, suggestions=True,
+    )
+    assert reason == "sensitive_topic"
+    assert handoff_reason(
+        question="o que é uma multa?", model_asked=False, answer_kind="guidance", best_cited_score=None, low_score=0.4,
+        not_answered=False, suggestions=False,
+    ) is None
 
 
 def test_a_harmless_question_has_no_handoff():
@@ -653,3 +749,10 @@ def test_the_whole_context_still_reaches_the_model_but_the_search_ignores_the_as
 
     [(_system, user)] = provider.calls
     assert "create-asset" in user and "/org/acme/assets" in user
+
+
+def test_a_request_to_rephrase_is_chit_chat_but_not_courtesy():
+    # It talks about the previous answer, so the search still uses the history (drafts._needs_no_legislation).
+    assert is_chitchat("explica melhor") is True
+    assert is_courtesy("explica melhor") is False
+    assert is_courtesy("obrigado, ajudou muito!") is True

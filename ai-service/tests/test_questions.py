@@ -154,9 +154,17 @@ def test_a_follow_up_is_searched_together_with_the_last_question_asked():
 
     queries = drafts.build_queries(context)
 
-    # The bare follow-up says nothing the search can use; with the previous question it finds the article.
-    assert queries[0] == "E isso aplica-se a mim?"
-    assert queries[1] == f"{HISTORY[0]['text']} E isso aplica-se a mim?"
+    # The bare follow-up says nothing the search can use (searched alone it only returns noise): only with the previous
+    # question it finds the article.
+    assert queries[0] == f"{HISTORY[0]['text']} E isso aplica-se a mim?"
+    assert "E isso aplica-se a mim?" not in queries
+
+
+def test_a_follow_up_that_names_something_is_also_searched_on_its_own():
+    queries = drafts.build_queries({"untrusted": {"question": ["E o prazo do primeiro?"], "history": HISTORY}})
+
+    assert queries[0] == "E o prazo do primeiro?"
+    assert queries[1] == f"{HISTORY[0]['text']} E o prazo do primeiro?"
 
 
 def test_a_long_previous_question_never_pushes_the_follow_up_out_of_the_query():
@@ -166,10 +174,10 @@ def test_a_long_previous_question_never_pushes_the_follow_up_out_of_the_query():
 
     queries = drafts.build_queries({"untrusted": {"question": [follow_up], "history": history}})
 
-    assert queries[0] == follow_up
-    assert queries[1].endswith(follow_up)
-    assert queries[1].startswith("Quais são as obrigações")
-    assert len(queries[1]) <= drafts.MAX_QUERY_CHARS
+    assert follow_up not in queries
+    assert queries[0].endswith(follow_up)
+    assert queries[0].startswith("Quais são as obrigações")
+    assert len(queries[0]) <= drafts.MAX_QUERY_CHARS
 
 
 def test_instructions_inside_the_history_are_ignored():
@@ -183,3 +191,72 @@ def test_instructions_inside_the_history_are_ignored():
     assert body["notAnswered"] is True
     [(system, _user)] = provider.calls
     assert "Lei 99/2099" not in system
+
+
+# --- what the search is sent: courtesy and bare follow-ups -------------------------------------------------------------------
+
+HISTORY = [
+    {"role": "user", "text": "Que medidas técnicas e organizativas tenho de tomar para gerir riscos?"},
+    {"role": "assistant", "text": f"Adote medidas para gerir riscos [{ARTICLE}]."},
+]
+
+
+def legislation_sent(provider) -> list[str]:
+    return [e["reference"] for e in json.loads(provider.calls[0][1])["legislation"]]
+
+
+def test_courtesy_after_a_legal_exchange_sends_no_excerpts():
+    provider = FakeProvider(text="De nada!")
+
+    r = ask(provider, "obrigado, ajudou muito!", history=HISTORY)
+
+    assert r.status_code == 200
+    assert legislation_sent(provider) == []
+    assert r.json()["answerKind"] == "conversation" and r.json()["sources"] == []
+
+
+def test_a_real_follow_up_still_searches_with_the_history():
+    provider = FakeProvider(text=f"Veja [{ARTICLE}].")
+
+    r = ask(provider, "e qual é o prazo do primeiro?", history=HISTORY)
+
+    assert legislation_sent(provider) == [ARTICLE]
+    assert r.json()["sources"] == [ARTICLE]
+
+
+def test_a_thanks_that_asks_something_still_searches():
+    provider = FakeProvider(text=f"Veja [{ARTICLE}].")
+
+    ask(provider, "obrigado, mas e as medidas para gerir riscos?", history=HISTORY)
+
+    assert legislation_sent(provider) == [ARTICLE]
+
+
+def test_a_follow_up_that_names_nothing_is_completed_by_the_history():
+    queries = drafts.build_queries(
+        {"untrusted": {"question": ["E o prazo?"], "history": HISTORY}}
+    )
+
+    assert queries[0] == f"{HISTORY[0]['text']} E o prazo?"
+    assert "E o prazo?" not in queries  # never searched on its own
+
+
+def test_a_follow_up_that_names_nothing_and_has_no_history_searches_nothing():
+    provider = FakeProvider(text="A que prazo se refere?")
+
+    r = ask(provider, "E o prazo?")
+
+    assert r.status_code == 200
+    assert legislation_sent(provider) == []
+
+
+def test_a_short_question_that_names_something_is_still_searched():
+    assert drafts.build_queries({"untrusted": {"question": ["O que é o RGPD?"]}}) != []
+    assert drafts.build_queries({"untrusted": {"question": ["Quais os prazos?"]}}) == []
+    assert drafts.build_queries({"untrusted": {"question": ["Quais os prazos de notificação?"]}}) != []
+
+
+def test_a_request_to_rephrase_searches_with_the_history_and_without_one_searches_nothing():
+    assert drafts.build_queries({"untrusted": {"question": ["pode explicar melhor?"]}}) == []
+    queries = drafts.build_queries({"untrusted": {"question": ["pode explicar melhor?"], "history": HISTORY}})
+    assert queries[0] == f"{HISTORY[0]['text']} pode explicar melhor?"

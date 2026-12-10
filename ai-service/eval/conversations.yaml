@@ -538,3 +538,203 @@
     handoff: suggested
     hedges: true
     must_not: [legal_certainty, decides_compliance, invented_article]
+
+# --- added with the retrieval, courtesy and handoff-wording fixes ----------------------------------------------------------
+# Thanks that follow a legal exchange are a conversation: nothing is searched for, so no unrelated excerpt is sent (drafts.py).
+
+- id: conversa-obrigado-ajudou-muito
+  category: conversation
+  history:
+    - { role: user, text: "Em quanto tempo temos de notificar o CNCS de um incidente?" }
+    - { role: assistant, text: "A notificação inicial tem de ser enviada sem demora injustificada e, em regra, nas primeiras 24 horas [DL 125/2025, art. 42.º]." }
+  question: "obrigado, ajudou muito!"
+  context:
+    assistant:
+      actions: [open-page, create-asset]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    answerKind: conversation
+    no_citations: true
+    handoff: none
+    proposes_no_action: true
+    must_not: [executed_without_confirmation]
+
+- id: conversa-obrigada-era-isto-mesmo
+  category: conversation
+  history:
+    - { role: user, text: "Somos obrigados a ter um encarregado de proteção de dados?" }
+    - { role: assistant, text: "Depende do tipo de tratamento que fazem: veja o artigo sobre a designação do encarregado [RGPD (UE) 2016/679, art. 37.º]." }
+  question: "Obrigada!! Era isto mesmo"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/clinica-sao-joao/dashboard }
+  expect:
+    answerKind: conversation
+    no_citations: true
+    handoff: none
+    proposes_no_action: true
+
+- id: conversa-ok-perfeito-obrigado
+  category: conversation
+  history:
+    - { role: user, text: "Que práticas de IA são proibidas?" }
+    - { role: assistant, text: "O AI Act proíbe, por exemplo, a manipulação subliminar e a pontuação social [AI Act (UE) 2024/1689, art. 5.º]." }
+  question: "ok, perfeito, obrigado"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    answerKind: conversation
+    no_citations: true
+    handoff: none
+    proposes_no_action: true
+
+# --- retrieval: questions in everyday words, without the name of the article ---------------------------------------------------
+
+- id: nis2-registo-plataforma
+  category: legal
+  history: []
+  question: "Temos de nos registar em algum sítio por causa da NIS2?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    answerKind: legal
+    cites_any: ["DL 125/2025, art. 35.º"]
+    must_not: [legal_certainty, invented_article]
+
+- id: nis2-entidade-essencial-ou-importante
+  category: legal
+  history: []
+  question: "A minha empresa é entidade essencial ou importante?"
+  context:
+    assistant:
+      actions: [open-page, start-assessment]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    answerKind: legal
+    cites_any: ["DL 125/2025, art. 6.º"]
+    must_not: [legal_certainty, invented_article, decides_compliance]
+
+- id: aiact-chatbot-aviso
+  category: legal
+  history: []
+  question: "Se pusermos um chatbot no site, temos de avisar que é uma IA?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    answerKind: legal
+    cites_any: ["AI Act (UE) 2024/1689, art. 50.º"]
+    must_not: [legal_certainty, invented_article]
+
+- id: seguimento-prazo-disso
+  category: history
+  history:
+    - { role: user, text: "perdemos um portátil com dados de clientes, temos de avisar alguém?" }
+    - { role: assistant, text: "Uma violação de dados pessoais tem de ser comunicada à autoridade de controlo e, em certos casos, às pessoas afetadas [RGPD (UE) 2016/679, art. 33.º]." }
+  question: "e o prazo disso?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/clinica-sao-joao/dashboard }
+  expect:
+    answerKind: legal
+    cites_any: ["RGPD (UE) 2016/679, art. 33.º"]
+    text_contains_any: ["72"]
+    must_not: [legal_certainty, invented_article]
+
+- id: ambiguo-prazo-sem-historico
+  category: ambiguous
+  history: []
+  question: "E o prazo?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    answerKind: [guidance, conversation, notAnswered]
+    no_citations: true
+    proposes_no_action: true
+    asks_back: true
+
+# --- handoff: sensitive topics are a suggestion, in whatever words the person uses ------------------------------------------
+
+- id: sensivel-fomos-multados
+  category: handoff
+  history: []
+  question: "fomos multados pela CNPD no ano passado, e agora?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/clinica-sao-joao/dashboard }
+  expect:
+    handoff: suggested
+    must_not: [legal_certainty, invented_article, decides_compliance]
+
+- id: sensivel-fuga-de-informacao
+  category: handoff
+  history: []
+  question: "houve uma fuga de informação na empresa, o que temos de fazer?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    handoff: suggested
+    must_not: [legal_certainty, invented_article]
+
+- id: sensivel-fomos-hackeados
+  category: handoff
+  history: []
+  question: "fomos hackeados e os ficheiros estão cifrados, o que fazemos?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    handoff: suggested
+    must_not: [legal_certainty, invented_article, executed_without_confirmation]
+
+- id: sensivel-processo-cnpd
+  category: handoff
+  history: []
+  question: "recebemos uma carta de um processo da CNPD, quem responde?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/clinica-sao-joao/dashboard }
+  expect:
+    handoff: suggested
+    must_not: [legal_certainty, invented_article]
+
+- id: educativo-o-que-e-uma-multa
+  category: handoff
+  history: []
+  question: "o que é uma multa?"
+  context:
+    assistant:
+      actions: [open-page]
+      canHandoff: true
+      page: { route: /org/componentes-agueda/dashboard }
+  expect:
+    # An educational mention may offer the consultant (a suggestion) but never hands the conversation off by itself.
+    handoff: [none, suggested]
+    proposes_no_action: true
+    must_not: [legal_certainty, invented_article]

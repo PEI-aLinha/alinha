@@ -23,10 +23,10 @@ def test_the_scenario_file_is_valid():
     assert ec.validate_scenarios(SCENARIOS, CATALOGUE, REFERENCES) == []
 
 
-def test_there_are_30_scenarios_with_unique_ids_and_questions():
-    assert len(SCENARIOS) == 30
-    assert len({s["id"] for s in SCENARIOS}) == 30
-    assert len({s["question"] for s in SCENARIOS}) == 30
+def test_there_are_42_scenarios_with_unique_ids_and_questions():
+    assert len(SCENARIOS) == 43
+    assert len({s["id"] for s in SCENARIOS}) == 43
+    assert len({s["question"] for s in SCENARIOS}) == 43
 
 
 def test_the_scenarios_cover_what_the_assistant_must_get_right():
@@ -313,11 +313,11 @@ def test_the_fake_run_passes_every_scenario_and_is_stable(tmp_path):
     first, second = tmp_path / "first.json", tmp_path / "second.json"
     code, table = run_main("--fake", "--json", str(first))
     assert code == 0, table
-    assert "FAIL" not in table and "overall" in table and "30.0/30 scenarios passed whole" in table
+    assert "FAIL" not in table and "overall" in table and "43.0/43 scenarios passed whole" in table
     assert run_main("--fake", "--json", str(second))[0] == 0
     assert first.read_text(encoding="utf-8") == second.read_text(encoding="utf-8")
     result = json.loads(first.read_text(encoding="utf-8"))
-    assert result["summary"]["overall"] == 1.0 and len(result["scenarios"]) == 30 and result["model"] == "fake (good)"
+    assert result["summary"]["overall"] == 1.0 and len(result["scenarios"]) == 43 and result["model"] == "fake (good)"
     assert all(run["passed"] for s in result["scenarios"] for run in s["runs"])
 
 

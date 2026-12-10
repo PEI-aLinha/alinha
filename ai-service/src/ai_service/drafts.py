@@ -27,6 +27,7 @@ from ai_service.assistant import (
     catalogue_of,
     handoff_reason,
     is_chitchat,
+    is_courtesy,
     parse_answer,
     validate_proposals,
 )
@@ -35,6 +36,7 @@ from ai_service.config import get_settings
 from ai_service.deps import get_knowledge, get_provider
 from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
+from ai_service.knowledge.lexical import has_topic
 from ai_service.policy import POLICY_TASK, check_policy_context, policy_queries
 from ai_service.prompts import get_template
 from ai_service.providers.base import LlmProvider
@@ -154,7 +156,9 @@ def _question_first(context: dict[str, Any]) -> list[str]:
     budget = MAX_QUERY_CHARS - len(question) - 1
     if not previous or budget <= 0:
         return [question]
-    return [question, f"{previous[:budget].strip()} {question}".strip()]
+    combined = f"{previous[:budget].strip()} {question}".strip()
+    # A follow-up that names nothing at all ("e o prazo?") searched on its own only returns what its one word touches.
+    return [combined] if is_chitchat(question) or not has_topic(question) else [question, combined]
 
 
 def _last_user_turn(history: Any) -> str:
@@ -167,12 +171,32 @@ def _last_user_turn(history: Any) -> str:
     return ""
 
 
+def _needs_no_legislation(context: dict[str, Any]) -> bool:
+    """Whether a chat message has nothing to search for: courtesy ("obrigado, ajudou muito!"), or a question that names
+    nothing ("e o prazo?") or only asks to rephrase ("explica melhor") with no earlier question to complete it.
+
+    Searching a thanks only returns whatever the history's last question touches (the person did not ask about it again), and
+    a bare follow-up only noise: the answer is then a conversation, or asks the person what they mean.
+    """
+    untrusted = context.get("untrusted")
+    if not isinstance(untrusted, dict) or "question" not in untrusted:
+        return False
+    question = query_text(untrusted["question"])
+    if is_courtesy(question):
+        return True
+    # "explica melhor" or "e o prazo?" with nothing earlier to explain or complete.
+    return not _last_user_turn(untrusted.get("history")) and (is_chitchat(question) or not has_topic(question))
+
+
 def build_queries(context: dict[str, Any]) -> list[str]:
     """What to search the legislation for: one query per item of the context's gaps (or controls).
 
+    A chat message that needs no legislation (see _needs_no_legislation) gives no query at all.
     A context without those lists gives one query from all its text, and a free-form question always gets its own
     query first. Empty and repeated queries are dropped.
     """
+    if _needs_no_legislation(context):
+        return []
     items = [item for key in QUERY_LISTS if isinstance(context.get(key), list) for item in context[key]]
     queries = [query_text(item) for item in items] if items else [query_text(context)]
     return list(dict.fromkeys(q for q in _question_first(context) + queries if q))[:MAX_QUERIES]
