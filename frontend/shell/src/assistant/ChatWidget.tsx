@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { Maximize2, Minimize2, Minus, Sparkles } from 'lucide-react'
 import { ApiError, errorMessage, isAiUnavailable, useHost } from '@alinha/plugin-sdk'
 import { ErrorState, SkeletonRows, cn, useToast } from '@alinha/ui'
 import {
-  useConversations, useCreateConversation, useDeleteConversation, useRenameConversation, useReviewConversation,
-  useSendMessage, useStoreConversation, type Conversation, type ReviewBody,
+  activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback,
+  useHandoff, useRenameConversation, useReviewConversation, useSendMessage, useStoreConversation, type Conversation,
+  type ReviewBody,
 } from './api'
+import { pageRoute } from './area'
 import { ChatThread } from './ChatThread'
 import { ConversationSidebar, ConversationTabs, type ConversationNavProps } from './ConversationNav'
 import { suggestionsFor, type Suggestion } from './suggestions'
@@ -93,20 +95,24 @@ export interface ChatWidgetProps {
  * (the core's `/api/assistant/conversations`) only.
  */
 export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
-  const { can } = useHost()
+  const { can, organization } = useHost()
+  const { pathname } = useLocation()
   const toast = useToast()
   const canReview = can('conversation', 'review')
-  const list = useConversations(open)
+  /** undefined: none chosen yet (the newest); null: a new conversation. */
+  const [choice, setChoice] = useState<string | null | undefined>(undefined)
+  const list = useConversations(open, choice)
   const store = useStoreConversation()
   const create = useCreateConversation()
   const sendMessage = useSendMessage()
   const rename = useRenameConversation()
   const remove = useDeleteConversation()
   const review = useReviewConversation()
+  const handoff = useHandoff()
+  const consultantReply = useConsultantReply()
+  const handback = useHandback()
 
   const [expanded, setExpanded] = useState(false)
-  /** undefined: none chosen yet (the newest); null: a new conversation. */
-  const [choice, setChoice] = useState<string | null | undefined>(undefined)
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
   const [pending, setPending] = useState<{ keys: readonly string[]; text: string } | null>(null)
   const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null)
@@ -121,7 +127,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
   if (!open) return null
 
   const all = conversations ?? []
-  const active = choice === null ? undefined : all.find((c) => c.id === choice) ?? (choice === undefined ? all[0] : undefined)
+  const active = activeConversation(all, choice)
   const key = active?.id ?? NEW
   const setDraft = (k: string, text: string) => setDrafts((d) => ({ ...d, [k]: text }))
 
@@ -144,13 +150,31 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         id = created.id
         target = created.id
       }
-      store(await sendMessage.mutateAsync({ id: id as string, text }))
+      store(await sendMessage.mutateAsync({ id: id as string, text, route: pageRoute(pathname, organization?.slug) }))
     } catch (error) {
       // Never lose what the person typed.
       if (!suggestion) setDraft(target, text)
       setFailure({ key: target, error })
     } finally {
       setPending(null)
+    }
+  }
+
+  /** Passes the conversation to the consultant, starting one first when the person has not written yet. */
+  const askTeam = async () => {
+    if (pending || handoff.isPending) return
+    setFailure(null)
+    try {
+      let id = active?.id
+      if (!id) {
+        const created = await create.mutateAsync({ kind: 'question' })
+        setChoice(created.id)
+        store(created)
+        id = created.id
+      }
+      await handoff.mutateAsync({ id })
+    } catch (error) {
+      setFailure({ key: active?.id ?? NEW, error })
     }
   }
 
@@ -166,6 +190,8 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
     }),
   }
 
+  const reply = (text: string) => consultantReply.mutateAsync({ id: (active as Conversation).id, text })
+  const giveBack = () => handback.mutateAsync({ id: (active as Conversation).id })
   const approve = (body: ReviewBody) => review.mutateAsync({ id: (active as Conversation).id, review: body })
 
   let body: ReactNode
@@ -183,6 +209,10 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         onDraftChange={(text) => setDraft(key, text)}
         onSend={(text, s) => void send(text, s)}
         onApprove={approve}
+        onHandoff={() => void askTeam()}
+        handoffBusy={handoff.isPending || create.isPending}
+        onReply={reply}
+        onHandback={giveBack}
         pendingText={pending?.keys.includes(key) ? pending.text : null}
         failure={failure?.key === key ? <Failure error={failure.error} /> : null}
       />
@@ -205,7 +235,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         <span className="flex size-9 flex-none items-center justify-center rounded-full bg-white/20" aria-hidden><Sparkles className="size-[18px]" /></span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h2 className="text-[0.9375rem] font-extrabold">{TITLE}</h2>
-          <span className="text-[0.75rem] font-semibold text-white/75">NIS2 · RGPD · AI Act</span>
+          <span className="text-[0.75rem] font-semibold text-white/75">NIS2 · Ajuda na plataforma</span>
         </div>
         <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded}
           aria-label={expanded ? 'Reduzir assistente' : 'Expandir assistente'} className={cn(headerBtn, 'max-md:hidden')}>

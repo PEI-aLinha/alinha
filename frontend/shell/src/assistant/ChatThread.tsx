@@ -3,7 +3,8 @@ import { Send } from 'lucide-react'
 import { Button, TextArea, cn } from '@alinha/ui'
 import { MAX_MESSAGE_LENGTH, type Conversation, type Message, type ReviewBody } from './api'
 import { MessageItem, UserBubble } from './MessageItem'
-import { ReviewBanner, ReviewPanel } from './ReviewPanel'
+import { HandoffBanner, HandoffButton } from './Handoff'
+import { HandoffPanel, ReviewBanner, ReviewPanel } from './ReviewPanel'
 import { GREETING, type Suggestion } from './suggestions'
 
 export interface ChatThreadProps {
@@ -17,6 +18,12 @@ export interface ChatThreadProps {
   onDraftChange: (text: string) => void
   onSend: (text: string, suggestion?: Suggestion) => void
   onApprove: (review: ReviewBody) => Promise<unknown>
+  /** The owner passes the conversation to the consultant. */
+  onHandoff: () => void
+  handoffBusy: boolean
+  /** A consultant writes in a handed off conversation / gives it back to the assistant. */
+  onReply: (text: string) => Promise<unknown>
+  onHandback: () => Promise<unknown>
   /** The question being sent, shown before the server answers. */
   pendingText: string | null
   /** Why the last send failed. */
@@ -49,14 +56,18 @@ function Typing() {
 }
 
 export function ChatThread(props: ChatThreadProps) {
-  const { conversation, expanded, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onApprove, pendingText, failure } = props
+  const { conversation, expanded, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onApprove, onHandoff, handoffBusy, onReply, onHandback, pendingText, failure } = props
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
   const messages = conversation?.messages ?? []
   const reviewing = canReview && conversation !== undefined && !conversation.mine
   const awaiting = conversation?.status === 'awaiting_review'
+  const handedOff = conversation?.status === 'handed_off'
+  const withTeam = handedOff && conversation?.handoff?.active === true
   const busy = pendingText !== null
+  // A consultant never asks themselves; once handed off, the button would only repeat the banner.
+  const canHandoff = !canReview && !withTeam
   const isEmpty = messages.length === 0 && !busy
 
   useEffect(() => {
@@ -74,20 +85,23 @@ export function ChatThread(props: ChatThreadProps) {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      {reviewing && <ReviewBanner awaiting={awaiting} />}
+      {reviewing && <ReviewBanner awaiting={awaiting} handedOff={handedOff} />}
+      {!reviewing && withTeam && <HandoffBanner />}
       <div ref={listRef} role="log" aria-live="polite" aria-label="Mensagens"
         className={cn('min-h-0 flex-1 overflow-y-auto bg-paper-soft', expanded ? 'p-6 md:px-8' : 'p-[18px]')}>
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-3.5">
           {!reviewing && <Greeting />}
           {conversation && messages.map((m, i) => (
-            <MessageItem key={m.id} message={m} conversation={conversation} question={questionBefore(messages, i)} consultantEmail={consultantEmail} />
+            <MessageItem key={m.id} message={m} conversation={conversation} question={questionBefore(messages, i)} consultantEmail={consultantEmail}
+              canHandoff={canHandoff} onHandoff={onHandoff} handoffBusy={handoffBusy} />
           ))}
           {pendingText !== null && <UserBubble text={pendingText} />}
-          {busy && <Typing />}
+          {busy && !withTeam && <Typing />}
           {isEmpty && !reviewing && (
             <div className="flex flex-wrap gap-2 pt-1">
               {suggestions.map((s) => (
-                <button key={s.label} type="button" onClick={() => onSend(s.label, s)}
+                <button key={s.label} type="button" onClick={() => (s.handoff ? onHandoff() : onSend(s.label, s))}
+                  disabled={s.handoff && handoffBusy}
                   className="min-h-11 rounded-[22px] border border-brand-soft bg-paper px-3.5 py-2 text-left text-[0.8125rem] font-bold text-brand hover:bg-paper-soft focus-visible:outline-2 focus-visible:outline-signal">
                   {s.label}
                 </button>
@@ -101,9 +115,11 @@ export function ChatThread(props: ChatThreadProps) {
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-2">
           {failure}
           {reviewing ? (
-            awaiting && conversation
-              ? <ReviewPanel key={conversation.updatedAt} conversation={conversation} onApprove={onApprove} />
-              : null
+            handedOff && conversation
+              ? <HandoffPanel key={conversation.id} onReply={onReply} onHandback={onHandback} />
+              : awaiting && conversation
+                ? <ReviewPanel key={conversation.updatedAt} conversation={conversation} onApprove={onApprove} />
+                : null
           ) : (
             <form noValidate aria-label="Escrever ao assistente" className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
               <TextArea
@@ -125,6 +141,9 @@ export function ChatThread(props: ChatThreadProps) {
                 <span className="sr-only">Enviar</span>
               </Button>
             </form>
+          )}
+          {!reviewing && canHandoff && !isEmpty && (
+            <div className="flex"><HandoffButton onHandoff={onHandoff} busy={handoffBusy} /></div>
           )}
           {!reviewing && (
             <p id={hintId} className="flex justify-between gap-2 text-[0.6875rem] text-muted">

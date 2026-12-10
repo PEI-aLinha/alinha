@@ -15,6 +15,8 @@ export type ReviewBody = Schemas['ReviewConversationRequest']
 export type ConversationKind = Conversation['kind']
 export type ConversationStatus = Conversation['status']
 export type MessageRole = Message['role']
+export type ProposedAction = Schemas['ProposedAction']
+export type ActionOutcome = Schemas['ActionResultRequest']['outcome']
 
 export const MAX_MESSAGE_LENGTH = 1000
 /** A reviewed reply's text: the contract's `ReviewConversationRequest.editedText` maxLength. */
@@ -29,8 +31,29 @@ const FULL_LIST_KEY = [...LIST_KEY, BASE]
  * The caller's conversations. Fetched only while `enabled` (the panel is open): a closed panel costs no request on
  * every page load. `refetch()` still works when disabled, for a `?chat=` link.
  */
-export function useConversations(enabled = true) {
-  return useApiQuery<ConversationList>(LIST_KEY, BASE, { enabled })
+export function useConversations(enabled = true, choice: string | null | undefined = undefined) {
+  return useApiQuery<ConversationList>(LIST_KEY, BASE, {
+    enabled,
+    // A consultant's reply (or the hand back) must show up without a reload, so a conversation that waits for a person
+    // is polled. Only while the panel is open (a disabled query never polls) and only for that conversation's states.
+    refetchInterval: (query) => {
+      const active = activeConversation(query.state.data?.conversations ?? [], choice)
+      return active && WAITING.includes(active.status) ? POLL_MS : false
+    },
+  })
+}
+
+/** How often a conversation waiting for a person is refreshed. */
+export const POLL_MS = 8000
+const WAITING: readonly ConversationStatus[] = ['handed_off', 'awaiting_review']
+
+/**
+ * The conversation the panel shows. `choice`: undefined = none chosen yet (the newest), null = a new conversation,
+ * otherwise the id of the one chosen.
+ */
+export function activeConversation(all: readonly Conversation[], choice: string | null | undefined): Conversation | undefined {
+  if (choice === null) return undefined
+  return all.find((c) => c.id === choice) ?? (choice === undefined ? all[0] : undefined)
 }
 
 /** Puts a conversation the server returned into the cached list (new ones first), without refetching. */
@@ -87,10 +110,47 @@ export function useCreateConversation() {
   return useAssistantMutation<{ kind: ConversationKind }, Conversation>(({ kind }) => ({ path: BASE, method: 'POST', body: { kind } }))
 }
 
+/** `route` is the page the person is on, relative to the area (`risks`); see `pageRoute`. */
 export function useSendMessage() {
-  return useAssistantMutation<{ id: string; text: string }, Conversation>(({ id, text }) => ({
-    path: `${BASE}/${id}/messages`, method: 'POST', body: { text },
+  return useAssistantMutation<{ id: string; text: string; route?: string }, Conversation>(({ id, text, route }) => ({
+    path: `${BASE}/${id}/messages`, method: 'POST', body: { text, ...(route ? { page: { route } } : {}) },
   }))
+}
+
+/** The owner passes the conversation to the organization's consultant (one click). */
+export function useHandoff() {
+  const store = useStoreConversation()
+  return useAssistantMutation<{ id: string; note?: string }, Conversation>(
+    ({ id, note }) => ({ path: `${BASE}/${id}/handoff`, method: 'POST', body: note ? { note } : {} }),
+    store,
+  )
+}
+
+/** A consultant writes in a handed off conversation. */
+export function useConsultantReply() {
+  const store = useStoreConversation()
+  return useAssistantMutation<{ id: string; text: string }, Conversation>(
+    ({ id, text }) => ({ path: `${BASE}/${id}/reply`, method: 'POST', body: { text } }),
+    store,
+  )
+}
+
+/** A consultant gives the conversation back to the assistant. */
+export function useHandback() {
+  const store = useStoreConversation()
+  return useAssistantMutation<{ id: string }, Conversation>(
+    ({ id }) => ({ path: `${BASE}/${id}/handback`, method: 'POST' }),
+    store,
+  )
+}
+
+/** Tells the core what the person did with a proposed action (the state is final). */
+export function useActionResult() {
+  const store = useStoreConversation()
+  return useAssistantMutation<{ id: string; actionId: string; outcome: ActionOutcome }, Conversation>(
+    ({ id, actionId, outcome }) => ({ path: `${BASE}/${id}/actions/${actionId}/result`, method: 'POST', body: { outcome } }),
+    store,
+  )
 }
 
 export function useRenameConversation() {
