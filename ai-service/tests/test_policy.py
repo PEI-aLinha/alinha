@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 
 import pytest
 from fakes import HashingEmbedder
@@ -18,7 +19,7 @@ from ai_service.providers.fake import FakeProvider
 
 TOKEN = "test-service-token"
 ARTICLE = "Decreto-Lei n.º 125/2025, artigo 27.º"
-POLICY_V1_SHA256 = "8cc9e1c8024269703b45c296a1d27ef82438983f9e2469c362fe6c691f8b1e89"
+POLICY_V1_SHA256 = "7f2fd9290a5caa8ff0b5690d3fe9f8b0ff010ac341cbfa42a5e79c69cc93585b"
 
 POLICY = {
     "id": "backup",
@@ -183,3 +184,9 @@ def test_unknown_task_message_lists_policy():
     with TestClient(app) as c:
         r = c.post("/v1/drafts", json={"task": "nope", "context": {}}, headers={"Authorization": f"Bearer {TOKEN}"})
     assert "policy" in r.json()["message"]
+
+
+def test_the_policy_prompt_shows_no_concrete_legal_reference_to_copy():
+    # A real reference as an example is copied by light models even when its excerpt was not sent.
+    cited = re.findall(r"\[([^\[\]]+)\]", POLICY_V1.system)
+    assert [c for c in cited if drafts.looks_like_reference(c)] == []

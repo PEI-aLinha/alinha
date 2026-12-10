@@ -756,3 +756,12 @@ def test_a_request_to_rephrase_is_chit_chat_but_not_courtesy():
     assert is_chitchat("explica melhor") is True
     assert is_courtesy("explica melhor") is False
     assert is_courtesy("obrigado, ajudou muito!") is True
+
+
+def test_a_thank_you_answered_with_the_not_answered_line_is_kept_as_a_conversation():
+    # Light models write that line when a thank-you comes with no excerpts: it is not an unanswered question.
+    body = ask(FakeProvider(text=drafts.NOT_ANSWERED_TEXT), "Obrigada!! Era isto mesmo", assistant=assistant_context())
+
+    assert body["notAnswered"] is False and body["answerKind"] == "conversation"
+    assert body["text"] == drafts.COURTESY_TEXT
+    assert body.get("handoff") is None

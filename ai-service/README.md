@@ -269,6 +269,10 @@ handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the a
 
 `tests/test_live_ollama.py` runs the real prompt against a model on your machine. Skipped unless `OLLAMA_MODEL` is set:
 
+Give the model at least 16k of context. A question prompt can pass 8,000 tokens, and Ollama then cuts it without an
+error (only `truncating input prompt` in its log), so the answers ignore the system prompt. Either start the server with
+`OLLAMA_CONTEXT_LENGTH=16384`, or create a variant with `PARAMETER num_ctx 16384` in a Modelfile.
+
 ```bash
 ollama pull llama3.1:8b
 OLLAMA_MODEL=llama3.1:8b uv run pytest -q -s tests/test_live_ollama.py

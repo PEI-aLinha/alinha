@@ -72,6 +72,7 @@ MAX_ARTICLE_LOOKUPS = 3
 
 # The text of a request for a person when the model wrote only the tag: the platform's own sentence.
 HANDOFF_TEXT = "Vou passar a conversa à equipa de consultoria."
+COURTESY_TEXT = "Estou aqui para ajudar. Se tiver outra pergunta, diga."
 
 # FR21: the platform's own answer when the reference legislation does not cover the question. Produced here, never by
 # the model: a canned text a model could imitate is not a guarantee.
@@ -552,6 +553,9 @@ def _question_draft(
     asked_for_a_person = parsed.handoff_requested or asks_for_a_person(question)
     if not text and asked_for_a_person:
         text = HANDOFF_TEXT  # the model wrote only the tag: the platform says it
+    # A thank-you or a greeting has no excerpts, so a light model may answer it with the "not answered" line.
+    if is_courtesy(question) and (not text or text.startswith(NOT_ANSWERED_TEXT)):
+        text = COURTESY_TEXT
     # Not answered: nothing at all, or a legal claim (or a citation) no excerpt supports (the text is then the platform's, not a guess).
     # Text that cites nothing and claims nothing about the law is guidance or conversation, and is kept (RF21 as amended).
     not_answered = not text or (not sources and (unsupported or makes_uncited_legal_claim(text)))
