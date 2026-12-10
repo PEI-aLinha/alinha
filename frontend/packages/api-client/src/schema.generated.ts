@@ -2370,6 +2370,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/conversations/{id}/messages/stream": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the AI assistant, inside a conversation, reporting progress as Server-Sent Events
+         * @description The same as `sendConversationMessage` (same body, permission `conversation:write`, tenant rules, audit,
+         *     held-for-review and handoff behaviour: it runs the same service code), but the response is a stream of
+         *     Server-Sent Events (ADR 0021). Model tokens are NEVER streamed: the reply is validated (sources, output
+         *     checks) and stored before any of it is written. The stream is, in order:
+         *
+         *     * `event: status`, zero to three times, `data` = `{"stage":"retrieving"|"drafting"|"verifying"}`: the core
+         *       moves on (no text). A conversation handed off to a consultant has no AI step, so it may have only
+         *       `retrieving`.
+         *     * then exactly ONE of `event: message`, `data` = the `Conversation` JSON `sendConversationMessage` returns, or
+         *       `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with (its `status` is the
+         *       HTTP status it would have had; the HTTP status of the stream itself is already `200`).
+         *
+         *     The stream then closes. Input that is not valid (`422`) is refused before the stream starts, with the plain
+         *     problem response. A client must send `Accept: text/event-stream, application/problem+json, application/json`.
+         *     The plain endpoint stays for clients that cannot read a stream.
+         */
+        post: operations["streamConversationMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/conversations/{id}/review": {
         parameters: {
             query?: never;
@@ -8117,6 +8160,73 @@ export interface operations {
                 };
             };
             /** @description The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored: the page keeps the question to send again. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamConversationMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendConversationMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description The event stream (`status` events, then one `message` or one `error`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: status
+                     *     data: {"stage":"retrieving"}
+                     *
+                     *     event: status
+                     *     data: {"stage":"drafting"}
+                     *
+                     *     event: status
+                     *     data: {"stage":"verifying"}
+                     *
+                     *     event: message
+                     *     data: {"id":"00000000-0000-0000-0000-000000000000","kind":"question","status":"open","messages":[]}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The text is empty, has no letters, or is longer than 1000 characters (`code` = `VALIDATION_FAILED`), before the stream starts. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored. Inside an open stream this arrives as an `error` event instead. */
             503: {
                 headers: {
                     [name: string]: unknown;

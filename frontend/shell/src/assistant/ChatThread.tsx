@@ -7,6 +7,7 @@ import { HandoffBanner, HandoffButton } from './Handoff'
 import { PolicyDraftForm, PolicyPending } from './PolicyDraft'
 import { HandoffPanel, ReviewBanner, ReviewPanel } from './ReviewPanel'
 import { GREETING, type Suggestion } from './suggestions'
+import { STAGE_LABEL, type Stage } from './stream'
 
 export interface ChatThreadProps {
   /** undefined: a new conversation, not saved yet. */
@@ -31,6 +32,8 @@ export interface ChatThreadProps {
   onHandback: () => Promise<unknown>
   /** The question being sent, shown before the server answers. */
   pendingText: string | null
+  /** Where the core is with the pending question (ADR 0021), or null when there is no progress to show. */
+  stage?: Stage | null
   /** Why the last send failed. */
   failure: ReactNode
 }
@@ -50,6 +53,11 @@ function Greeting() {
   )
 }
 
+/** Under the pending bubble: what the core is doing now. Polite, so a screen reader hears it without being interrupted. */
+function StatusLine({ stage }: { stage: Stage }) {
+  return <p aria-live="polite" className="self-start px-1 text-[0.8125rem] font-semibold text-muted">{STAGE_LABEL[stage]}</p>
+}
+
 function Typing() {
   return (
     <div role="status" aria-label="O assistente está a escrever" className="flex gap-1.5 self-start rounded-[16px_16px_16px_4px] border border-brand-soft bg-paper px-4 py-3.5">
@@ -61,7 +69,7 @@ function Typing() {
 }
 
 export function ChatThread(props: ChatThreadProps) {
-  const { conversation, expanded, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, onHandoff, handoffBusy, onReply, onHandback, pendingText, failure } = props
+  const { conversation, expanded, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, onHandoff, handoffBusy, onReply, onHandback, pendingText, stage, failure } = props
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
@@ -108,6 +116,7 @@ export function ChatThread(props: ChatThreadProps) {
           {policyHeld && <PolicyPending />}
           {pendingText !== null && <UserBubble text={pendingText} />}
           {busy && !withTeam && <Typing />}
+          {busy && !withTeam && stage && <StatusLine stage={stage} />}
           {isEmpty && !reviewing && !policy && (
             <div className="flex flex-wrap gap-2 pt-1">
               {suggestions.map((s) => (

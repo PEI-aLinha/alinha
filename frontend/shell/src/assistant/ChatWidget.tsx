@@ -5,12 +5,13 @@ import { ApiError, errorMessage, isAiUnavailable, useHost } from '@alinha/plugin
 import { ErrorState, SkeletonRows, cn, useToast } from '@alinha/ui'
 import {
   activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback,
-  useDraftPolicy, useHandoff, useRenameConversation, useReviewConversation, useSendMessage, useStoreConversation, type Conversation,
+  useDraftPolicy, useHandoff, useRenameConversation, useReviewConversation, useStoreConversation, type Conversation,
   type PolicyDraftBody, type ReviewBody,
 } from './api'
 import { pageRoute } from './area'
 import { ChatThread } from './ChatThread'
 import { ConversationSidebar, ConversationTabs, type ConversationNavProps } from './ConversationNav'
+import { useStreamedSend } from './stream'
 import { suggestionsFor, type Suggestion } from './suggestions'
 
 const TITLE = 'Assistente da aLinha'
@@ -104,7 +105,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
   const list = useConversations(open, choice)
   const store = useStoreConversation()
   const create = useCreateConversation()
-  const sendMessage = useSendMessage()
+  const sendMessage = useStreamedSend()
   const rename = useRenameConversation()
   const remove = useDeleteConversation()
   const review = useReviewConversation()
@@ -150,7 +151,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         id = created.id
         target = created.id
       }
-      store(await sendMessage.mutateAsync({ id: id as string, text, route: pageRoute(pathname, organization?.slug) }))
+      store(await sendMessage.send({ id: id as string, text, route: pageRoute(pathname, organization?.slug) }))
     } catch (error) {
       // Never lose what the person typed.
       if (!suggestion) setDraft(target, text)
@@ -230,6 +231,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         onReply={reply}
         onHandback={giveBack}
         pendingText={pending?.keys.includes(key) ? pending.text : null}
+        stage={pending?.keys.includes(key) ? sendMessage.stage : null}
         failure={failure?.key === key ? <Failure error={failure.error} /> : null}
       />
     )

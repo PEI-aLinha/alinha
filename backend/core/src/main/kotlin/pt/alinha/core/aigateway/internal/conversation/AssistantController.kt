@@ -1,6 +1,14 @@
 package pt.alinha.core.aigateway.internal.conversation
 
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.web.method.HandlerMethod
+import org.springframework.web.servlet.HandlerExceptionResolver
+import tools.jackson.databind.json.JsonMapper
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -43,7 +51,11 @@ data class ReviewRequest(val editedText: String? = null, val message: String? = 
 class AssistantController(
     private val conversations: Conversations,
     private val permissions: Permissions,
+    private val json: JsonMapper,
+    @Qualifier("handlerExceptionResolver") private val exceptionResolver: HandlerExceptionResolver,
 ) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
     @RequiresPermission("conversation", "read")
     @GetMapping
     fun list(principal: Principal): ConversationList = conversations.list(caller(principal))
@@ -79,6 +91,43 @@ class AssistantController(
     @RequiresPermission("conversation", "write")
     @PostMapping("/{id}/messages")
     fun send(principal: Principal, @PathVariable id: UUID, @RequestBody request: SendRequest): ConversationView {
+        val (text, route) = validated(request)
+        return conversations.send(caller(principal), id, text, route)
+    }
+
+    /**
+     * The same as [send], reporting progress as Server-Sent Events (ADR 0021): `status` events as the core moves on,
+     * then ONE `message` (the exact body of [send]) or one `error` (the problem JSON). No model token is ever
+     * streamed: the reply is validated and stored before anything of it is written. The work runs on the request
+     * thread, so the tenant, the security context and the transactions are those of [send]. Input that is invalid is
+     * refused with the plain problem response, before the stream starts.
+     */
+    @RequiresPermission("conversation", "write")
+    @PostMapping("/{id}/messages/stream", produces = [MediaType.TEXT_EVENT_STREAM_VALUE, MediaType.APPLICATION_JSON_VALUE, "application/problem+json"])
+    fun sendStream(
+        principal: Principal,
+        @PathVariable id: UUID,
+        @RequestBody request: SendRequest,
+        servletRequest: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        val (text, route) = validated(request)
+        val stream = EventStream(response, json)
+        response.status = HttpStatus.OK.value()
+        response.contentType = MediaType.TEXT_EVENT_STREAM_VALUE
+        response.characterEncoding = "UTF-8"
+        response.setHeader("Cache-Control", "no-cache, no-transform")
+        // Proxies (Nginx) must not buffer the events.
+        response.setHeader("X-Accel-Buffering", "no")
+        try {
+            val view = conversations.send(caller(principal), id, text, route) { stream.send("status", mapOf("stage" to it.value)) }
+            stream.send("message", view)
+        } catch (e: Exception) {
+            stream.send("error", problemOf(e, servletRequest))
+        }
+    }
+
+    private fun validated(request: SendRequest): Pair<String, String?> {
         val text = request.text?.trim().orEmpty()
         // Nothing to ask in "?!" or "😀": the same rule as the core's assistant.
         if (text.length !in 1..MAX_QUESTION || !LETTER.containsMatchIn(text)) {
@@ -88,7 +137,22 @@ class AssistantController(
         if (route != null && !AiQuestionRequest.PAGE_ROUTE.matches(route)) {
             throw InvalidConversationInputException("page.route", "A página indicada não é válida.")
         }
-        return conversations.send(caller(principal), id, text, route)
+        return text to route
+    }
+
+    /**
+     * The problem JSON the exception would have had as a plain response: it goes through the very same exception
+     * handlers (the advice), captured instead of written, so the `error` event never drifts from the contract.
+     */
+    private fun problemOf(e: Exception, request: HttpServletRequest): Any {
+        val captured = CapturedResponse()
+        val handler = HandlerMethod(this, AssistantController::class.java.methods.first { it.name == "sendStream" })
+        val resolved = exceptionResolver.resolveException(ProblemRequest(request), captured.response, handler, e)
+        if (resolved == null || captured.bytes().isEmpty()) {
+            log.error("Assistant stream failed", e)
+            return mapOf("status" to 500, "code" to "INTERNAL_ERROR", "title" to "Internal Server Error")
+        }
+        return json.readTree(captured.bytes())
     }
 
     @RequiresPermission("conversation", "write")

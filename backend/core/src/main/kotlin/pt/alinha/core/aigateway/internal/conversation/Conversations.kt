@@ -31,6 +31,9 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
+/** The steps of [Conversations.send] a progress listener hears about (ADR 0021). Never carries any text. */
+enum class SendStage(val value: String) { RETRIEVING("retrieving"), DRAFTING("drafting"), VERIFYING("verifying") }
+
 /** Who is calling: their token `sub`, and whether they review held replies (`conversation:review`). */
 data class Caller(val sub: String, val reviewer: Boolean)
 
@@ -105,9 +108,14 @@ class Conversations(
      * message is stored for the consultant and the conversation is handed off (ADR 0018). [route] is the page the
      * person is on; the AI also gets the operations it may propose, filtered by the caller's permissions (ADR 0019).
      */
-    fun send(caller: Caller, id: UUID, text: String, route: String? = null): ConversationView {
+    fun send(
+        caller: Caller, id: UUID, text: String, route: String? = null,
+        progress: (SendStage) -> Unit = {},
+    ): ConversationView {
+        progress(SendStage.RETRIEVING)
         val asked = tx.execute { prepare(caller, id, text) }!!
         if (asked.withoutAi) return tx.execute { storeWithoutAi(caller, id, text) }!!
+        progress(SendStage.DRAFTING)
         val answer = try {
             Answer(
                 ai.ask(
@@ -123,6 +131,8 @@ class Conversations(
             log.info("Assistant reply rejected ({}): stored as not answered", rejected.reason)
             Answer(null, rejected)
         }
+        // The gateway has already run its output checks; what is left is the core's own (rejections, held-for-review).
+        progress(SendStage.VERIFYING)
         return tx.execute { storeExchange(caller, id, text, asked.held, answer) }!!
     }
 

@@ -88,6 +88,38 @@ and on replies shaped like a document (headings, letter lines, blanks to fill in
 `ai.assistant-rejected`, like the page assistant's. The question and its reply are stored
 together after the AI answers: when the AI is unavailable nothing is stored. The audit trail never holds the text.
 
+## Progress while the assistant works (ADR 0021)
+
+`POST /api/assistant/conversations/{id}/messages/stream` takes the same body as `.../messages` and runs the very same
+service code (`Conversations.send`: permission `conversation:write`, tenant from the token, audit, held for review,
+handoff). The response is a Server-Sent Events stream:
+
+```
+event: status
+data: {"stage":"retrieving"}      # then "drafting", then "verifying"
+
+event: message
+data: { ...the Conversation JSON the plain endpoint returns... }   # or: event: error + the problem JSON
+```
+
+- **No model token is ever streamed.** The core validates the reply (sources, output checks, held-for-review) and
+  stores it before any of its text is written, so the stream only says where the core is. `message` is the final,
+  stored conversation; `error` carries the plain endpoint's problem JSON (same handlers, so same `code`).
+- Stages are written as the core passes them: `retrieving` before the context is built and the history read,
+  `drafting` before the call to the AI Service (retrieval of the legislation happens inside it), `verifying` before the
+  core stores the exchange (the gateway has just run its output checks). A conversation handed off to a consultant has
+  no AI step and only reports `retrieving`.
+- It runs on the request thread (the tenant, the security context and the transactions are those of the plain
+  endpoint) and each event is flushed as it is written. Invalid input (`422`) is refused as a normal response before
+  the stream starts. A client that disconnects does not cancel the work: the exchange is still stored, like a plain
+  request whose response is lost.
+- The client (`frontend/shell/src/assistant/stream.ts`) uses `fetch` (an `EventSource` cannot POST) with the session
+  cookie, CSRF token and `X-Alinha-Tenant`, shows «A procurar na legislação…», «A redigir a resposta…» or «A verificar
+  as fontes…» under the pending question, and replaces it with the final message. If the stream cannot be used before
+  its first event (network failure, a refusal, a proxy that answers something else) it sends the plain request instead.
+  After the first event it never retries: the question may already be stored.
+- The plain endpoint stays. A reverse proxy must not buffer the response (the core sends `X-Accel-Buffering: no`).
+
 ## Answer kinds (RF21 as amended, ADR 0019)
 
 Every answered reply of the chat has an `answerKind`, derived from what the answer really cites, never chosen by the

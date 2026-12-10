@@ -3326,6 +3326,84 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /api/assistant/conversations/{id}/messages/stream:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: streamConversationMessage
+      summary: Ask the AI assistant, inside a conversation, reporting progress as Server-Sent Events
+      description: |
+        The same as `sendConversationMessage` (same body, permission `conversation:write`, tenant rules, audit,
+        held-for-review and handoff behaviour: it runs the same service code), but the response is a stream of
+        Server-Sent Events (ADR 0021). Model tokens are NEVER streamed: the reply is validated (sources, output
+        checks) and stored before any of it is written. The stream is, in order:
+
+        * `event: status`, zero to three times, `data` = `{"stage":"retrieving"|"drafting"|"verifying"}`: the core
+          moves on (no text). A conversation handed off to a consultant has no AI step, so it may have only
+          `retrieving`.
+        * then exactly ONE of `event: message`, `data` = the `Conversation` JSON `sendConversationMessage` returns, or
+          `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with (its `status` is the
+          HTTP status it would have had; the HTTP status of the stream itself is already `200`).
+
+        The stream then closes. Input that is not valid (`422`) is refused before the stream starts, with the plain
+        problem response. A client must send `Accept: text/event-stream, application/problem+json, application/json`.
+        The plain endpoint stays for clients that cannot read a stream.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendConversationMessageRequest'
+      responses:
+        '200':
+          description: The event stream (`status` events, then one `message` or one `error`).
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  Server-Sent Events. `event: message` carries a `Conversation`, `event: error` a `Problem`,
+                  `event: status` an object with `stage`.
+              example: |
+                event: status
+                data: {"stage":"retrieving"}
+
+                event: status
+                data: {"stage":"drafting"}
+
+                event: status
+                data: {"stage":"verifying"}
+
+                event: message
+                data: {"id":"00000000-0000-0000-0000-000000000000","kind":"question","status":"open","messages":[]}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The text is empty, has no letters, or is longer than 1000 characters (`code` = `VALIDATION_FAILED`), before the stream starts.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: >
+            The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored. Inside an open stream this
+            arrives as an `error` event instead.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/assistant/conversations/{id}/review:
     parameters:
       - $ref: '#/components/parameters/Tenant'

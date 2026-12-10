@@ -1,0 +1,175 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, useHost, type Problem } from '@alinha/plugin-sdk'
+import { API_REQUEST, withCsrf } from '../http'
+import { TENANT_HEADER } from '../host'
+import { useSendMessage, type Conversation } from './api'
+
+/**
+ * Progress of a sent message (ADR 0021). The core streams only where it is in its own pipeline, never model tokens:
+ * the reply is validated and stored before any of it is sent, and arrives whole as the last event.
+ */
+export type Stage = 'retrieving' | 'drafting' | 'verifying'
+
+/** What the person reads while they wait (European Portuguese, plain). */
+export const STAGE_LABEL: Readonly<Record<Stage, string>> = {
+  retrieving: 'A procurar na legislação…',
+  drafting: 'A redigir a resposta…',
+  verifying: 'A verificar as fontes…',
+}
+
+const isStage = (v: unknown): v is Stage => v === 'retrieving' || v === 'drafting' || v === 'verifying'
+
+/** The stream could not be used before any event arrived: the plain endpoint answers instead. */
+export class StreamUnavailableError extends Error {
+  constructor(reason: string, options?: { cause?: unknown }) {
+    super(`The message stream is unavailable: ${reason}`, options)
+    this.name = 'StreamUnavailableError'
+  }
+}
+
+interface SseEvent { event: string; data: string }
+
+/** Splits Server-Sent Events out of text chunks: blocks end with a blank line, `data` lines of a block are joined. */
+export function parseEvents(buffer: string): { events: SseEvent[]; rest: string } {
+  const blocks = buffer.replace(/\r\n?/g, '\n').split('\n\n')
+  const rest = blocks.pop() ?? ''
+  const events: SseEvent[] = []
+  for (const block of blocks) {
+    let event = 'message'
+    const data: string[] = []
+    for (const line of block.split('\n')) {
+      if (line.startsWith(':')) continue
+      if (line.startsWith('event:')) event = line.slice(6).trim()
+      else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
+    }
+    if (data.length > 0) events.push({ event, data: data.join('\n') })
+  }
+  return { events, rest }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** The `error` event's body (the plain endpoint's problem JSON) as the ApiError every other call throws. */
+function toApiError(path: string, body: unknown): ApiError {
+  const b = isRecord(body) ? body : {}
+  const text = (v: unknown) => (typeof v === 'string' ? v : undefined)
+  const errors = Array.isArray(b.errors)
+    ? b.errors.filter(isRecord).flatMap((e) => (typeof e.field === 'string' && typeof e.message === 'string' ? [{ field: e.field, message: e.message }] : []))
+    : []
+  const problem: Problem = { title: text(b.title), detail: text(b.detail), code: text(b.code), errors: errors.length > 0 ? errors : undefined }
+  return new ApiError(typeof b.status === 'number' ? b.status : 500, path, undefined, problem)
+}
+
+export interface StreamOptions {
+  tenantId: string | null
+  conversationId: string
+  body: { text: string; page?: { route: string } }
+  onStage: (stage: Stage) => void
+  fetchFn?: typeof fetch
+  signal?: AbortSignal
+}
+
+/**
+ * `POST /api/assistant/conversations/{id}/messages/stream` with the session cookie, the CSRF token and the
+ * organization, like `host.api` (EventSource cannot POST). Resolves with the conversation of the final `message`
+ * event; throws the ApiError of an `error` event. Before the first event any failure is a
+ * [StreamUnavailableError] (the server has not started anything, so asking again the plain way cannot store the
+ * question twice); after it, the failure is final.
+ */
+export async function streamMessage({ tenantId, conversationId, body, onStage, fetchFn = fetch, signal }: StreamOptions): Promise<Conversation> {
+  const path = `/assistant/conversations/${conversationId}/messages/stream`
+  const headers = new Headers({
+    Accept: 'text/event-stream, application/problem+json, application/json',
+    'Content-Type': 'application/json',
+  })
+  if (tenantId) headers.set(TENANT_HEADER, tenantId)
+  withCsrf(headers)
+  let res: Response
+  try {
+    res = await fetchFn(`/api${path}`, { ...API_REQUEST, method: 'POST', headers, body: JSON.stringify(body), signal })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw new StreamUnavailableError('network', { cause: error })
+  }
+  // Any refusal before the stream (no session, no permission, old server): the plain endpoint reports it the usual
+  // way, with the session and organization refresh that `host.api` does.
+  if (!res.ok || !res.body || !/^text\/event-stream\b/i.test(res.headers.get('Content-Type') ?? '')) {
+    await res.body?.cancel().catch(() => undefined)
+    throw new StreamUnavailableError(`HTTP ${res.status}`)
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let received = false
+  try {
+    for (;;) {
+      let chunk: ReadableStreamReadResult<Uint8Array>
+      try {
+        chunk = await reader.read()
+      } catch (error) {
+        if (signal?.aborted) throw error
+        if (!received) throw new StreamUnavailableError('network', { cause: error })
+        throw error
+      }
+      buffer += decoder.decode(chunk.value, { stream: !chunk.done })
+      const parsed = parseEvents(chunk.done ? `${buffer}\n\n` : buffer)
+      buffer = parsed.rest
+      for (const { event, data } of parsed.events) {
+        received = true
+        let value: unknown
+        try {
+          value = JSON.parse(data)
+        } catch {
+          throw new Error('The message stream sent something that is not JSON')
+        }
+        if (event === 'status') {
+          if (isRecord(value) && isStage(value.stage)) onStage(value.stage)
+        } else if (event === 'message') {
+          return value as Conversation
+        } else if (event === 'error') {
+          throw toApiError(path, value)
+        }
+      }
+      if (chunk.done) {
+        if (!received) throw new StreamUnavailableError('empty stream')
+        throw new Error('The message stream ended without an answer')
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => undefined)
+  }
+}
+
+/**
+ * Sends a message and reports progress: the stream first, the plain endpoint when the stream cannot be used before
+ * its first event. `stage` is null when nothing is being sent (or the stream sends no progress).
+ */
+export function useStreamedSend() {
+  const { tenantId } = useHost()
+  const plain = useSendMessage()
+  const [stage, setStage] = useState<Stage | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  const send = useCallback(async (vars: { id: string; text: string; route?: string }): Promise<Conversation> => {
+    try {
+      return await streamMessage({
+        tenantId,
+        conversationId: vars.id,
+        body: { text: vars.text, ...(vars.route ? { page: { route: vars.route } } : {}) },
+        onStage: (s) => { if (mounted.current) setStage(s) },
+      })
+    } catch (error) {
+      if (!(error instanceof StreamUnavailableError)) throw error
+      return await plain.mutateAsync(vars)
+    } finally {
+      if (mounted.current) setStage(null)
+    }
+  }, [tenantId, plain])
+
+  return { send, stage }
+}
