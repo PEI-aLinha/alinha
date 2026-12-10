@@ -5,7 +5,7 @@ import type { Conversation, Message, OrganizationSource } from './api'
 import { ActionCard } from './ActionCard'
 import { Feedback } from './Feedback'
 import { HandoffButton, HandoffSuggestion } from './Handoff'
-import { Markdown } from './Markdown'
+import { Markdown } from '@alinha/ui'
 import { SourcesList } from './SourcesList'
 
 const ORG_CITATION = /\[(org:[a-z0-9_-]+)\]/gi

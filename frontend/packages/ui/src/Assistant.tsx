@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { AIBadge } from './Badge'
+import { Markdown } from './Markdown'
 import { Button } from './Button'
 import { buttonClass } from './buttonClass'
 import { Drawer } from './Dialogs'
@@ -96,7 +97,7 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
           {answer && (
             <>
               <AIBadge kind="info" />
-              <p className="whitespace-pre-line text-[0.9375rem] leading-relaxed">{answer.text}</p>
+              <div className="text-[0.9375rem] leading-relaxed"><Markdown text={answer.text} /></div>
               <AnswerSources sources={answer.sources} />
               <AskConsultant email={answer.consultantEmail} question={asked} />
             </>
