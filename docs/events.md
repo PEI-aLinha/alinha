@@ -77,6 +77,9 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 | `CatalogueVersionPublished` | core (`core.compliance`) | none yet | | `framework`, `version`, `title` | alinha #21 |
 | `ConversationSubmittedForReview` | core (`core.aigateway`, the AI assistant) | notifications (in-app notice and e-mail to the organization's consultants, link `/portfolio/<org>?chat=<id>`; no conversation text) | | `conversationId`, `ownerSub` | alinha #350 |
 | `ConversationReviewed` | core (`core.aigateway`, the AI assistant) | notifications (in-app notice and e-mail to the conversation's owner, link `/org/<org>?chat=<id>`) | | `conversationId`, `ownerSub` | alinha #350 |
+| `ConversationHandedOff` | core (`core.aigateway`, the AI assistant) | notifications (in-app notice and e-mail to the organization's consultants, link `/portfolio/<org>?chat=<id>`; no conversation text) | | `conversationId`, `ownerSub`, `reason` (`requested`, `low_confidence`, `out_of_scope`) | alinha, ADR 0018 |
+| `ConversationHandedBack` | core (`core.aigateway`, the AI assistant) | none yet | | `conversationId`, `ownerSub` | alinha, ADR 0018 |
+| `ConversationConsultantReplied` | core (`core.aigateway`, the AI assistant) | notifications (in-app notice and e-mail to the conversation's owner, link `/org/<org>?chat=<id>`; no text) | | `conversationId`, `ownerSub` | alinha, ADR 0018 |
 
 **"Consumed by" is checked in CI** (`scripts/check-event-consumers.mjs`, alinha#217): each plugin named there lists the
 event in its `plugin.yaml` `consumes` and has a listener for it in the code the main repo points at, and each event

@@ -20,10 +20,17 @@ import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
-/** The AI Service's `POST /v1/drafts`, body in and body out. Checking both bodies is the gateway's job. */
+/** The AI Service's `POST /v1/drafts` and `GET /v1/excerpts`. Checking the bodies is the gateway's job. */
 interface AiServiceClient {
     /** @throws AiServiceUnavailableException when the service cannot be reached or answers with an error. */
     fun createDraft(body: Map<String, Any?>): Map<String, Any?>
+
+    /**
+     * The text of the knowledge-base excerpt [reference] (`GET /v1/excerpts`), or null when the service does not know it.
+     * @throws AiServiceUnavailableException when the service cannot be reached or answers with another error.
+     */
+    fun getExcerpt(reference: String): String? =
+        throw AiServiceUnavailableException(null, AiServiceUnavailableException.NOT_CONFIGURED)
 }
 
 /**
@@ -55,14 +62,20 @@ class HttpAiServiceClient internal constructor(
     private val json = JsonMapper.builder().build()
     private val circuit = CircuitBreaker(properties.failureThreshold, properties.openFor, clock)
 
-    override fun createDraft(body: Map<String, Any?>): Map<String, Any?> {
+    override fun createDraft(body: Map<String, Any?>): Map<String, Any?> = guarded { call(body) }
+
+    /** A 404 is an answer ("not in the knowledge base"), not an outage, and does not open the circuit. */
+    override fun getExcerpt(reference: String): String? = guarded { excerpt(reference) }
+
+    /** The circuit breaker around one call to the AI Service, whatever it is. */
+    private fun <T> guarded(block: () -> T): T {
         if (!properties.isConfigured) throw AiServiceUnavailableException(null, NOT_CONFIGURED)
         val permit = circuit.tryAcquire() ?: throw AiServiceUnavailableException(null, CIRCUIT_OPEN)
         // Every allowed call reports exactly once, whatever ends it (an Error included): a probe that never reported
         // would keep the circuit half open, and AI off for every tenant, until a restart.
         var report: (CircuitBreaker.Permit) -> Unit = circuit::inconclusive
         try {
-            return call(body).also { report = circuit::succeeded }
+            return block().also { report = circuit::succeeded }
         } catch (e: AiServiceUnavailableException) {
             report = if (isOutage(e)) circuit::failed else circuit::succeeded
             throw e
@@ -85,6 +98,34 @@ class HttpAiServiceClient internal constructor(
      */
     private fun isOutage(e: AiServiceUnavailableException) =
         e.status == null || (e.status in OUTAGE_STATUSES && e.code !in ONE_REQUEST_CODES)
+
+    private fun excerpt(reference: String): String? {
+        try {
+            return http.get()
+                .uri { it.path(EXCERPTS).queryParam("reference", "{reference}").build(reference) }
+                .accept(MediaType.APPLICATION_JSON)
+                .headers { it.setBearerAuth(properties.token) }
+                .exchange { _, response ->
+                    val status = response.statusCode.value()
+                    if (status == NOT_FOUND) return@exchange null
+                    if (!response.statusCode.is2xxSuccessful) {
+                        throw AiServiceUnavailableException(
+                            status, errorCode(response.body.readNBytes(MAX_ERROR_BYTES)), retryAfter(response.headers.getFirst(RETRY_AFTER)),
+                        )
+                    }
+                    try {
+                        (response.bodyTo(BODY)?.get("text") as? String)?.takeIf { it.isNotBlank() }
+                            ?: throw AiServiceUnavailableException(status, INVALID_BODY)
+                    } catch (_: RestClientException) {
+                        throw AiServiceUnavailableException(status, INVALID_BODY)
+                    }
+                }
+        } catch (e: AiServiceUnavailableException) {
+            throw e
+        } catch (_: RestClientException) {
+            throw AiServiceUnavailableException(null, UNREACHABLE)
+        }
+    }
 
     private fun call(body: Map<String, Any?>): Map<String, Any?> {
         try {
@@ -132,6 +173,8 @@ class HttpAiServiceClient internal constructor(
 
     private companion object {
         const val DRAFTS = "/v1/drafts"
+        const val EXCERPTS = "/v1/excerpts"
+        const val NOT_FOUND = 404
         const val MAX_ERROR_BYTES = 4096
         const val RETRY_AFTER = "Retry-After"
         val OUTAGE_STATUSES = setOf(502, 503, 504)

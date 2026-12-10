@@ -103,7 +103,7 @@ describe('ChatWidget', () => {
     expect(screen.getByRole('textbox', { name: 'A sua pergunta' })).toHaveValue('')
     expect(bodyOf(api, BASE)).toEqual({ kind: 'question' })
     await waitFor(() => expect(api).toHaveBeenCalledWith(`${BASE}/c9/messages`, expect.anything()))
-    expect(bodyOf(api, `${BASE}/c9/messages`)).toEqual({ text: 'O que é a NIS2?' })
+    expect(bodyOf(api, `${BASE}/c9/messages`)).toEqual({ text: 'O que é a NIS2?', page: { route: 'dashboard' } })
     const init = api.mock.calls.find(([p]) => p === `${BASE}/c9/messages`)?.[1] as RequestInit
     expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
 
@@ -170,16 +170,20 @@ describe('ChatWidget', () => {
     expect(screen.queryByText('Texto retido')).not.toBeInTheDocument()
   })
 
-  it('does not suggest the guided policy draft yet (post-MVP)', async () => {
+  it('suggests the guided policy draft to a client, not to a consultant', async () => {
+    const asClient = { can: (_r: string, action?: string) => action !== 'review' }
+    const { unmount } = renderWithHost(<Harness />, { host: { ...asClient, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
+    expect(await screen.findByRole('button', { name: 'Redigir uma política' })).toBeInTheDocument()
+    unmount()
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
-
     await screen.findByRole('button', { name: 'O que é a NIS2?' })
-    expect(screen.queryByRole('button', { name: /rascunho de política/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Redigir uma política' })).not.toBeInTheDocument()
   })
 
   it('shows the consultant suggestions to whoever can review', async () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
     expect(await screen.findByRole('button', { name: /prazos tem a notificação/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Registar um risco' })).toBeInTheDocument()
   })
 
   it('a consultant edits the held reply and approves it', async () => {

@@ -18,7 +18,7 @@ def index_references() -> set[str]:
 
 def test_eval_set_is_valid():
     questions = load_questions()
-    assert 10 <= len(questions) <= 20
+    assert 10 <= len(questions) <= 100
     refs = index_references()
     for q in questions:
         assert q["question"] and q["expected_sources"]

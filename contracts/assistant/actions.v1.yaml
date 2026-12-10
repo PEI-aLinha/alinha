@@ -1,0 +1,97 @@
+# Operations the assistant may PROPOSE (docs/ai-assistant.md, docs/adr/0019-assistant-actions.md). Data, not code (RNF18): the core reads it
+# at runtime, validates what the AI Service proposes against it and the caller's permissions, and returns a card the
+# person confirms. The shell then calls `request` with the person's own session, so the plugin's endpoint applies its
+# own `@RequiresPermission`, tenant filter and audit as for any click in the UI. The AI never executes anything.
+#
+# Never edit a published version: add actions.v2.yaml. A plugin that needs context ids (an assessment id, say)
+# contributes an `AssistantActionProvider` bean instead of a line here.
+version: 1
+
+# Params: type string|integer|enum. `personal: true` params (e-mail, NIF, phone) never go to or come from the AI:
+# the person types them in the card (RNF13).
+actions:
+  - id: open-page
+    kind: navigate
+    label: Abrir uma página
+    description: Opens a page of the platform for the person. Use it to guide them to where something is done.
+    params:
+      - { name: page, label: Página, valueLabels: {dashboard: Início, assets: Ativos, risks: Riscos, assessment: Avaliação, assessment/results: Resultados da avaliação, tasks: As minhas tarefas, team: Equipa, organization: Definições da organização, organization/scope: Âmbito regulatório, notifications: Notificações, traceability: Rastreabilidade, history: Histórico}, type: enum, required: true, description: The page,
+          values: [dashboard, assets, risks, assessment, assessment/results, tasks, team, organization, organization/scope, notifications, traceability, history] }
+    # The page's own permission; the shell also guards the route.
+    pagePermissions:
+      dashboard: { resource: dashboard, action: read }
+      assets: { resource: asset, action: read }
+      risks: { resource: risk, action: read }
+      assessment: { resource: assessment, action: start }
+      assessment/results: { resource: assessment, action: start }
+      tasks: { resource: task, action: read }
+      team: { resource: member, action: read }
+      organization: { resource: organization, action: edit }
+      organization/scope: { resource: organization, action: edit }
+      notifications: { resource: notification, action: read }
+      traceability: { resource: traceability, action: read }
+      history: { resource: audit, action: read }
+
+  - id: create-asset
+    kind: write
+    label: Registar um ativo
+    description: Adds an asset (server, application, database...) to the organization's inventory.
+    permission: { resource: asset, action: create }
+    request: { method: POST, path: /risk-assets/assets }
+    params:
+      - { name: name, label: Nome, type: string, required: true, maxLength: 200, description: Asset name }
+      - { name: type, label: Tipo, valueLabels: {server: Servidor, network: Rede, application: Aplicação, database: Base de dados, equipment: Equipamento, cloud-service: Serviço na nuvem, storage: Armazenamento, ot-system: Sistema industrial, other: Outro}, type: enum, required: true, values: [server, network, application, database, equipment, cloud-service, storage, ot-system, other], description: Kind of asset }
+      - { name: owner, label: Responsável, type: string, required: true, maxLength: 120, description: Name or role of the person responsible }
+      - { name: criticality, label: Criticidade, valueLabels: {low: Baixa, medium: Média, high: Alta}, type: enum, required: true, values: [low, medium, high], description: How critical the asset is }
+      - { name: description, label: Descrição, type: string, required: false, maxLength: 2000, description: Optional description }
+
+  - id: create-service
+    kind: write
+    label: Registar um serviço crítico
+    description: Adds a critical service of the organization.
+    permission: { resource: critical-service, action: create }
+    request: { method: POST, path: /risk-assets/services }
+    params:
+      - { name: name, label: Nome, type: string, required: true, maxLength: 200, description: Service name }
+      - { name: owner, label: Responsável, type: string, required: true, maxLength: 120, description: Name or role of the person responsible }
+      - { name: criticality, label: Criticidade, valueLabels: {low: Baixa, medium: Média, high: Alta}, type: enum, required: true, values: [low, medium, high], description: How critical the service is }
+      - { name: description, label: Descrição, type: string, required: false, maxLength: 2000, description: Optional description }
+
+  - id: create-risk
+    kind: write
+    label: Registar um risco
+    description: Records a risk in the risk register (consultant only). The level is computed by the platform, never chosen.
+    permission: { resource: risk, action: edit }
+    request: { method: POST, path: /risk-assets/risks }
+    params:
+      - { name: threat, label: Ameaça, type: string, required: true, maxLength: 200, description: The threat }
+      - { name: vulnerability, label: Vulnerabilidade, type: string, required: false, maxLength: 500, description: The weakness it exploits }
+      - { name: plainLanguage, label: Descrição simples, type: string, required: false, maxLength: 300, description: The risk in plain Portuguese for the client }
+      - { name: likelihood, label: Probabilidade (1 a 5), type: integer, required: true, minimum: 1, maximum: 5, description: Likelihood, 1 (rare) to 5 (almost certain) }
+      - { name: impact, label: Impacto (1 a 5), type: integer, required: true, minimum: 1, maximum: 5, description: Impact, 1 (minor) to 5 (severe) }
+
+  - id: start-assessment
+    kind: write
+    label: Iniciar uma avaliação
+    description: Starts a maturity assessment of one framework for the organization.
+    permission: { resource: assessment, action: start }
+    request: { method: POST, path: /assessment/assessments }
+    params:
+      - { name: framework, label: Enquadramento, valueLabels: {nis2-qnrcs: NIS2 / QNRCS, soc-cmm: SOC-CMM}, type: enum, required: true, values: [nis2-qnrcs, soc-cmm], description: Framework to assess }
+
+  - id: invite-analyst
+    kind: write
+    label: Convidar um analista
+    description: Invites a colleague as analyst by e-mail. The e-mail address is typed by the person, never by you.
+    permission: { resource: member, action: manage }
+    request: { method: POST, path: /organization/invitations }
+    params:
+      - { name: email, label: E-mail do colega, type: string, required: true, maxLength: 254, personal: true, description: The colleague's e-mail, filled in by the person }
+
+  - id: mark-notifications-read
+    kind: write
+    label: Marcar notificações como lidas
+    description: Marks all of the person's notifications as read.
+    permission: { resource: notification, action: edit }
+    request: { method: POST, path: /notifications/read-all }
+    params: []

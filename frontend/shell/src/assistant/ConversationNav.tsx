@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Clock, Pencil, Plus, X } from 'lucide-react'
+import { Clock, Pencil, Plus, UserCheck, X } from 'lucide-react'
 import { Button, cn } from '@alinha/ui'
 import type { Conversation } from './api'
 
@@ -25,6 +25,13 @@ function StatusMarks({ conversation }: { conversation: Conversation }) {
         <Clock className="size-3.5 flex-none" aria-hidden />
         <span className="sr-only">à espera de revisão</span>
       </>
+    )
+  }
+  if (conversation.status === 'handed_off') {
+    return (
+      <span className="flex flex-none items-center gap-1 rounded-full bg-signal-soft px-1.5 text-[0.6875rem] font-bold text-brand">
+        <UserCheck className="size-3" aria-hidden />{conversation.mine ? 'Com a equipa' : 'Pede ajuda'}
+      </span>
     )
   }
   if (conversation.status === 'reviewed') {

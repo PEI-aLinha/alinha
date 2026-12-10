@@ -186,4 +186,17 @@ describe('AppFrame AI assistant (#350)', () => {
     await screen.findByRole('heading', { name: 'Página' })
     expect(screen.queryByRole('button', { name: 'Assistente IA' })).not.toBeInTheDocument()
   })
+
+  it('lists the conversations waiting for the consultant on the portfolio, linking to the client with ?chat=', async () => {
+    renderApp({
+      url: '/portfolio',
+      plugins: [bellPlugin(() => ({}))],
+      me: meFor('consultant', { permissions: [...ASSISTANT, 'conversation:review', 'portfolio:read'] }),
+      api: async (path) => (path === '/api/assistant/handoffs'
+        ? json([{ conversationId: 'c9', organizationId: 'o-none', organizationName: 'Cliente X', reason: 'requested', handedOffAt: '2026-12-01T10:00:00Z' }])
+        : json({ status: 'UP' })),
+    })
+    expect(await screen.findByRole('region', { name: 'Conversas à espera da equipa' })).toBeInTheDocument()
+    expect(screen.getByText('Cliente X')).toBeInTheDocument()
+  })
 })

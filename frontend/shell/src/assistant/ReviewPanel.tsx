@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Check, UserCheck } from 'lucide-react'
+import { Check, CornerUpLeft, Send, UserCheck } from 'lucide-react'
 import { errorMessage } from '@alinha/plugin-sdk'
 import { Button, TextArea, TextInput } from '@alinha/ui'
 import { MAX_EDITED_LENGTH, MAX_MESSAGE_LENGTH, type Conversation, type ReviewBody } from './api'
@@ -54,13 +54,50 @@ export function ReviewPanel({ conversation, onApprove }: ReviewPanelProps) {
   )
 }
 
-export function ReviewBanner({ awaiting }: { awaiting: boolean }) {
+/** A consultant in a handed off conversation: writes to the client, or gives the conversation back to the assistant. */
+export function HandoffPanel({ onReply, onHandback }: { onReply: (text: string) => Promise<unknown>; onHandback: () => Promise<unknown> }) {
+  const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const textId = useId()
+
+  const run = async (action: () => Promise<unknown>, onDone?: () => void) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      onDone?.()
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form noValidate aria-label="Responder ao cliente" className="flex flex-col gap-2"
+      onSubmit={(e) => { e.preventDefault(); if (text.trim()) void run(() => onReply(text.trim()), () => setText('')) }}>
+      <label htmlFor={textId} className="text-[0.75rem] font-bold text-ink-soft">Resposta ao cliente</label>
+      <TextArea id={textId} value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={MAX_MESSAGE_LENGTH} />
+      {error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void run(onHandback)}
+          icon={<CornerUpLeft className="size-4" aria-hidden />}>Devolver ao assistente</Button>
+        <Button type="submit" size="sm" disabled={busy || !text.trim()} icon={<Send className="size-4" aria-hidden />}>Enviar ao cliente</Button>
+      </div>
+    </form>
+  )
+}
+
+export function ReviewBanner({ awaiting, handedOff = false }: { awaiting: boolean; handedOff?: boolean }) {
   return (
     <div role="note" className="flex items-start gap-2.5 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-amber-900">
       <UserCheck className="mt-0.5 size-4 flex-none" aria-hidden />
       <p className="text-[0.7813rem] leading-normal">
         <strong>Conversa de um cliente.</strong>{' '}
-        {awaiting
+        {handedOff
+          ? 'O cliente pediu ajuda à equipa de consultoria. Pode responder abaixo; o assistente está em pausa.'
+          : awaiting
           ? 'A resposta do assistente espera a sua revisão: só chega ao cliente depois de a aprovar.'
           : 'Pode ler a conversa, mas não escrever nela.'}
       </p>

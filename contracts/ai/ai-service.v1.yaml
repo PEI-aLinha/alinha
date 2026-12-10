@@ -17,6 +17,39 @@ security:
   - serviceToken: []
 
 paths:
+  /v1/excerpts:
+    get:
+      summary: The text of one knowledge-base excerpt
+      description: >
+        Looks up a reference the knowledge base knows (the same ids AiDraft.sources carries). Public legislation
+        text only. Read-only, no LLM call.
+      operationId: getExcerpt
+      parameters:
+        - name: reference
+          in: query
+          required: true
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: The excerpt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reference, text]
+                properties:
+                  reference: { type: string }
+                  text: { type: string }
+        '401':
+          description: Missing or invalid service token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Unknown reference
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /v1/drafts:
     post:
       summary: Generate an AI draft for a task
@@ -112,7 +145,10 @@ components:
             context.actions and gives each a short rationale; "explanation" explains each action
             in plain language. Both answer with AiDraft.items, one per action. "question" answers
             context.untrusted.question, with context.untrusted.history and context.untrusted.organization
-            when present (declared under context.untrusted).
+            when present (declared under context.untrusted). "policy" drafts a policy document (Markdown) from
+            context.policy (trusted catalogue entry: id, title, legislation, questions) and
+            context.untrusted.policy.answers (the person's answers, a list of {questionId, answer}); it cites
+            legislation, leaves a visible placeholder for what the answers do not say, and answers with AiDraft.text.
           examples: [roadmap, explanation]
         context:
           type: object
@@ -137,6 +173,51 @@ components:
                 type: object
                 properties:
                   id: { type: string, minLength: 1, maxLength: 200 }
+            assistant:
+              type: object
+              description: >
+                What the core lets the assistant do in this turn (question task, chat only). Built by the core
+                from contracts/assistant/actions.v1.yaml and the caller's permissions, so it is trusted, but it is
+                still data: the AI Service reads it to propose actions and never to widen them. Not part of the
+                retrieval query.
+              properties:
+                actions:
+                  type: array
+                  description: >
+                    The operations this caller may confirm, already filtered by permission. A proposal for any
+                    other id is dropped. `personal` params are never filled in by the model.
+                  maxItems: 40
+                  items:
+                    type: object
+                    required: [id, label, description, params]
+                    properties:
+                      id: { type: string, pattern: '^[a-z][a-z0-9-]*$', maxLength: 64 }
+                      label: { type: string, maxLength: 120 }
+                      description: { type: string, maxLength: 400 }
+                      params:
+                        type: array
+                        maxItems: 12
+                        items:
+                          type: object
+                          required: [name, type]
+                          properties:
+                            name: { type: string, maxLength: 40 }
+                            type: { type: string, enum: [string, integer, enum] }
+                            required: { type: boolean }
+                            personal: { type: boolean }
+                            description: { type: string, maxLength: 200 }
+                            values: { type: array, maxItems: 30, items: { type: string, maxLength: 60 } }
+                            minimum: { type: integer }
+                            maximum: { type: integer }
+                            maxLength: { type: integer }
+                canHandoff:
+                  type: boolean
+                  description: A consultant can take over this conversation (the person may always ask).
+                page:
+                  type: object
+                  description: The page the person is on, from a typed field the core validated.
+                  properties:
+                    route: { type: string, maxLength: 200 }
             untrusted:
               type: object
               description: >
@@ -215,6 +296,41 @@ components:
             Sections of the organization's own data (context.untrusted.organization, ADR 0017) the text cites,
             each in brackets as [<id>]. Not legislation, so never in sources. Each id must be one the request
             sent; the gateway refuses any other. Absent or empty when the answer cites none.
+        answerKind:
+          type: string
+          enum: [legal, organization, guidance, conversation]
+          description: >
+            Question task only. `legal`: cites legislation excerpts. `organization`: cites only the organization's
+            own data. `guidance`: general good-practice orientation that cites nothing and makes no legal claim,
+            labelled as such in the UI (RF21 as amended, docs/ai-assistant.md). `conversation`: a greeting,
+            thanks or a clarifying question. Derived by the AI Service from the sources the text cites, never
+            chosen by the model. Absent when `notAnswered`.
+        proposedActions:
+          type: array
+          maxItems: 3
+          description: >
+            Operations the assistant proposes, among context.assistant.actions, for the person to confirm. The AI
+            Service keeps only a known action id with params that fit its declaration, and never a value for a
+            `personal` param. The core validates them again. Nothing is executed by the AI Service.
+          items:
+            type: object
+            required: [actionId, params]
+            properties:
+              actionId: { type: string, pattern: '^[a-z][a-z0-9-]*$', maxLength: 64 }
+              params: { type: object, additionalProperties: true }
+        handoff:
+          type: object
+          description: >
+            The assistant is not reliable enough for this turn, or the person asked for a person. The reason comes
+            from deterministic signals (retrieval score, output checks, topic and wording rules), never from the
+            model's own confidence. `low_confidence`: a legal answer whose best excerpt scored below the threshold.
+            `sensitive_topic`: sanctions, incident notification, data breach, liability: suggested, not forced.
+            `out_of_scope`: nothing in the legislation or the organization's data covers it. `requested`: the
+            person asked for a consultant.
+          required: [suggested, reason]
+          properties:
+            suggested: { type: boolean }
+            reason: { type: string, enum: [low_confidence, sensitive_topic, out_of_scope, requested] }
 
     OrganizationSource:
       description: One section of context.untrusted.organization an answer cites.

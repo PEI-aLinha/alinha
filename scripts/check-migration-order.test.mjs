@@ -36,7 +36,8 @@ function repository(t) {
   return {
     commit,
     mainIsHere: () => git('update-ref', 'refs/remotes/origin/main', 'HEAD'),
-    check: () => spawnSync('bash', [join(root, 'scripts/check.sh')], { encoding: 'utf8' }),
+    check: (...args) => spawnSync('bash', [join(root, 'scripts/check.sh'), ...args], { encoding: 'utf8' }),
+    root,
   }
 }
 
@@ -94,4 +95,25 @@ test('uses the highest version on main after main has moved', (t) => {
 
   assert.equal(result.status, 1)
   assert.match(result.stdout, /V20261126200000__risk_late\.sql/)
+})
+
+const renameFirst = { [migration('20261130130000', 'first')]: null, [migration('20261201090000', 'first')]: 'select 1;\n' }
+
+test('accepts the rename of a migration listed in the exceptions file', (t) => {
+  const repo = repository(t)
+  repo.commit({ ...renameFirst, 'scripts/migration-exceptions.txt': `# why\n${migration('20261130130000', 'first')}\n` })
+
+  const result = repo.check()
+
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+})
+
+test('matches an exception under the repository path passed as argument', (t) => {
+  const repo = repository(t)
+  const path = `${repo.root}/${migration('20261130130000', 'first')}`
+  repo.commit({ ...renameFirst, 'scripts/migration-exceptions.txt': `${path}\n` })
+
+  const result = repo.check(repo.root)
+
+  assert.equal(result.status, 0, result.stdout + result.stderr)
 })
