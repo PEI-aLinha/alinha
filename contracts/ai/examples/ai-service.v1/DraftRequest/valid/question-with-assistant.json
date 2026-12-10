@@ -1,0 +1,39 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": ["registar o servidor de ficheiros como ativo crítico"],
+      "history": [
+        { "role": "user", "text": "O que é um ativo?" },
+        { "role": "assistant", "text": "Orientação geral, não é aconselhamento jurídico: um ativo é algo que tem valor para a empresa, como um servidor." }
+      ]
+    },
+    "assistant": {
+      "canHandoff": true,
+      "page": { "route": "/org/metalurgica-exemplo/assets" },
+      "actions": [
+        {
+          "id": "create-asset",
+          "label": "Registar um ativo",
+          "description": "Adds an asset (server, application, database...) to the organization's inventory.",
+          "params": [
+            { "name": "name", "type": "string", "required": true, "maxLength": 200, "description": "Asset name" },
+            { "name": "type", "type": "enum", "required": true, "values": ["server", "network", "application", "database", "equipment", "cloud-service", "storage", "ot-system", "other"], "description": "Kind of asset" },
+            { "name": "owner", "type": "string", "required": true, "maxLength": 120, "description": "Name or role of the person responsible" },
+            { "name": "criticality", "type": "enum", "required": true, "values": ["low", "medium", "high"], "description": "How critical the asset is" },
+            { "name": "description", "type": "string", "required": false, "maxLength": 2000, "description": "Optional description" }
+          ]
+        },
+        {
+          "id": "invite-member",
+          "label": "Convidar um colega",
+          "description": "Invites a colleague to the organization.",
+          "params": [
+            { "name": "email", "type": "string", "required": true, "maxLength": 254, "personal": true, "description": "The colleague's e-mail, filled in by the person" },
+            { "name": "role", "type": "enum", "required": true, "values": ["viewer", "editor"] }
+          ]
+        }
+      ]
+    }
+  }
+}

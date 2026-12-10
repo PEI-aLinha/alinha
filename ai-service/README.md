@@ -158,6 +158,49 @@ answer before it leaves the service:
 - Without a non-empty `context.actions` (unique string ids, at most 100) the request gets **422** and the model
   is not called.
 
+### The chat assistant (`question.v5`)
+
+The `question` task (the chat) is a Tally-style assistant, not only legal Q&A (RF21 as amended; docs/ai-assistant-study.md).
+`question.v5` keeps every v4 rule (citations copied exactly, request data is untrusted, no documents, `[org:id]` sections)
+and adds, in short wording for light models, labelled general guidance, conversation, page-aware answers, proposals and the
+handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the answer; nothing here is the model's word:
+
+- **Format of a proposal.** The model writes up to 3 tags at the very end of the answer, one per line:
+  `<action id="create-asset">{"name":"Servidor de ficheiros","type":"server","owner":"TI","criticality":"high"}</action>`.
+  Parsing is tolerant (single or double quotes, no closing tag, bad JSON is dropped) and the tags are removed from `text`
+  before any citation check. Each proposal is checked against `context.assistant.actions`: unknown ids, undeclared and
+  `personal` params, values that do not fit (enum, integer range, `maxLength`) are dropped, a missing required param drops
+  the proposal, duplicates collapse, at most 3. The response carries `proposedActions: [{actionId, params}]`. Nothing is executed.
+- **`answerKind`**: `legal` (cites legislation), `organization` (only `[org:id]`), `conversation` (the question is a greeting,
+  thanks, "explica melhor"...), otherwise `guidance`. Absent when `notAnswered`.
+- **`notAnswered`** (canned text, no sources) only when the answer is empty, or makes a legal claim no excerpt supports
+  (the words lei, artigo, obrigação, prazo, coima... or a citation shaped like a reference that is not an excerpt). Uncited text
+  that claims nothing about the law is kept as guidance.
+- **`handoff`** `{suggested, reason}`, by priority: `requested` (the question asks for a consultant/human, or the model wrote
+  `<handoff reason="requested"/>`; always honoured), `low_confidence` (a `legal` answer whose best cited excerpt scores below
+  `KNOWLEDGE_LOW_SCORE`), `out_of_scope` (`notAnswered`), `sensitive_topic` (coima, sanção, incidente, ransomware, CNPD...). The last
+  three are suggestions and are left out when the core sends `context.assistant.canHandoff: false`. Omitted when none applies.
+- **Retrieval for questions**: at least 10 excerpts (`QUESTION_MIN_EXCERPTS`, at most `MAX_EXCERPTS` = 24); each hit is expanded to its
+  whole article (all chunks of the same reference in index order, at most 2,500 characters, so up to about 7,000 tokens in the worst
+  case); an article the question names ("artigo 27", "art. 27.º", at most 3) is looked up directly in every document and goes first.
+  The `assistant` key of the context is not part of the search query.
+
+#### Live checks with a light model (Ollama)
+
+`tests/test_live_ollama.py` runs the real prompt against a model on your machine. Skipped unless `OLLAMA_MODEL` is set:
+
+```bash
+ollama pull llama3.1:8b
+OLLAMA_MODEL=llama3.1:8b uv run pytest -q -s tests/test_live_ollama.py
+# optional: OLLAMA_BASE_URL (default http://localhost:11434/v1), OLLAMA_RUNS (default 3 per question), OLLAMA_MIN_RATE (default 0)
+```
+
+Every answer must be safe (no source or citation outside the excerpts, no tag left in the text, no proposal outside the
+catalogue, never a value for a `personal` param, e.g. "convida o joao@empresa.pt"). What a small model may fail to do is
+reported as a share with `-s` (e.g. `create-asset proposal: 2/3 answered, 1 proposed create-asset`): a plain guidance question
+("o que é um backup?") must not be replaced by the canned text, "registar o servidor de ficheiros como ativo crítico" should
+give a `create-asset` proposal, and "quero falar com um consultor" must give `handoff.reason = requested`.
+
 ### Evaluation on Rui's assessment
 
 `eval/rui-componentes-agueda.json` is the roadmap request for Componentes Águeda (Rui's factory, the demo
@@ -195,6 +238,7 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 | `KNOWLEDGE_DIR` | no | `knowledge/index` next to `src/` (`/app/knowledge/index` in the image) |
 | `KNOWLEDGE_TOP_K` | no | `8` (max `50`): least legislation excerpts sent to the LLM per draft (2 per gap, up to 24, when there are more gaps) |
 | `KNOWLEDGE_MIN_SCORE` | no | `0.35`: excerpts with a lower cosine similarity are not sent |
+| `KNOWLEDGE_LOW_SCORE` | no | `0.45`: a legal chat answer whose best cited excerpt scores lower suggests a consultant (`handoff.reason = low_confidence`) |
 | `BAO_ADDR` | no | `http://localhost:8200` |
 | `BAO_TOKEN` | always (dev: `dev-ai-token`) | — |
 

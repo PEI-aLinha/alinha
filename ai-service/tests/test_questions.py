@@ -5,6 +5,7 @@ replaced by the platform's own "ask your consultant" text and flagged `notAnswer
 failure, never a fallback.
 """
 
+import hashlib
 import json
 
 from fastapi.testclient import TestClient
@@ -16,7 +17,7 @@ from ai_service import drafts
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.index import KnowledgeBase
 from ai_service.main import create_app
-from ai_service.prompts import TEMPLATES
+from ai_service.prompts import QUESTION_V4, QUESTION_V5, TEMPLATES
 from ai_service.providers.fake import FakeProvider
 
 TOKEN = "test-service-token"
@@ -42,8 +43,9 @@ def ask(provider, question: str = QUESTION, knowledge_base=None, history=None):
 
 
 def test_question_without_covering_excerpt_is_not_answered():
-    # Plain prose, no [reference]: the excerpts given to the model did not answer the question.
-    provider = FakeProvider(text="Deve fazer cópias de segurança todos os dias.")
+    # RF21 as amended: uncited prose that makes no legal claim is kept as guidance (test_assistant.py). What is still
+    # replaced by the canned text is a legal claim ("obrigação") no excerpt supports.
+    provider = FakeProvider(text="Tem a obrigação de fazer cópias de segurança todos os dias.")
 
     r = ask(provider)
 
@@ -63,7 +65,7 @@ def test_question_citing_an_excerpt_is_answered():
     body = r.json()
     assert body["notAnswered"] is False
     assert body["sources"] == [ARTICLE]
-    assert body["promptVersion"] == "question.v4"
+    assert body["promptVersion"] == "question.v5"
 
 
 def test_question_ignores_instructions_inside_the_text():
@@ -98,10 +100,21 @@ def test_a_citation_that_does_not_match_an_excerpt_is_not_a_source():
     assert body["text"] == drafts.NOT_ANSWERED_TEXT
 
 
+# Published prompt texts are never edited (prompts.py): a change is a new version.
+QUESTION_V4_SHA256 = "81efe82650d09fba470a6da11a7aff3a42ca1f286a4324c5519ec8480d503cf3"
+QUESTION_V5_SHA256 = "4bad7ed8430df12bf818448a9014c9f3596b92859d9d26c062de975096154da7"
+
+
+def test_published_question_prompts_are_unchanged():
+    assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
+    assert hashlib.sha256(QUESTION_V5.system.encode()).hexdigest() == QUESTION_V5_SHA256
+    assert TEMPLATES["question"] is QUESTION_V5
+
+
 def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     system = TEMPLATES["question"].system
 
-    assert TEMPLATES["question"].version == "question.v4"
+    assert TEMPLATES["question"].version == "question.v5"
     assert "context.untrusted.question" in system
     assert "context.untrusted.history" in system
     assert "exactly as it is printed" in system

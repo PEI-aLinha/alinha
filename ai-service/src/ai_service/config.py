@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     knowledge_top_k: int = Field(default=8, gt=0, le=50)  # least excerpts per draft (drafts.excerpt_budget)
     # Cosine similarity below which an excerpt is not relevant enough to send (see eval/).
     knowledge_min_score: float = Field(default=0.35, ge=-1.0, le=1.0)
+    # A legal answer whose best cited excerpt scores below this suggests handing the conversation to a consultant
+    # (handoff reason low_confidence). A retrieval signal, never the model's own confidence. Tune it with eval/.
+    knowledge_low_score: float = Field(default=0.45, ge=-1.0, le=1.0)
 
     # OpenBao (NFR09). Dev values are seeded by deploy/openbao/init.sh.
     bao_addr: str = "http://localhost:8200"
