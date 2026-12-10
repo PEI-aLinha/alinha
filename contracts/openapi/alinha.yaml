@@ -2128,6 +2128,48 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/dashboard-reports/export:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [dashboard-reports]
+      operationId: exportComplianceReport
+      summary: The organization's compliance report as a PDF, for the board or the auditors
+      description: |
+        One PDF with the organization's **validated** results (dashboard-reports#5, FR12, US17): for each framework,
+        the catalogue's title and the version the assessment used (RNF18), the date of the evaluation and of the
+        consultant's validation, who validated it, and the Compliance Engine's figures (coverage and open gaps). The
+        numbers are the engine's, read from the read models; this endpoint never computes a compliance decision of its
+        own (RNF05), and it never shows an evaluation the consultant has not approved.
+
+        Names are read from the identity provider on each call, not stored: when it does not answer, the validator is
+        null and the report says "não disponível" instead of blocking the export.
+
+        Before anything is validated the request is refused with `409 REPORT_NOT_VALIDATED`: there is no report to
+        give a board yet. Only the current organization's data (the read models filter by tenant).
+
+        The export is a read that writes an audit entry (`report.export`), because an auditor's copy leaving the
+        platform has to be on record. Permission `dashboard:read` (Designated Officer, consultant).
+      responses:
+        '200':
+          description: The report.
+          headers:
+            Content-Disposition:
+              $ref: '#/components/headers/ComplianceReportFile'
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /api/risk-assets/export:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -7057,6 +7099,10 @@ components:
   headers:
     InventoryExportFile:
       description: Always `attachment; filename="inventario-ativos.csv"`, so the browser saves it with that name.
+      schema:
+        type: string
+    ComplianceReportFile:
+      description: Always `attachment; filename="relatorio-de-conformidade.pdf"`, so the browser saves it with that name.
       schema:
         type: string
     RetryAfter:
