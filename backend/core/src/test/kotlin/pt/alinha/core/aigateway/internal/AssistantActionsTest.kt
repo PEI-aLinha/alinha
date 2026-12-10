@@ -10,6 +10,7 @@ import pt.alinha.core.aigateway.AssistantParamSpec
 import pt.alinha.core.aigateway.AssistantParamType
 import pt.alinha.core.aigateway.AssistantPermissionSpec
 import pt.alinha.core.aigateway.AssistantRequestSpec
+import java.math.BigInteger
 
 /** ADR 0019: the catalogue, what each caller may use, and the validation of what the AI proposes. */
 class AssistantActionsTest {
@@ -216,6 +217,31 @@ class AssistantActionsTest {
         assertThat(card.summary).isEqualTo("Fechar a tarefa a b/1.")
         assertThat(sut.allowed().map { it.id }).contains("close-task")
         assertThat(actions(providers = listOf(provider)).allowed().map { it.id }).doesNotContain("close-task")
+    }
+
+    @Test
+    fun `a path placeholder is never a dot segment`() {
+        val spec = AssistantActionSpec(
+            id = "close-task", kind = AssistantActionKind.WRITE, label = "Fechar uma tarefa", description = "Closes a task.",
+            permission = AssistantPermissionSpec("task", "manage"),
+            request = AssistantRequestSpec("POST", "/tasks/{taskId}/close"),
+            params = listOf(AssistantParamSpec("taskId", AssistantParamType.STRING, required = true, maxLength = 40)),
+        )
+        val provider = object : AssistantActionProvider { override fun actions() = listOf(spec) }
+        val sut = actions("task:manage", providers = listOf(provider))
+
+        fun kept(params: Map<String, Any?>) = sut.validate(listOf(proposal("close-task", params)), listOf("close-task"))
+
+        // A browser resolves "." and "..", even percent-encoded, so the call would reach another endpoint.
+        listOf(".", "..", " .. ").forEach { assertThat(kept(mapOf("taskId" to it))).describedAs("'$it'").isEmpty() }
+        assertThat(kept(mapOf("taskId" to "v1.2")).single().request!!.path).isEqualTo("/tasks/v1.2/close")
+    }
+
+    @Test
+    fun `an integer outside the long range is not wrapped into the bounds`() {
+        val params = mapOf("threat" to "Ransomware", "likelihood" to BigInteger("18446744073709551619"), "impact" to 4)
+
+        assertThat(actions(*everything).validate(listOf(proposal("create-risk", params)), listOf("create-risk"))).isEmpty()
     }
 
     @Test

@@ -113,6 +113,8 @@ class AssistantActions(
             AssistantActionKind.WRITE -> {
                 val request = spec.request ?: return null
                 val placeholders = PLACEHOLDER.findAll(request.path).map { it.groupValues[1] }.toSet()
+                // Encoding leaves dots alone, and a "." or ".." segment would reach another endpoint with the person's session.
+                if (placeholders.any { params[it].toString() in DOT_SEGMENTS }) return null
                 val path = PLACEHOLDER.replace(request.path) { match ->
                     URLEncoder.encode(params[match.groupValues[1]].toString(), StandardCharsets.UTF_8).replace("+", "%20")
                 }
@@ -143,7 +145,8 @@ class AssistantActions(
         AssistantParamType.STRING -> (value as? String)?.trim()?.takeIf {
             it.isNotEmpty() && it.length <= (param.maxLength ?: DEFAULT_MAX_STRING) && it.none(::isControl)
         }
-        AssistantParamType.INTEGER -> (value as? Number)?.takeIf { it !is Double && it !is Float }?.toLong()?.takeIf {
+        // Only types a Long holds exactly: toLong() would wrap a BigInteger into the bounds.
+        AssistantParamType.INTEGER -> (value as? Number)?.takeIf { it is Int || it is Long || it is Short || it is Byte }?.toLong()?.takeIf {
             it >= (param.minimum ?: Int.MIN_VALUE) && it <= (param.maximum ?: Int.MAX_VALUE)
         }?.toInt()
         AssistantParamType.ENUM -> (value as? String)?.takeIf { it in enumValues(param, spec) }
@@ -244,6 +247,7 @@ class AssistantActions(
 
     companion object {
         const val MAX_PROPOSALS = 3
+        private val DOT_SEGMENTS = setOf(".", "..")
         /** The AI contract's `context.assistant.actions` maxItems. */
         const val MAX_CONTEXT_ACTIONS = 40
         private const val MAX_SUMMARY = 300

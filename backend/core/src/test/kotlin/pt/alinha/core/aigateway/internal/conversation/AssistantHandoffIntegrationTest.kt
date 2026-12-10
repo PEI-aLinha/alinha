@@ -488,6 +488,24 @@ class AssistantHandoffIntegrationTest {
     }
 
     @Test
+    fun `asking for a person with a reply held shows it to the consultant only, until it is reviewed`() {
+        val id = create()
+        ai.next = draft("Rascunho retido.", AnswerKind.LEGAL, HandoffSignal(true, HandoffReason.LOW_CONFIDENCE))
+        send(id, "Pergunta difícil").andExpect { status { isOk() } }
+
+        fun texts(sub: String, role: String) = conversationAs(id, sub, role).get("messages").toList().map { it.path("text").asString("") }
+
+        handoff(id).andExpect { status { isOk() } }
+        assertThat(texts(marta, "consultant")).contains("Rascunho retido.")
+        assertThat(texts(rui, "analyst")).doesNotContain("Rascunho retido.")
+
+        handback(id).andExpect { jsonPath("$.status") { value("awaiting_review") } }
+        assertThat(texts(rui, "analyst")).doesNotContain("Rascunho retido.")
+        review(id).andExpect { status { isOk() } }
+        assertThat(texts(rui, "analyst")).contains("Rascunho retido.")
+    }
+
+    @Test
     fun `review refuses a handed-off conversation with nothing held`() {
         val id = create()
         handoff(id).andExpect { status { isOk() } }
