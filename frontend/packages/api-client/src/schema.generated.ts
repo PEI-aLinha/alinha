@@ -2499,6 +2499,175 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/conversations/{id}/messages/{messageId}/feedback": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rate an assistant reply (thumbs up or down)
+         * @description The owner rates a reply of the assistant; rating again replaces the previous one. Only assistant replies can be
+         *     rated (`422` otherwise). Audited with ids and the rating, never the text. Only the owner (`404` for anyone else).
+         *     Permission `conversation:write`.
+         */
+        put: operations["rateAssistantMessage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/feedback/summary": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Counts of ratings of the assistant's replies in the organization
+         * @description Tenant-scoped counts by rating and reason, so the consultant sees how the assistant is doing. No message text.
+         *     Permission `conversation:review`.
+         */
+        get: operations["getAssistantFeedbackSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/sources": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The text of a legislation excerpt the assistant cites
+         * @description Looks the excerpt up in the AI Service's knowledge base. `reference` must be one the knowledge base knows
+         *     (`404` otherwise). Permission `assistant:ask`.
+         */
+        get: operations["getAssistantSource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/handoffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conversations waiting for the consultant, across the consultant's organizations
+         * @description The consultant's inbox (ADR 0010: no organization in the path). Lists conversations in `handed_off` status
+         *     from every organization in the token's `tenants` claim, oldest first, with the organization's name. No message
+         *     text. Permission `conversation:review` in each organization.
+         */
+        get: operations["listAssistantHandoffs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/policies": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The policies the assistant can draft, with their questions
+         * @description Served from contracts/assistant/policies.v1.yaml. Permission `assistant:ask`.
+         */
+        get: operations["listAssistantPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/conversations/{id}/policy-draft": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft a policy from the person's answers
+         * @description Only in a conversation of kind `policy_draft`. The core validates every answer against the catalogue
+         *     (`422` for an unknown policy, an unknown question or an answer over 500 characters), redacts it (RNF13), asks the
+         *     AI Service for the `policy` task and stores the reply, always held for the consultant's approval (RNF12): the
+         *     owner is told it is waiting. Audited with ids, never the text. Only the owner. Permission `conversation:write`.
+         */
+        post: operations["draftPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/conversations/{id}/actions/{actionId}/result": {
         parameters: {
             query?: never;
@@ -4029,6 +4198,13 @@ export interface components {
             handoffSuggested?: boolean;
             /** @description Operations the assistant proposes for the owner to confirm. Empty otherwise. */
             proposedActions?: components["schemas"]["ProposedAction"][];
+            /** @description The owner's rating of this reply (thumbs). Null when not rated. */
+            feedback?: {
+                /** @enum {string} */
+                rating: "up" | "down";
+                /** @enum {string|null} */
+                reason?: "wrong" | "incomplete" | "not_useful" | "unclear" | "other" | null;
+            } | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -4050,6 +4226,16 @@ export interface components {
             };
             /** @description Names of params the person must type in the card (e-mail...). Never sent to the AI. */
             personalParams: string[];
+            /** @description What the card shows, one line per param, built by the core from the catalogue's `label` and `valueLabels` (European Portuguese, e.g. «Criticidade» / «Alta»). Never the AI's own words. */
+            details: {
+                label: string;
+                value: string;
+            }[];
+            /** @description The personal params with the label to show next to each input. */
+            personalFields: {
+                name: string;
+                label: string;
+            }[];
             /** @description For `navigate`, the page relative to the area (`assets`, `assessment/results`). */
             route?: string | null;
             /** @description For `write`, what the shell calls after the click, relative to `/api`. */
@@ -4063,6 +4249,56 @@ export interface components {
             } | null;
             /** @enum {string} */
             state: "pending" | "executed" | "dismissed" | "failed";
+        };
+        MessageFeedbackRequest: {
+            /** @enum {string} */
+            rating: "up" | "down";
+            /**
+             * @description Optional, only with `down`.
+             * @enum {string}
+             */
+            reason?: "wrong" | "incomplete" | "not_useful" | "unclear" | "other";
+        };
+        AssistantFeedbackSummary: {
+            up: number;
+            down: number;
+            /** @description Count of `down` ratings by reason (`wrong`, `incomplete`, `not_useful`, `unclear`, `other`, `none`). */
+            reasons: {
+                [key: string]: number;
+            };
+        };
+        SourceExcerpt: {
+            reference: string;
+            /** @description The excerpt as it is in the knowledge base (legislation, public text). */
+            text: string;
+        };
+        HandoffInboxItem: {
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            organizationId: string;
+            organizationName: string;
+            /** @enum {string} */
+            reason: "requested" | "low_confidence" | "out_of_scope";
+            /** Format: date-time */
+            handedOffAt: string;
+        };
+        PolicyType: {
+            id: string;
+            title: string;
+            description: string;
+            legislation: string[];
+            questions: {
+                id: string;
+                label: string;
+            }[];
+        };
+        PolicyDraftRequest: {
+            policyType: string;
+            answers: {
+                questionId: string;
+                answer: string;
+            }[];
         };
         /** @description A section of the organization's own data the assistant used (ADR 0017). */
         OrganizationSource: {
@@ -4119,7 +4355,7 @@ export interface components {
         };
         NewConversationRequest: {
             /**
-             * @description `question` when absent. `policy_draft` is refused (422 `POLICY_DRAFT_NOT_AVAILABLE`) until RF23 (#355).
+             * @description `question` when absent. `policy_draft` opens a guided policy conversation (RF23): see `GET /api/assistant/policies` and `POST .../policy-draft`.
              * @enum {string}
              */
             kind?: "question" | "policy_draft";
@@ -8037,6 +8273,208 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    rateAssistantMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageFeedbackRequest"];
+            };
+        };
+        responses: {
+            /** @description The rated message. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationMessage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getAssistantFeedbackSummary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantFeedbackSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAssistantSource: {
+        parameters: {
+            query: {
+                reference: string;
+            };
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The excerpt. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceExcerpt"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The AI Service failed or is unavailable (code `AI_UNAVAILABLE`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAssistantHandoffs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The waiting conversations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoffInboxItem"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAssistantPolicies: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalogue. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyType"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    draftPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description The conversation with the held reply. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            /** @description The AI Service failed or is unavailable (code `AI_UNAVAILABLE`). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     reportActionResult: {
