@@ -2150,6 +2150,9 @@ paths:
 
         The export is a read that writes an audit entry (`report.export`), because an auditor's copy leaving the
         platform has to be on record. Permission `dashboard:read` (Designated Officer, consultant).
+
+        The dashboard names the file it saves from the organization's slug and ignores `Content-Disposition`; the header
+        is there for a client that downloads the URL directly.
       responses:
         '200':
           description: The report.
