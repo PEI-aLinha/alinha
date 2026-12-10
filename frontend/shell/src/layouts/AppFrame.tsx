@@ -70,9 +70,9 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
   // Not on the portfolio (no organization to ask about) and never in the onboarding (it has its own layout).
   const hasAssistant = organization !== null && can('conversation', 'read')
   const [chatOpen, setChatOpen] = useState(false)
+  const toggleChat = () => setChatOpen((v) => !v)
   const headerLinks = (
     <>
-      {hasAssistant && <AssistantButton open={chatOpen} onToggle={() => setChatOpen((v) => !v)} />}
       {actions.map((link, i) => (
         <HeaderButton key={link.to} link={link} badge={badges[i] ?? NO_BADGE} active={isLinkActive(link, pathname)} />
       ))}
@@ -102,10 +102,11 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           </div>
         </div>
         {tools && <div className="mt-6">{tools}</div>}
+        {hasAssistant && <AssistantButton open={chatOpen} onToggle={toggleChat} />}
         <button
           type="button"
           onClick={() => search.setOpen(true)}
-          className="mt-6 flex h-10 items-center gap-2.5 rounded-[10px] border border-line-soft bg-paper px-3 text-[0.9375rem] font-semibold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          className={cn(hasAssistant ? 'mt-3' : 'mt-6', 'flex h-10 items-center gap-2.5 rounded-[10px] border border-line-soft bg-paper px-3 text-[0.9375rem] font-semibold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand')}
         >
           <Search className="size-4" aria-hidden />
           <span className="flex-1 text-left">Procurar</span>
@@ -140,6 +141,7 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           <button type="button" aria-label="Procurar" onClick={() => search.setOpen(true)} className="grid size-11 place-items-center rounded-full text-ink-soft hover:text-ink">
             <Search className="size-5" aria-hidden />
           </button>
+          {hasAssistant && <AssistantButton compact open={chatOpen} onToggle={toggleChat} />}
           {headerLinks}
           <HelpMenu compact />
           <AppearanceMenu account={{ initials, name: me.user.name, subtitle }} onSignOut={() => signOut(plugins)} />
@@ -176,22 +178,26 @@ function countLabel(link: FrameLink, badge: HeaderBadge): string {
 
 const ASSISTANT_LABEL = 'Assistente IA'
 
-/** Opens and closes the AI assistant's chat (#350). The panel itself is [ChatWidget]. */
-function AssistantButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+/**
+ * Opens and closes the AI assistant's chat (#350). The panel itself is [ChatWidget]. Filled with the brand colour so it
+ * stands out: a labelled button at the top of the side bar, an icon (`compact`) in the mobile top bar.
+ */
+function AssistantButton({ open, onToggle, compact = false }: { open: boolean; onToggle: () => void; compact?: boolean }) {
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-label={ASSISTANT_LABEL}
-      title={ASSISTANT_LABEL}
+      title={compact ? ASSISTANT_LABEL : undefined}
       aria-expanded={open}
       className={cn(
-        'grid size-10 place-items-center rounded-full transition-colors duration-150',
+        'bg-brand text-white transition-opacity duration-150 hover:opacity-90',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-        open ? 'bg-brand-soft text-brand' : 'text-ink-soft hover:bg-paper-deep/60 hover:text-ink',
+        compact ? 'grid size-10 place-items-center rounded-full' : 'mt-6 flex h-11 shrink-0 items-center justify-center gap-2.5 rounded-[10px] px-3 text-[0.9375rem] font-bold',
       )}
     >
-      <Sparkles className="size-5" aria-hidden />
+      <Sparkles className="size-5 shrink-0" aria-hidden />
+      {!compact && <span>{ASSISTANT_LABEL}</span>}
     </button>
   )
 }

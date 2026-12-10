@@ -68,6 +68,14 @@ server {
             include /etc/nginx/snippets/proxy-headers.conf;
             proxy_read_timeout 135s;
         }
+
+        # The assistant waits for the AI within the request too, with the same backend limit.
+        location ~ ^/api/(ai/assistant/ask|assistant/conversations/[^/]+/(messages(/stream)?|policy-draft))$ {
+            set $bff http://bff:8081;
+            proxy_pass $bff;
+            include /etc/nginx/snippets/proxy-headers.conf;
+            proxy_read_timeout 135s;
+        }
     }
 
     location ^~ /oauth2/ {
