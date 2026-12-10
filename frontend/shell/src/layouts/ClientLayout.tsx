@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation, useParams } from 'react-router'
 import type { FrontendPlugin } from '@alinha/plugin-sdk'
 import { HostProvider } from '../host'
+import { useServedPlugins } from '../routing/servedNav'
 import { ForbiddenPage } from '../pages/StatusPages'
 import { useSession } from '../session/SessionGate'
 import { isClientUser, roleLabel } from '../session/permissions'
@@ -8,7 +9,8 @@ import { AppFrame } from './AppFrame'
 import { areaLinks, headerLinks } from './areaLinks'
 
 /** /org/:org — the designated responsible person and analysts, inside their own organization. */
-export function ClientLayout({ plugins }: { plugins: readonly FrontendPlugin[] }) {
+export function ClientLayout({ plugins: ownPlugins }: { plugins: readonly FrontendPlugin[] }) {
+  const plugins = useServedPlugins(ownPlugins)
   const { org = '' } = useParams()
   const { pathname, search, hash } = useLocation()
   const { me, can, isConsultant } = useSession()

@@ -4,6 +4,7 @@ import { Briefcase, Building2, ChevronRight } from 'lucide-react'
 import type { OrganizationRefDto } from '@alinha/api-client'
 import type { FrontendPlugin } from '@alinha/plugin-sdk'
 import { HostProvider } from '../host'
+import { useServedPlugins } from '../routing/servedNav'
 import { ForbiddenPage } from '../pages/StatusPages'
 import { controlClass, EmptyState, PageHeader } from '@alinha/ui'
 import { useSession } from '../session/SessionGate'
@@ -38,7 +39,8 @@ export function OrgSwitcher({ organizations, current }: { organizations: readonl
  * /portfolio, /portfolio/<path> and /portfolio/:org — the consultant: the client list and the plugins' pages across
  * all clients (no organization), or one client's pages with the organization switcher.
  */
-export function ConsultantLayout({ plugins }: { plugins: readonly FrontendPlugin[] }) {
+export function ConsultantLayout({ plugins: ownPlugins }: { plugins: readonly FrontendPlugin[] }) {
+  const plugins = useServedPlugins(ownPlugins)
   const { org } = useParams()
   const { me, can, isConsultant } = useSession()
   if (!isConsultant) return <Navigate to="/" replace />

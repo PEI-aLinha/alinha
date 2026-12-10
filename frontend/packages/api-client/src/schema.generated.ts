@@ -1080,6 +1080,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assessment/assessments/{assessmentId}/ai-suggestions": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The AI's suggested order for the roadmap actions, with the consultant's decisions
+         * @description A draft from the AI Gateway (FR21, FR22), labelled AI-generated and stored with its provenance (NFR14).
+         *     The Compliance Engine's order stays the reference: `order` is the roadmap's planned order (the order
+         *     `baseRank` in `getRoadmap` follows, not the risk-adjusted `rank`), with only the accepted actions reordered among their own places by `suggestedRank`.
+         *     `getRoadmap` is not affected: its `baseRank` and its risk-adjusted `rank` stay deterministic (NFR05), and the
+         *     accepted suggestions are shown only through this resource, labelled AI-generated.
+         *
+         *     Permission `assessment:read`. The reviewer (`assessment:review`, the consultant) sees every item with its
+         *     decision, in any status; `status` = `none` when nothing was asked for yet. The Designated Officer gets
+         *     `409` (`code` = `RESULTS_UNDER_REVIEW`) until the assessment is `validated`, and then only the `accepted`
+         *     items: a rejected or pending suggestion never reaches them (`status` = `none` when none was accepted).
+         */
+        get: operations["getAiSuggestions"];
+        put?: never;
+        /**
+         * Ask the AI for a suggested order of the roadmap actions
+         * @description The consultant asks for suggestions while the assessment is `evaluated`. Only the catalogue and the stored
+         *     evaluation are sent, and only through the AI Gateway (NFR11, NFR13). Once a suggestion is stored, asking
+         *     again returns it as it is, without calling the AI and without a new audit entry, until the consultant
+         *     discards it (`discardAiSuggestions`).
+         *
+         *     `status` = `unavailable` when the AI did not answer, the AI Gateway refused to send the request, or the
+         *     draft did not match the roadmap (also when the roadmap changed while the AI answered): nothing is stored and
+         *     the deterministic order stays. That is a `200`, not an error, and asking again later is fine.
+         *     Otherwise the suggestion is stored with its provenance and audited (`roadmap.ai_suggestion.create`, NFR04).
+         *
+         *     The AI call runs within this request, outside any transaction or lock, and takes up to the core's AI read
+         *     timeout (125 s). The proxies wait longer than that on this route (135 s), so the caller always gets this
+         *     operation's answer, never a proxy timeout. Only storing the result takes the assessment's row lock, for a
+         *     short transaction. A request made while another one still waits for the AI is not refused and calls the AI
+         *     too: the first suggestion stored is kept and returned to both, the other draft is discarded, and there is
+         *     one audit entry. The consultant's page does not offer the request again while one is running.
+         *
+         *     Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
+         *     `AI_SUGGESTIONS_CLOSED`), also when the assessment is validated while the AI answers (nothing is stored). An
+         *     assessment without a roadmap: `409` (`code` = `ROADMAP_NOT_PLANNED`).
+         */
+        post: operations["requestAiSuggestions"];
+        /**
+         * Discard the AI suggestion to ask for a new one
+         * @description The consultant discards the assessment's suggestion when it does not help (FR22), so `requestAiSuggestions`
+         *     asks the AI again. Only while the assessment is `evaluated` and none of its items is accepted: accepted
+         *     decisions are never thrown away (reject them first). The suggestion is kept, marked as discarded with who
+         *     and when, and never shown again; the change is audited (`roadmap.ai_suggestion.discard`, NFR04).
+         *
+         *     Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
+         *     `AI_SUGGESTIONS_CLOSED`). An accepted item: `409` (`code` = `AI_SUGGESTION_HAS_ACCEPTED_ITEMS`). No
+         *     suggestion to discard: `404` (`code` = `AI_SUGGESTION_NOT_FOUND`). An unknown assessment: `404` (`code` =
+         *     `ASSESSMENT_NOT_FOUND`).
+         */
+        delete: operations["discardAiSuggestions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/ai-suggestions/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Id of one item of the assessment's AI suggestion (`AiSuggestionItem.id`). */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Accept or reject one AI suggestion
+         * @description The consultant's decision on one item (FR22). It can change (accepted -> rejected) until the assessment
+         *     is validated. Validation freezes the decisions: an item still `pending` then counts as not accepted, stays
+         *     `pending` for the consultant and never reaches the client. Each change is audited with the consultant as actor (`roadmap.ai_suggestion.accepted` or
+         *     `roadmap.ai_suggestion.rejected`, NFR04); sending the decision the item already has changes nothing and
+         *     writes no audit entry.
+         *
+         *     Permission `assessment:review`. Any status other than `evaluated`: `409` (`code` =
+         *     `AI_SUGGESTIONS_CLOSED`). An item that is not part of this assessment's suggestion: `404` (`code` =
+         *     `AI_SUGGESTION_NOT_FOUND`). An unknown assessment: `404` (`code` = `ASSESSMENT_NOT_FOUND`).
+         */
+        put: operations["decideAiSuggestion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assessment/roadmap": {
         parameters: {
             query?: never;
@@ -1109,8 +1221,9 @@ export interface paths {
          *     Permission `roadmap:read`. Whoever edits the roadmap (`roadmap:edit`, the consultant) reads it at any time; the
          *     Designated Officer (`responsible`) reads only a validated roadmap (RF22), otherwise `409`
          *     (`code` = `ROADMAP_UNDER_REVIEW`): nothing AI-proposed reaches the client before the consultant approves it.
-         *     `aiOrder` is the AI's proposed order (RF22, provenance per RNF14); once its `status` is `ready`, `baseRank` is
-         *     that order. No roadmap yet, or none of `framework` (also an unknown
+         *     The roadmap is in the rules' order: the AI's suggested order is the consultant's AI suggestions
+         *     (`getAiSuggestions`, RF22), never applied here; `aiOrder`, `aiRank` and `aiRationale` are deprecated and no
+         *     longer sent. No roadmap yet, or none of `framework` (also an unknown
          *     framework id): `404` (`code` = `ROADMAP_NOT_FOUND`). An assessment evaluated before roadmaps existed gets none,
          *     since submit does not run again for it.
          */
@@ -3418,6 +3531,69 @@ export interface components {
             assessmentStatus?: components["schemas"]["AssessmentStatus"];
         };
         /**
+         * @description The AI's suggested order for one assessment's roadmap (FR21, FR22): a draft for the consultant, never the
+         *     source of truth (NFR05). `unavailable` means the AI did not answer and the deterministic order stands.
+         */
+        AiSuggestions: {
+            /** @enum {string} */
+            status: "none" | "unavailable" | "ready";
+            /**
+             * @description Mandatory AI Act label: true exactly when `status` = `ready` (a stored suggestion is always labelled,
+             *     enforced by the database), false for `none` and `unavailable`.
+             */
+            aiGenerated: boolean;
+            /** @description Not null exactly when `status` = `ready`. */
+            model: string | null;
+            /** @description Not null exactly when `status` = `ready`. */
+            promptVersion: string | null;
+            /**
+             * @description The reviewer gets every source of the suggestion. The client gets the sources of the accepted items only,
+             *     never those of a rejected or pending item. Empty when there is no suggestion.
+             */
+            sources: string[];
+            /**
+             * Format: date-time
+             * @description Not null exactly when `status` = `ready`.
+             */
+            generatedAt: string | null;
+            items: components["schemas"]["AiSuggestionItem"][];
+            /**
+             * @description Roadmap action ids in the final order: the roadmap's planned order (the order `baseRank` in
+             *     `getRoadmap` follows, not the risk-adjusted `rank`), with the accepted actions reordered among their own places by `suggestedRank`.
+             *     With nothing accepted it is the planned order.
+             */
+            order: string[];
+        };
+        AiSuggestionItem: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The roadmap action this suggestion is about.
+             */
+            actionId: string;
+            controlId: string;
+            title: string;
+            /** @description Place in the roadmap's planned order, not the risk-adjusted `rank` (1 = first). */
+            position: number;
+            /** @description Place the AI suggests (1 = first). */
+            suggestedRank: number;
+            /** @description The AI's explanation, in Portuguese. Untrusted text; show it as plain text, never as HTML. */
+            rationale: string;
+            sources: string[];
+            /** @enum {string} */
+            decision: "pending" | "accepted" | "rejected";
+            /**
+             * @description Mandatory AI Act label.
+             * @constant
+             */
+            aiGenerated: true;
+        };
+        AiSuggestionDecision: {
+            /** @enum {string} */
+            decision: "accepted" | "rejected";
+        };
+        /**
          * @description From the control's answers: `compliant` when every answer is `yes`; `gap` when any is `no` or `unknown`;
          *     `partial` otherwise (some `partial`). `partial` and `gap` both count as gaps for the roadmap.
          * @enum {string}
@@ -3661,6 +3837,10 @@ export interface components {
              *     for compatibility.
              */
             validated?: boolean;
+            /**
+             * @deprecated
+             * @description No longer sent (the AI's suggested order is `getAiSuggestions`). Kept until clients stop reading it.
+             */
             aiOrder?: components["schemas"]["AiOrder"];
             /**
              * @description False when the risk register could not be read, so `rank` is the planned order (`rankingVersion` is then
@@ -3685,10 +3865,7 @@ export interface components {
             /** @description Legal basis of the action; empty until the consultant sets it on a proposed action. */
             legalReferences: string[];
             evidence: string[];
-            /**
-             * @description Position before the risks are taken into account (1 = first): the AI's proposed order once
-             *     `aiOrder.status` is `ready`, else the rules' order.
-             */
+            /** @description Position before the risks are taken into account (1 = first): the rules' order. */
             baseRank: number;
             /** @description Position once the linked risks are taken into account (1 = first). */
             rank: number;
@@ -3696,9 +3873,15 @@ export interface components {
             proposed: boolean;
             /** @description Risks whose mitigation is linked to this action, highest level first. */
             linkedRisks: components["schemas"]["LinkedRisk"][];
-            /** @description The AI's proposed position (1 = first) once `aiOrder.status` is `ready`; null for a proposed action. */
+            /**
+             * @deprecated
+             * @description No longer sent (the AI's suggested order is `getAiSuggestions`). Kept until clients stop reading it.
+             */
             aiRank?: number | null;
-            /** @description Why the AI put the action there. AI-generated (AI Act label in `aiOrder.aiGenerated`). */
+            /**
+             * @deprecated
+             * @description No longer sent (the AI's suggested order is `getAiSuggestions`). Kept until clients stop reading it.
+             */
             aiRationale?: string | null;
         };
         LinkedRisk: {
@@ -3715,7 +3898,11 @@ export interface components {
             /** @description Catalogue id of the roadmap that gets the action; missing or null is the default roadmap. */
             framework?: string | null;
         };
-        /** @description The AI's proposed order of a roadmap and its provenance (RF22, RNF14). */
+        /**
+         * @deprecated
+         * @description Deprecated with `Roadmap.aiOrder`: the AI's proposed order of a roadmap and its provenance (RF22, RNF14), no
+         *     longer sent. The AI's suggested order is `AiSuggestions`.
+         */
         AiOrder: {
             /**
              * @description `unavailable`: no AI order (planned before RF22, or an empty roadmap).
@@ -5915,6 +6102,183 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["AssessmentNotValidatableProblem"];
+                };
+            };
+        };
+    };
+    getAiSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion, or `status` = `none`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSuggestions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not validated yet and the caller is not the reviewer (`code` = `RESULTS_UNDER_REVIEW`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    requestAiSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion (`ready`), or `unavailable` with the deterministic order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSuggestions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`), or no roadmap (`code` = `ROADMAP_NOT_PLANNED`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    discardAiSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description `status` = `none`, with the deterministic order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSuggestions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`), or an item is accepted (`code` =
+             *     `AI_SUGGESTION_HAS_ACCEPTED_ITEMS`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decideAiSuggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+                /** @description Id of one item of the assessment's AI suggestion (`AiSuggestionItem.id`). */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiSuggestionDecision"];
+            };
+        };
+        responses: {
+            /** @description The whole suggestion, with the new decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSuggestions"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not `evaluated` (`code` = `AI_SUGGESTIONS_CLOSED`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

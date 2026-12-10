@@ -99,7 +99,9 @@ services:
       GITHUB_APP_SLUG: ${ALINHA_GITHUB_APP_SLUG:-}
       GITHUB_APP_CLIENT_ID: ${ALINHA_GITHUB_APP_CLIENT_ID:-}
       # The AI Gateway reaches the AI Service inside the network; the shared token is ai-service.token in OpenBao.
-      ALINHA_AI_BASE_URL: http://ai-service:8000
+      # Binds alinha.ai-service.base-url (AiServiceProperties). ALINHA_AI_BASE_URL binds alinha.ai.base-url and is
+      # ignored: the gateway then called localhost:8000 and every AI call answered "unreachable".
+      ALINHA_AISERVICE_BASEURL: http://ai-service:8000
       # Regex for BFF_IP.
       ALINHA_TRUSTED_PROXIES: ${ALINHA_TRUSTED_PROXIES:-172\.31\.0\.10}
     volumes:

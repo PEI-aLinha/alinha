@@ -30,6 +30,11 @@ browser ─► reverse proxy (TLS, PROXY_NETWORK) ─► web (alias alinha-web)
   network with that alias, so the proxy needs no change when the stack is redeployed.
 - The reverse proxy must send `X-Forwarded-For $remote_addr` (not `$proxy_add_x_forwarded_for`) in the
   `pei-alinha.duckdns.org` block, or a client can choose the address the BFF's rate limiter sees.
+- The reverse proxy must wait at least 135 s for an answer on
+  `/api/assessment/assessments/<id>/ai-suggestions` (`proxy_read_timeout 135s;`, or on the whole block). The
+  consultant's request for AI roadmap suggestions waits for the AI within the request (the core's
+  `alinha.ai-service.read-timeout`, 125 s), and `web` waits 135 s on that route. With Nginx's default 60 s, the
+  browser gets a 504 while the core still stores the suggestion, and a retry calls the AI again.
 - `web` trusts `X-Forwarded-For` only from `TRUSTED_PROXY_CIDR` (the proxy's network) and passes just
   the client address on. The app trusts it only from the BFF's fixed address (`172.31.0.10`).
 - `web` sends the host of `ALINHA_PUBLIC_URL` upstream as `Host` and `X-Forwarded-Host`, whatever `Host` the client
@@ -91,7 +96,7 @@ Generate each secret with `openssl rand -hex 24` and set it with `gh secret set 
 | `POSTGRES_PASSWORD` | Postgres owner `alinha` (Flyway migrations) |
 | `ALINHA_APP_DB_PASSWORD` | runtime role `alinha_app`: no superuser, owns nothing, cannot change `audit.audit_event`; the app reads it from OpenBao (`db.password`). `sh deploy/postgres/test-roles.sh` checks it (CI). The owner `alinha` is the image's bootstrap role, a superuser: only Flyway uses it |
 | `KEYCLOAK_DB_PASSWORD` | Keycloak's database `keycloak` |
-| `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak bootstrap admin (console not public: `ssh -L 8180:...`, see below) |
+| `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak bootstrap admin (console not public: `kcadm.sh` in the container, see below) |
 | `BFF_CLIENT_SECRET` | client `bff` in the realm and the BFF |
 | `KEYCLOAK_PROVISIONER_SECRET` | client `alinha-provisioner` in the realm and the app (through OpenBao) |
 | `BAO_APP_TOKEN` | the app's OpenBao token |
@@ -164,9 +169,19 @@ App connections then fail with `provider_not_configured` until a new key is set.
   `SMTP_*`. Staging sends them to Mailpit instead (http://localhost:8026). Registration and password reset are
   open to anyone, so `web` rate limits `/kc/realms/alinha/login-actions/` per client address (10 a minute, burst
   10, then 429): one address cannot make the relay send mail in bulk. Check the relay's own quota as well.
-- **Keycloak admin console:** not routed by `web`. Use
-  `ssh -L 8180:172.31.0.X:8080 ...` with the container's address (`docker inspect alinha-prod-keycloak-1`), then
-  http://localhost:8180/kc/admin.
+- **Keycloak admin:** the console is not routed by `web`, and it does not work through an SSH tunnel either: it
+  loads its resources from `KC_HOSTNAME` (the public URL, where `/kc/admin` answers 404), so it stops at "Something
+  went wrong". Use `kcadm.sh` inside the container instead, logged in with the bootstrap admin the container already
+  has in its environment (nothing to type or copy):
+  ```sh
+  ssh -t ubuntu@<vm> 'docker exec -it alinha-prod-keycloak-1 bash'
+  K=/opt/keycloak/bin/kcadm.sh; C="--config /tmp/kcadm.config"
+  $K config credentials $C --server http://localhost:8080/kc --realm master \
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+  # ... the commands below ...
+  rm -f /tmp/kcadm.config   # the session holds an admin token
+  ```
+  `--fields` keeps top-level fields only: to read `attributes`, `get` the user without it.
 - **`pnpm-lock.yaml` follows the plugin pointers.** The root lockfile has an importer for every
   `plugins/*/frontend`, and CI and the `web`/`keycloak` images install with `--frozen-lockfile`. A pointer update
   that changes a plugin's `package.json` must commit a regenerated `pnpm-lock.yaml` with it (see `CLAUDE.md`), or
@@ -197,9 +212,27 @@ recreated) and on production **before** deploying that release. Recreating the r
   does not. The container healthcheck reads `/actuator/health/runtime`, which leaves this check out, so the app is not
   restarted for it: whoever monitors the realm reads `/actuator/health`.
   What stays manual, and until it is done new organizations get no consultant (the log warns that the group has no
-  enabled members): each consultant must be **in** the group. For an existing consultant: Users → the user → Groups →
-  Join group `consultants`, then Role mapping → unassign the direct `consultant` role (it now comes from the group).
-  An account with the role but not in the group gets no new assignments.
+  enabled members): each consultant must be **in** the group. An account with the role but not in the group gets no
+  new assignments. With `kcadm.sh` (see **Keycloak admin** above), for a new or an existing consultant:
+  ```sh
+  ID=$($K get users $C -r alinha -q username=<email> -q exact=true --fields id --format csv --noquotes)
+  # a new one: $K create users $C -r alinha -s username=<email> -s email=<email> -s firstName=.. -s lastName=.. \
+  #   -s enabled=true -s emailVerified=true, then remove default-roles-alinha (deploy/keycloak/README.md):
+  #   $K remove-roles $C -r alinha --uid $ID --rolename default-roles-alinha
+  GID=$($K get groups $C -r alinha -q search=consultants -q exact=true --fields id --format csv --noquotes)
+  $K update users/$ID/groups/${GID:?no consultants group} $C -r alinha -s realm=alinha -s userId=$ID -s groupId=$GID -n
+  $K remove-roles $C -r alinha --uid $ID --rolename consultant   # the direct role, if any: it comes from the group
+  # a new one only (it replaces the password of an existing one):
+  #   $K set-password $C -r alinha --userid $ID --new-password '<temporary>' --temporary
+  ```
+  The group only brings organizations registered from then on. To give a consultant organizations that already
+  exist, set their `tenants` (organization ids, `core.tenant`; the automatic assignment counts them as load). This
+  replaces the whole list, so read the user first and include the ones they already have:
+  ```sh
+  $K get users/$ID $C -r alinha   # attributes.tenants: the current list
+  $K update users/$ID $C -r alinha -s 'attributes.tenants=["<org-id>","<org-id>"]'
+  ```
+  It reaches the consultant's token at their next login.
 - **Consultant emergency phone (notifications#5, FR34).** Deadline reminders give the client their consultant's
   emergency phone, from the account attribute `emergency_phone`. Realm settings → User profile → Create attribute:
   name `emergency_phone`, display name `Contacto de emergência`, group `user-metadata`, not multivalued, view and

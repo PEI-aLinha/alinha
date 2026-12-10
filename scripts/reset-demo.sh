@@ -51,8 +51,10 @@ demo_tenants="'11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-2
 #
 # Runs as the database owner (POSTGRES_USER), a superuser in the dev compose: session_replication_role = replica
 # skips foreign-key checks, so the tables can be emptied in any order. Every table with a tenant_id column is
-# included, so a plugin that adds one is reset too. A table that references one of them (or core.tenant) but has no
-# tenant_id of its own would keep orphan rows, so the script stops before deleting anything when there is one.
+# included, so a plugin that adds one is reset too. A table without tenant_id that references one of them through a
+# one-column foreign key (a link table such as riskassets.risk_action) loses the rows of the demo tenants' parents
+# first: its ON DELETE CASCADE does not fire with the checks off. Any other table that references a tenant table (or
+# core.tenant) without a tenant_id would keep orphan rows, so the script stops before deleting anything when there is one.
 "${compose[@]}" exec -T "$service" sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<SQL
 begin;
 set local session_replication_role = replica;
@@ -62,8 +64,14 @@ declare
     t record;
     n bigint;
 begin
-    for t in
-        select con.conrelid::regclass as child, con.confrelid::regclass as parent
+    create temporary table tenantless_child on commit drop as
+        select con.conrelid::regclass as child, con.confrelid::regclass as parent,
+               case when cardinality(con.conkey) = 1 and con.confrelid <> 'core.tenant'::regclass
+                    then (select attname from pg_attribute where attrelid = con.conrelid and attnum = con.conkey[1]) end
+                   as child_column,
+               case when cardinality(con.confkey) = 1
+                    then (select attname from pg_attribute where attrelid = con.confrelid and attnum = con.confkey[1]) end
+                   as parent_column
         from pg_constraint con
         join pg_class parent on parent.oid = con.confrelid
         where con.contype = 'f'
@@ -72,9 +80,28 @@ begin
                or exists (select 1 from pg_attribute a
                           where a.attrelid = con.confrelid and a.attname = 'tenant_id' and not a.attisdropped))
           and not exists (select 1 from pg_attribute a
+                          where a.attrelid = con.conrelid and a.attname = 'tenant_id' and not a.attisdropped);
+    for t in select * from tenantless_child where child_column is null loop
+        raise exception '% references % but has no tenant_id: its rows would be left behind. Give it a tenant_id or delete it in scripts/reset-demo.sh.', t.child, t.parent;
+    end loop;
+    -- Only one level: a table that references one of those link tables would keep its rows too.
+    for t in
+        select con.conrelid::regclass as child, con.confrelid::regclass as parent
+        from pg_constraint con
+        where con.contype = 'f'
+          and con.confrelid in (select c.child from tenantless_child c)
+          and not exists (select 1 from pg_attribute a
                           where a.attrelid = con.conrelid and a.attname = 'tenant_id' and not a.attisdropped)
     loop
-        raise exception '% references % but has no tenant_id: its rows would be left behind. Give it a tenant_id or delete it in scripts/reset-demo.sh.', t.child, t.parent;
+        raise exception '% references % (which has no tenant_id) and has no tenant_id either: its rows would be left behind. Give it a tenant_id or delete it in scripts/reset-demo.sh.', t.child, t.parent;
+    end loop;
+
+    -- Before their parents go: afterwards nothing says which rows were the demo tenants'.
+    for t in select * from tenantless_child loop
+        execute format('delete from %s where %I in (select %I from %s where tenant_id = any(\$1))',
+                       t.child, t.child_column, t.parent_column, t.parent) using demo;
+        get diagnostics n = row_count;
+        if n > 0 then raise notice '%: % rows deleted', t.child, n; end if;
     end loop;
 
     for t in
