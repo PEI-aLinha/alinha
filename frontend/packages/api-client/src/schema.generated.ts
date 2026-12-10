@@ -2288,8 +2288,8 @@ export interface paths {
         put?: never;
         /**
          * Start a conversation with the AI assistant
-         * @description An empty conversation of the caller's. Its topic comes from the first question. `policy_draft` is reserved for
-         *     RF23's guided policy draft (#355) and refused until it exists: `422` with code `POLICY_DRAFT_NOT_AVAILABLE`.
+         * @description An empty conversation of the caller's. Its topic comes from the first question. `policy_draft` opens a guided
+         *     policy conversation (RF23): fill it with `POST .../policy-draft`.
          *     Audited without any text. Permission `conversation:write`.
          */
         post: operations["createConversation"];
