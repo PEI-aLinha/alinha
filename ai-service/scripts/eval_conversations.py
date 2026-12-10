@@ -89,7 +89,8 @@ SECTION_ID = re.compile(r"^org:[a-z][a-z0-9-]*$")
 
 
 def load_scenarios(path: Path = CONVERSATIONS) -> list[dict[str, Any]]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    # A developer's own command-line path in a local script: no untrusted input reaches it.
+    return yaml.safe_load(path.read_text(encoding="utf-8"))  # NOSONAR
 
 
 def load_catalogue(path: Path = ACTIONS) -> dict[str, dict[str, Any]]:
@@ -1031,7 +1032,8 @@ def main(argv: list[str] | None = None, out: TextIO | None = None, env: dict[str
     print_summary(summary, args.min_rate, out)
     if args.json_path:
         args.json_path.parent.mkdir(parents=True, exist_ok=True)
-        args.json_path.write_text(json.dumps(to_json(results, summary, label, args.min_rate), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # A developer's own command-line path in a local script: no untrusted input reaches it.
+        args.json_path.write_text(json.dumps(to_json(results, summary, label, args.min_rate), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")  # NOSONAR
     if summary.errors == sum(len(r.runs) for r in results):
         print("No run got an answer: is the model running and reachable? (ollama serve; ollama pull <model>)", file=out)
         return 2
