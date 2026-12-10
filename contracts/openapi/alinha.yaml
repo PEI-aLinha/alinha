@@ -2247,9 +2247,17 @@ paths:
       description: |
         Highest `score` first, then most recently changed (risk-assets#4, FR36). Permission `risk:read`
         (consultant, Designated Officer). The Designated Officer reads it once the roadmap is validated (PRODUCT.md).
+        Archived risks are left out unless `includeArchived` is true (risk-assets#19).
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
+        - name: includeArchived
+          in: query
+          required: false
+          description: Also list the risks with `status` = `archived`.
+          schema:
+            type: boolean
+            default: false
       responses:
         '200':
           description: One page of risks.
@@ -2280,7 +2288,8 @@ paths:
         `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
         values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
         `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
-        `acceptanceJustification` or `plainLanguage`). Audited and published as
+        `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths` or `residualLikelihood`). The new
+        risk's `status` follows its `treatment`. Audited and published as
         `RiskRegistered`. Permission `risk:edit` (consultant).
       requestBody:
         required: true
@@ -2356,8 +2365,13 @@ paths:
         data, so a stale form is a `409` even with invalid fields. A missing `version` is a `422` with `errors`
         field `version`; invalid data a `422` with one entry per field, as in `registerRisk`. A `likelihood` or
         `impact` the current scale no longer has (the matrix was made smaller) may be sent back unchanged; a new
-        value must be on the scale. Sending the data already saved changes nothing (`version` and `updatedAt`
-        stay) and writes no audit entry. Permission `risk:edit` (consultant).
+        value must be on the scale. The same holds for a stored `residualLikelihood`/`residualImpact`: sent back
+        unchanged it is accepted even off the current scale. Sending the data already saved changes nothing
+        (`version` and `updatedAt` stay) and writes no audit entry. Audited as `risk.updated`; when a new
+        `treatment` moves the `status` (a treated risk goes back to `in_treatment` or `accepted`), the entry also
+        carries the status `from` and `to`. An archived risk is not edited (nor are its `proposedActions` created):
+        `409` (`code` = `INVALID_RISK_STATUS`), checked after the `version`; reopen it first.
+        Permission `risk:edit` (consultant).
       requestBody:
         required: true
         content:
@@ -2381,7 +2395,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            The risk changed since it was read (`code` = `VERSION_CONFLICT`): reload and edit again.
+            The risk changed since it was read (`code` = `VERSION_CONFLICT`): reload and edit again. Or the risk is
+            archived (`code` = `INVALID_RISK_STATUS`): reopen it first.
           content:
             application/problem+json:
               schema:
@@ -2397,6 +2412,144 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+
+  /api/risk-assets/risks/{riskId}/treated:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/RiskId'
+    post:
+      tags: [risk-assets]
+      operationId: markRiskTreated
+      summary: Mark a risk as treated
+      description: |
+        The linked actions are done (risk-assets#19). Needs a `treatment`; a risk without one, already treated or archived is a
+        `409` (`code` = `INVALID_RISK_STATUS`). The risk stays treated when saved with the same treatment.
+        Counts as a review: with `reviewMonths`, `nextReviewAt` becomes today plus that period.
+        A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+        status before and after. Permission `risk:edit` (consultant).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskStatusChange'
+      responses:
+        '200':
+          description: The risk with its new status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Risk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            The risk changed since it was read (`code` = `VERSION_CONFLICT`), or its status does not allow this
+            change (`code` = `INVALID_RISK_STATUS`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/risks/{riskId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/RiskId'
+    post:
+      tags: [risk-assets]
+      operationId: archiveRisk
+      summary: Archive a risk
+      description: |
+        The risk no longer exists (e.g. the equipment was retired). `reason` needs 10 to 500 characters, counted
+        after trimming whitespace (`422` field `reason`). An archived risk leaves `listRisks` unless `includeArchived` is set, and is never
+        overdue for review. Archiving an archived risk is a `409` (`code` = `INVALID_RISK_STATUS`).
+        A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+        status before and after. Permission `risk:edit` (consultant).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskArchive'
+      responses:
+        '200':
+          description: The risk with its new status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Risk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            The risk changed since it was read (`code` = `VERSION_CONFLICT`), or its status does not allow this
+            change (`code` = `INVALID_RISK_STATUS`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/risks/{riskId}/reopen:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/RiskId'
+    post:
+      tags: [risk-assets]
+      operationId: reopenRisk
+      summary: Reopen a risk
+      description: |
+        Reopens a treated or archived risk: its `status` follows its `treatment` again and `archivedReason` is
+        cleared. Any other status is a `409` (`code` = `INVALID_RISK_STATUS`). Counts as a review: with
+        `reviewMonths`, `nextReviewAt` becomes today plus that period.
+        A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+        status before and after. Permission `risk:edit` (consultant).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskStatusChange'
+      responses:
+        '200':
+          description: The risk with its new status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Risk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            The risk changed since it was read (`code` = `VERSION_CONFLICT`), or its status does not allow this
+            change (`code` = `INVALID_RISK_STATUS`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
 
   /api/code-repository/connection:
     parameters:
@@ -5820,6 +5973,40 @@ components:
       enum: [low, medium, high]
       description: Computed by the server from the risk matrix; never sent by the client.
 
+    RiskStatus:
+      type: string
+      enum: [open, in_treatment, treated, accepted, archived]
+      description: |
+        Where the risk is in its life (risk-assets#19). While open, it follows `treatment`: none is `open`,
+        `accept` is `accepted`, any other is `in_treatment`. `treated` and `archived` are set with
+        `markRiskTreated` and `archiveRisk`. `reopenRisk` undoes either; a `treatment` change through `updateRisk`
+        also moves a treated risk back (to `in_treatment` or `accepted`).
+    RiskReviewMonths:
+      type: integer
+      enum: [3, 6, 12]
+      description: Review period of a risk, in months.
+    RiskStatusChange:
+      type: object
+      description: |
+        Body of `/treated` and `/reopen`. A `reason` belongs to `/archive` only: sent here it is a `422` field
+        `reason`.
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 0
+          description: The `version` that was read.
+    RiskArchive:
+      allOf:
+        - $ref: '#/components/schemas/RiskStatusChange'
+        - type: object
+          required: [reason]
+          properties:
+            reason:
+              type: string
+              minLength: 10
+              maxLength: 500
+              description: Why the risk is archived (e.g. `Servidor desativado em novembro`).
     RiskTreatment:
       type: string
       enum: [mitigate, accept, transfer, avoid]
@@ -5969,6 +6156,30 @@ components:
             Catalogue id of the roadmap that gets `proposedActions` (one current roadmap per framework, see
             `GET /assessment/roadmaps`). Missing or null: the default roadmap. Not a catalogue id: `422` field
             `roadmapFramework`; a framework without a roadmap: `422` field `proposedActions`. Never stored.
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+          description: What can happen and why, for the technical team. Blank is stored as null.
+        reviewMonths:
+          oneOf:
+            - $ref: '#/components/schemas/RiskReviewMonths'
+            - type: 'null'
+          description: |
+            Review the risk every 3, 6 or 12 months; `Risk.nextReviewAt` is set to today plus this period when it
+            is chosen or changed. Null: no review date. Another value: `422` field `reviewMonths`.
+        residualLikelihood:
+          type: [integer, 'null']
+          minimum: 1
+          description: |
+            Likelihood expected after the treatment (the residual risk), a `value` of the likelihood scale. Sent
+            together with `residualImpact`, or both null. Only one of them, a new value off the scale or a
+            residual score (`residualLikelihood × residualImpact`) above the current `score` is a `422` field
+            `residualLikelihood`. On `updateRisk`, a stored residual the current scale no longer has (the matrix
+            was made smaller) may be sent back unchanged, as `likelihood` and `impact` may.
+        residualImpact:
+          type: [integer, 'null']
+          minimum: 1
+          description: Impact expected after the treatment; see `residualLikelihood`.
 
     RiskUpdate:
       allOf:
@@ -5984,7 +6195,9 @@ components:
     Risk:
       type: object
       required: [id, version, assetId, threat, vulnerability, likelihood, impact, score, level, treatment, ownerId,
-                 acceptanceJustification, plainLanguage, actionIds, createdAt, updatedAt]
+                 acceptanceJustification, plainLanguage, actionIds, description, reviewMonths, nextReviewAt,
+                 reviewOverdue, residualLikelihood, residualImpact, residualScore, residualLevel, status,
+                 archivedReason, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -6032,6 +6245,39 @@ components:
           items:
             type: string
             format: uuid
+        description:
+          type: [string, 'null']
+        reviewMonths:
+          oneOf:
+            - $ref: '#/components/schemas/RiskReviewMonths'
+            - type: 'null'
+        nextReviewAt:
+          type: [string, 'null']
+          format: date
+          description: |
+            When the risk should be reviewed again (calendar day in Portugal); null without `reviewMonths`. Set to
+            today plus `reviewMonths` when that period is chosen or changed, and when the risk is marked treated or
+            reopened.
+        reviewOverdue:
+          type: boolean
+          description: '`nextReviewAt` has passed and the risk is not archived ("Revisão atrasada").'
+        residualLikelihood:
+          type: [integer, 'null']
+        residualImpact:
+          type: [integer, 'null']
+        residualScore:
+          type: [integer, 'null']
+          description: '`residualLikelihood × residualImpact`, never above `score`; null without a residual risk.'
+        residualLevel:
+          oneOf:
+            - $ref: '#/components/schemas/RiskLevel'
+            - type: 'null'
+          description: The matrix's level of `residualScore`.
+        status:
+          $ref: '#/components/schemas/RiskStatus'
+        archivedReason:
+          type: [string, 'null']
+          description: Why the risk was archived; set only when `status` is `archived`.
         createdAt:
           type: string
           format: date-time
