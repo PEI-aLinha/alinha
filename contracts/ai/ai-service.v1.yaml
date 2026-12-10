@@ -17,6 +17,39 @@ security:
   - serviceToken: []
 
 paths:
+  /v1/excerpts:
+    get:
+      summary: The text of one knowledge-base excerpt
+      description: >
+        Looks up a reference the knowledge base knows (the same ids AiDraft.sources carries). Public legislation
+        text only. Read-only, no LLM call.
+      operationId: getExcerpt
+      parameters:
+        - name: reference
+          in: query
+          required: true
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: The excerpt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reference, text]
+                properties:
+                  reference: { type: string }
+                  text: { type: string }
+        '401':
+          description: Missing or invalid service token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Unknown reference
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
   /v1/drafts:
     post:
       summary: Generate an AI draft for a task
@@ -112,7 +145,10 @@ components:
             context.actions and gives each a short rationale; "explanation" explains each action
             in plain language. Both answer with AiDraft.items, one per action. "question" answers
             context.untrusted.question, with context.untrusted.history and context.untrusted.organization
-            when present (declared under context.untrusted).
+            when present (declared under context.untrusted). "policy" drafts a policy document (Markdown) from
+            context.policy (trusted catalogue entry: id, title, legislation, questions) and
+            context.untrusted.policy.answers (the person's answers, a list of {questionId, answer}); it cites
+            legislation, leaves a visible placeholder for what the answers do not say, and answers with AiDraft.text.
           examples: [roadmap, explanation]
         context:
           type: object

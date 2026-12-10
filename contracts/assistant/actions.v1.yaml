@@ -15,7 +15,7 @@ actions:
     label: Abrir uma página
     description: Opens a page of the platform for the person. Use it to guide them to where something is done.
     params:
-      - { name: page, type: enum, required: true, description: The page,
+      - { name: page, label: Página, valueLabels: {dashboard: Início, assets: Ativos, risks: Riscos, assessment: Avaliação, assessment/results: Resultados da avaliação, tasks: As minhas tarefas, team: Equipa, organization: Definições da organização, organization/scope: Âmbito regulatório, notifications: Notificações, traceability: Rastreabilidade, history: Histórico}, type: enum, required: true, description: The page,
           values: [dashboard, assets, risks, assessment, assessment/results, tasks, team, organization, organization/scope, notifications, traceability, history] }
     # The page's own permission; the shell also guards the route.
     pagePermissions:
@@ -39,11 +39,11 @@ actions:
     permission: { resource: asset, action: create }
     request: { method: POST, path: /risk-assets/assets }
     params:
-      - { name: name, type: string, required: true, maxLength: 200, description: Asset name }
-      - { name: type, type: enum, required: true, values: [server, network, application, database, equipment, cloud-service, storage, ot-system, other], description: Kind of asset }
-      - { name: owner, type: string, required: true, maxLength: 120, description: Name or role of the person responsible }
-      - { name: criticality, type: enum, required: true, values: [low, medium, high], description: How critical the asset is }
-      - { name: description, type: string, required: false, maxLength: 2000, description: Optional description }
+      - { name: name, label: Nome, type: string, required: true, maxLength: 200, description: Asset name }
+      - { name: type, label: Tipo, valueLabels: {server: Servidor, network: Rede, application: Aplicação, database: Base de dados, equipment: Equipamento, cloud-service: Serviço na nuvem, storage: Armazenamento, ot-system: Sistema industrial, other: Outro}, type: enum, required: true, values: [server, network, application, database, equipment, cloud-service, storage, ot-system, other], description: Kind of asset }
+      - { name: owner, label: Responsável, type: string, required: true, maxLength: 120, description: Name or role of the person responsible }
+      - { name: criticality, label: Criticidade, valueLabels: {low: Baixa, medium: Média, high: Alta}, type: enum, required: true, values: [low, medium, high], description: How critical the asset is }
+      - { name: description, label: Descrição, type: string, required: false, maxLength: 2000, description: Optional description }
 
   - id: create-service
     kind: write
@@ -52,10 +52,10 @@ actions:
     permission: { resource: critical-service, action: create }
     request: { method: POST, path: /risk-assets/services }
     params:
-      - { name: name, type: string, required: true, maxLength: 200, description: Service name }
-      - { name: owner, type: string, required: true, maxLength: 120, description: Name or role of the person responsible }
-      - { name: criticality, type: enum, required: true, values: [low, medium, high], description: How critical the service is }
-      - { name: description, type: string, required: false, maxLength: 2000, description: Optional description }
+      - { name: name, label: Nome, type: string, required: true, maxLength: 200, description: Service name }
+      - { name: owner, label: Responsável, type: string, required: true, maxLength: 120, description: Name or role of the person responsible }
+      - { name: criticality, label: Criticidade, valueLabels: {low: Baixa, medium: Média, high: Alta}, type: enum, required: true, values: [low, medium, high], description: How critical the service is }
+      - { name: description, label: Descrição, type: string, required: false, maxLength: 2000, description: Optional description }
 
   - id: create-risk
     kind: write
@@ -64,11 +64,11 @@ actions:
     permission: { resource: risk, action: edit }
     request: { method: POST, path: /risk-assets/risks }
     params:
-      - { name: threat, type: string, required: true, maxLength: 200, description: The threat }
-      - { name: vulnerability, type: string, required: false, maxLength: 500, description: The weakness it exploits }
-      - { name: plainLanguage, type: string, required: false, maxLength: 300, description: The risk in plain Portuguese for the client }
-      - { name: likelihood, type: integer, required: true, minimum: 1, maximum: 5, description: Likelihood, 1 (rare) to 5 (almost certain) }
-      - { name: impact, type: integer, required: true, minimum: 1, maximum: 5, description: Impact, 1 (minor) to 5 (severe) }
+      - { name: threat, label: Ameaça, type: string, required: true, maxLength: 200, description: The threat }
+      - { name: vulnerability, label: Vulnerabilidade, type: string, required: false, maxLength: 500, description: The weakness it exploits }
+      - { name: plainLanguage, label: Descrição simples, type: string, required: false, maxLength: 300, description: The risk in plain Portuguese for the client }
+      - { name: likelihood, label: Probabilidade (1 a 5), type: integer, required: true, minimum: 1, maximum: 5, description: Likelihood, 1 (rare) to 5 (almost certain) }
+      - { name: impact, label: Impacto (1 a 5), type: integer, required: true, minimum: 1, maximum: 5, description: Impact, 1 (minor) to 5 (severe) }
 
   - id: start-assessment
     kind: write
@@ -77,7 +77,7 @@ actions:
     permission: { resource: assessment, action: start }
     request: { method: POST, path: /assessment/assessments }
     params:
-      - { name: framework, type: enum, required: true, values: [nis2-qnrcs, soc-cmm], description: Framework to assess }
+      - { name: framework, label: Enquadramento, valueLabels: {nis2-qnrcs: NIS2 / QNRCS, soc-cmm: SOC-CMM}, type: enum, required: true, values: [nis2-qnrcs, soc-cmm], description: Framework to assess }
 
   - id: invite-analyst
     kind: write
@@ -86,7 +86,7 @@ actions:
     permission: { resource: member, action: manage }
     request: { method: POST, path: /organization/invitations }
     params:
-      - { name: email, type: string, required: true, maxLength: 254, personal: true, description: The colleague's e-mail, filled in by the person }
+      - { name: email, label: E-mail do colega, type: string, required: true, maxLength: 254, personal: true, description: The colleague's e-mail, filled in by the person }
 
   - id: mark-notifications-read
     kind: write
