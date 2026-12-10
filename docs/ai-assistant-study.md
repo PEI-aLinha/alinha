@@ -138,3 +138,82 @@ list the affected plugins first (assessment, organization, risk-assets, notifica
 3. Which writes the assistant may propose in the MVP, and which stay human-only.
 4. Whether handoff is allowed in the SME's out-of-hours (notification only, or also e-mail).
 5. Retention of a consultant-joined thread (today 180 days without activity, ADR 0016).
+
+## 7. Alignment with the technical report (RF/RNF/US) and the MVP
+
+Checked against the Relatório Técnico (sections 2.5 scenarios, 2.6 user stories US01–US39, 3.1 RF01–RF39, 3.2
+RNF01–RNF21), `README.md` (MVP plugins and sprints), `docs/rbac.md` and ADR 0008/0009/0011/0016/0017.
+
+Verdict: the Tally model fits the report's own principles ("AI drafts, consultant validates", RNF12). The report does
+**not** ask for a chat that operates the platform: RF21 is a legal Q&A restricted to the reference legislation, with the
+option to ask the consultant. So the actions and the handoff are an **extension** and the report (or an ADR) must say
+so. Everything the chat does must keep each role's permissions (RNF08) and the consultant's approval gates (RNF12).
+
+### 7.1 What can be done in the chat, by MVP capability
+
+Legend: **Chat** = the assistant proposes it and the person confirms in a card; **Guide** = the assistant opens the
+page and pre-fills, the person does the last click on the page; **No** = never through the chat.
+
+| Capability (RF / US) | Who may (permission) | In the chat |
+|---|---|---|
+| Register the organization (RF01, US10) | registrant | Guide. The onboarding area has no chat today, and NIF, e-mail and phone must never pass through the model (RNF13). |
+| See the applicable frameworks and the NIS2 classification (RF02/03, US11/34) | consultant, responsible (`organization:read`) | Chat (read). |
+| Edit the organization profile / register the CNCS qualification (RF02) | `organization:edit` | Chat with confirmation. |
+| Invite analysts, assign questions and tasks (RF05/06, US12/14) | responsible (`member:manage`, `task:manage`) | Chat with confirmation; the e-mail address is typed in a form field, not sent to the model. |
+| Answer the questionnaire, save progress (RF07/08, US13/28) | responsible (`assessment:answer`), analyst only the assigned ones | Chat prefills and explains each question (RF09, US33); saving needs confirmation. Answers are self-declared: the assistant never sets a control status or level (RNF05). |
+| Submit the assessment (US13) | responsible (`assessment:submit`) | Chat with confirmation. |
+| See level, gaps, roadmap (RF10/13, US15/16) | after validation only (RF11) | Chat (read), and only what the person may see today (RF11). |
+| **Validate results and roadmap** (RF11/14, US02) | consultant (`assessment:review`, `roadmap:edit`) | **No.** Validation is the consultant's explicit human act (RNF12). The chat prepares and opens the page. |
+| **Generate the roadmap order with AI** (RF22) | consultant | Chat may start the AI suggestion; accepting each item and validating stay explicit. The client never triggers it. |
+| Export the PDF report (RF12, US17) | after validation | Chat opens or downloads. |
+| Assets and critical services (RF35, US35) | responsible, analyst (`asset:create`, `asset:edit`); critical services only responsible | Chat with confirmation: the best fit for "create assets". |
+| **Create risks** (RF36, US36) | **consultant only** (`risk:edit`) | Chat for the consultant, from assets and the context, saved as draft until the roadmap is validated (`risk:read-draft`). A client asking for it gets the explanation and a handoff, not an action. |
+| Dashboards (RF26/27, US08/25) | consultant, responsible (`dashboard:read`); analyst none | Chat summarises and opens (read). |
+| Alerts and notifications (RF28) | all (`notification:read`) | Chat (read, mark as read). |
+| Connect the code repository (US37) | `code-repository:connect` | **No.** Credentials and OAuth (RNF09); the chat opens the page. |
+| Activate the external surface (US37) | responsible (`external-surface:activate`) | **No.** Domain ownership authorization is a human step (ADR 0009). |
+| History of changes (RF29, US09) | `audit:read` | Chat (read). |
+| Policy drafts, adoption of policies (RF23/24, US03/18/19) | Policy & Evidence, post-MVP | Outside the MVP. The chat keeps answering informatively and holds drafts for review (ADR 0016). |
+| Evidence submit, accept, reject (RF15–19, US04/20/21/29/30) | Policy & Evidence / Review & Approval, post-MVP | Outside the MVP (ADR 0008). Read-only answers about evidence status only. |
+| Incidents and legal deadlines (RF25, RF30–34, US05–07/22–24/31) | Incident Reporting, post-MVP | Outside the MVP; report scenario 5 depends on it. |
+
+So of the MVP, about a dozen operations fit the chat (read, prefill, create or edit with confirmation) and three are
+deliberately kept human: validation, connecting external systems, and authorizing a domain.
+
+### 7.2 Conflicts and gaps with the report that need a decision
+
+1. **RF21 says "apenas na legislação de referência".** The "general guidance" answer type in 4.4 breaks it. Either
+   amend RF21 to allow labelled general guidance, or drop 4.4 and keep the not-answered text for everything uncited.
+2. **RNF12 / RF11 / RF14.** Nothing AI-generated reaches the client without the consultant's registered approval. The
+   chat must therefore never validate, publish or accept on behalf of a person, and a confirmation card is not an
+   approval. Only the consultant validates, and on the existing page.
+3. **RNF13 (personal data never reaches the LLM).** Operations that take a NIF, an e-mail or a phone number must take
+   it in the form field, never through the model. The model sees field names and non-personal values only. Today the
+   organization name already goes out as a fact (`OrganizationAssistantContext`), against the chat's own "do not write
+   personal data" hint: decide and align.
+4. **RNF08 / US27.** The analyst sees only the assigned tasks "sem qualquer outra informação da organização": the
+   context providers and the actions must be filtered by the caller's permissions (the providers already check them,
+   the new actions must too). The consultant's chat across clients needs the same tenant discipline (RNF03, ADR 0002).
+5. **RNF04.** Every write the assistant performs is audited in its transaction, actor = the person, `via=assistant`.
+6. **RNF05.** The assistant can propose answers and risks, but statuses and levels only come from the Compliance
+   Engine. A status in a reply must come from the stored result, never from the model.
+7. **RNF17.** The action registry must be a core interface that plugins implement with a bean, like
+   `AssistantContextProvider`, so adding an action changes no core code. It still changes `plugin-api` or the core
+   interfaces: coordinated branches (see 5) and the five MVP feature plugins.
+8. **RNF12 / AI Act.** Keep the "you are talking to an AI" notice in the chat and the AI label on every reply and on
+   every action card.
+9. **RNF15 / ADR 0016.** A thread the consultant joins holds personal data of two people: confirm the 180-day
+   retention and the 1-year audit rule still hold.
+10. **Report coverage.** Scenarios 3 (policy), 4 (evidence) and 5 (incident) rest on post-MVP plugins, so the demo
+    cannot show them through the chat. The report's RF21 also does not mention the handoff in the thread: add RF21b.
+
+### 7.3 Schedule risk
+
+The MVP ends before 20 December (sprint 3: 9–15 Dec, stabilisation 16–22 Dec). The full agent (registry, confirmation
+cards, handoff, drafts) is more than the time left. A thin slice that keeps the promise of the demo, and respects the
+report:
+
+1. handoff in the same thread and the consultant inbox (answers the report's "pedir esclarecimento ao consultor");
+2. page context and the richer providers;
+3. five actions: open a page, create an asset, create a risk (consultant), fill a questionnaire answer, assign a task;
+4. everything else after the MVP.
