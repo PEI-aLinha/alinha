@@ -127,7 +127,9 @@ def _section(heading: str, lines: list[str]) -> str:
 
 def convert(xhtml: Path, source: str) -> tuple[str, dict[str, int]]:
     """The markdown of the act and the counts: ``{"articles": n, "annexes": n}``."""
-    root = ET.parse(xhtml).getroot()
+    # A developer runs this by hand on the act downloaded from EUR-Lex; it is not part of the service image, and
+    # expat does not resolve external entities.
+    root = ET.parse(xhtml).getroot()  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
     sections: list[str] = []
     counts = {"articles": 0, "annexes": 0}
     for el in root.iter():

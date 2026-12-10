@@ -392,6 +392,18 @@ def test_build_queries_searches_the_question_before_the_page():
     assert build_queries(context)[0] == "O que exige o artigo 27.º?"
 
 
+@pytest.mark.parametrize("question", ["O que é a NIS2?", "o que é a nis 2", "Isto aplica-se à NIS-2 para mim?"])
+def test_build_queries_adds_the_legislation_words_for_nis2(question):
+    # The embedding model reads "NIS2" as "NIST": the question is also searched with what art. 1.º of the decree-law says.
+    queries = build_queries({"untrusted": {"question": [question]}})
+    assert queries[0] == question
+    assert any("2022/2555" in query for query in queries[1:])
+
+
+def test_build_queries_leaves_other_questions_alone():
+    assert build_queries({"untrusted": {"question": ["O que exige o artigo 27.º?"]}}) == ["O que exige o artigo 27.º?"]
+
+
 def test_build_queries_is_bounded():
     assert len(build_queries({"gaps": [f"gap {n}" for n in range(500)]})) == 64
 
