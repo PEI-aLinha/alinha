@@ -51,6 +51,18 @@ class AssistantProblems {
     fun selfReview(e: SelfReviewException) =
         problem(HttpStatus.FORBIDDEN, "CONVERSATION_SELF_REVIEW", "Não pode aprovar uma conversa sua: tem de ser revista por outra pessoa da equipa de consultoria.")
 
+    @ExceptionHandler
+    fun notHandedOff(e: NotHandedOffException) =
+        problem(HttpStatus.CONFLICT, "CONVERSATION_NOT_HANDED_OFF", "Esta conversa não está passada à equipa de consultoria.")
+
+    @ExceptionHandler
+    fun actionNotFound(e: ActionNotFoundException) =
+        problem(HttpStatus.NOT_FOUND, "ACTION_NOT_FOUND", "Esta ação não existe nesta conversa.")
+
+    @ExceptionHandler
+    fun actionFinal(e: ActionResultFinalException) =
+        problem(HttpStatus.CONFLICT, "ACTION_RESULT_FINAL", "O resultado desta ação já foi registado.")
+
     /** Nothing was stored: the page keeps the question in the input to send again, with the "AI unavailable" notice (#35). */
     @ExceptionHandler
     fun unavailable(e: AiServiceUnavailableException): ProblemDetail {

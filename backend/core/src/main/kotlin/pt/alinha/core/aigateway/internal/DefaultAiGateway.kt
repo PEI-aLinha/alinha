@@ -35,6 +35,8 @@ class DefaultAiGateway(
     private val audit: AuditTrail,
     private val requests: AiRequestRepository,
     private val properties: AiServiceProperties,
+    /** Validates what the AI proposes (ADR 0019); without it a question's proposals are all dropped. */
+    private val assistantActions: AssistantActions? = null,
 ) : AiGateway {
     private val json = JsonMapper.builder().build()
 
@@ -171,13 +173,24 @@ class DefaultAiGateway(
             }
             throw e
         }
-        return checks.check(
+        val draft = checks.check(
             answer,
             actionIds,
             task.ranked,
             allowNotAnswered = task == AiTask.QUESTION,
             organizationSections = organizationSectionsOf(context),
         )
+        if (task != AiTask.QUESTION) return draft
+        // The AI Service's proposals are never trusted: each is checked again against what this request offered and
+        // what the caller may do (ADR 0019).
+        val proposed = assistantActions?.validate(answer["proposedActions"], offeredActionIds(context)).orEmpty()
+        return if (proposed.isEmpty()) draft else draft.copy(proposedActions = proposed)
+    }
+
+    /** The ids of `context.assistant.actions`; null when the request offered no actions (the chat is the only one that does). */
+    private fun offeredActionIds(context: Map<*, *>): List<String>? {
+        val assistant = context["assistant"] as? Map<*, *> ?: return null
+        return (assistant["actions"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.get("id") as? String }
     }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */

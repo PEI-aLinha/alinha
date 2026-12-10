@@ -84,6 +84,7 @@ class StubAiGateway(private val audit: AuditTrail) : AiGateway {
         asked += request
         val planned = next
         if (planned is RuntimeException) throw planned
+        if (planned is AiDraft) return planned.also { returned += it }
         return AiDraft(planned as String, "model-x", "question.v2", listOf("NIS2 art. 21"), Instant.now(), requiresHumanReview = false)
             .also { returned += it }
     }

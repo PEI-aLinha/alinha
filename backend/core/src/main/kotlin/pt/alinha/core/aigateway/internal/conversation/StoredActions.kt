@@ -1,0 +1,69 @@
+package pt.alinha.core.aigateway.internal.conversation
+
+import pt.alinha.core.aigateway.AssistantActionKind
+import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.ProposedRequest
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
+import java.util.UUID
+
+/**
+ * `assistant_message.actions`: the validated [ProposedAction]s of a reply, as JSON written and read by hand so the
+ * stored form never depends on a mapper's Kotlin or enum handling. Params and body are the validated ones: no
+ * personal value is ever stored (they are typed in the card).
+ */
+internal object StoredActions {
+    private val json = JsonMapper.builder().build()
+
+    fun write(actions: List<ProposedAction>): String = json.writeValueAsString(
+        actions.map { action ->
+            linkedMapOf<String, Any?>(
+                "id" to action.id.toString(),
+                "actionId" to action.actionId,
+                "kind" to action.kind.wireName,
+                "title" to action.title,
+                "summary" to action.summary,
+                "params" to action.params,
+                "personalParams" to action.personalParams,
+                "route" to action.route,
+                "request" to action.request?.let { mapOf("method" to it.method, "path" to it.path, "body" to it.body) },
+                "state" to action.state.wireName,
+            )
+        },
+    )
+
+    fun read(text: String): List<ProposedAction> = json.readTree(text).toList().mapNotNull(::actionOf)
+
+    private fun actionOf(node: JsonNode): ProposedAction? {
+        val kind = AssistantActionKind.of(node.get("kind").asString()) ?: return null
+        val request = node.get("request")?.takeIf { it.isObject }?.let {
+            ProposedRequest(it.get("method").asString(), it.get("path").asString(), it.get("body")?.takeIf(JsonNode::isObject)?.let(::objectOf))
+        }
+        return ProposedAction(
+            id = UUID.fromString(node.get("id").asString()),
+            actionId = node.get("actionId").asString(),
+            kind = kind,
+            title = node.get("title").asString(),
+            summary = node.get("summary").asString(),
+            params = objectOf(node.get("params")),
+            personalParams = node.get("personalParams").toList().map { it.asString() },
+            route = node.get("route")?.takeIf { it.isString }?.asString(),
+            request = request,
+            state = ProposedActionState.of(node.get("state").asString()) ?: ProposedActionState.PENDING,
+        )
+    }
+
+    private fun objectOf(node: JsonNode): Map<String, Any?> =
+        node.properties().associate { (key, value) -> key to plain(value) }
+
+    private fun plain(node: JsonNode): Any? = when {
+        node.isString -> node.asString()
+        node.isIntegralNumber -> node.asLong().let { if (it in Int.MIN_VALUE..Int.MAX_VALUE) it.toInt() else it }
+        node.isNumber -> node.asDouble()
+        node.isBoolean -> node.asBoolean()
+        node.isObject -> objectOf(node)
+        node.isArray -> node.toList().map(::plain)
+        else -> null
+    }
+}

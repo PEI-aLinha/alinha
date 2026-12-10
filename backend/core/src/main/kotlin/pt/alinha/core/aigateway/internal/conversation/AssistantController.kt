@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import pt.alinha.core.access.Permissions
 import pt.alinha.core.access.RequiresPermission
+import pt.alinha.core.aigateway.AiQuestionRequest
+import pt.alinha.core.aigateway.ProposedActionState
 import java.security.Principal
 import java.util.UUID
 
@@ -20,7 +22,15 @@ data class NewConversationRequest(val kind: String? = null)
 
 data class RenameRequest(val topic: String? = null)
 
-data class SendRequest(val text: String? = null)
+data class PageRequest(val route: String? = null)
+
+data class SendRequest(val text: String? = null, val page: PageRequest? = null)
+
+data class HandoffRequest(val note: String? = null)
+
+data class ConsultantReplyRequest(val text: String? = null)
+
+data class ActionResultRequest(val outcome: String? = null)
 
 data class ReviewRequest(val editedText: String? = null, val message: String? = null)
 
@@ -76,7 +86,49 @@ class AssistantController(
         if (text.length !in 1..MAX_QUESTION || !LETTER.containsMatchIn(text)) {
             throw InvalidConversationInputException("text", "Escreva a sua pergunta, até $MAX_QUESTION caracteres.")
         }
-        return conversations.send(caller(principal), id, text)
+        val route = request.page?.route
+        if (route != null && !AiQuestionRequest.PAGE_ROUTE.matches(route)) {
+            throw InvalidConversationInputException("page.route", "A página indicada não é válida.")
+        }
+        return conversations.send(caller(principal), id, text, route)
+    }
+
+    @RequiresPermission("conversation", "write")
+    @PostMapping("/{id}/handoff")
+    fun handoff(principal: Principal, @PathVariable id: UUID, @RequestBody(required = false) request: HandoffRequest?): ConversationView {
+        val note = request?.note?.trim()?.takeIf { it.isNotEmpty() }
+        if (note != null && note.length > MAX_NOTE) {
+            throw InvalidConversationInputException("note", "A nota pode ter até $MAX_NOTE caracteres.")
+        }
+        return conversations.handoff(caller(principal), id, note)
+    }
+
+    @RequiresPermission("conversation", "review")
+    @PostMapping("/{id}/reply")
+    fun reply(principal: Principal, @PathVariable id: UUID, @RequestBody request: ConsultantReplyRequest): ConversationView {
+        val text = request.text?.trim().orEmpty()
+        if (text.length !in 1..MAX_QUESTION) {
+            throw InvalidConversationInputException("text", "Escreva a resposta, até $MAX_QUESTION caracteres.")
+        }
+        return conversations.reply(caller(principal), id, text)
+    }
+
+    @RequiresPermission("conversation", "review")
+    @PostMapping("/{id}/handback")
+    fun handback(principal: Principal, @PathVariable id: UUID): ConversationView =
+        conversations.handback(caller(principal), id)
+
+    @RequiresPermission("conversation", "write")
+    @PostMapping("/{id}/actions/{actionId}/result")
+    fun actionResult(
+        principal: Principal,
+        @PathVariable id: UUID,
+        @PathVariable actionId: UUID,
+        @RequestBody request: ActionResultRequest,
+    ): ConversationView {
+        val outcome = ProposedActionState.of(request.outcome ?: "")?.takeIf { it != ProposedActionState.PENDING }
+            ?: throw InvalidConversationInputException("outcome", "O resultado indicado não é válido.")
+        return conversations.reportActionResult(caller(principal), id, actionId, outcome)
     }
 
     @RequiresPermission("conversation", "review")
@@ -99,6 +151,7 @@ class AssistantController(
     private companion object {
         const val MAX_QUESTION = 1000
         const val MAX_EDITED = 20_000
+        const val MAX_NOTE = 300
         val LETTER = Regex("\\p{L}")
     }
 }

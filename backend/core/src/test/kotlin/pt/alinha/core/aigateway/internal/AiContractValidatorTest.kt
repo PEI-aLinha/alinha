@@ -62,6 +62,31 @@ class AiContractValidatorTest {
     }
 
     @Test
+    fun `the assistant's limits are the contract's, and the new draft fields are accepted`() {
+        val contract = ClassPathResource("contracts/ai/ai-service.v1.yaml").inputStream.use { YAMLMapper.builder().build().readTree(it) }
+        val assistant = contract.at("/components/schemas/DraftRequest/properties/context/properties/assistant/properties")
+        assertThat(assistant.at("/actions/maxItems").asInt()).isEqualTo(AssistantActions.MAX_CONTEXT_ACTIONS)
+        assertThat(assistant.at("/page/properties/route/maxLength").asInt()).isEqualTo(200)
+        val proposals = contract.at("/components/schemas/AiDraft/properties/proposedActions/maxItems").asInt()
+        assertThat(proposals).isEqualTo(AssistantActions.MAX_PROPOSALS)
+
+        val draft = examples.first { it.valid && it.contract.schemaName == "AiDraft" }.document(json) +
+            mapOf(
+                "answerKind" to "guidance",
+                "proposedActions" to listOf(mapOf("actionId" to "open-page", "params" to mapOf("page" to "risks"))),
+                "handoff" to mapOf("suggested" to true, "reason" to "low_confidence"),
+            )
+        assertDoesNotThrow { validator.validate("AiDraft", draft) }
+        listOf(
+            draft + ("answerKind" to "poetry"),
+            draft + ("handoff" to mapOf("suggested" to true, "reason" to "boredom")),
+            draft + ("handoff" to mapOf("reason" to "requested")),
+            draft + ("proposedActions" to List(4) { mapOf("actionId" to "open-page", "params" to emptyMap<String, Any>()) }),
+            draft + ("proposedActions" to listOf(mapOf("actionId" to "Open Page", "params" to emptyMap<String, Any>()))),
+        ).forEach { bad -> assertThrows<IllegalArgumentException> { validator.validate("AiDraft", bad) } }
+    }
+
+    @Test
     fun `the request and the draft both have valid and invalid examples`() {
         val bySchema = examples.groupBy { it.contract.schemaName }
         assertThat(bySchema.keys).contains("DraftRequest", "AiDraft")

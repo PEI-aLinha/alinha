@@ -139,7 +139,27 @@ data class AiQuestionRequest(
      * section the caller may read, under `untrusted.organization`, redacted like the rest. The chat sets it.
      */
     val includeOrganizationContext: Boolean = false,
-)
+    /**
+     * The route the person is on, relative to the area (`risks`): a typed field, validated against
+     * `^[A-Za-z0-9/_:.-]{0,200}$`, sent as `context.assistant.page.route` and never read from the question.
+     */
+    val page: String? = null,
+    /**
+     * Whether to offer the assistant's actions (ADR 0019): the catalogue filtered by the caller's permissions goes
+     * under `context.assistant`, and the answer may carry validated [AiDraft.proposedActions]. The chat sets it; the
+     * one-off panels do not.
+     */
+    val includeAssistantActions: Boolean = false,
+) {
+    init {
+        require(page == null || PAGE_ROUTE.matches(page)) { "page is not a valid route" }
+    }
+
+    companion object {
+        /** The contract's `SendConversationMessageRequest.page.route`. */
+        val PAGE_ROUTE = Regex("^[A-Za-z0-9/_:.-]{0,200}$")
+    }
+}
 
 /** Who wrote a turn of a conversation with the assistant. */
 enum class AiTurnRole(val wireName: String) { USER("user"), ASSISTANT("assistant") }
@@ -171,6 +191,15 @@ data class AiDraft(
      * `[org:<id>]`. Not legislation, so never in [sources]; the label is the core's, never the AI Service's.
      */
     val organizationSources: List<AiOrganizationSource> = emptyList(),
+    /** Question task only: what the answer is. Null when [notAnswered], or from a service that does not say. */
+    val answerKind: AnswerKind? = null,
+    /**
+     * Operations the assistant proposes (ADR 0019), already validated by the core against the catalogue and the
+     * caller's permissions: at most 3, nothing for a request that did not offer actions. The person confirms each.
+     */
+    val proposedActions: List<ProposedAction> = emptyList(),
+    /** The AI Service's deterministic signal that a consultant should step in (ADR 0018); the core decides. */
+    val handoff: HandoffSignal? = null,
 ) {
     /** The organization sections cited are recorded with the legislation, by id only (RNF14). */
     fun provenance() = AiProvenance(model, promptVersion, sources + organizationSources.map { it.id }, generatedAt)

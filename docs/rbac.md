@@ -153,8 +153,8 @@ Served by the BFF or public, so not in the generated table:
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
 | `code-repository:read` | yes | yes | yes | no | 3 | none |
 | `conversation:read` | yes | yes | yes | no | 1 | none |
-| `conversation:review` | yes | no | no | no | 1 | none |
-| `conversation:write` | yes | yes | yes | no | 4 | none |
+| `conversation:review` | yes | no | no | no | 3 | none |
+| `conversation:write` | yes | yes | yes | no | 6 | none |
 | `critical-service:create` | no | yes | no | no | 1 | none |
 | `critical-service:delete` | no | yes | no | no | 1 | none |
 | `critical-service:edit` | no | yes | no | no | 1 | none |
@@ -213,7 +213,11 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/assistant/conversations` | `conversation:write` | yes | yes | yes | no |
 | `PATCH /api/assistant/conversations/{id}` | `conversation:write` | yes | yes | yes | no |
 | `DELETE /api/assistant/conversations/{id}` | `conversation:write` | yes | yes | yes | no |
+| `POST /api/assistant/conversations/{id}/actions/{actionId}/result` | `conversation:write` | yes | yes | yes | no |
+| `POST /api/assistant/conversations/{id}/handback` | `conversation:review` | yes | no | no | no |
+| `POST /api/assistant/conversations/{id}/handoff` | `conversation:write` | yes | yes | yes | no |
 | `POST /api/assistant/conversations/{id}/messages` | `conversation:write` | yes | yes | yes | no |
+| `POST /api/assistant/conversations/{id}/reply` | `conversation:review` | yes | no | no | no |
 | `POST /api/assistant/conversations/{id}/review` | `conversation:review` | yes | no | no | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |

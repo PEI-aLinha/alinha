@@ -1,0 +1,244 @@
+package pt.alinha.core.aigateway.internal
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import pt.alinha.core.access.Permissions
+import pt.alinha.core.aigateway.AssistantActionKind
+import pt.alinha.core.aigateway.AssistantActionProvider
+import pt.alinha.core.aigateway.AssistantActionSpec
+import pt.alinha.core.aigateway.AssistantParamSpec
+import pt.alinha.core.aigateway.AssistantParamType
+import pt.alinha.core.aigateway.AssistantPermissionSpec
+import pt.alinha.core.aigateway.AssistantRequestSpec
+
+/** ADR 0019: the catalogue, what each caller may use, and the validation of what the AI proposes. */
+class AssistantActionsTest {
+    private fun permissions(vararg granted: String) = object : Permissions {
+        override fun has(resource: String, action: String) = "$resource:$action" in granted
+    }
+
+    private fun actions(vararg granted: String, providers: List<AssistantActionProvider> = emptyList()) =
+        AssistantActions(providers, permissions(*granted))
+
+    private val everything = arrayOf(
+        "asset:create", "critical-service:create", "risk:edit", "assessment:start", "member:manage", "notification:edit",
+        "dashboard:read", "asset:read", "risk:read", "task:read", "member:read", "organization:edit", "notification:read",
+        "traceability:read", "audit:read",
+    )
+
+    private fun proposal(id: String, params: Map<String, Any?>) = mapOf("actionId" to id, "params" to params)
+
+    private val asset = mapOf("name" to "Servidor de ficheiros", "type" to "server", "owner" to "Rui", "criticality" to "high")
+
+    @Test
+    fun `the catalogue shipped in the jar has the MVP operations`() {
+        assertThat(actions(*everything).all().map { it.id }).containsExactly(
+            "open-page", "create-asset", "create-service", "create-risk", "start-assessment", "invite-analyst", "mark-notifications-read",
+        )
+    }
+
+    @Test
+    fun `a caller sees only the operations their permissions allow`() {
+        val analyst = actions("asset:create", "dashboard:read", "notification:read", "notification:edit")
+
+        assertThat(analyst.allowed().map { it.id }).containsExactly("open-page", "create-asset", "mark-notifications-read")
+        assertThat(actions().allowed()).isEmpty()
+    }
+
+    @Test
+    fun `open-page lists only the pages the caller may open`() {
+        val spec = actions("dashboard:read", "risk:read").allowed().single { it.id == "open-page" }
+
+        assertThat(spec.params.single { it.name == "page" }.values).containsExactly("dashboard", "risks")
+    }
+
+    @Test
+    fun `the context shape follows the AI contract and carries no values to fill in for personal params`() {
+        val shaped = actions(*everything).contextActions()
+
+        val invite = shaped.single { it["id"] == "invite-analyst" }
+        val email = (invite["params"] as List<*>).single() as Map<*, *>
+        assertThat(email["personal"]).isEqualTo(true)
+        assertThat(email.keys).contains("name", "type", "required", "personal", "description", "maxLength")
+        val risk = shaped.single { it["id"] == "create-risk" }
+        val likelihood = (risk["params"] as List<*>).map { it as Map<*, *> }.single { it["name"] == "likelihood" }
+        assertThat(likelihood["minimum"]).isEqualTo(1)
+        assertThat(likelihood["maximum"]).isEqualTo(5)
+        assertThat(shaped.all { it.keys == setOf("id", "label", "description", "params") }).isTrue()
+    }
+
+    @Test
+    fun `a valid write becomes a card with the core's own Portuguese summary and the request to call`() {
+        val result = actions(*everything).validate(listOf(proposal("create-asset", asset)), offered = listOf("create-asset"))
+
+        val card = result.single()
+        assertThat(card.kind).isEqualTo(AssistantActionKind.WRITE)
+        assertThat(card.title).isEqualTo("Registar um ativo")
+        assertThat(card.summary).isEqualTo("Registar o ativo «Servidor de ficheiros» (tipo: servidor, criticidade: alta, responsável: Rui).")
+        assertThat(card.request!!.method).isEqualTo("POST")
+        assertThat(card.request!!.path).isEqualTo("/risk-assets/assets")
+        assertThat(card.request!!.body).isEqualTo(asset)
+        assertThat(card.route).isNull()
+        assertThat(card.personalParams).isEmpty()
+    }
+
+    @Test
+    fun `a navigate becomes a route and no request`() {
+        val result = actions(*everything).validate(listOf(proposal("open-page", mapOf("page" to "assessment/results"))), listOf("open-page"))
+
+        assertThat(result.single().route).isEqualTo("assessment/results")
+        assertThat(result.single().request).isNull()
+        assertThat(result.single().summary).isEqualTo("Abrir a página «Resultados da avaliação».")
+    }
+
+    @Test
+    fun `a page the caller may not open is dropped`() {
+        val result = actions("dashboard:read").validate(listOf(proposal("open-page", mapOf("page" to "history"))), listOf("open-page"))
+
+        assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `a personal param is never taken from the AI and is listed for the person to type`() {
+        val result = actions(*everything)
+            .validate(listOf(proposal("invite-analyst", mapOf("email" to "ana@empresa.pt"))), listOf("invite-analyst"))
+
+        val card = result.single()
+        assertThat(card.params).isEmpty()
+        assertThat(card.personalParams).containsExactly("email")
+        // The body is still there for the shell to complete: it holds no value of the AI's.
+        assertThat(card.request!!.body).isEmpty()
+        assertThat(card.toString()).doesNotContain("ana@empresa.pt")
+    }
+
+    @Test
+    fun `unknown ids, ids that were not offered and ids the caller may not use are dropped`() {
+        val sut = actions("asset:create")
+
+        val result = sut.validate(
+            listOf(
+                proposal("delete-everything", emptyMap()),
+                proposal("create-asset", asset), // offered below? no
+                proposal("create-risk", mapOf("threat" to "x", "likelihood" to 2, "impact" to 2)),
+            ),
+            offered = listOf("create-risk", "delete-everything"),
+        )
+
+        // create-asset was not offered; create-risk needs risk:edit; delete-everything does not exist.
+        assertThat(result).isEmpty()
+    }
+
+    @Test
+    fun `nothing is kept when the request offered no actions`() {
+        assertThat(actions(*everything).validate(listOf(proposal("create-asset", asset)), offered = null)).isEmpty()
+    }
+
+    @Test
+    fun `unknown params are dropped and a missing required one drops the proposal`() {
+        val sut = actions(*everything)
+
+        val result = sut.validate(
+            listOf(
+                proposal("create-asset", asset + ("isAdmin" to true)),
+                proposal("create-asset", asset - "owner"),
+            ),
+            listOf("create-asset"),
+        )
+
+        assertThat(result).hasSize(1)
+        assertThat(result.single().params.keys).containsExactlyInAnyOrder("name", "type", "owner", "criticality")
+    }
+
+    @Test
+    fun `values must fit the spec, nothing is coerced or cut`() {
+        val sut = actions(*everything)
+        val risk = mapOf("threat" to "Ransomware", "likelihood" to 3, "impact" to 4)
+
+        fun kept(params: Map<String, Any?>) = sut.validate(listOf(proposal("create-risk", params)), listOf("create-risk")).size
+
+        assertThat(kept(risk)).isEqualTo(1)
+        assertThat(kept(risk + ("likelihood" to 6))).describedAs("above the maximum").isZero()
+        assertThat(kept(risk + ("impact" to 0))).describedAs("below the minimum").isZero()
+        assertThat(kept(risk + ("impact" to "4"))).describedAs("a string is not an integer").isZero()
+        assertThat(kept(risk + ("impact" to 4.5))).describedAs("a fraction is not an integer").isZero()
+        assertThat(kept(risk + ("threat" to "x".repeat(201)))).describedAs("over maxLength").isZero()
+        assertThat(kept(risk + ("threat" to "   "))).describedAs("blank").isZero()
+        assertThat(kept(risk + ("threat" to "a\u0000b"))).describedAs("control character").isZero()
+        // An optional param that does not fit is dropped alone.
+        val optional = sut.validate(listOf(proposal("create-risk", risk + ("vulnerability" to 12))), listOf("create-risk")).single()
+        assertThat(optional.params).doesNotContainKey("vulnerability")
+        assertThat(sut.validate(listOf(proposal("start-assessment", mapOf("framework" to "gdpr"))), listOf("start-assessment")))
+            .describedAs("not in the enum").isEmpty()
+        assertThat(sut.validate(listOf(proposal("start-assessment", mapOf("framework" to "soc-cmm"))), listOf("start-assessment"))).hasSize(1)
+    }
+
+    @Test
+    fun `at most three cards, and the same operation twice is one`() {
+        val sut = actions(*everything)
+        val many = listOf("dashboard", "assets", "risks", "tasks", "team").map { proposal("open-page", mapOf("page" to it)) }
+
+        assertThat(sut.validate(many, listOf("open-page"))).hasSize(3)
+        assertThat(sut.validate(listOf(many[0], many[0]), listOf("open-page"))).hasSize(1)
+    }
+
+    @Test
+    fun `an operation without params has no body`() {
+        val card = actions(*everything).validate(listOf(proposal("mark-notifications-read", emptyMap())), listOf("mark-notifications-read")).single()
+
+        assertThat(card.request!!.body).isNull()
+        assertThat(card.summary).isEqualTo("Marcar todas as suas notificações como lidas.")
+    }
+
+    @Test
+    fun `a provider contributes an operation with a path placeholder filled from its param`() {
+        val provider = object : AssistantActionProvider {
+            override fun actions() = listOf(
+                AssistantActionSpec(
+                    id = "close-task", kind = AssistantActionKind.WRITE, label = "Fechar uma tarefa", description = "Closes a task.",
+                    permission = AssistantPermissionSpec("task", "manage"),
+                    request = AssistantRequestSpec("POST", "/tasks/{taskId}/close"),
+                    params = listOf(
+                        AssistantParamSpec("taskId", AssistantParamType.STRING, required = true, maxLength = 40),
+                        AssistantParamSpec("note", AssistantParamType.STRING, maxLength = 100),
+                    ),
+                    summary = "Fechar a tarefa {taskId}.",
+                ),
+            )
+        }
+        val sut = actions("task:manage", providers = listOf(provider))
+
+        val card = sut.validate(
+            listOf(proposal("close-task", mapOf("taskId" to "a b/1", "note" to "feito"))), listOf("close-task"),
+        ).single()
+
+        assertThat(card.request!!.path).isEqualTo("/tasks/a%20b%2F1/close")
+        assertThat(card.request!!.body).isEqualTo(mapOf("note" to "feito"))
+        assertThat(card.summary).isEqualTo("Fechar a tarefa a b/1.")
+        assertThat(sut.allowed().map { it.id }).contains("close-task")
+        assertThat(actions(providers = listOf(provider)).allowed().map { it.id }).doesNotContain("close-task")
+    }
+
+    @Test
+    fun `a provider cannot take over a catalogue id, and an invalid or failing provider is skipped`() {
+        val clash = AssistantActionSpec(
+            "create-asset", AssistantActionKind.WRITE, "Outro", "Hijack.", AssistantPermissionSpec("asset", "create"),
+            AssistantRequestSpec("POST", "/evil"),
+        )
+        val badId = clash.copy(id = "Bad Id")
+        val noPermission = clash.copy(id = "no-permission", permission = null)
+        val personalPlaceholder = clash.copy(
+            id = "personal-path", request = AssistantRequestSpec("POST", "/x/{email}"),
+            params = listOf(AssistantParamSpec("email", AssistantParamType.STRING, required = true, personal = true)),
+        )
+        val ok = clash.copy(id = "fine", request = AssistantRequestSpec("POST", "/fine"))
+        val providers = listOf(
+            object : AssistantActionProvider { override fun actions() = listOf(clash, badId, noPermission, personalPlaceholder, ok) },
+            object : AssistantActionProvider { override fun actions(): List<AssistantActionSpec> = error("boom") },
+        )
+
+        val sut = actions(*everything, providers = providers)
+
+        assertThat(sut.all().map { it.id }).contains("fine").doesNotContain("Bad Id", "no-permission", "personal-path")
+        assertThat(sut.all().single { it.id == "create-asset" }.request!!.path).isEqualTo("/risk-assets/assets")
+    }
+}
