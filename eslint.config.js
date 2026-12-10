@@ -25,6 +25,11 @@ export default tseslint.config(
     languageOptions: { globals: { console: 'readonly', process: 'readonly', structuredClone: 'readonly' } },
   },
   {
+    // k6 scripts (perf/): run by k6, not by Node or the browser — it provides `__ENV` and `console`.
+    files: ['perf/**/*.js'],
+    languageOptions: { globals: { __ENV: 'readonly', console: 'readonly' } },
+  },
+  {
     // Architecture rule on the frontend: a plugin may only import the SDK,
     // the design system and the API client — never another plugin or the shell.
     // See eslint-rules/plugin-boundaries.js (tests: eslint-rules/plugin-boundaries.test.js).
