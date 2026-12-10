@@ -6,13 +6,15 @@ import java.text.Normalizer
  * Whether a message asks for a person (ADR 0018): "quero falar com um consultor", "passa isto ao consultor". Decided
  * here with a few deterministic rules, on the text without accents or case, so the AI is never called to guess it and
  * the person always gets a consultant when they ask. The AI Service has its own rule for the same wording
- * (`handoff.reason = requested`); this one is the core's, so a person is never left to the model.
+ * (`handoff.reason = requested`, `assistant.py`); this one is the core's, so a person is never left to the model. The two
+ * lists of wording are kept in step: `HandoffRuleTest` and the AI Service's `tests/test_assistant.py` hold the same phrases.
+ * The other handoff reasons (`sensitive_topic` and the rest) are only suggestions and are decided by the AI Service alone.
  *
  * A question about a consultant ("o que faz um consultor?") or advice on whether to see one ("devo falar com um
  * consultor?") is not a request.
  */
 object HandoffRule {
-    private const val WHO = "(?:meu |minha |nosso |nossa )?(?:consultor(?:a|es|as)?|humano|humana|pessoa|alguem|tecnico|tecnica|equipa(?: de consultoria)?)"
+    private const val WHO = "(?:meu |minha |nosso |nossa )?(?:consultor(?:a|es|as)?|humano|humana|pessoa(?! (?:responsavel|designada))|alguem|tecnico|tecnica|equipa(?: de consultoria)?)"
     private const val ARTICLE = "(?:um |uma |o |a )?"
 
     private val REQUEST = listOf(
@@ -21,8 +23,9 @@ object HandoffRule {
         // "quero um consultor", "preciso de um consultor", "quero atendimento humano"
         Regex("\\b(?:quero|queria|gostava de ter|preciso de|precisava de|necessito de) $ARTICLE$WHO\\b"),
         Regex("\\b(?:quero|queria|preciso de|precisava de) (?:de )?atendimento humano\\b"),
-        // "passa isto ao consultor", "passar a conversa para o consultor", "passem-me para um consultor"
-        Regex("\\b(?:passa|passar|passe|passem)(?:-me)?(?: (?:isto|isso|a conversa|esta conversa|a minha conversa))? (?:ao|a um|a uma|para o|para a|para um|para uma) $ARTICLE$WHO\\b"),
+        // "passa isto ao consultor", "passar a conversa para o consultor", "passem-me para um consultor",
+        // "passa-me a alguém da equipa", "transfere-me para um consultor"
+        Regex("\\b(?:passa|passar|passe|passem|transfere|transferir|transfira|transfiram)(?:-me)?(?: (?:isto|isso|a conversa|esta conversa|a minha conversa))? (?:ao|a|para o|para a|para um|para uma|a um|a uma) $ARTICLE$WHO\\b"),
         // "chama um consultor", "chamar o consultor"
         Regex("\\bchama(?:r|m)? $ARTICLE$WHO\\b"),
         // "encaminha isto para o consultor", "encaminhe para a equipa"

@@ -4,7 +4,10 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
-/** ADR 0018: asking for a person is decided by a rule, not by the AI. */
+/**
+ * ADR 0018: asking for a person is decided by a rule, not by the AI. The same phrases are in the AI Service's
+ * `tests/test_assistant.py` (`CORE_REQUESTS`, `CORE_ORDINARY`): keep the two lists in step.
+ */
 class HandoffRuleTest {
     @ParameterizedTest
     @ValueSource(
@@ -27,6 +30,10 @@ class HandoffRuleTest {
             "QUERO FALAR COM O CONSULTOR!",
             "Quero  falar   com um consultor, sff",
             "Quero falar com um técnico",
+            "passa-me a alguém da equipa por favor",
+            "passa isto à equipa",
+            "transfere-me para um consultor",
+            "Transfere a conversa para a equipa",
         ],
     )
     fun `asking for a person is recognised`(text: String) {
@@ -45,6 +52,8 @@ class HandoffRuleTest {
             "Como passo a avaliação para o estado concluído?",
             "Quais são os prazos para notificar um incidente?",
             "falar com clientes sobre o incidente",
+            "falar com a pessoa responsável",
+            "passa a pessoa designada",
             "",
         ],
     )
