@@ -1,7 +1,7 @@
 # Secret-scanner false positives in locked libraries, each inspected (alinha#307). Limited to one rule id and the
 # exact files; any other hit still fails the scan. Check again when the library or the Python version changes.
 secrets:
-  # Docstrings that show the literal {"type": "service_account"} of the API's parameters: no key or credential.
+  # Docstrings that show the literal {"type": "service_account"} of the API's parameters: no key or credential.  # nosemgrep: generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account
   - id: gcp-service-account
     paths:
       - "/app/.venv/lib/python3.12/site-packages/anthropic/types/beta/agent_create_params.py"

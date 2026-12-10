@@ -16,5 +16,11 @@
   ],
   "not-labelled-ai-generated.json": [
     "/aiGenerated: const"
+  ],
+  "organization-source-bad-id.json": [
+    "/organizationSources/0/id: pattern"
+  ],
+  "organization-source-wrong-kind.json": [
+    "/organizationSources/0/kind: const"
   ]
 }

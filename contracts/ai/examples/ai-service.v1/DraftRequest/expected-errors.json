@@ -2,10 +2,16 @@
   "context-not-object.json": [
     "/context: type"
   ],
+  "history-unknown-role.json": [
+    "/context/untrusted/history/0/role: enum"
+  ],
   "missing-context.json": [
     "/: required context"
   ],
   "missing-task.json": [
     "/: required task"
+  ],
+  "organization-section-bad-id.json": [
+    "/context/untrusted/organization/0/id: pattern"
   ]
 }

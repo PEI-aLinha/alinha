@@ -128,7 +128,10 @@ class DefaultAiGateway(
             // IllegalArgumentException from elsewhere for an answer it cannot give.
             throw InvalidAiRequestException(refused.message ?: "invalid AI request")
         }
-        return send(body, tenants.current())
+        // Checked like a draft, so recordProvenance accepts it too: a caller that stores the answer can audit it.
+        val draft = send(body, tenants.current())
+        markIssued(draft)
+        return draft
     }
 
     /** Limits, redaction, the contract's check of the request, the call, and the output checks. */
@@ -168,7 +171,13 @@ class DefaultAiGateway(
             }
             throw e
         }
-        return checks.check(answer, actionIds, task.ranked, allowNotAnswered = task == AiTask.QUESTION)
+        return checks.check(
+            answer,
+            actionIds,
+            task.ranked,
+            allowNotAnswered = task == AiTask.QUESTION,
+            organizationSections = organizationSectionsOf(context),
+        )
     }
 
     /** Lets [recordProvenance] accept [draft] in the current tenant: only for a draft the gateway checked. */
@@ -186,7 +195,7 @@ class DefaultAiGateway(
     @Transactional(propagation = Propagation.MANDATORY)
     override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
         require(issued.tenantOf(draft) == tenants.current()) {
-            "provenance is recorded only for a draft AiGateway.draft() returned to the current tenant"
+            "provenance is recorded only for a draft AiGateway.draft() or ask() returned to the current tenant"
         }
         audit.record(DRAFT_CREATED, entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
     }

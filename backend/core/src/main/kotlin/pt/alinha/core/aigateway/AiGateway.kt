@@ -20,8 +20,9 @@ import java.util.UUID
  *     aiGateway.recordProvenance(draft, AiTask.ROADMAP, "roadmap", id.toString())            // same transaction
  * }
  * ```
- * Nothing AI-generated reaches the client before a consultant approves it (RNF12), except FR21's ephemeral legal
- * assistant answer, which is labelled and sourced and never stored (ADR 0011).
+ * Nothing AI-generated reaches the client as a platform record before a consultant approves it (RNF12). The assistant's
+ * answers to questions are the exception: labelled and sourced, kept in the person's own conversation history, while
+ * a reply to a request to write a document is held until a consultant reviews it (ADR 0016).
  *
  * The AI never blocks a task (#35). When [draft] throws [AiServiceUnavailableException], show the deterministic
  * result (e.g. the Compliance Engine's order) and the "AI unavailable" notice; the user carries on. When the draft
@@ -64,8 +65,8 @@ interface AiGateway {
     /**
      * Records the draft's provenance (RNF14) in the Audit Trail. Call it inside the caller's transaction (MANDATORY),
      * next to the write that stores the draft, so both commit or roll back together (RNF04).
-     * @throws IllegalArgumentException when [draft] is not the object [draft] returned to the current tenant (a copy,
-     * changed or not, is refused): only a checked draft gets provenance (alinha#237).
+     * @throws IllegalArgumentException when [draft] is not the object [draft] or [ask] returned to the current tenant
+     * (a copy, changed or not, is refused): only a checked draft gets provenance (alinha#237).
      */
     fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
 }
@@ -128,13 +129,30 @@ data class AiQuestionRequest(
      * them; no caller supplies any today, so only the [Redactor]'s patterns apply to what the user typed.
      */
     val personalData: Set<String> = emptySet(),
+    /**
+     * The conversation's earlier turns, oldest first (#350): the person's questions and the answers they were shown.
+     * Client text like the question: it travels under `untrusted`, is redacted, and only the latest turns are sent.
+     */
+    val history: List<AiTurn> = emptyList(),
+    /**
+     * Whether to send what the plugins know about the organization (ADR 0017): every [AssistantContextProvider]'s
+     * section the caller may read, under `untrusted.organization`, redacted like the rest. The chat sets it.
+     */
+    val includeOrganizationContext: Boolean = false,
 )
+
+/** Who wrote a turn of a conversation with the assistant. */
+enum class AiTurnRole(val wireName: String) { USER("user"), ASSISTANT("assistant") }
+
+/** One earlier turn of a conversation with the assistant: what was asked, or the answer the person was shown. */
+data class AiTurn(val role: AiTurnRole, val text: String)
 
 /**
  * AI-generated draft. Its provenance is recorded in the Audit Trail (RNF14).
  * Nothing client-facing is published without a consultant's approval (RNF12);
- * in the MVP that approval is the roadmap validation (RoadmapValidated). FR21's legal assistant is the exception
- * (ADR 0011): an ephemeral answer, labelled and sourced, never stored and never a client-facing platform record.
+ * in the MVP that approval is the roadmap validation (RoadmapValidated). The assistant's answers to questions are the
+ * exception (ADR 0016): labelled and sourced, stored only in the asker's conversation, never a client-facing platform
+ * record; a reply to a request for a document is held there until a consultant reviews it.
  */
 data class AiDraft(
     val text: String,
@@ -148,9 +166,18 @@ data class AiDraft(
     val items: List<AiDraftItem> = emptyList(),
     /** A question the reference legislation did not cover: [text] is the platform's own answer and [sources] is empty. */
     val notAnswered: Boolean = false,
+    /**
+     * The organization's own data the answer cites (ADR 0017): sections the request sent, each cited in [text] as
+     * `[org:<id>]`. Not legislation, so never in [sources]; the label is the core's, never the AI Service's.
+     */
+    val organizationSources: List<AiOrganizationSource> = emptyList(),
 ) {
-    fun provenance() = AiProvenance(model, promptVersion, sources, generatedAt)
+    /** The organization sections cited are recorded with the legislation, by id only (RNF14). */
+    fun provenance() = AiProvenance(model, promptVersion, sources + organizationSources.map { it.id }, generatedAt)
 }
+
+/** A section of the organization's data an answer cites: `org:<provider id>` and the provider's label («Riscos»). */
+data class AiOrganizationSource(val id: String, val label: String)
 
 enum class AiDraftRejection {
     INVALID_FORMAT,
@@ -161,6 +188,9 @@ enum class AiDraftRejection {
 
     /** The text cites, in brackets, something shaped like a legal reference that is not a source (alinha#237). */
     CITATION_NOT_A_SOURCE,
+
+    /** A question answered from the organization's data alone speaks of the law without citing legislation (ADR 0017). */
+    LEGAL_CLAIM_NOT_CITED,
 }
 
 /** The AI Service's answer failed a check. The message never contains the draft. */

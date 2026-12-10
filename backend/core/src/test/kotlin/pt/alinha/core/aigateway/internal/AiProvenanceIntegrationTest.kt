@@ -17,6 +17,7 @@ import org.springframework.transaction.IllegalTransactionStateException
 import org.springframework.transaction.support.TransactionTemplate
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
 import pt.alinha.core.compliance.Catalogue
@@ -40,7 +41,8 @@ import java.util.UUID
 /** The gateway's beans (queue and retrier included), with the stub instead of the HTTP client, on the audit tests' PostgreSQL. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@EntityScan(basePackageClasses = [AuditEventEntity::class]) // this class lives in aigateway.internal; audit rows are JPA
+// This class lives in aigateway.internal, whose conversation package has JPA repositories too; audit rows are JPA.
+@EntityScan(basePackageClasses = [AuditEventEntity::class, pt.alinha.core.aigateway.internal.conversation.Conversation::class])
 @Import(
     JwtTenantContext::class,
     HibernateTenantResolver::class,
@@ -60,7 +62,10 @@ import java.util.UUID
     AiRequestRetrier::class,
     ScopedCorrelationContext::class,
 )
-class AiProvenanceTestApplication
+class AiProvenanceTestApplication {
+    @org.springframework.context.annotation.Bean
+    fun organizationContext(): OrganizationContextCollector = noOrganizationContext()
+}
 
 // No mock web environment: it binds a fake request to the test thread, and runAs refuses to run inside one.
 @SpringBootTest(
@@ -136,6 +141,32 @@ class AiProvenanceIntegrationTest {
         assertThat(row["ai_sources"] as String).contains(StubAiService.SOURCE)
         assertThat((row["ai_generated_at"] as Timestamp).toInstant()).isEqualTo(draft.generatedAt)
         assertThat(businessRows(id)).isEqualTo(1)
+    }
+
+    /**
+     * PR #353: the assistant chat stored an answer and recorded its provenance in one transaction, and the real gateway
+     * refused every answer `ask()` returned, so each send was a 500 after the AI call. The tests stubbed the gateway.
+     */
+    @Test
+    fun `an answer ask() returned gets provenance in the caller's transaction`() {
+        val id = UUID.randomUUID()
+        val answer = tenants.runAs(tenantA) { gateway.ask(AiQuestionRequest("Que medidas de segurança tenho de tomar?")) }
+
+        tenants.runAs(tenantA) {
+            tx.executeWithoutResult {
+                jdbc.update("insert into public.business_fixture (id) values (?)", id)
+                gateway.recordProvenance(answer, AiTask.QUESTION, "conversation", id.toString())
+            }
+        }
+
+        assertThat(auditRows(id)).isEqualTo(1)
+        assertThat(businessRows(id)).isEqualTo(1)
+        // Still only for the tenant it was asked for.
+        assertThrows<IllegalArgumentException> {
+            tenants.runAs(TenantId(UUID.randomUUID())) {
+                tx.executeWithoutResult { gateway.recordProvenance(answer, AiTask.QUESTION, "conversation", id.toString()) }
+            }
+        }
     }
 
     @Test
