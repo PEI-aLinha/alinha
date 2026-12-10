@@ -765,3 +765,37 @@ def test_a_thank_you_answered_with_the_not_answered_line_is_kept_as_a_conversati
     assert body["notAnswered"] is False and body["answerKind"] == "conversation"
     assert body["text"] == drafts.COURTESY_TEXT
     assert body.get("handoff") is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A vossa avaliação NIS2 vai em 51 de 207 perguntas [org:assessment].",
+        "Para começar a avaliação da NIS2, abra a página Avaliação.",
+        "De nada, obrigado eu. Obrigado a si.",
+        "O prazo da ação ainda não foi definido; veja o plano em As minhas tarefas.",
+    ],
+)
+def test_naming_a_law_thanking_or_pointing_to_a_page_is_not_a_legal_claim(text):
+    assert not drafts.makes_uncited_legal_claim(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "O artigo 27 trata disso.",
+        "Ver o art. 42.º.",
+        "O DL 125/2025 aplica-se.",
+        "É obrigatório notificar o CNCS.",
+        "A empresa tem a obrigação de registar-se.",
+        "A empresa está obrigada a notificar.",
+        "A NIS2 exige um plano.",
+        "A lei determina a notificação.",
+        "Pode haver uma coima elevada.",
+        "O prazo é de 24 horas.",
+        "Tem de notificar em 72 horas.",
+        "É proibido partilhar a palavra-passe.",
+    ],
+)
+def test_an_article_an_obligation_a_fine_or_a_deadline_is_a_legal_claim(text):
+    assert drafts.makes_uncited_legal_claim(text)

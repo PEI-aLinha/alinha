@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { AIBadge } from './Badge'
 import { Button } from './Button'
 import { buttonClass } from './buttonClass'
+import { cn } from './cn'
 import { Drawer } from './Dialogs'
 import { TextArea } from './Field'
 import { useToast } from './Toast'
@@ -109,7 +110,7 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
 
 /** The person's own email client: the question goes in the body, as they wrote it. */
 const mailto = (email: string, question: string) =>
-  `mailto:${email}?subject=${encodeURIComponent('Questão sobre a legislação')}&body=${encodeURIComponent(question)}`
+  `mailto:${email}?subject=${encodeURIComponent('Questão para a equipa de consultoria')}&body=${encodeURIComponent(question)}`
 
 /** A section of the organization's own data an answer used (ADR 0017). */
 export interface AnswerOrganizationSource {
@@ -145,8 +146,8 @@ export function AnswerSources({
 }
 
 /**
- * The way to the consultant under an assistant answer (FR21): an email with the question, or, without an address,
- * the question copied for the person to send.
+ * The one way to the consultant (FR21, ADR 0021): an email with the question, or, without an address, the question
+ * copied for the person to send. Nothing when there is neither.
  */
 export function AskConsultant({ email, question }: { email: string | null; question: string }) {
   const toast = useToast()
@@ -159,12 +160,10 @@ export function AskConsultant({ email, question }: { email: string | null; quest
       toast.show('Não foi possível copiar a pergunta. Copie-a à mão.', 'error')
     }
   }
-  return (
-    <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
-      <p className="text-[0.8125rem] text-ink-soft">Se precisar de mais ajuda, fale com a equipa de consultoria.</p>
-      {email
-        ? <a className={buttonClass({ variant: 'secondary', size: 'sm' })} href={mailto(email, question)}>Perguntar à equipa de consultoria</a>
-        : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>Perguntar à equipa de consultoria</Button>}
-    </div>
-  )
+  if (!email && !question) return null
+  return email
+    ? <a className={cn(buttonClass({ variant: 'secondary', size: 'sm' }), 'self-start')} href={mailto(email, question)}>{CONSULTANT_LABEL}</a>
+    : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>{CONSULTANT_LABEL}</Button>
 }
+
+const CONSULTANT_LABEL = 'Falar com a equipa de consultoria'

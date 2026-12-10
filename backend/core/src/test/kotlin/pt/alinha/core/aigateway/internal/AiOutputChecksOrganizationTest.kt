@@ -59,6 +59,34 @@ class AiOutputChecksOrganizationTest {
     }
 
     @Test
+    fun `naming a law, thanking or pointing to a page is not a legal claim`() {
+        listOf(
+            "A vossa avaliação NIS2 vai em 51 de 207 perguntas.",
+            "Para começar a avaliação da NIS2, abra a página Avaliação.",
+            "De nada, obrigado eu. Obrigado a si.",
+            "O prazo da ação ainda não foi definido; veja o plano em As minhas tarefas.",
+        ).forEach { assertThat(makesUncitedLegalClaim(it)).describedAs(it).isFalse() }
+    }
+
+    @Test
+    fun `an article, an obligation, a fine or a deadline is a legal claim`() {
+        listOf(
+            "O artigo 27 trata disso.",
+            "Ver o art. 42.º.",
+            "O DL 125/2025 aplica-se.",
+            "É obrigatório notificar o CNCS.",
+            "A empresa tem a obrigação de registar-se.",
+            "A empresa está obrigada a notificar.",
+            "A NIS2 exige um plano.",
+            "A lei determina a notificação.",
+            "Pode haver uma coima elevada.",
+            "O prazo é de 24 horas.",
+            "Tem de notificar em 72 horas.",
+            "É proibido partilhar a palavra-passe.",
+        ).forEach { assertThat(makesUncitedLegalClaim(it)).describedAs(it).isTrue() }
+    }
+
+    @Test
     fun `a section the request did not send is refused`() {
         assertThat(rejection(body("Os ativos [org:assets].", organization = listOf("org:assets"))))
             .isEqualTo(AiDraftRejection.UNKNOWN_SOURCE)

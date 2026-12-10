@@ -5,6 +5,7 @@ text of a published version: add a new version instead (e.g. "roadmap.v2").
 tests/test_drafts.py and tests/test_structured.py pin the hash of each published text.
 """
 
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -349,6 +350,39 @@ QUESTION_V5 = PromptTemplate(
 {_ASSISTANT_EXAMPLE}""",
 )
 
+# The consultant is reached by e-mail, never through the chat: v5 told the person their conversation was passed on.
+_RULE_5 = """\
+5. If the person asks for a human or a consultant, answer in one sentence that they can write to the consulting team \
+by e-mail with the button at the bottom of this window, and end with <handoff reason="requested"/>. Never say the \
+conversation was passed on."""
+
+_ASSISTANT_RULES_V6 = re.sub(r"(?s)^5\. .*?(?=^6\. )", lambda _: _RULE_5 + "\n", _ASSISTANT_RULES, flags=re.MULTILINE)
+_ASSISTANT_EXAMPLE_V6 = _ASSISTANT_EXAMPLE.replace(
+    "Vou passar a conversa à equipa de consultoria.",
+    "Pode escrever à equipa de consultoria por e-mail, com o botão no fundo desta janela.",
+)
+
+QUESTION_V6 = PromptTemplate(
+    task="question",
+    version="question.v6",
+    system=f"""\
+{_QUESTION_INSTRUCTIONS_V5}
+
+{_ASSISTANT_RULES_V6}
+
+{_CONVERSATION_RULES}
+
+{_ORGANIZATION_RULES}
+
+{_NO_DOCUMENTS_RULES}
+
+{_UNTRUSTED_CONTEXT_RULES}
+
+{_QUESTION_EXAMPLE}
+
+{_ASSISTANT_EXAMPLE_V6}""",
+)
+
 # RF23 / US18: a guided policy draft. The catalogue entry (context.policy) is trusted: it comes from the platform. The
 # person's answers (context.untrusted.policy.answers) are data. Every legal statement comes from the excerpts, and what
 # the answers do not say is left as a visible placeholder for the consultant, never invented.
@@ -389,7 +423,7 @@ This is a draft: a consultant will review and approve it before the client sees 
 )
 
 # The current version of each task. Older versions stay defined above so their text is kept.
-TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V5, POLICY_V1)}
+TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V6, POLICY_V1)}
 
 
 def get_template(task: str) -> PromptTemplate | None:
