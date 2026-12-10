@@ -91,6 +91,19 @@ excerpts and 2 per gap, at most 24. For a roadmap or an explanation, the excerpt
 `reference`s come first, within that same budget, so citing them is legitimate; the search fills the rest. The search
 runs in a worker thread, off the event loop.
 
+**Score:** a hybrid of the embedding and the words (`knowledge/lexical.py`): `0.6 x cosine + 0.4 x keyword coverage`
+(`LEXICAL_WEIGHT`). The keyword side is BM25 over the chunks, compared without accents or case, without stopwords and
+cut to a rough stem (`registar`, `registo`, `registos` are one word); the heading of a chunk counts three times; the score
+is divided by the best a chunk could get for that query, so it is a coverage between 0 and 1 (a query is taken to have
+at least two topic words, so a one-word question cannot score fully). A short glossary adds the law's wording to everyday words
+before both searches (`chatbot` -> "sistema de inteligência artificial que interage com pessoas", `multa` -> coimas,
+"dados ... nos Estados Unidos" -> transferência para países terceiros...). The keyword index is built when the service loads
+`chunks.jsonl`: changing it never needs `ingest.py`. The scores below, `KNOWLEDGE_MIN_SCORE` and `KNOWLEDGE_LOW_SCORE`
+are on this blended score. A chat message that needs no legislation sends no query at all: courtesy ("obrigado, ajudou muito!",
+"Obrigada!! Era isto mesmo"), and a question that names nothing ("E o prazo?") or only asks to rephrase ("explica melhor")
+when no earlier question completes it. A follow-up that names nothing is searched only together with the person's last
+earlier question; one that names something ("E o prazo do primeiro?") is searched on its own and with it.
+
 **What goes in** (`scripts/ingest.py`):
 
 - `knowledge/sources/*.md`: reference texts (one file per law or guide), copied as published: DL 125/2025 and
@@ -136,21 +149,41 @@ contexts, with ids and statuses, searched the way the service does) to make the 
 `## anexo III — ...`, so references read `RGPD (UE) 2016/679, art. 33.º`. Recitals (considerandos) are not indexed:
 they explain the act but are not the legal obligations. `tests/test_convert_eur_lex.py` checks the article counts.
 
-**Thresholds** (measured with the real model, `eval/questions.yaml`, 55 questions, top 8, min_score 0):
+**Retrieval recall** (`scripts/eval_retrieval.py`, real model, top 8, min_score 0; `eval/questions.yaml` has 75 questions):
+
+| Set | cosine only | + keywords | + keywords and glossary |
+|---|---|---|---|
+| NIS2, the original 16 | 14/16 (0.88) | 16/16 | 16/16 |
+| RGPD, AI Act and cross-framework, 36 | 30/36 (0.83) | 32/36 | 36/36 |
+| 3 DL 125/2025 questions added later | 1/3 | 3/3 | 3/3 |
+| 12 questions added with the keyword search (obligations, registration, scope, transfers, legal basis, security of processing) | 7/12 | 10/12 | 12/12 |
+| 8 questions written afterwards, not used to build it | 4/8 | 6/8 | 6/8 |
+| `eval/contexts.yaml` (8 gaps) | 7/8 | 7/8 | 7/8 |
+
+The 12 questions were written before the search was changed, but the glossary was then added for the misses that remained, so
+the last column is not independent evidence there; the 8 questions after it are (4/8 -> 6/8, thanks to the keywords).
+The service's own pipeline (`QUESTION_MIN_EXCERPTS` = 10, `KNOWLEDGE_MIN_SCORE`) finds an expected source for 73 of the 75.
+
+**Thresholds** (measured with the real model and the blended score, 75 questions, top 8, min_score -1):
 
 | Hits | n | min | p10 | median | max |
 |---|---|---|---|---|---|
-| top hit is an expected source | 31 | 0.57 | 0.63 | 0.74 | 0.89 |
-| top hit is not an expected source | 24 | 0.50 | 0.63 | 0.73 | 0.82 |
-| expected source at any rank | 61 | 0.54 | 0.58 | 0.73 | 0.89 |
-| other excerpts in the top 8 | 379 | 0.44 | 0.52 | 0.65 | 0.82 |
+| top hit is an expected source | 42 | 0.30 | 0.42 | 0.57 | 0.81 |
+| top hit is not an expected source | 33 | 0.30 | 0.37 | 0.52 | 0.65 |
+| expected source at any rank | 98 | 0.29 | 0.39 | 0.52 | 0.81 |
+| other excerpts in the top 8 | 502 | 0.27 | 0.34 | 0.45 | 0.69 |
 
-Off-topic questions (capital of France, a cake recipe, VAT, working hours) score 0.11 to 0.49. The score does
-not tell a right top hit from a wrong one (the distributions overlap), so it is only a coarse filter:
-`KNOWLEDGE_MIN_SCORE=0.50` drops everything off-topic and keeps every expected source (lowest 0.54); the old 0.35
-let off-topic text through. `KNOWLEDGE_LOW_SCORE=0.60` flags an answer whose best cited excerpt is below the
-10th percentile of correct top hits (0.63), where the best excerpt is rarely the right one (0.45 never fired:
-only 1% of excerpts score under it). Re-measure after changing the model or the sources.
+(Cosine alone, the same 75 questions: top hit expected 0.50 / 0.58 / 0.74 / 0.89 for min / p10 / median / max, expected at any
+rank from 0.46, the old `KNOWLEDGE_MIN_SCORE=0.50` and `KNOWLEDGE_LOW_SCORE=0.60`.) The blended score is on a lower scale: keywords
+lift a hit the embedding barely sees ("Temos de nos registar em algum sítio?" finds DL 125/2025 art. 35.º at 0.29, with a cosine
+of 0.38), and they cannot be told from off-topic text by the cosine (off-topic questions have a cosine up to 0.43). Off-topic
+questions (capital of France, a cake recipe, VAT, working hours, football, Windows) score 0.08 to 0.31 at their best hit.
+`KNOWLEDGE_MIN_SCORE=0.28` keeps every expected source (lowest 0.29), drops six of those eight off-topic questions entirely,
+and lets the other two through with one or two weak excerpts (the model is told to answer only from relevant excerpts, and a
+cited excerpt that weak suggests a consultant). The score does not tell a right top hit from a wrong one (the distributions
+overlap), so it is only a coarse filter. `KNOWLEDGE_LOW_SCORE=0.40` flags an answer whose best cited excerpt is below the
+10th percentile of correct top hits (0.42). Short messages: "E isso aplica-se a mim?" 0.15, "E o prazo?" 0.40 (but it is not
+searched without a history, see above). Re-measure after changing the model, the sources or `LEXICAL_WEIGHT`.
 
 **Local model:** embeddings come from `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`,
 pinned to a commit in `knowledge/embedder.py` and run on CPU inside the service: no text leaves it.
@@ -217,13 +250,15 @@ handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the a
   `personal` params, values that do not fit (enum, integer range, `maxLength`) are dropped, a missing required param drops
   the proposal, duplicates collapse, at most 3. The response carries `proposedActions: [{actionId, params}]`. Nothing is executed.
 - **`answerKind`**: `legal` (cites legislation), `organization` (only `[org:id]`), `conversation` (the question is a greeting,
-  thanks, "explica melhor"...), otherwise `guidance`. Absent when `notAnswered`.
+  thanks or an acknowledgement, whole or with a few courtesy words ("obrigado, ajudou muito!", "ok, perfeito, obrigado"), or "explica melhor"...;
+  a "?" or any word with content, as in "obrigado, mas e o prazo?", makes it a question), otherwise `guidance`. Absent when `notAnswered`.
 - **`notAnswered`** (canned text, no sources) only when the answer is empty, or makes a legal claim no excerpt supports
   (the words lei, artigo, obrigação, prazo, coima... or a citation shaped like a reference that is not an excerpt). Uncited text
   that claims nothing about the law is kept as guidance.
 - **`handoff`** `{suggested, reason}`, by priority: `requested` (the question asks for a consultant/human, or the model wrote
   `<handoff reason="requested"/>`; always honoured), `low_confidence` (a `legal` answer whose best cited excerpt scores below
-  `KNOWLEDGE_LOW_SCORE`), `out_of_scope` (`notAnswered`), `sensitive_topic` (coima, sanção, incidente, ransomware, CNPD...). The last
+  `KNOWLEDGE_LOW_SCORE`), `out_of_scope` (`notAnswered`), `sensitive_topic` (coima, multa/multados, sanção, incidente, violação ou fuga de dados ou de informação, ransomware, fomos atacados/hackeados, CNPD...,
+  matched without accents). Only a suggestion, never a handoff by itself: an educational "o que é uma multa?" gets the card too. The last
   three are suggestions and are left out when the core sends `context.assistant.canHandoff: false`. Omitted when none applies.
 - **Retrieval for questions**: at least 10 excerpts (`QUESTION_MIN_EXCERPTS`, at most `MAX_EXCERPTS` = 24); each hit is expanded to its
   whole article (all chunks of the same reference in index order, at most 2,500 characters, so up to about 7,000 tokens in the worst
@@ -248,7 +283,7 @@ give a `create-asset` proposal, and "quero falar com um consultor" must give `ha
 
 ### Evaluating the assistant with your own model
 
-`scripts/eval_conversations.py` runs the 30 scenarios of `eval/conversations.yaml` (European Portuguese, SME-manager voice:
+`scripts/eval_conversations.py` runs the 43 scenarios of `eval/conversations.yaml` (European Portuguese, SME-manager voice:
 NIS2, RGPD and AI Act questions, off-topic, "quero falar com um consultor", proposals of operations, ambiguous requests,
 the organization's data, prompt injection in the data and in the history, requests to approve, low-evidence legal
 questions) through the real pipeline: the request the core sends, `question.v5`, the real knowledge index and its
@@ -337,8 +372,8 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |
 | `KNOWLEDGE_DIR` | no | `knowledge/index` next to `src/` (`/app/knowledge/index` in the image) |
 | `KNOWLEDGE_TOP_K` | no | `8` (max `50`): least legislation excerpts sent to the LLM per draft (2 per gap, up to 24, when there are more gaps) |
-| `KNOWLEDGE_MIN_SCORE` | no | `0.50`: excerpts with a lower cosine similarity are not sent |
-| `KNOWLEDGE_LOW_SCORE` | no | `0.60`: a legal chat answer whose best cited excerpt scores lower suggests a consultant (`handoff.reason = low_confidence`) |
+| `KNOWLEDGE_MIN_SCORE` | no | `0.28`: excerpts with a lower score (0.6 cosine + 0.4 keyword coverage) are not sent |
+| `KNOWLEDGE_LOW_SCORE` | no | `0.40`: a legal chat answer whose best cited excerpt scores lower suggests a consultant (`handoff.reason = low_confidence`) |
 | `BAO_ADDR` | no | `http://localhost:8200` |
 | `BAO_TOKEN` | always (dev: `dev-ai-token`) | — |
 
