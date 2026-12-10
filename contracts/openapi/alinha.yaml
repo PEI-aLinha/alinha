@@ -3193,8 +3193,8 @@ paths:
       operationId: createConversation
       summary: Start a conversation with the AI assistant
       description: |
-        An empty conversation of the caller's. Its topic comes from the first question. `policy_draft` is reserved for
-        RF23's guided policy draft (#355) and refused until it exists: `422` with code `POLICY_DRAFT_NOT_AVAILABLE`.
+        An empty conversation of the caller's. Its topic comes from the first question. `policy_draft` opens a guided
+        policy conversation (RF23): fill it with `POST .../policy-draft`.
         Audited without any text. Permission `conversation:write`.
       requestBody:
         required: false
@@ -3326,6 +3326,84 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+  /api/assistant/conversations/{id}/messages/stream:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: streamConversationMessage
+      summary: Ask the AI assistant, inside a conversation, reporting progress as Server-Sent Events
+      description: |
+        The same as `sendConversationMessage` (same body, permission `conversation:write`, tenant rules, audit,
+        held-for-review and handoff behaviour: it runs the same service code), but the response is a stream of
+        Server-Sent Events (ADR 0020). Model tokens are NEVER streamed: the reply is validated (sources, output
+        checks) and stored before any of it is written. The stream is, in order:
+
+        * `event: status`, zero to three times, `data` = `{"stage":"retrieving"|"drafting"|"verifying"}`: the core
+          moves on (no text). A conversation handed off to a consultant has no AI step, so it may have only
+          `retrieving`.
+        * then exactly ONE of `event: message`, `data` = the `Conversation` JSON `sendConversationMessage` returns, or
+          `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with (its `status` is the
+          HTTP status it would have had; the HTTP status of the stream itself is already `200`).
+
+        The stream then closes. Input that is not valid (`422`) is refused before the stream starts, with the plain
+        problem response. A client must send `Accept: text/event-stream, application/problem+json, application/json`.
+        The plain endpoint stays for clients that cannot read a stream.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendConversationMessageRequest'
+      responses:
+        '200':
+          description: The event stream (`status` events, then one `message` or one `error`).
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  Server-Sent Events. `event: message` carries a `Conversation`, `event: error` a `Problem`,
+                  `event: status` an object with `stage`.
+              example: |
+                event: status
+                data: {"stage":"retrieving"}
+
+                event: status
+                data: {"stage":"drafting"}
+
+                event: status
+                data: {"stage":"verifying"}
+
+                event: message
+                data: {"id":"00000000-0000-0000-0000-000000000000","kind":"question","status":"open","messages":[]}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: The text is empty, has no letters, or is longer than 1000 characters (`code` = `VALIDATION_FAILED`), before the stream starts.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: >
+            The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored. Inside an open stream this
+            arrives as an `error` event instead.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/assistant/conversations/{id}/review:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -3368,6 +3446,362 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assistant/conversations/{id}/handoff:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: handoffConversation
+      summary: Pass the conversation to the organization's consultant
+      description: |
+        The owner asks for a person (Tally-style one-click handoff). The conversation moves to `handed_off`, everything said
+        so far becomes visible to the consultant (the person is told), the assistant stops answering, and the core
+        publishes `ConversationHandedOff`. Idempotent: an already handed-off conversation is returned as it is. The core
+        also does it by itself when the assistant is not reliable (`low_confidence`, or a second question it cannot
+        answer). Audited with ids and the reason, never the text. Only the owner (`404` for anyone else).
+        Permission `conversation:write`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandoffRequest'
+      responses:
+        '200':
+          description: The conversation, handed off.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assistant/conversations/{id}/reply:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: replyToConversation
+      summary: Consultant writes in a handed-off conversation
+      description: |
+        A consultant answers inside the conversation. Only while `handed_off` (otherwise `409`,
+        `CONVERSATION_NOT_HANDED_OFF`), never in their own conversation (`403`, `CONVERSATION_SELF_REVIEW`). The
+        owner's messages while handed off are stored through `POST .../messages` without an AI reply. Audited
+        without the text. Permission `conversation:review` (consultant).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsultantReplyRequest'
+      responses:
+        '200':
+          description: The conversation with the consultant's message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assistant/conversations/{id}/handback:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: handbackConversation
+      summary: Consultant hands the conversation back to the assistant
+      description: |
+        The consultant is done: the conversation returns to `reviewed` and the assistant answers again. Only while
+        `handed_off` (`409` otherwise). Permission `conversation:review` (consultant).
+      responses:
+        '200':
+          description: The conversation, handed back.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assistant/conversations/{id}/messages/{messageId}/feedback:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: messageId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [ai]
+      operationId: rateAssistantMessage
+      summary: Rate an assistant reply (thumbs up or down)
+      description: |
+        The owner rates a reply of the assistant; rating again replaces the previous one. Only assistant replies can be
+        rated (`422` otherwise). Audited with ids and the rating, never the text. Only the owner (`404` for anyone else).
+        Permission `conversation:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageFeedbackRequest'
+      responses:
+        '200':
+          description: The rated message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationMessage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assistant/feedback/summary:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [ai]
+      operationId: getAssistantFeedbackSummary
+      summary: Counts of ratings of the assistant's replies in the organization
+      description: |
+        Tenant-scoped counts by rating and reason, so the consultant sees how the assistant is doing. No message text.
+        Permission `conversation:review`.
+      responses:
+        '200':
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantFeedbackSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/assistant/sources:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [ai]
+      operationId: getAssistantSource
+      summary: The text of a legislation excerpt the assistant cites
+      description: |
+        Looks the excerpt up in the AI Service's knowledge base. `reference` must be one the knowledge base knows
+        (`404` otherwise). Permission `assistant:ask`.
+      parameters:
+        - name: reference
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: The excerpt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceExcerpt'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: The AI Service failed or is unavailable (code `AI_UNAVAILABLE`).
+
+  /api/assistant/handoffs:
+    get:
+      tags: [ai]
+      operationId: listAssistantHandoffs
+      summary: Conversations waiting for the consultant, across the consultant's organizations
+      description: |
+        The consultant's inbox (ADR 0010: no organization in the path). Lists conversations in `handed_off` status
+        from every organization in the token's `tenants` claim, oldest first, with the organization's name. No message
+        text. Permission `conversation:review` in each organization.
+      responses:
+        '200':
+          description: The waiting conversations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HandoffInboxItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/assistant/policies:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [ai]
+      operationId: listAssistantPolicies
+      summary: The policies the assistant can draft, with their questions
+      description: Served from contracts/assistant/policies.v1.yaml. Permission `assistant:ask`.
+      responses:
+        '200':
+          description: The catalogue.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PolicyType'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/assistant/conversations/{id}/policy-draft:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: draftPolicy
+      summary: Draft a policy from the person's answers
+      description: |
+        Only in a conversation of kind `policy_draft`. The core validates every answer against the catalogue
+        (`422` for an unknown policy, an unknown question or an answer over 500 characters), redacts it (RNF13), asks the
+        AI Service for the `policy` task and stores the reply, always held for the consultant's approval (RNF12): the
+        owner is told it is waiting. Audited with ids, never the text. Only the owner. Permission `conversation:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyDraftRequest'
+      responses:
+        '200':
+          description: The conversation with the held reply.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '502':
+          description: The AI Service failed or is unavailable (code `AI_UNAVAILABLE`).
+
+  /api/assistant/conversations/{id}/actions/{actionId}/result:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: actionId
+        in: path
+        required: true
+        description: The `ProposedAction.id`.
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: reportActionResult
+      summary: Report what the person did with a proposed action
+      description: |
+        The shell reports `executed` (after calling the action's own endpoint), `dismissed` or `failed`. The core
+        stores the state and audits `assistant.action-<outcome>` (action id and conversation id, never the params). The
+        write itself was already audited by its own plugin as the person's. Only the owner; a state is final (`409`).
+        Permission `conversation:write`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionResultRequest'
+      responses:
+        '200':
+          description: The conversation with the action's new state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /api/users/names:
     parameters:
@@ -5999,9 +6433,221 @@ components:
         edited:
           type: boolean
           description: A consultant changed the AI's text before approving it.
+        answerKind:
+          type:
+            - string
+            - 'null'
+          enum: [legal, organization, guidance, conversation, null]
+          description: >
+            What an assistant reply is: cited legislation, the organization's own data, labelled general guidance
+            (RF21 as amended) or a conversational turn. Null for other roles and for not-answered replies.
+        handoffSuggested:
+          type: boolean
+          description: The assistant suggests asking the consultant (a card with one click, `POST .../handoff`).
+        proposedActions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProposedAction'
+          description: Operations the assistant proposes for the owner to confirm. Empty otherwise.
+        feedback:
+          type:
+            - object
+            - 'null'
+          description: The owner's rating of this reply (thumbs). Null when not rated.
+          required: [rating]
+          properties:
+            rating:
+              type: string
+              enum: [up, down]
+            reason:
+              type:
+                - string
+                - 'null'
+              enum: [wrong, incomplete, not_useful, unclear, other, null]
         createdAt:
           type: string
           format: date-time
+
+    ProposedAction:
+      type: object
+      description: >
+        An operation proposed by the AI and validated by the core against contracts/assistant/actions.v1.yaml and the
+        caller's permissions. The person confirms it; the shell then calls `request` with the person's own session
+        and reports the outcome (`POST .../actions/{id}/result`). Nothing runs without that click.
+      required: [id, actionId, kind, title, summary, params, personalParams, details, personalFields, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actionId:
+          type: string
+          description: Id in actions.v1.yaml, e.g. `create-asset`.
+        kind:
+          type: string
+          enum: [navigate, write]
+        title:
+          type: string
+          description: The action's label in European Portuguese.
+        summary:
+          type: string
+          description: One sentence of what will happen, built by the core from the params (never the AI's free text).
+        params:
+          type: object
+          additionalProperties: true
+          description: Validated params, without the personal ones.
+        personalParams:
+          type: array
+          items:
+            type: string
+          description: Names of params the person must type in the card (e-mail...). Never sent to the AI.
+        details:
+          type: array
+          description: >
+            What the card shows, one line per param, built by the core from the catalogue's `label` and `valueLabels`
+            (European Portuguese, e.g. «Criticidade» / «Alta»). Never the AI's own words.
+          items:
+            type: object
+            required: [label, value]
+            properties:
+              label:
+                type: string
+              value:
+                type: string
+        personalFields:
+          type: array
+          description: The personal params with the label to show next to each input.
+          items:
+            type: object
+            required: [name, label]
+            properties:
+              name:
+                type: string
+              label:
+                type: string
+        route:
+          type:
+            - string
+            - 'null'
+          description: 'For `navigate`, the page relative to the area (`assets`, `assessment/results`).'
+        request:
+          type:
+            - object
+            - 'null'
+          description: 'For `write`, what the shell calls after the click, relative to `/api`.'
+          required: [method, path, body]
+          properties:
+            method:
+              type: string
+              enum: [POST, PUT, PATCH, DELETE]
+            path:
+              type: string
+            body:
+              type:
+                - object
+                - 'null'
+              additionalProperties: true
+        state:
+          type: string
+          enum: [pending, executed, dismissed, failed]
+
+    MessageFeedbackRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating:
+          type: string
+          enum: [up, down]
+        reason:
+          type: string
+          enum: [wrong, incomplete, not_useful, unclear, other]
+          description: Optional, only with `down`.
+
+    AssistantFeedbackSummary:
+      type: object
+      required: [up, down, reasons]
+      properties:
+        up:
+          type: integer
+        down:
+          type: integer
+        reasons:
+          type: object
+          description: Count of `down` ratings by reason (`wrong`, `incomplete`, `not_useful`, `unclear`, `other`, `none`).
+          additionalProperties:
+            type: integer
+
+    SourceExcerpt:
+      type: object
+      required: [reference, text]
+      properties:
+        reference:
+          type: string
+        text:
+          type: string
+          description: The excerpt as it is in the knowledge base (legislation, public text).
+
+    HandoffInboxItem:
+      type: object
+      required: [conversationId, organizationId, organizationName, reason, handedOffAt]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        organizationName:
+          type: string
+        reason:
+          type: string
+          enum: [requested, low_confidence, out_of_scope]
+        handedOffAt:
+          type: string
+          format: date-time
+
+    PolicyType:
+      type: object
+      required: [id, title, description, legislation, questions]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        legislation:
+          type: array
+          items:
+            type: string
+        questions:
+          type: array
+          items:
+            type: object
+            required: [id, label]
+            properties:
+              id:
+                type: string
+              label:
+                type: string
+
+    PolicyDraftRequest:
+      type: object
+      required: [policyType, answers]
+      properties:
+        policyType:
+          type: string
+        answers:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [questionId, answer]
+            properties:
+              questionId:
+                type: string
+              answer:
+                type: string
+                maxLength: 500
 
     OrganizationSource:
       type: object
@@ -6030,7 +6676,25 @@ components:
           maxLength: 40
         status:
           type: string
-          enum: [open, awaiting_review, reviewed]
+          enum: [open, awaiting_review, reviewed, handed_off]
+          description: >
+            `handed_off`: a consultant is in the conversation (the person asked, or the assistant was not reliable
+            enough). The assistant does not answer until the consultant hands it back.
+        handoff:
+          type:
+            - object
+            - 'null'
+          description: 'Set while `status` is `handed_off`, and kept after a hand back.'
+          required: [reason, at, active]
+          properties:
+            reason:
+              type: string
+              enum: [requested, low_confidence, out_of_scope, sensitive_topic]
+            at:
+              type: string
+              format: date-time
+            active:
+              type: boolean
         mine:
           type: boolean
           description: False when a consultant is looking at a client's conversation.
@@ -6058,13 +6722,40 @@ components:
           items:
             $ref: '#/components/schemas/Conversation'
 
+    HandoffRequest:
+      type: object
+      properties:
+        note:
+          type: string
+          maxLength: 300
+          description: Optional line for the consultant, shown as written (no personal data).
+
+    ConsultantReplyRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    ActionResultRequest:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [executed, dismissed, failed]
+
     NewConversationRequest:
       type: object
       properties:
         kind:
           type: string
           enum: [question, policy_draft]
-          description: '`question` when absent. `policy_draft` is refused (422 `POLICY_DRAFT_NOT_AVAILABLE`) until RF23 (#355).'
+          description: >
+            `question` when absent. `policy_draft` opens a guided policy conversation (RF23): see
+            `GET /api/assistant/policies` and `POST .../policy-draft`.
 
     RenameConversationRequest:
       type: object
@@ -6083,6 +6774,14 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
+        page:
+          type: object
+          description: The route the person is on (relative to the area, e.g. `risks`); a typed field the core validates.
+          properties:
+            route:
+              type: string
+              maxLength: 200
+              pattern: '^[A-Za-z0-9/_:.-]{0,200}$'
 
     ReviewConversationRequest:
       type: object

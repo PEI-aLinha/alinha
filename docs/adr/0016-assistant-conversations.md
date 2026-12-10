@@ -31,8 +31,7 @@ conversations the person can come back to, and policy drafts the assistant prepa
   edit it, and the client sees the version the consultant approved (RNF12, RF24).
 - **Which replies are held is decided in layers**, so a request the rule misses does not reach the client as a draft:
   - every reply in a `policy_draft` conversation is held. The kind is in the contract for RF23's guided flow (#355),
-    which does not exist yet: until then `POST /api/assistant/conversations` refuses it with 422
-    `POLICY_DRAFT_NOT_AVAILABLE`;
+    which ADR 0020 added (it was refused with 422 `POLICY_DRAFT_NOT_AVAILABLE` until then);
   - `ReviewRule` holds a reply when the question asks for a document to be written: a write intent (an imperative or a
     request: «escreve», «prepara», «preciso de», «draft», «write»…) followed by a document noun (política, carta,
     minuta, modelo, comunicação, notificação, relatório, plano, policy, letter, notice, report…), or a noun that is a

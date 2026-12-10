@@ -48,6 +48,7 @@ High and critical first.
 |---|---|---|
 | `jackson-core` / `jackson-databind` 3.2.1 (Spring Boot 4.1.3's BOM): CVE-2026-89407, CVE-2026-89425, CVE-2026-68497, CVE-2026-91776, CVE-2026-91777 | HIGH | **Fixed**: `jackson-bom` 3.2.4 over the Boot BOM in every module and plugin (`build.gradle.kts`) |
 | Semgrep `detected-google-gcm-service-account` in `ai-service/.trivyignore.yaml` | ERROR | False positive: a comment quoting the API docs' service-account type field, no key |
+| Semgrep `use-defused-xml-parse` in `ai-service/scripts/convert_eur_lex.py` | ERROR | False positive: a script run by hand on the EUR-Lex act we downloaded, and expat does not resolve external entities |
 | Semgrep `python-logger-credential-disclosure` in `ai_service/errors.py` | WARNING | False positive: logs the path of a request refused for its token, never the token |
 | Semgrep `react-dangerouslysetinnerhtml` in the Keycloak theme's `Info.tsx` | WARNING | Keycloak's message HTML goes through keycloakify's `kcSanitize` first |
 | Semgrep `spring-actuator-fully-enabled-yaml` in `application.yml` | WARNING | False positive: `include: "*"` lists health indicators of a group; only `health` is exposed on the web |

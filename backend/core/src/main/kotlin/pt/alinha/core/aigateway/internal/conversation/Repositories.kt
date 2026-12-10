@@ -30,6 +30,9 @@ interface ConversationRepository : Repository<Conversation, UUID> {
 
     fun findByOwnerSubOrderByUpdatedAtDesc(ownerSub: String): List<Conversation>
 
+    /** The consultant's inbox for the current organization (ADR 0018): the ones a consultant is called to, oldest first. */
+    fun findByStatusAndHandoffActiveTrueOrderByHandoffAtAscIdAsc(status: ConversationStatus): List<Conversation>
+
     /** The caller's own, and everyone's that were sent to the consultant. */
     fun findByOwnerSubOrStatusInOrderByUpdatedAtDesc(ownerSub: String, statuses: Collection<ConversationStatus>): List<Conversation>
 
@@ -39,8 +42,24 @@ interface ConversationRepository : Repository<Conversation, UUID> {
     fun deleteInactiveSince(@Param("tenant") tenant: UUID, @Param("before") before: Instant): Int
 }
 
+/** One group of the feedback summary: how many replies got [rating] for [reason] (null: none given). */
+interface FeedbackCount {
+    val rating: String
+    val reason: String?
+    val total: Long
+}
+
 interface MessageRepository : Repository<Message, UUID> {
     fun save(message: Message): Message
+
+    fun findById(id: UUID): Message?
+
+    /** Ratings of the current organization's replies, grouped: counts only, never a message. */
+    @Query(
+        "select m.feedbackRating as rating, m.feedbackReason as reason, count(m) as total from Message m " +
+            "where m.feedbackRating is not null group by m.feedbackRating, m.feedbackReason",
+    )
+    fun feedbackCounts(): List<FeedbackCount>
 
     fun findByConversationIdOrderByCreatedAtAscIdAsc(conversationId: UUID): List<Message>
 

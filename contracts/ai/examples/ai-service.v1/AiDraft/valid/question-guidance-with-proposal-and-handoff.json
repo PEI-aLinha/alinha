@@ -1,0 +1,19 @@
+{
+  "text": "Posso propor o registo do servidor de ficheiros como ativo de criticidade alta. Confirme os dados no cartão.",
+  "model": "fake/eu-model-1",
+  "promptVersion": "question.v5",
+  "sources": [],
+  "generatedAt": "2026-12-10T10:00:00Z",
+  "aiGenerated": true,
+  "requiresHumanReview": true,
+  "notAnswered": false,
+  "answerKind": "guidance",
+  "proposedActions": [
+    {
+      "actionId": "create-asset",
+      "params": { "name": "Servidor de ficheiros", "type": "server", "owner": "TI", "criticality": "high" }
+    },
+    { "actionId": "open-page", "params": { "page": "assets" } }
+  ],
+  "handoff": { "suggested": true, "reason": "sensitive_topic" }
+}

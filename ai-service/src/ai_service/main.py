@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from ai_service.config import get_settings
 from ai_service.drafts import router as drafts_router
 from ai_service.errors import register_error_handlers
+from ai_service.excerpts import router as excerpts_router
 from ai_service.knowledge.embedder import SentenceTransformerEmbedder
 from ai_service.knowledge.index import KnowledgeBase
 from ai_service.limits import BodySizeLimit
@@ -51,6 +52,7 @@ def create_app(
     # Added last, so it is the outermost middleware: the body is bounded before anything reads it.
     app.add_middleware(BodySizeLimit)
     app.include_router(drafts_router)
+    app.include_router(excerpts_router)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

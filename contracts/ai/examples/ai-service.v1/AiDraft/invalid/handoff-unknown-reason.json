@@ -1,0 +1,14 @@
+{
+  "text": "Orientação geral, não é aconselhamento jurídico: faça cópias regulares.",
+  "model": "fake/eu-model-1",
+  "promptVersion": "question.v5",
+  "sources": [],
+  "generatedAt": "2026-12-10T10:00:00Z",
+  "aiGenerated": true,
+  "requiresHumanReview": true,
+  "answerKind": "guidance",
+  "handoff": {
+    "suggested": true,
+    "reason": "model_not_sure"
+  }
+}

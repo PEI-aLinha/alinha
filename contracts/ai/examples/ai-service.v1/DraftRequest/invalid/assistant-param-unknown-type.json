@@ -1,0 +1,25 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": [
+        "Q?"
+      ]
+    },
+    "assistant": {
+      "actions": [
+        {
+          "id": "create-asset",
+          "label": "Registar",
+          "description": "Adds an asset.",
+          "params": [
+            {
+              "name": "name",
+              "type": "date"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -17,14 +17,27 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
+from ai_service.assistant import (
+    MAX_PROPOSED_ACTIONS,
+    asks_for_a_person,
+    can_handoff,
+    catalogue_of,
+    handoff_reason,
+    is_chitchat,
+    is_courtesy,
+    parse_answer,
+    validate_proposals,
+)
 from ai_service.auth import require_service_token
 from ai_service.config import get_settings
 from ai_service.deps import get_knowledge, get_provider
 from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
+from ai_service.knowledge.lexical import has_topic
+from ai_service.policy import POLICY_TASK, check_policy_context, policy_queries
 from ai_service.prompts import get_template
 from ai_service.providers.base import LlmProvider
 from ai_service.question_context import check_question_context
@@ -48,6 +61,18 @@ MAX_QUERIES = 64
 # does not leave most of them without legislation; the per-gap share stops at MAX_EXCERPTS (about 3000 tokens).
 EXCERPTS_PER_QUERY = 2
 MAX_EXCERPTS = 24
+# A chat question searches for at least this many excerpts (a question is one or two queries, so KNOWLEDGE_TOP_K = 8 left
+# little room once an article the person names is looked up directly), still within MAX_EXCERPTS. Each hit is expanded to
+# its whole article (KnowledgeBase.expand, at most MAX_ARTICLE_CHARS = 2500 characters): up to 10 x 2,500 characters, about
+# 7,000 tokens of excerpts in the worst case; the typical article is much shorter.
+QUESTION_MIN_EXCERPTS = 10
+# An article the question names: "artigo 27", "art. 27.º", "arts. 27 e 28". At most this many are looked up directly.
+_ARTICLE_NUMBER = re.compile(r"(?<!\w)art(?:igos?|s?\.)?\s*(\d{1,3})(?!\d)", re.IGNORECASE)
+MAX_ARTICLE_LOOKUPS = 3
+
+# The text of a request for a person when the model wrote only the tag: the platform's own sentence.
+HANDOFF_TEXT = "Vou passar a conversa à equipa de consultoria."
+COURTESY_TEXT = "Estou aqui para ajudar. Se tiver outra pergunta, diga."
 
 # FR21: the platform's own answer when the reference legislation does not cover the question. Produced here, never by
 # the model: a canned text a model could imitate is not a guarantee.
@@ -95,6 +120,10 @@ def query_text(value: Any) -> str:
     the search, and in a query cut at the model's limit they would push out the words that do.
     """
     parts: list[str] = []
+    if isinstance(value, dict) and "assistant" in value:
+        # What the core lets the assistant do (its action catalogue, the page's route) is not about the legislation: it
+        # would only pollute the search.
+        value = {k: v for k, v in value.items() if k != "assistant"}
     stack: list[Any] = [value]
     while stack:
         current = stack.pop()
@@ -145,7 +174,11 @@ def _question_first(context: dict[str, Any]) -> list[str]:
     expansions = _acronym_queries(question)
     if not previous or budget <= 0:
         return [question, *expansions]
-    return [question, *expansions, f"{previous[:budget].strip()} {question}".strip()]
+    combined = f"{previous[:budget].strip()} {question}".strip()
+    # A follow-up that names nothing at all ("e o prazo?") searched on its own only returns what its one word touches.
+    if is_chitchat(question) or not has_topic(question):
+        return [combined, *expansions]
+    return [question, *expansions, combined]
 
 
 def _last_user_turn(history: Any) -> str:
@@ -158,20 +191,55 @@ def _last_user_turn(history: Any) -> str:
     return ""
 
 
+def _needs_no_legislation(context: dict[str, Any]) -> bool:
+    """Whether a chat message has nothing to search for: courtesy ("obrigado, ajudou muito!"), or a question that names
+    nothing ("e o prazo?") or only asks to rephrase ("explica melhor") with no earlier question to complete it.
+
+    Searching a thanks only returns whatever the history's last question touches (the person did not ask about it again), and
+    a bare follow-up only noise: the answer is then a conversation, or asks the person what they mean.
+    """
+    untrusted = context.get("untrusted")
+    if not isinstance(untrusted, dict) or "question" not in untrusted:
+        return False
+    question = query_text(untrusted["question"])
+    if is_courtesy(question):
+        return True
+    # "explica melhor" or "e o prazo?" with nothing earlier to explain or complete.
+    return not _last_user_turn(untrusted.get("history")) and (is_chitchat(question) or not has_topic(question))
+
+
 def build_queries(context: dict[str, Any]) -> list[str]:
     """What to search the legislation for: one query per item of the context's gaps (or controls).
 
+    A chat message that needs no legislation (see _needs_no_legislation) gives no query at all.
     A context without those lists gives one query from all its text, and a free-form question always gets its own
     query first. Empty and repeated queries are dropped.
     """
+    if _needs_no_legislation(context):
+        return []
     items = [item for key in QUERY_LISTS if isinstance(context.get(key), list) for item in context[key]]
     queries = [query_text(item) for item in items] if items else [query_text(context)]
     return list(dict.fromkeys(q for q in _question_first(context) + queries if q))[:MAX_QUERIES]
 
 
-def excerpt_budget(queries: int, top_k: int) -> int:
-    """How many excerpts to search for, given the number of queries and the configured minimum."""
-    return max(top_k, min(MAX_EXCERPTS, EXCERPTS_PER_QUERY * queries))
+def excerpt_budget(queries: int, top_k: int, floor: int = 0) -> int:
+    """How many excerpts to search for, given the number of queries and the configured minimum.
+
+    ``floor`` raises that minimum for a task that wants more (the chat question: QUESTION_MIN_EXCERPTS); the result stays
+    within MAX_EXCERPTS unless the configured ``top_k`` itself is larger.
+    """
+    return max(top_k, min(MAX_EXCERPTS, max(floor, EXCERPTS_PER_QUERY * queries)))
+
+
+def article_numbers(question: str) -> list[str]:
+    """The article numbers a question names ("artigo 27", "art. 27.º"), each once, at most MAX_ARTICLE_LOOKUPS."""
+    return list(dict.fromkeys(_ARTICLE_NUMBER.findall(question)))[:MAX_ARTICLE_LOOKUPS]
+
+
+def question_text(context: dict[str, Any]) -> str:
+    """The free-form question of a question context, or ""."""
+    untrusted = context.get("untrusted")
+    return query_text(untrusted["question"]) if isinstance(untrusted, dict) and "question" in untrusted else ""
 
 
 def _normalise(text: str) -> str:
@@ -306,6 +374,27 @@ def invented_organization_citations(text: str, sections: dict[str, str]) -> int:
     return sum(1 for c in _citations(text) | _link_texts(text) if c.startswith(ORGANIZATION_PREFIX) and c not in known)
 
 
+class ProposedAction(BaseModel):
+    """An operation the assistant proposes for the person to confirm (contract AiDraft.proposedActions). Never executed here."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    action_id: str = Field(pattern=r"^[a-z][a-z0-9-]*$", max_length=64)
+    params: dict[str, Any]
+
+
+class Handoff(BaseModel):
+    """A consultant should take over (contract AiDraft.handoff): from deterministic signals, never the model's confidence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    suggested: bool
+    reason: Literal["low_confidence", "sensitive_topic", "out_of_scope", "requested"]
+
+
+AnswerKind = Literal["legal", "organization", "guidance", "conversation"]
+
+
 class AiDraft(BaseModel):
     """Mirrors pt.alinha.core.aigateway.AiDraft (AI Act labelling, RNF14 provenance)."""
 
@@ -324,6 +413,43 @@ class AiDraft(BaseModel):
     not_answered: bool = False
     # ADR 0017: the organization sections the text cites; left out of the JSON when there are none.
     organization_sources: list[OrganizationSource] | None = None
+    # Question task only (RF21 as amended): what kind of answer this is, derived from what it cites, never chosen by the
+    # model. Left out when the question was not answered.
+    answer_kind: AnswerKind | None = None
+    # Question task only: operations proposed for the person to confirm, at most MAX_PROPOSED_ACTIONS; left out when none.
+    proposed_actions: list[ProposedAction] | None = Field(default=None, max_length=MAX_PROPOSED_ACTIONS)
+    # Question task only: a consultant should take over; left out when no signal applies.
+    handoff: Handoff | None = None
+
+
+def answer_kind_of(question: str, sources: list[str], organization: list[OrganizationSource]) -> AnswerKind:
+    """`legal` when the text cites legislation, `organization` when only the organization's data, else `guidance`.
+
+    A text that cites nothing is a `conversation` when the question is chit-chat (a greeting, thanks, "explica melhor"),
+    and `guidance` otherwise. The text made no legal claim: an uncited one is `notAnswered`, decided before.
+    """
+    if sources:
+        return "legal"
+    if organization:
+        return "organization"
+    return "conversation" if is_chitchat(question) else "guidance"
+
+
+def prepare_excerpts(task: str, context: dict[str, Any], hits: list[Hit], knowledge: KnowledgeBase, budget: int) -> list[Hit]:
+    """What the question and policy tasks send: the search hits, each as its whole article (the question task puts the
+    articles the question names first).
+
+    The reference of every excerpt stays the one of the index, so what the model may cite (and the score used for the
+    handoff) are unaffected. No-op for the other tasks.
+    """
+    if task == POLICY_TASK:
+        return [knowledge.expand(h) for h in hits[:budget]]
+    if task != QUESTION_TASK:
+        return hits
+    named = knowledge.articles(article_numbers(question_text(context)))
+    seen = {h.reference for h in named}
+    merged = (named + [h for h in hits if h.reference not in seen])[:budget]
+    return [knowledge.expand(h) for h in merged]
 
 
 @router.post("/drafts", response_model=AiDraft, response_model_exclude_none=True)
@@ -337,15 +463,22 @@ async def create_draft(
         raise UnknownTask()
     # Checked before the search and the model: a structured task without actions has nothing to answer about.
     actions = actions_of(body.context) if template.output == "items" else []
-    # A question's history and organization data within the contract's limits, or 422 before any tokens are spent.
-    if body.task == "question":
+    # A question's history, organization data and assistant catalogue within the contract's limits, or 422 before any
+    # tokens are spent.
+    is_question = body.task == QUESTION_TASK
+    if is_question:
         check_question_context(body.context)
 
+    is_policy = body.task == POLICY_TASK
+    if is_policy:
+        check_policy_context(body.context)
+
     settings = get_settings()
-    queries = build_queries(body.context)
+    # A policy searches by its title and legislation only: the client's answers are not about the law.
+    queries = policy_queries(body.context) if is_policy else build_queries(body.context)
     # No text in the context means nothing to search for: no excerpts, and no sources invented.
     # The model runs on the CPU for a while: in a worker thread, so the event loop (and /health) keeps serving.
-    budget = excerpt_budget(len(queries), settings.knowledge_top_k)
+    budget = excerpt_budget(len(queries), settings.knowledge_top_k, QUESTION_MIN_EXCERPTS if is_question or is_policy else 0)
     hits = (
         await run_in_threadpool(knowledge.search_many, queries, budget, settings.knowledge_min_score)
         if queries
@@ -355,6 +488,7 @@ async def create_draft(
     # A structured task's actions name their own legal references: their excerpts come first, within the same budget
     # (no-op for a free-text task).
     hits = with_action_references(hits, actions, knowledge, budget)
+    hits = prepare_excerpts(body.task, body.context, hits, knowledge, budget)
 
     # The context and the excerpts go only in the user message, as data; the instructions stay in `system`.
     user = json.dumps(
@@ -371,6 +505,10 @@ async def create_draft(
     items = None
     text = result.text
     cited_text = result.text
+    parsed = parse_answer(result.text) if is_question else None
+    if parsed is not None:
+        # The assistant's tags are not part of the answer: out before the citation checks and before the text is returned.
+        text = cited_text = parsed.text
     if structured:
         items = parse_items(
             result.text, actions, ranked=template.ranked, cite=lambda t: cited_references(t, hits)
@@ -385,23 +523,63 @@ async def create_draft(
     if invented:
         # Only the count: the text may echo the client's context. The core refuses this draft.
         log.warning("draft cites %d reference(s) outside its excerpts", invented)
-    sections = organization_sections(body.context) if body.task == QUESTION_TASK else {}
+    sections = organization_sections(body.context) if is_question else {}
     organization = cited_organization_sources(cited_text, sections)
     invented_organization = invented_organization_citations(cited_text, sections)
     if invented_organization:
         log.warning("draft cites %d organization section(s) the request did not send", invented_organization)
-    # A question citing no excerpt and no section of the organization's data was not answered: the text is the
-    # platform's, not a guess.
-    not_answered = body.task == QUESTION_TASK and (
-        (not sources and not organization) or (not sources and makes_uncited_legal_claim(cited_text))
+    if not is_question:
+        return AiDraft(
+            text=text,
+            model=result.model,
+            prompt_version=template.version,
+            sources=sources,
+            generated_at=datetime.now(UTC),
+            items=items,
+            organization_sources=organization or None,
+        )
+    # A bracket shaped like a reference, or an [org:...] the request did not send, is a claim no excerpt supports.
+    unsupported = bool(invented or invented_organization)
+    return _question_draft(
+        body.context, template.version, result.model, parsed, text, sources, organization, hits, settings, unsupported
     )
+
+
+def _question_draft(
+    context, prompt_version, model, parsed, text, sources, organization, hits, settings, unsupported
+) -> AiDraft:
+    """The question task's draft: the answer, its kind, the proposed operations and the handoff signal."""
+    question = question_text(context)
+    asked_for_a_person = parsed.handoff_requested or asks_for_a_person(question)
+    if not text and asked_for_a_person:
+        text = HANDOFF_TEXT  # the model wrote only the tag: the platform says it
+    # A thank-you or a greeting has no excerpts, so a light model may answer it with the "not answered" line.
+    if is_courtesy(question) and (not text or text.startswith(NOT_ANSWERED_TEXT)):
+        text = COURTESY_TEXT
+    # Not answered: nothing at all, or a legal claim (or a citation) no excerpt supports (the text is then the platform's, not a guess).
+    # Text that cites nothing and claims nothing about the law is guidance or conversation, and is kept (RF21 as amended).
+    not_answered = not text or (not sources and (unsupported or makes_uncited_legal_claim(text)))
+    kind = None if not_answered else answer_kind_of(question, sources, organization)
+    cited_scores = [h.score for h in hits if h.reference in sources]
+    reason = handoff_reason(
+        question=question,
+        model_asked=parsed.handoff_requested,
+        answer_kind=kind,
+        best_cited_score=max(cited_scores, default=None),
+        low_score=settings.knowledge_low_score,
+        not_answered=not_answered,
+        suggestions=can_handoff(context),
+    )
+    proposed = [] if not_answered else validate_proposals(parsed.proposals, catalogue_of(context))
     return AiDraft(
         text=NOT_ANSWERED_TEXT if not_answered else text,
-        model=result.model,
-        prompt_version=template.version,
-        sources=sources,
+        model=model,
+        prompt_version=prompt_version,
+        sources=[] if not_answered else sources,
         generated_at=datetime.now(UTC),
-        items=items,
         not_answered=not_answered,
         organization_sources=None if not_answered else organization or None,
+        answer_kind=kind,
+        proposed_actions=[ProposedAction(action_id=p["actionId"], params=p["params"]) for p in proposed] or None,
+        handoff=Handoff(suggested=True, reason=reason) if reason else None,
     )

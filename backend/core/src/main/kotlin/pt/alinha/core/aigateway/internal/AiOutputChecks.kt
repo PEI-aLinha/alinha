@@ -7,6 +7,9 @@ import pt.alinha.core.aigateway.AiDraftItem
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiOrganizationSource
+import pt.alinha.core.aigateway.AnswerKind
+import pt.alinha.core.aigateway.HandoffReason
+import pt.alinha.core.aigateway.HandoffSignal
 import java.time.Instant
 
 /**
@@ -22,7 +25,9 @@ import java.time.Instant
  * Unknown response fields are ignored (contract v1). Each refusal is logged with its reason only.
  *
  * [allowNotAnswered] is true only for the question task (FR21), whose answer says "not answered" with no sources;
- * a roadmap draft has no such outcome, so the flag is ignored there and a source-less draft stays a failure.
+ * a roadmap draft has no such outcome, so the flag is ignored there and a source-less draft stays a failure. For the
+ * same task, an answer the service declares `guidance` or `conversation` (RF21 as amended, ADR 0019) may cite nothing:
+ * it is the only uncited answer accepted, and a `guidance` one must still make no legal claim.
  */
 @Component
 class AiOutputChecks(
@@ -73,10 +78,18 @@ class AiOutputChecks(
                 sources = sources,
                 generatedAt = Instant.parse(body["generatedAt"] as String),
                 notAnswered = true,
+                handoff = handoffOf(body),
             )
         }
 
-        if (sources.isEmpty() && organizationIds.isEmpty() && actionIds == null) reject(body, AiDraftRejection.NO_SOURCES)
+        // The kind is derived here from what the answer really cites, as the AI Service does: a declared `guidance` or
+        // `conversation` counts only when nothing is cited, and only for the question task.
+        val declared = AnswerKind.of(body["answerKind"] as? String)
+        val uncited = sources.isEmpty() && organizationIds.isEmpty()
+        val uncitedKind = declared.takeIf { allowNotAnswered && uncited && (it == AnswerKind.GUIDANCE || it == AnswerKind.CONVERSATION) }
+        if (uncited && actionIds == null && uncitedKind == null) reject(body, AiDraftRejection.NO_SOURCES)
+        // Guidance is general good practice: it makes no claim about the law (same rule as `makes_uncited_legal_claim`).
+        if (uncitedKind == AnswerKind.GUIDANCE && makesUncitedLegalClaim(text)) reject(body, AiDraftRejection.LEGAL_CLAIM_NOT_CITED)
         // Facts about the company need no legislation; a statement about the law does (same rule as the AI Service's
         // `makes_uncited_legal_claim`).
         if (sources.isEmpty() && organizationIds.isNotEmpty() && makesUncitedLegalClaim(text)) {
@@ -115,7 +128,20 @@ class AiOutputChecks(
             generatedAt = Instant.parse(body["generatedAt"] as String),
             // The label is the core's own, from the request: never what the AI Service says it is.
             organizationSources = organizationIds.map { AiOrganizationSource(it, organizationSections.getValue(it)) },
+            answerKind = if (!allowNotAnswered) null else when {
+                sources.isNotEmpty() -> AnswerKind.LEGAL
+                organizationIds.isNotEmpty() -> AnswerKind.ORGANIZATION
+                else -> uncitedKind
+            },
+            handoff = handoffOf(body),
         )
+    }
+
+    /** `handoff` (contract: `{suggested, reason}`), already shaped by the schema; an unknown reason is ignored. */
+    private fun handoffOf(body: Map<String, Any?>): HandoffSignal? {
+        val raw = body["handoff"] as? Map<*, *> ?: return null
+        val reason = HandoffReason.of(raw["reason"] as? String) ?: return null
+        return HandoffSignal(raw["suggested"] == true, reason)
     }
 
     /** The ids of `organizationSources` (contract: `{kind: organization, id, label?}`), each once. */
