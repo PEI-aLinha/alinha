@@ -159,7 +159,7 @@ Served by the BFF or public, so not in the generated table:
 | `critical-service:delete` | no | yes | no | no | 1 | none |
 | `critical-service:edit` | no | yes | no | no | 1 | none |
 | `critical-service:read` | yes | yes | yes | no | 2 | none |
-| `dashboard:read` | yes | yes | no | no | 1 | none |
+| `dashboard:read` | yes | yes | no | no | 2 | none |
 | `external-surface:activate` | no | yes | no | no | 1 | none |
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
 | `external-surface:read` | yes | yes | no | no | 2 | none |
@@ -226,6 +226,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/code-repository/github-app/installation` | `code-repository:connect` | yes | yes | yes | no |
 | `POST /api/code-repository/github-app/installations` | `code-repository:connect` | yes | yes | yes | no |
 | `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
+| `GET /api/dashboard-reports/export` | `dashboard:read` | yes | yes | no | no |
 | `GET /api/dashboard-reports/portfolio` | `portfolio:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/summary` | `dashboard:read` | yes | yes | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
