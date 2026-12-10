@@ -6,7 +6,7 @@ import type { Conversation, Message, ProposedAction } from './api'
 import { areaBase, areaPath, pageRoute } from './area'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 import { ChatWidget } from './ChatWidget'
-import { Markdown } from './Markdown'
+import { Markdown } from '@alinha/ui'
 import { GREETING } from './suggestions'
 
 const BASE = '/assistant/conversations'

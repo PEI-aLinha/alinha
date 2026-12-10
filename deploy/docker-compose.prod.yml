@@ -92,7 +92,8 @@ services:
       SMTP_PORT: ${SMTP_PORT:?}
       SMTP_USERNAME: ${SMTP_USERNAME:?}
       SMTP_AUTH: "true"
-      SMTP_STARTTLS: "true"
+      # Only "false" for a relay without TLS inside the same host (a demo Mailpit): the app refuses to send otherwise.
+      SMTP_STARTTLS: "${SMTP_STARTTLS:-true}"
       # Links in emails (e.g. the code-repository invite).
       ALINHA_PUBLIC_URL: ${ALINHA_PUBLIC_URL:?}
       # The aLinha GitHub App (code-repository), optional: DEPLOYMENT.md, "GitHub App". Its client secret is in OpenBao.
