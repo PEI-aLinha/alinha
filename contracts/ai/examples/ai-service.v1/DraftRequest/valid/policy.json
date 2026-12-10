@@ -1,0 +1,23 @@
+{
+  "task": "policy",
+  "context": {
+    "policy": {
+      "id": "backup",
+      "title": "Política de cópias de segurança",
+      "description": "Como e com que frequência os dados importantes são copiados e recuperados.",
+      "legislation": ["NIS2", "RGPD"],
+      "questions": [
+        { "id": "data", "label": "Que dados ou sistemas importantes têm de ser copiados?" },
+        { "id": "frequency", "label": "Com que frequência são feitas as cópias?" }
+      ]
+    },
+    "untrusted": {
+      "policy": {
+        "answers": [
+          { "questionId": "data", "answer": "O servidor de ficheiros e o ERP." },
+          { "questionId": "frequency", "answer": "Todas as noites." }
+        ]
+      }
+    }
+  }
+}

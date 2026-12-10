@@ -35,6 +35,7 @@ from ai_service.config import get_settings
 from ai_service.deps import get_knowledge, get_provider
 from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
+from ai_service.policy import POLICY_TASK, check_policy_context, policy_queries
 from ai_service.prompts import get_template
 from ai_service.providers.base import LlmProvider
 from ai_service.question_context import check_question_context
@@ -391,11 +392,14 @@ def answer_kind_of(question: str, sources: list[str], organization: list[Organiz
 
 
 def prepare_excerpts(task: str, context: dict[str, Any], hits: list[Hit], knowledge: KnowledgeBase, budget: int) -> list[Hit]:
-    """What the question task sends: the articles it names first, then the search hits, each as its whole article.
+    """What the question and policy tasks send: the search hits, each as its whole article (the question task puts the
+    articles the question names first).
 
     The reference of every excerpt stays the one of the index, so what the model may cite (and the score used for the
     handoff) are unaffected. No-op for the other tasks.
     """
+    if task == POLICY_TASK:
+        return [knowledge.expand(h) for h in hits[:budget]]
     if task != QUESTION_TASK:
         return hits
     named = knowledge.articles(article_numbers(question_text(context)))
@@ -421,11 +425,16 @@ async def create_draft(
     if is_question:
         check_question_context(body.context)
 
+    is_policy = body.task == POLICY_TASK
+    if is_policy:
+        check_policy_context(body.context)
+
     settings = get_settings()
-    queries = build_queries(body.context)
+    # A policy searches by its title and legislation only: the client's answers are not about the law.
+    queries = policy_queries(body.context) if is_policy else build_queries(body.context)
     # No text in the context means nothing to search for: no excerpts, and no sources invented.
     # The model runs on the CPU for a while: in a worker thread, so the event loop (and /health) keeps serving.
-    budget = excerpt_budget(len(queries), settings.knowledge_top_k, QUESTION_MIN_EXCERPTS if is_question else 0)
+    budget = excerpt_budget(len(queries), settings.knowledge_top_k, QUESTION_MIN_EXCERPTS if is_question or is_policy else 0)
     hits = (
         await run_in_threadpool(knowledge.search_many, queries, budget, settings.knowledge_min_score)
         if queries

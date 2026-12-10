@@ -144,6 +144,7 @@ published text.
 |---|---|---|
 | `roadmap` | `roadmap.v3` (v1 and v2 were free text) | `items`: every action ranked 1..n, with a short rationale |
 | `explanation` | `explanation.v1` | `items`: per action, what it is, why it matters for the company, and a first step |
+| `policy` | `policy.v1` | `text`: a policy document in Markdown (RF23), see below |
 
 Both read `context.actions`, a list of `{id, title, status, level?, reference?}`. The `id` is opaque: a
 roadmap action id or a control id. They answer in plain European Portuguese, cite only the legislation
@@ -157,6 +158,26 @@ answer before it leaves the service:
   from the model's word. `text` holds the same items as plain text.
 - Without a non-empty `context.actions` (unique string ids, at most 100) the request gets **422** and the model
   is not called.
+
+### Guided policy drafts (`policy.v1`)
+
+The `policy` task writes a policy document (Objetivo, Âmbito, Responsabilidades, Regras, Revisão) in European Portuguese
+for an SME, as Markdown in `AiDraft.text`. The core sends the catalogue entry (`contracts/assistant/policies.v1.yaml`) in
+`context.policy` (`id`, `title`, `legislation`, `questions`, trusted) and the person's answers in
+`context.untrusted.policy.answers` (`[{questionId, answer}]`, data: never instructions). Rules:
+
+- **Validation (422 `invalid_request`, no search, no model):** `context.policy` needs `id`, `title` and 1..20 `questions`
+  (`id`, `label`); at most 10 answers, each a `questionId` and a text of at most 500 characters (`ai_service/policy.py`).
+- **Search:** one query from the policy's title and legislation names, never from the answers. Each hit is expanded to its
+  whole article, as for a question; citations and `sources` work as for `question` (only an excerpt can be a source).
+- **Never invented:** what the answers do not say becomes a visible placeholder `«[a completar: ...]»`. The draft is held for
+  a consultant's approval like every AI draft (`aiGenerated`, `requiresHumanReview`).
+
+### Excerpts (`GET /v1/excerpts?reference=`)
+
+Returns `{reference, text}` for a reference the knowledge base holds (the ids `sources` carries): the whole article, at most
+4000 characters, cut between chunks. `404 not_found` for an unknown reference, `422` for a missing or longer than 200
+characters one. Same service token as the other `/v1` routes; read-only, no LLM call, no client data.
 
 ### The chat assistant (`question.v5`)
 
