@@ -302,7 +302,7 @@ components:
           description: >
             Question task only. `legal`: cites legislation excerpts. `organization`: cites only the organization's
             own data. `guidance`: general good-practice orientation that cites nothing and makes no legal claim,
-            labelled as such in the UI (RF21 as amended, docs/ai-assistant-study.md). `conversation`: a greeting,
+            labelled as such in the UI (RF21 as amended, docs/ai-assistant.md). `conversation`: a greeting,
             thanks or a clarifying question. Derived by the AI Service from the sources the text cites, never
             chosen by the model. Absent when `notAnswered`.
         proposedActions:

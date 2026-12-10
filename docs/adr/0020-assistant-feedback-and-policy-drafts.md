@@ -1,4 +1,4 @@
-# ADR 0020 — Feedback on replies, openable sources, a consultant inbox and guided policy drafts
+# ADR 0020 — Feedback, openable sources, a consultant inbox, guided policy drafts and progress streaming
 
 - **Status:** accepted
 - **Date:** 2026-12-10
@@ -35,9 +35,23 @@ and RF23 (a policy drafted from the person's answers) was reserved and refused.
 - **Card labels.** The core builds what an action card lists (`details`, `personalFields`) from the catalogue's
   `label` and `valueLabels`, never from AI text.
 
+- **Progress, not tokens.** `POST .../messages/stream` is the Server-Sent Events variant of sending a message: it
+  calls the same `Conversations.send` and writes `status` events (`retrieving`, `drafting`, `verifying`, no text), then
+  one `message` (the plain endpoint's JSON) or `error`. No model token is ever streamed: the core validates a reply
+  (known sources, AI label, held-for-review, handoff; RNF05, RNF12, RNF14) before any of it is shown or stored, and
+  shown text cannot be taken back. It runs on the request thread so tenant, security and transactions are those of the
+  plain endpoint, which stays; the shell uses `fetch` (an `EventSource` cannot POST) and falls back to the plain
+  request if the stream fails before its first event, and never retries after it. Rejected: streaming tokens (breaks
+  validate-before-show), streaming and retracting, polling a job, an `SseEmitter` on another executor (context would
+  have to be copied across threads).
+
 ## Consequences
 - (+) The team sees where the assistant fails, citations can be read, the inbox needs no client-by-client search and a
   policy draft has a guided path with the same human gate as every other AI document.
 - (+) No plugin changes: the inbox reads the existing `organization` context provider for the name, with a fallback.
 - (−) A reviewer cannot rate a conversation they do not own, by design: feedback is the person's own.
 - (−) A stored card from before this change has no `details`; its `summary` still says what it does.
+- (−) The reply still appears all at once: perceived speed improves, latency does not. The stages are the core's steps
+  (retrieval runs inside the single AI call, so `retrieving` and `drafting` are written close together).
+- (−) A request thread is held for the whole exchange, as the plain endpoint already does; a reverse proxy must not
+  buffer the stream (`X-Accel-Buffering: no` is sent), and after it starts the HTTP status is 200 whatever happens.

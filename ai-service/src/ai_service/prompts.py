@@ -284,7 +284,7 @@ QUESTION_V4 = PromptTemplate(
 {_QUESTION_EXAMPLE}""",
 )
 
-# RF21 as amended (docs/ai-assistant-study.md): the chat is a Tally-style assistant. Besides legal answers grounded on the
+# RF21 as amended (docs/ai-assistant.md): the chat is a Tally-style assistant. Besides legal answers grounded on the
 # excerpts it gives labelled general guidance, converses, guides to the page the person is on and PROPOSES platform
 # operations for the person to confirm. Wording for a light model (Ollama): few rules, imperative, one worked example.
 # The legal rules of v4 stay; only the "not covered" paragraph is narrowed to legal questions.

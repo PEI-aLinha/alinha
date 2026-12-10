@@ -1,4 +1,4 @@
-# Operations the assistant may PROPOSE (docs/ai-assistant-study.md, section 4.1). Data, not code (RNF18): the core reads it
+# Operations the assistant may PROPOSE (docs/ai-assistant.md, docs/adr/0019-assistant-actions.md). Data, not code (RNF18): the core reads it
 # at runtime, validates what the AI Service proposes against it and the caller's permissions, and returns a card the
 # person confirms. The shell then calls `request` with the person's own session, so the plugin's endpoint applies its
 # own `@RequiresPermission`, tenant filter and audit as for any click in the UI. The AI never executes anything.

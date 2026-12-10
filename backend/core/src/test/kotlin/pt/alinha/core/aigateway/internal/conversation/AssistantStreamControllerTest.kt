@@ -18,7 +18,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * ADR 0021: `POST .../messages/stream` writes `status` events as [Conversations.send] moves on, then one `message`
+ * ADR 0020: `POST .../messages/stream` writes `status` events as [Conversations.send] moves on, then one `message`
  * (the body of the plain endpoint) or one `error` (the advice's problem JSON). Without a database: the service is a mock.
  */
 class AssistantStreamControllerTest {

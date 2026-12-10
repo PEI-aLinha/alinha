@@ -5,7 +5,7 @@ import { TENANT_HEADER } from '../host'
 import { useSendMessage, type Conversation } from './api'
 
 /**
- * Progress of a sent message (ADR 0021). The core streams only where it is in its own pipeline, never model tokens:
+ * Progress of a sent message (ADR 0020). The core streams only where it is in its own pipeline, never model tokens:
  * the reply is validated and stored before any of it is sent, and arrives whole as the last event.
  */
 export type Stage = 'retrieving' | 'drafting' | 'verifying'

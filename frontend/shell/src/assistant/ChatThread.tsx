@@ -32,7 +32,7 @@ export interface ChatThreadProps {
   onHandback: () => Promise<unknown>
   /** The question being sent, shown before the server answers. */
   pendingText: string | null
-  /** Where the core is with the pending question (ADR 0021), or null when there is no progress to show. */
+  /** Where the core is with the pending question (ADR 0020), or null when there is no progress to show. */
   stage?: Stage | null
   /** Why the last send failed. */
   failure: ReactNode

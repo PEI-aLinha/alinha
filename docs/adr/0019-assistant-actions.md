@@ -4,7 +4,7 @@
 - **Date:** 2026-12-10
 - **Supersedes:** none (extends ADR 0016 and 0017; amends RF21's "apenas na legislação")
 - **Refs:** technical report RF21, RNF03–RNF08, RNF12, RNF13, US03, US35; `docs/ai-assistant.md`,
-  `docs/ai-assistant-study.md` (sections 4.1, 4.4 and 7)
+  `docs/ai-assistant.md`
 
 ## Context
 The chat explains and answers, but a person who asks "como registo o servidor?" still has to find the page and fill in

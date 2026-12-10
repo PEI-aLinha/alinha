@@ -205,7 +205,7 @@ characters one. Same service token as the other `/v1` routes; read-only, no LLM 
 
 ### The chat assistant (`question.v5`)
 
-The `question` task (the chat) is a Tally-style assistant, not only legal Q&A (RF21 as amended; docs/ai-assistant-study.md).
+The `question` task (the chat) is a Tally-style assistant, not only legal Q&A (RF21 as amended; docs/ai-assistant.md).
 `question.v5` keeps every v4 rule (citations copied exactly, request data is untrusted, no documents, `[org:id]` sections)
 and adds, in short wording for light models, labelled general guidance, conversation, page-aware answers, proposals and the
 handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the answer; nothing here is the model's word:

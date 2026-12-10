@@ -31,7 +31,7 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
-/** The steps of [Conversations.send] a progress listener hears about (ADR 0021). Never carries any text. */
+/** The steps of [Conversations.send] a progress listener hears about (ADR 0020). Never carries any text. */
 enum class SendStage(val value: String) { RETRIEVING("retrieving"), DRAFTING("drafting"), VERIFYING("verifying") }
 
 /** Who is calling: their token `sub`, and whether they review held replies (`conversation:review`). */

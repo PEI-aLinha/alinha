@@ -4,7 +4,7 @@
 - **Date:** 2026-12-10
 - **Supersedes:** none (extends ADR 0016)
 - **Refs:** technical report RF21, RNF05, RNF12–RNF15, US03; ADR 0011, 0016, 0017; `docs/ai-assistant.md`,
-  `docs/ai-assistant-study.md` (sections 4.3 and 7)
+  `docs/ai-assistant.md`
 
 ## Context
 RF21 offers "ask the consultant" when the legislation does not cover a question, as a button that opens an e-mail. The

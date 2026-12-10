@@ -96,7 +96,7 @@ class AssistantController(
     }
 
     /**
-     * The same as [send], reporting progress as Server-Sent Events (ADR 0021): `status` events as the core moves on,
+     * The same as [send], reporting progress as Server-Sent Events (ADR 0020): `status` events as the core moves on,
      * then ONE `message` (the exact body of [send]) or one `error` (the problem JSON). No model token is ever
      * streamed: the reply is validated and stored before anything of it is written. The work runs on the request
      * thread, so the tenant, the security context and the transactions are those of [send]. Input that is invalid is
