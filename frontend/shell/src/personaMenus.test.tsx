@@ -70,11 +70,11 @@ describe('each persona sees the menu of the prototype', () => {
     const { router } = renderApp({ url: '/org/acme', plugins, me: responsible, api: up })
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/dashboard'))
     // Prototype: Início, Âmbito regulatório, Avaliação, Resultados e roadmap, Ativos, Riscos, Integrações, Equipa,
-    // Definições. "Organização" holds the scope and settings; the roadmap page does not exist yet.
+    // Definições. "Organização" holds the scope and settings; «Roadmap» is the roadmap, readable once validated (RF22).
     // "As minhas tarefas" is analyst-only in the prototype, but a Designated Officer holds task:read and every
     // analyst permission, so no permission can hide it until the grants change (alinha#223).
     expect(await navLabels()).toEqual([
-      'Início', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Ativos', 'Riscos', 'Integrações', 'Equipa', 'Definições',
+      'Início', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Roadmap', 'Ativos', 'Riscos', 'Integrações', 'Equipa', 'Definições',
     ])
   })
 
@@ -82,8 +82,9 @@ describe('each persona sees the menu of the prototype', () => {
     const { router } = renderApp({ url: '/portfolio/acme', plugins, me: consultant, api: up })
     await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/dashboard'))
     // Prototype: Visão geral, Resultados e roadmap, Ativos, Riscos, Evidências automáticas, Histórico.
+    // "Revisão" is the consultant's review of the assessment: the AI's roadmap suggestions (assessment FR21, FR22).
     expect(await navLabels()).toEqual([
-      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
+      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Revisão', 'Roadmap', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
     ])
   })
 })

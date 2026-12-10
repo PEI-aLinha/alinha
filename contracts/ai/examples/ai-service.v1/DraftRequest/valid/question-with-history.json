@@ -1,0 +1,13 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": ["E isso também se aplica aos fornecedores?"],
+      "history": [
+        { "role": "user", "text": "Que medidas técnicas tenho de tomar para gerir riscos?" },
+        { "role": "assistant", "text": "Adote medidas técnicas e organizativas [DL 125/2025, art. 27.º]." }
+      ]
+    },
+    "page": { "requirements": [] }
+  }
+}

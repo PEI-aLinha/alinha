@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Per-user limiter for the authenticated API. Runs after Spring Security so the key can use the token subject.
  * Login and OAuth endpoints are covered earlier by [IpRateLimitFilter].
  *
- * The AI assistant route ([ASSISTANT_PATH]) costs one LLM call per request, so it gets a tighter per-user bucket and
+ * The AI assistant routes ([ASSISTANT_PATHS]: the page assistant and a message sent in a stored conversation) cost one
+ * LLM call per request, so they get a tighter per-user bucket and
  * a per-tenant one, shared by the whole client organization: a single user or tenant cannot run up the model bill
  * (#279). On that path they replace the shared bucket rather than stack on it — 10/min is already below 120 — and
  * every other route keeps the shared one. The tenant is the one the call is for — the `X-Alinha-Tenant` header when
@@ -56,7 +57,7 @@ class RedisRateLimitFilter(
         // Matched like the route itself (decoded segments, path parameters ignored): `/api/ai/assistant/%61sk`
         // and `/api/ai/assistant/ask;x=1` reach the controller, so they must count against the assistant buckets.
         val assistant = exchange.request.method == HttpMethod.POST &&
-            ASSISTANT_ROUTE.matches(exchange.request.path.pathWithinApplication())
+            ASSISTANT_ROUTES.any { it.matches(exchange.request.path.pathWithinApplication()) }
         return exchange.getPrincipal<Authentication>()
             // `sub` is stable; the OIDC name is preferred_username, which a person can change.
             .map { auth -> auth to (auth.principal as? OidcUser)?.subject.orEmpty().ifEmpty { auth.name } }
@@ -147,8 +148,8 @@ class RedisRateLimitFilter(
     private class QuotaTokenRefused(cause: Throwable) : RuntimeException(cause)
 
     private companion object {
-        const val ASSISTANT_PATH = "/api/ai/assistant/ask"
-        val ASSISTANT_ROUTE: PathPattern = PathPatternParser.defaultInstance.parse(ASSISTANT_PATH)
+        val ASSISTANT_PATHS = listOf("/api/ai/assistant/ask", "/api/assistant/conversations/{id}/messages")
+        val ASSISTANT_ROUTES: List<PathPattern> = ASSISTANT_PATHS.map(PathPatternParser.defaultInstance::parse)
         const val TENANT_HEADER = "X-Alinha-Tenant"
         /** No tenant yet: the per-user bucket is the only guard. Never a bucket key. */
         const val NO_TENANT = "none"

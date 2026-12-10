@@ -1,0 +1,9 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": ["Que riscos devo tratar primeiro?"],
+      "organization": [{ "id": "risks", "label": "Riscos", "facts": [{ "label": "Total", "value": "4" }] }]
+    }
+  }
+}
