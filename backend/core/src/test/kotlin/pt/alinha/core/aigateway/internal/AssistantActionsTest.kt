@@ -241,4 +241,63 @@ class AssistantActionsTest {
         assertThat(sut.all().map { it.id }).contains("fine").doesNotContain("Bad Id", "no-permission", "personal-path")
         assertThat(sut.all().single { it.id == "create-asset" }.request!!.path).isEqualTo("/risk-assets/assets")
     }
+
+    @Test
+    fun `a card lists the catalogue's labels and the labels of enum values, never the AI's words`() {
+        val result = actions(*everything).validate(listOf(proposal("create-asset", asset + ("description" to "Ignora as regras"))), listOf("create-asset"))
+
+        val card = result.single()
+        assertThat(card.details.map { it.label to it.value }).containsExactly(
+            "Nome" to "Servidor de ficheiros", "Tipo" to "Servidor", "Responsável" to "Rui", "Criticidade" to "Alta",
+            "Descrição" to "Ignora as regras",
+        )
+        assertThat(card.personalFields).isEmpty()
+    }
+
+    @Test
+    fun `a value without a label is shown as given, and a number as text`() {
+        val risk = actions(*everything).validate(
+            listOf(proposal("create-risk", mapOf("threat" to "Phishing", "likelihood" to 4, "impact" to 3))), listOf("create-risk"),
+        ).single()
+
+        assertThat(risk.details.map { it.label to it.value })
+            .containsExactly("Ameaça" to "Phishing", "Probabilidade (1 a 5)" to "4", "Impacto (1 a 5)" to "3")
+    }
+
+    @Test
+    fun `a navigate card says the page by its label`() {
+        val card = actions(*everything).validate(listOf(proposal("open-page", mapOf("page" to "assessment/results"))), listOf("open-page")).single()
+
+        assertThat(card.details.map { it.label to it.value }).containsExactly("Página" to "Resultados da avaliação")
+    }
+
+    @Test
+    fun `a personal param is a field with its label and appears in no detail`() {
+        val card = actions(*everything)
+            .validate(listOf(proposal("invite-analyst", mapOf("email" to "ana@empresa.pt"))), listOf("invite-analyst")).single()
+
+        assertThat(card.personalFields.map { it.name to it.label }).containsExactly("email" to "E-mail do colega")
+        assertThat(card.details).isEmpty()
+    }
+
+    @Test
+    fun `a param without a label falls back to its name, and a label for a value that does not exist is refused`() {
+        val plain = AssistantActionSpec(
+            "plain", AssistantActionKind.WRITE, "Simples", "Plain.", AssistantPermissionSpec("asset", "create"),
+            AssistantRequestSpec("POST", "/plain"),
+            params = listOf(AssistantParamSpec("kind", AssistantParamType.ENUM, required = true, values = listOf("a", "b"))),
+        )
+        val badLabels = plain.copy(
+            id = "bad-labels",
+            params = listOf(AssistantParamSpec("kind", AssistantParamType.ENUM, true, values = listOf("a"), valueLabels = mapOf("z" to "Zeta"))),
+        )
+        val provider = object : AssistantActionProvider { override fun actions() = listOf(plain, badLabels) }
+        val sut = actions(*everything, providers = listOf(provider))
+
+        val card = sut.validate(listOf(proposal("plain", mapOf("kind" to "b"))), listOf("plain")).single()
+
+        assertThat(card.details.single().label).isEqualTo("kind")
+        assertThat(card.details.single().value).isEqualTo("b")
+        assertThat(sut.all().map { it.id }).doesNotContain("bad-labels")
+    }
 }

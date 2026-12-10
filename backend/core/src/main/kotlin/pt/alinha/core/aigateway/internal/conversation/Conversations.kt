@@ -15,6 +15,10 @@ import pt.alinha.core.aigateway.ConversationSubmittedForReview
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiPolicyRequest
+import pt.alinha.core.aigateway.AiServiceUnavailableException
+import pt.alinha.core.aigateway.PolicyAnswer
+import pt.alinha.core.aigateway.PolicyType
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiTurn
 import pt.alinha.core.aigateway.AiTurnRole
@@ -236,6 +240,106 @@ class Conversations(
         events.publishEvent(ConversationReviewed(tenants.current(), correlation.current(), now, id, conversation.ownerSub))
         view(conversation, caller)
     }!!
+
+    /**
+     * The owner rates an assistant reply (thumbs up or down); rating again replaces it. Only a reply the owner can read:
+     * a held one is a notice to them, so it is a 404 like any message that is not there. Audited with ids and the rating
+     * in the same transaction, never the text.
+     */
+    fun rate(caller: Caller, id: UUID, messageId: UUID, rating: FeedbackRating, reason: FeedbackReason?): MessageView = tx.execute {
+        val conversation = owned(caller, id, lock = true)
+        val message = messages.findById(messageId)?.takeIf { it.conversationId == conversation.id && !it.heldForReview }
+            ?: throw MessageNotFoundException()
+        if (message.role != MessageRole.ASSISTANT) throw MessageNotRatableException()
+        message.rate(rating, reason, clock.instant())
+        val details = linkedMapOf<String, Any?>("messageId" to messageId.toString(), "rating" to rating.wireName)
+        message.feedbackReason?.let { details["reason"] = it }
+        audit.record(FEEDBACK_GIVEN, ENTITY, id.toString(), details)
+        Views.ownerMessage(organizationLabels, message)
+    }!!
+
+    /** How the assistant's replies were rated in this organization: counts only, for a consultant (`conversation:review`). */
+    fun feedbackSummary(): AssistantFeedbackSummary {
+        val counts = tx.execute { messages.feedbackCounts().map { Triple(it.rating, it.reason, it.total.toInt()) } }.orEmpty()
+        val reasons = FeedbackReason.entries.associate { it.wireName to 0 }.toMutableMap().apply { put(NO_REASON, 0) }
+        counts.filter { it.first == FeedbackRating.DOWN.wireName }.forEach { (_, reason, total) ->
+            reasons.merge(reason?.takeIf { it in reasons } ?: NO_REASON, total, Int::plus)
+        }
+        return AssistantFeedbackSummary(
+            up = counts.filter { it.first == FeedbackRating.UP.wireName }.sumOf { it.third },
+            down = counts.filter { it.first == FeedbackRating.DOWN.wireName }.sumOf { it.third },
+            reasons = reasons,
+        )
+    }
+
+    /**
+     * The guided policy draft (RF23): the [answers] (already validated against [policy] by the controller) go to the AI
+     * Service as untrusted data, outside any transaction, and the reply is stored held for the consultant: the owner is
+     * told it is waiting and never reads it before approval (RNF12, ADR 0016). Nothing is stored when the AI Service
+     * fails or its answer is refused (502): the person keeps the form. Audited with ids and the policy type, never text.
+     */
+    fun draftPolicy(caller: Caller, id: UUID, policy: PolicyType, answers: List<PolicyAnswer>): ConversationView {
+        tx.execute { requirePolicyDraft(owned(caller, id)) }
+        val draft = try {
+            ai.draftPolicy(AiPolicyRequest(policy, answers))
+        } catch (rejected: AiDraftRejectedException) {
+            log.info("Policy draft rejected ({})", rejected.reason)
+            tx.executeWithoutResult {
+                audit.record(AiRejections.ASSISTANT_REJECTED, ENTITY, id.toString(), AiRejections.details(rejected), null)
+            }
+            throw AssistantUpstreamException()
+        } catch (unavailable: AiServiceUnavailableException) {
+            log.warn("Policy draft unavailable (status={}, code={})", unavailable.status, unavailable.code)
+            throw AssistantUpstreamException()
+        }
+        // A reply over what a message may hold is not cut mid-document: it is refused like any unusable draft.
+        if (draft.text.isBlank() || draft.text.length > MAX_MESSAGE_CHARS) throw AssistantUpstreamException()
+        return tx.execute {
+            val conversation = owned(caller, id, lock = true)
+            requirePolicyDraft(conversation)
+            val now = clock.instant()
+            // A consultant drafting in their own conversation reviews nothing for a client (as for any of their replies).
+            val held = !caller.reviewer
+            messages.save(
+                Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, policyRequestText(policy, answers), createdAt = now, shared = held),
+            )
+            val reply = messages.save(
+                Message(
+                    id = UUID.randomUUID(), conversationId = id, role = MessageRole.ASSISTANT, authorSub = null,
+                    text = draft.text, sources = draft.sources.toTypedArray(),
+                    heldForReview = held,
+                    createdAt = now.plusNanos(1_000),
+                    shared = held,
+                ),
+            )
+            conversation.nameAfter(policy.title)
+            conversation.touch(now)
+            audit.record(
+                POLICY_DRAFTED, ENTITY, id.toString(),
+                mapOf("messageId" to reply.id.toString(), "policyType" to policy.id, "answers" to answers.size, "heldForReview" to held),
+                draft.provenance(),
+            )
+            if (held && conversation.holdForReview()) {
+                events.publishEvent(
+                    ConversationSubmittedForReview(tenants.current(), correlation.current(), now, id, conversation.ownerSub),
+                )
+            }
+            view(conversation, caller)
+        }!!
+    }
+
+    /** Only a policy conversation takes a draft, and not while a consultant is in the thread (the assistant is paused). */
+    private fun requirePolicyDraft(conversation: Conversation) {
+        val paused = conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive
+        if (conversation.kind != ConversationKind.POLICY_DRAFT || paused) throw NotPolicyDraftException()
+    }
+
+    /** What the person asked, as the conversation shows it: the policy and the questions they answered. */
+    private fun policyRequestText(policy: PolicyType, answers: List<PolicyAnswer>): String {
+        val labels = policy.questions.associate { it.id to it.label }
+        val lines = answers.joinToString("\n") { "${labels[it.questionId]}: ${it.answer}" }
+        return "${policy.title}\n\n$lines".take(MAX_MESSAGE_CHARS)
+    }
 
     /** [withoutAi]: a consultant is in the thread, or the person asks for one: the AI is not called (ADR 0018). */
     private data class Asked(val history: List<AiTurn>, val held: Boolean, val withoutAi: Boolean)
@@ -462,6 +566,10 @@ class Conversations(
         const val CONSULTANT_REPLIED = "assistant.consultant-replied"
         /** Followed by the outcome: `assistant.action-executed`, `-dismissed`, `-failed`. */
         const val ACTION_PREFIX = "assistant.action-"
+        const val FEEDBACK_GIVEN = "assistant.message-rated"
+        const val POLICY_DRAFTED = "assistant.policy-drafted"
+        /** The summary's bucket for a thumbs down given without a reason. */
+        const val NO_REASON = "none"
         const val REQUESTED_NOTICE =
             "Passámos a conversa à equipa de consultoria. Um consultor vai responder aqui assim que possível; até lá, o assistente não responde."
         const val UNRELIABLE_NOTICE =

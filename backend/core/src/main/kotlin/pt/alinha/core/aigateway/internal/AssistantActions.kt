@@ -12,6 +12,8 @@ import pt.alinha.core.aigateway.AssistantParamType
 import pt.alinha.core.aigateway.AssistantPermissionSpec
 import pt.alinha.core.aigateway.AssistantRequestSpec
 import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedDetail
+import pt.alinha.core.aigateway.ProposedPersonalField
 import pt.alinha.core.aigateway.ProposedRequest
 import tools.jackson.databind.JsonNode
 import tools.jackson.dataformat.yaml.YAMLMapper
@@ -98,12 +100,14 @@ class AssistantActions(
             }
         }
         val personal = spec.params.filter { it.personal }.map { it.name }
+        val details = detailsOf(spec, params)
+        val fields = spec.params.filter { it.personal }.map { ProposedPersonalField(it.name, it.label ?: it.name) }
         return when (spec.kind) {
             AssistantActionKind.NAVIGATE -> {
                 val page = params["page"] as? String ?: return null
                 ProposedAction(
                     UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params), params, personal,
-                    route = page, request = null,
+                    route = page, request = null, details = details, personalFields = fields,
                 )
             }
             AssistantActionKind.WRITE -> {
@@ -118,10 +122,21 @@ class AssistantActions(
                 ProposedAction(
                     UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params), params, personal,
                     route = null, request = ProposedRequest(request.method, path, body),
+                    details = details, personalFields = fields,
                 )
             }
         }
     }
+
+    /**
+     * One line per validated param, in the spec's order: the catalogue's label and, for an enum, the catalogue's label
+     * of the value. Built from the spec, never from AI text; a value without a label is shown as given.
+     */
+    private fun detailsOf(spec: AssistantActionSpec, params: Map<String, Any?>): List<ProposedDetail> =
+        spec.params.filter { !it.personal && params[it.name] != null }.map { param ->
+            val value = params.getValue(param.name).toString()
+            ProposedDetail(param.label ?: param.name, param.valueLabels[value] ?: value)
+        }
 
     /** The value when it fits [param]'s declaration (nothing is coerced or cut), null otherwise. */
     private fun check(param: AssistantParamSpec, value: Any, spec: AssistantActionSpec): Any? = when (param.type) {
@@ -212,6 +227,7 @@ class AssistantActions(
         if (spec.params.size > 12 || spec.params.map { it.name }.toSet().size != spec.params.size) return false
         if (spec.params.any { it.name.isBlank() || it.name.length > 40 || it.description.length > 200 || it.values.size > 30 }) return false
         if (spec.params.any { it.values.any { v -> v.length > 60 } }) return false
+        if (spec.params.any { (it.label?.length ?: 0) > 80 || it.valueLabels.any { (v, l) -> v !in it.values || l.isBlank() || l.length > 120 } }) return false
         if (spec.params.any { it.type == AssistantParamType.ENUM && it.values.isEmpty() }) return false
         return when (spec.kind) {
             AssistantActionKind.NAVIGATE ->
@@ -274,6 +290,8 @@ internal object ActionCatalogue {
         minimum = node.get("minimum")?.asInt(),
         maximum = node.get("maximum")?.asInt(),
         maxLength = node.get("maxLength")?.asInt(),
+        label = node.get("label")?.asString(),
+        valueLabels = node.get("valueLabels")?.properties().orEmpty().associate { (value, label) -> value to label.asString() },
     )
 
     private fun JsonNode?.orEmpty(): List<JsonNode> = this?.toList().orEmpty()

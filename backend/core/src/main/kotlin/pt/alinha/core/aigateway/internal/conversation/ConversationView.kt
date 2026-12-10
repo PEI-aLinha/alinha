@@ -10,6 +10,12 @@ data class OrganizationSourceView(val id: String, val label: String)
 /** What the shell calls after the person confirms a proposed action, relative to `/api`. */
 data class ProposedRequestView(val method: String, val path: String, val body: Map<String, Any?>?)
 
+/** One line of the card (`Criticidade` / `Alta`). */
+data class ProposedDetailView(val label: String, val value: String)
+
+/** A param the person types in the card, with the label to show next to the input. */
+data class PersonalFieldView(val name: String, val label: String)
+
 /** An operation the assistant proposes and the owner confirms (ADR 0019), as the card shows it. */
 data class ProposedActionView(
     val id: UUID,
@@ -20,6 +26,9 @@ data class ProposedActionView(
     val summary: String,
     val params: Map<String, Any?>,
     val personalParams: List<String>,
+    /** What the card lists, one line per param, from the catalogue's labels (never the AI's words). */
+    val details: List<ProposedDetailView>,
+    val personalFields: List<PersonalFieldView>,
     val route: String?,
     val request: ProposedRequestView?,
     /** `pending`, `executed`, `dismissed` or `failed`. */
@@ -28,12 +37,18 @@ data class ProposedActionView(
     companion object {
         fun of(action: ProposedAction) = ProposedActionView(
             action.id, action.actionId, action.kind.wireName, action.title, action.summary, action.params,
-            action.personalParams, action.route,
+            action.personalParams,
+            action.details.map { ProposedDetailView(it.label, it.value) },
+            action.personalFields.map { PersonalFieldView(it.name, it.label) },
+            action.route,
             action.request?.let { ProposedRequestView(it.method, it.path, it.body) },
             action.state.wireName,
         )
     }
 }
+
+/** The owner's rating of a reply: `up` or `down`, and why when it was a `down`. */
+data class FeedbackView(val rating: String, val reason: String?)
 
 /** A message as the page shows it. `notice` stands for a reply the client may not read yet, or a line of the platform's. */
 data class MessageView(
@@ -56,6 +71,8 @@ data class MessageView(
     /** Operations the assistant proposes: only to the owner, who is the one that confirms them. */
     val proposedActions: List<ProposedActionView>,
     val createdAt: Instant,
+    /** The owner's rating of this reply; null when not rated, and for anyone but the owner. */
+    val feedback: FeedbackView? = null,
 )
 
 /** Why and when a consultant was called; [active] while the assistant is paused. Kept after a hand back. */
@@ -75,6 +92,9 @@ data class ConversationView(
     val updatedAt: Instant,
     val messages: List<MessageView>,
 )
+
+/** Counts of ratings in the organization: no text, no person. [reasons] has every reason (and `none`), 0 when unused. */
+data class AssistantFeedbackSummary(val up: Int, val down: Int, val reasons: Map<String, Int>)
 
 data class ConversationList(val consultantEmail: String?, val conversations: List<ConversationView>)
 
@@ -102,6 +122,9 @@ internal object Views {
         messages = messages.map { of(labels, it, reviewer && conversation.ownerSub != caller, conversation.ownerSub == caller) },
     )
 
+    /** [message] as its owner reads it (a held reply is not one the owner can rate, so it is never asked for here). */
+    fun ownerMessage(labels: OrganizationSourceLabels, message: Message): MessageView = of(labels, message, seesHeld = false, owner = true)
+
     /** A held reply never reaches the client: not its text, not its sources (RNF12). */
     private fun of(labels: OrganizationSourceLabels, message: Message, seesHeld: Boolean, owner: Boolean): MessageView =
         if (message.heldForReview && !seesHeld) {
@@ -125,6 +148,7 @@ internal object Views {
                 handoffSuggested = message.handoffSuggested && owner,
                 proposedActions = if (owner) message.actions.map(ProposedActionView::of) else emptyList(),
                 createdAt = message.createdAt,
+                feedback = if (owner) message.feedbackRating?.let { FeedbackView(it, message.feedbackReason) } else null,
             )
         }
 }

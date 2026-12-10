@@ -205,6 +205,23 @@ class Message(
 
     enum class Settled { DONE, FINAL, NOT_HERE }
 
+    /** The owner's rating of this reply (a thumbs up or down); null when not rated. Never anything the person typed. */
+    @Column(name = "feedback_rating") var feedbackRating: String? = null
+        protected set
+
+    @Column(name = "feedback_reason") var feedbackReason: String? = null
+        protected set
+
+    @Column(name = "feedback_at") var feedbackAt: Instant? = null
+        protected set
+
+    /** Rates this reply, replacing any earlier rating. A reason is kept only with a thumbs down. */
+    fun rate(rating: FeedbackRating, reason: FeedbackReason?, now: Instant) {
+        feedbackRating = rating.wireName
+        feedbackReason = reason?.takeIf { rating == FeedbackRating.DOWN }?.wireName
+        feedbackAt = now
+    }
+
     /**
      * Seen by reviewers: part of an exchange held for review, or there when a review happened. After the first review
      * reviewers see only these, so the person's ordinary exchanges since then stay private (ADR 0016). Never unset.
@@ -241,6 +258,24 @@ class Message(
             notAnswered = false
         }
         heldForReview = false
+    }
+}
+
+/** The owner's verdict on an assistant reply. */
+enum class FeedbackRating(val wireName: String) {
+    UP("up"), DOWN("down");
+
+    companion object {
+        fun of(wireName: String?): FeedbackRating? = entries.firstOrNull { it.wireName == wireName }
+    }
+}
+
+/** Why a reply got a thumbs down. */
+enum class FeedbackReason(val wireName: String) {
+    WRONG("wrong"), INCOMPLETE("incomplete"), NOT_USEFUL("not_useful"), UNCLEAR("unclear"), OTHER("other");
+
+    companion object {
+        fun of(wireName: String?): FeedbackReason? = entries.firstOrNull { it.wireName == wireName }
     }
 }
 

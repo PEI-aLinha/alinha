@@ -14,11 +14,18 @@ enum class ProposedActionState(val wireName: String) {
 /** What the shell calls once the person confirms: [path] has its `{param}` placeholders filled in. */
 data class ProposedRequest(val method: String, val path: String, val body: Map<String, Any?>?)
 
+/** One line of the card: the catalogue's own label and value (European Portuguese), never the AI's words. */
+data class ProposedDetail(val label: String, val value: String)
+
+/** A param the person types in the card (an e-mail...), with the label to show next to the input. */
+data class ProposedPersonalField(val name: String, val label: String)
+
 /**
  * An operation the AI proposed and the core validated against the catalogue and the caller's permissions
  * ([AssistantActionProvider]). [summary] is the core's own sentence, never the AI's text. [params] hold the validated
  * values without the personal ones, which the person types in the card ([personalParams]). Nothing runs without the
- * person's click (ADR 0019).
+ * person's click (ADR 0019). [details] and [personalFields] are what the card shows, built by the core from the
+ * catalogue's `label` and `valueLabels`: a value without a label is shown as given.
  */
 data class ProposedAction(
     val id: UUID,
@@ -31,6 +38,8 @@ data class ProposedAction(
     val route: String?,
     val request: ProposedRequest?,
     val state: ProposedActionState = ProposedActionState.PENDING,
+    val details: List<ProposedDetail> = emptyList(),
+    val personalFields: List<ProposedPersonalField> = emptyList(),
 )
 
 /** What an answer is (RF21 as amended, ADR 0019): derived by the services from the sources it cites. */

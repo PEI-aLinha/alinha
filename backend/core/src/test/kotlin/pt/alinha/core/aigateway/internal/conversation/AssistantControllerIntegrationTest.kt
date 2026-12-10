@@ -33,9 +33,15 @@ import pt.alinha.core.access.internal.RequiresPermissionInterceptor
 import pt.alinha.core.access.internal.RolePermissionRegistry
 import pt.alinha.core.access.internal.SecurityConfig
 import pt.alinha.core.aigateway.AiDraft
+import pt.alinha.core.aigateway.AssistantCaller
+import pt.alinha.core.aigateway.AssistantContextProvider
+import pt.alinha.core.aigateway.AssistantContextSection
+import pt.alinha.core.aigateway.AssistantFact
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiPolicyRequest
+import pt.alinha.core.aigateway.SourceExcerpt
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiServiceUnavailableException
@@ -92,6 +98,26 @@ class StubAiGateway(private val audit: AuditTrail) : AiGateway {
     override fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String) {
         require(draft in returned) { "provenance is recorded only for a draft this gateway returned" }
         audit.record("ai.draft.created", entityType, entityId, mapOf("task" to task.wireName), draft.provenance())
+    }
+
+    val policies = CopyOnWriteArrayList<AiPolicyRequest>()
+    @Volatile var nextPolicy: Any = "# Política [Nome da empresa]\n\nConforme [NIS2 art. 21]."
+    val excerpts = CopyOnWriteArrayList<String>()
+    @Volatile var nextExcerpt: Any = SourceExcerpt("NIS2 art. 21", "Artigo 21.º ...")
+
+    override fun draftPolicy(request: AiPolicyRequest): AiDraft {
+        policies += request
+        val planned = nextPolicy
+        if (planned is RuntimeException) throw planned
+        return AiDraft(planned as String, "model-x", "policy.v1", listOf("NIS2 art. 21"), Instant.now(), requiresHumanReview = true)
+            .also { returned += it }
+    }
+
+    override fun excerpt(reference: String): SourceExcerpt {
+        excerpts += reference
+        val planned = nextExcerpt
+        if (planned is RuntimeException) throw planned
+        return planned as SourceExcerpt
     }
 
     override fun draft(request: AiRequest): AiDraft = throw UnsupportedOperationException()
@@ -283,14 +309,14 @@ class AssistantControllerIntegrationTest {
     }
 
     @Test
-    fun `a policy draft conversation is not available yet, and only a consultant reviews`() {
+    fun `a policy draft conversation can be created, and only a consultant reviews`() {
         mvc.post(CONVERSATIONS) {
             header("Authorization", bearer("analyst", rui))
             contentType = MediaType.APPLICATION_JSON
             content = """{"kind":"policy_draft"}"""
         }.andExpect {
-            status { isUnprocessableContent() }
-            jsonPath("$.code") { value("POLICY_DRAFT_NOT_AVAILABLE") }
+            status { isCreated() }
+            jsonPath("$.kind") { value("policy_draft") }
         }
 
         val id = create()
@@ -633,6 +659,7 @@ class AssistantControllerIntegrationTest {
     HibernateTenantResolver::class, CorrelationIdFilter::class, ScopedCorrelationContext::class, AuditActor::class, JpaAuditTrail::class,
     TenantJobRunner::class,
     Conversations::class, ConversationRetention::class, AssistantController::class, AssistantProblems::class,
+    AssistantInsightsController::class, HandoffInbox::class, OrganizationNames::class, PolicyCatalogue::class,
 )
 class AssistantWebTestApplication {
     /** `role.sub.tenant`: a consultant gets the `tenants` claim, anyone else `tenant_id`. */
@@ -653,6 +680,15 @@ class AssistantWebTestApplication {
 
     @Bean
     fun stubAiGateway(audit: AuditTrail) = StubAiGateway(audit)
+
+    /** The organization plugin's context provider, as far as the inbox needs it: the name of the current organization. */
+    @Bean
+    fun organizationContext(): AssistantContextProvider = object : AssistantContextProvider {
+        override val id = "organization"
+        override val label = "Organização"
+        override fun contextFor(caller: AssistantCaller) =
+            AssistantContextSection(listOf(AssistantFact("Nome", "Empresa " + caller.tenant.value.toString().take(8))))
+    }
 
     @Bean
     fun consultantContacts(): ConsultantContacts = object : ConsultantContacts {

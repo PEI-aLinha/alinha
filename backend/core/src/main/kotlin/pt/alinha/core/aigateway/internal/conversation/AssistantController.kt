@@ -56,8 +56,6 @@ class AssistantController(
             ConversationKind.entries.firstOrNull { it.value == value }
                 ?: throw InvalidConversationInputException("kind", "Tipo de conversa desconhecido.")
         } ?: ConversationKind.QUESTION
-        // In the contract for RF23 (#355), whose flow does not exist yet: a conversation that could never be used.
-        if (kind == ConversationKind.POLICY_DRAFT) throw PolicyDraftNotAvailableException()
         return conversations.create(caller(principal), kind)
     }
 

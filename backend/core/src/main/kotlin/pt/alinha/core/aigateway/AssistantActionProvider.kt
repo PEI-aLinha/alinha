@@ -54,6 +54,10 @@ data class AssistantParamSpec(
     val minimum: Int? = null,
     val maximum: Int? = null,
     val maxLength: Int? = null,
+    /** European Portuguese: what the card shows next to the value (and next to the input of a personal one). Defaults to [name]. */
+    val label: String? = null,
+    /** European Portuguese: what the card shows for each of an enum's [values]; one without a label is shown as given. */
+    val valueLabels: Map<String, String> = emptyMap(),
 )
 
 /** A permission as `@RequiresPermission(resource, action)`. */

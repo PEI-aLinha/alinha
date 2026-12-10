@@ -2,6 +2,8 @@ package pt.alinha.core.aigateway.internal.conversation
 
 import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedDetail
+import pt.alinha.core.aigateway.ProposedPersonalField
 import pt.alinha.core.aigateway.ProposedActionState
 import pt.alinha.core.aigateway.ProposedRequest
 import tools.jackson.databind.JsonNode
@@ -29,6 +31,8 @@ internal object StoredActions {
                 "route" to action.route,
                 "request" to action.request?.let { mapOf("method" to it.method, "path" to it.path, "body" to it.body) },
                 "state" to action.state.wireName,
+                "details" to action.details.map { mapOf("label" to it.label, "value" to it.value) },
+                "personalFields" to action.personalFields.map { mapOf("name" to it.name, "label" to it.label) },
             )
         },
     )
@@ -51,8 +55,13 @@ internal object StoredActions {
             route = node.get("route")?.takeIf { it.isString }?.asString(),
             request = request,
             state = ProposedActionState.of(node.get("state").asString()) ?: ProposedActionState.PENDING,
+            // Stored before the card showed labels: none, and the card then lists nothing (the summary still says it).
+            details = node.get("details").orEmptyList().map { ProposedDetail(it.get("label").asString(), it.get("value").asString()) },
+            personalFields = node.get("personalFields").orEmptyList().map { ProposedPersonalField(it.get("name").asString(), it.get("label").asString()) },
         )
     }
+
+    private fun JsonNode?.orEmptyList(): List<JsonNode> = this?.takeIf { it.isArray }?.toList().orEmpty()
 
     private fun objectOf(node: JsonNode): Map<String, Any?> =
         node.properties().associate { (key, value) -> key to plain(value) }
