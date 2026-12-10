@@ -1,10 +1,8 @@
-import { useState } from 'react'
 import { Clock, Info, UserCheck } from 'lucide-react'
-import { AIBadge, AskConsultant } from '@alinha/ui'
+import { AIBadge } from '@alinha/ui'
 import type { Conversation, Message, OrganizationSource } from './api'
 import { ActionCard } from './ActionCard'
 import { Feedback } from './Feedback'
-import { HandoffButton, HandoffSuggestion } from './Handoff'
 import { Markdown } from '@alinha/ui'
 import { SourcesList } from './SourcesList'
 
@@ -49,21 +47,13 @@ export function UserBubble({ text, fromClient }: { text: string; fromClient?: bo
 interface MessageItemProps {
   message: Message
   conversation: Conversation
-  /** The user's question this reply answers (for the email to the consultant). */
-  question: string
-  consultantEmail: string | null
-  /** The owner may pass the conversation to the consultant now (not a consultant, not already handed off). */
-  canHandoff: boolean
-  onHandoff: () => void
-  handoffBusy: boolean
 }
 
 /** A held reply stays hidden from its owner until a consultant approves it (AI drafts, humans decide). */
 export const isHiddenFromOwner = (m: Message, c: Conversation) =>
   c.mine && m.role === 'assistant' && m.heldForReview && c.status === 'awaiting_review'
 
-export function MessageItem({ message: m, conversation, question, consultantEmail, canHandoff, onHandoff, handoffBusy }: MessageItemProps) {
-  const [asking, setAsking] = useState(false)
+export function MessageItem({ message: m, conversation }: MessageItemProps) {
   if (m.role === 'notice') return <Notice text={m.text} inReview={conversation.status === 'awaiting_review'} />
   if (m.role === 'user') return <UserBubble text={m.text} fromClient={!conversation.mine} />
   if (m.role === 'consultant') {
@@ -75,7 +65,6 @@ export function MessageItem({ message: m, conversation, question, consultantEmai
     )
   }
   if (isHiddenFromOwner(m, conversation)) return null
-  const showAsk = m.notAnswered || asking
   const actions = m.proposedActions ?? []
   return (
     <>
@@ -88,20 +77,7 @@ export function MessageItem({ message: m, conversation, question, consultantEmai
         <div className={`${BOT_BUBBLE} border-brand-soft bg-paper`}><Markdown text={renderCitations(m.text, m.organizationSources)} /></div>
         {m.answerKind !== 'guidance' && <SourcesList sources={m.sources} organizationSources={m.organizationSources} />}
         {conversation.mine && !m.notAnswered && <Feedback conversation={conversation} message={m} />}
-        {showAsk
-          ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <AskConsultant email={consultantEmail} question={question} />
-              {canHandoff && <HandoffButton onHandoff={onHandoff} busy={handoffBusy} />}
-            </div>
-          )
-          : conversation.mine && (
-            <button type="button" onClick={() => setAsking(true)} className="self-start text-[0.75rem] font-bold text-brand underline-offset-2 hover:underline">
-              Precisa de mais ajuda?
-            </button>
-          )}
       </article>
-      {m.handoffSuggested && canHandoff && <HandoffSuggestion onHandoff={onHandoff} busy={handoffBusy} />}
       {actions.map((a) => <ActionCard key={a.id} conversationId={conversation.id} action={a} canAct={conversation.mine} />)}
     </>
   )

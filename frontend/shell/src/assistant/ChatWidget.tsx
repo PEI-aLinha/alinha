@@ -5,7 +5,7 @@ import { ApiError, errorMessage, isAiUnavailable, useHost } from '@alinha/plugin
 import { ErrorState, SkeletonRows, cn, useToast } from '@alinha/ui'
 import {
   activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback,
-  useDraftPolicy, useHandoff, useRenameConversation, useReviewConversation, useStoreConversation, type Conversation,
+  useDraftPolicy, useRenameConversation, useReviewConversation, useStoreConversation, type Conversation,
   type PolicyDraftBody, type ReviewBody,
 } from './api'
 import { pageRoute } from './area'
@@ -109,7 +109,6 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
   const rename = useRenameConversation()
   const remove = useDeleteConversation()
   const review = useReviewConversation()
-  const handoff = useHandoff()
   const consultantReply = useConsultantReply()
   const handback = useHandback()
   const draftPolicy = useDraftPolicy()
@@ -161,24 +160,6 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
     }
   }
 
-  /** Passes the conversation to the consultant, starting one first when the person has not written yet. */
-  const askTeam = async () => {
-    if (pending || handoff.isPending) return
-    setFailure(null)
-    try {
-      let id = active?.id
-      if (!id) {
-        const created = await create.mutateAsync({ kind: 'question' })
-        setChoice(created.id)
-        store(created)
-        id = created.id
-      }
-      await handoff.mutateAsync({ id })
-    } catch (error) {
-      setFailure({ key: active?.id ?? NEW, error })
-    }
-  }
-
   /** Opens a new guided policy draft conversation (RF23). */
   const startPolicy = async () => {
     if (pending || create.isPending) return
@@ -226,8 +207,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         onPolicyDraft={submitPolicy}
         onStartPolicy={() => void startPolicy()}
         onApprove={approve}
-        onHandoff={() => void askTeam()}
-        handoffBusy={handoff.isPending || create.isPending}
+        startingPolicy={create.isPending}
         onReply={reply}
         onHandback={giveBack}
         pendingText={pending?.keys.includes(key) ? pending.text : null}

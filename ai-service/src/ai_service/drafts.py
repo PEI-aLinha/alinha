@@ -71,7 +71,7 @@ _ARTICLE_NUMBER = re.compile(r"(?<!\w)art(?:igos?|s?\.)?\s*(\d{1,3})(?!\d)", re.
 MAX_ARTICLE_LOOKUPS = 3
 
 # The text of a request for a person when the model wrote only the tag: the platform's own sentence.
-HANDOFF_TEXT = "Vou passar a conversa à equipa de consultoria."
+HANDOFF_TEXT = "Pode falar com a equipa de consultoria por e-mail, com o botão no fundo desta janela."
 COURTESY_TEXT = "Estou aqui para ajudar. Se tiver outra pergunta, diga."
 
 # FR21: the platform's own answer when the reference legislation does not cover the question. Produced here, never by
@@ -269,11 +269,22 @@ def _link_texts(text: str) -> set[str]:
     return {_normalise(part).strip() for group in _MARKDOWN_LINK.findall(text) for part in group.split(";")}
 
 
-# Words of a legal statement. An answer that cites only the organization's data states facts about the company; one that
-# also speaks of the law must cite an excerpt for it, or it is a legal claim without a source (ADR 0017).
+# What makes a text a legal statement: an article or act, an obligation, a prohibition, a penalty or a deadline. Naming
+# a law ("a sua avaliação NIS2"), thanking ("obrigado") or an undated "prazo" is not one: refusing those threw away
+# ordinary answers about the platform and the organization. An answer that cites only the organization's data states
+# facts about the company; one that also states the law must cite an excerpt for it (ADR 0017).
+# Same pattern as the core's LEGAL_MARKER (AiOutputChecks.kt).
 _LEGAL_MARKER = re.compile(
-    r"(?<!\w)(?:artigos?|art\.|decreto|decreto-lei|lei|leis|regulamento|rgpd|gdpr|nis\s?2|diretiva|obrig\w*|"
-    r"coimas?|prazos?)(?!\w)",
+    r"(?<!\w)(?:"
+    r"art\.\s*\d+|artigos?\s+\d+|anexos?\s+(?:[ivx]+|\d+)|"
+    r"(?:lei|dl|decreto(?:-lei)?|regulamento|diretiva|portaria)[^/\d.!?]{0,30}\d{1,6}/\d{2,4}|"
+    r"obrigatóri[oa]s?|obrigatoriedade|obrigação|obrigações|obriga|obrigam|"
+    r"obrigad[oa]s?\s+(?:por\s+lei|a\s+\w+r(?:-\w+)?)|"
+    r"exige|exigem|exigid[oa]s?|proibid[oa]s?|proíbem?|coimas?|multas?|sanção|sanções|"
+    r"(?:a lei|o decreto-lei|o regulamento|a diretiva|o rgpd|o gdpr|a nis\s?2|o ai act)\s+"
+    r"(?:diz|prevê|determina|impõe|estabelece|permite|requer)|"
+    r"(?:em|de|até)\s+\d+\s*(?:horas|dias|h)"
+    r")(?!\w)",
     re.IGNORECASE,
 )
 

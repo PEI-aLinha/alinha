@@ -139,35 +139,20 @@ class AssistantHandoffIntegrationTest {
     )
 
     @Test
-    fun `asking for a person hands the conversation off without calling the AI`() {
+    fun `asking for a person points to the consultant's e-mail, without the AI or a handoff`() {
         val id = create()
-        send(id, "Olá, qual é a NIS2?").andExpect { status { isOk() } }
-        ai.asked.clear()
 
         send(id, "Quero falar com um consultor", page = "risks").andExpect {
             status { isOk() }
-            jsonPath("$.status") { value("handed_off") }
-            jsonPath("$.handoff.reason") { value("requested") }
-            jsonPath("$.handoff.active") { value(true) }
-            jsonPath("$.mine") { value(true) }
-            jsonPath("$.messages.length()") { value(4) }
-            jsonPath("$.messages[2].role") { value("user") }
-            jsonPath("$.messages[3].role") { value("notice") }
-            jsonPath("$.messages[3].aiGenerated") { value(false) }
+            jsonPath("$.status") { value("open") }
+            jsonPath("$.handoff") { value(null) }
+            jsonPath("$.messages.length()") { value(2) }
+            jsonPath("$.messages[1].role") { value("notice") }
+            jsonPath("$.messages[1].text") { value(Conversations.CONTACT_NOTICE) }
         }
 
         assertThat(ai.asked).isEmpty()
-        val events = handedOffEvents(id)
-        assertThat(events).hasSize(1)
-        assertThat(events.single().reason).isEqualTo(HandoffReason.REQUESTED)
-        assertThat(events.single().ownerSub).isEqualTo(rui)
-        // The consultant sees the whole thread, including what was said before the handoff.
-        val seen = conversationAs(id, marta, "consultant")
-        assertThat(seen.get("mine").asBoolean()).isFalse()
-        assertThat(seen.get("status").asString()).isEqualTo("handed_off")
-        assertThat(seen.get("messages").toList().map { it.get("role").asString() }).containsExactly("user", "assistant", "user", "notice")
-        assertThat(actionsOf(id)).contains("assistant.conversation-handed-off")
-        assertThat(jdbc.queryForObject("select count(*) from core.assistant_message where conversation_id = ? and shared", Int::class.java, UUID.fromString(id))).isEqualTo(4)
+        assertThat(handedOffEvents(id)).isEmpty()
     }
 
     @Test
@@ -217,75 +202,22 @@ class AssistantHandoffIntegrationTest {
     }
 
     @Test
-    fun `low confidence hands off by itself and holds that reply for the consultant`() {
+    fun `no signal of the AI hands the conversation off, it only suggests the consultant`() {
         val id = create()
-        ai.next = draft("Talvez seja assim, mas não tenho a certeza.", AnswerKind.LEGAL, HandoffSignal(true, HandoffReason.LOW_CONFIDENCE))
+        listOf(HandoffReason.LOW_CONFIDENCE, HandoffReason.REQUESTED, HandoffReason.OUT_OF_SCOPE, HandoffReason.OUT_OF_SCOPE)
+            .forEach { reason ->
+                ai.next = draft("Resposta.", AnswerKind.GUIDANCE, HandoffSignal(true, reason))
 
-        send(id, "Qual é o prazo exato para notificar?").andExpect {
-            status { isOk() }
-            jsonPath("$.status") { value("handed_off") }
-            jsonPath("$.handoff.reason") { value("low_confidence") }
-            jsonPath("$.messages[1].role") { value("notice") }
-            jsonPath("$.messages[1].text") { value("A aguardar que a equipa de consultoria verifique e aprove.") }
-            jsonPath("$.messages[2].role") { value("notice") }
-        }
+                send(id, "Quais são os meus maiores riscos?").andExpect {
+                    status { isOk() }
+                    jsonPath("$.status") { value("open") }
+                    jsonPath("$.handoff") { value(null) }
+                    jsonPath("$.messages[-1:].heldForReview") { value(false) }
+                    jsonPath("$.messages[-1:].handoffSuggested") { value(true) }
+                }
+            }
 
-        assertThat(handedOffEvents(id).single().reason).isEqualTo(HandoffReason.LOW_CONFIDENCE)
-        assertThat(events.stream(ConversationSubmittedForReview::class.java).filter { it.conversationId.toString() == id }.count()).isZero()
-        val seen = conversationAs(id, marta, "consultant").get("messages")
-        assertThat(seen.get(1).get("text").asString()).isEqualTo("Talvez seja assim, mas não tenho a certeza.")
-        assertThat(seen.get(1).get("heldForReview").asBoolean()).isTrue()
-
-        // Approving the held reply keeps the consultant in the thread, until the hand back.
-        review(id).andExpect {
-            status { isOk() }
-            jsonPath("$.status") { value("handed_off") }
-            jsonPath("$.handoff.active") { value(true) }
-        }
-        val mine = conversationAs(id, rui, "analyst").get("messages")
-        assertThat(mine.get(1).get("text").asString()).isEqualTo("Talvez seja assim, mas não tenho a certeza.")
-        assertThat(mine.get(1).get("heldForReview").asBoolean()).isFalse()
-        review(id).andExpect { status { isConflict() } }
-    }
-
-    @Test
-    fun `a first question the assistant cannot answer only suggests the consultant, a second one hands off`() {
-        val id = create()
-        ai.next = draft("x", null, HandoffSignal(true, HandoffReason.OUT_OF_SCOPE), notAnswered = true)
-
-        send(id, "Pode ver o meu contrato de seguro?").andExpect {
-            status { isOk() }
-            jsonPath("$.status") { value("open") }
-            jsonPath("$.handoff") { value(null) }
-            jsonPath("$.messages[1].notAnswered") { value(true) }
-            jsonPath("$.messages[1].handoffSuggested") { value(true) }
-        }
-        send(id, "E o contrato de arrendamento?").andExpect {
-            status { isOk() }
-            jsonPath("$.status") { value("handed_off") }
-            jsonPath("$.handoff.reason") { value("out_of_scope") }
-            jsonPath("$.messages[3].handoffSuggested") { value(false) }
-            jsonPath("$.messages[3].heldForReview") { value(false) }
-            jsonPath("$.messages[3].text") { value(Conversations.NOT_ANSWERED_TEXT) }
-            jsonPath("$.messages[4].role") { value("notice") }
-        }
-
-        assertThat(handedOffEvents(id).single().reason).isEqualTo(HandoffReason.OUT_OF_SCOPE)
-    }
-
-    @Test
-    fun `an answered question in between resets the out of scope count`() {
-        val id = create()
-        ai.next = draft("x", null, HandoffSignal(true, HandoffReason.OUT_OF_SCOPE), notAnswered = true)
-        send(id, "Primeira sem resposta").andExpect { status { isOk() } }
-        ai.next = draft("Orientação geral.", AnswerKind.GUIDANCE)
-        send(id, "Pergunta com resposta").andExpect { status { isOk() } }
-        ai.next = draft("x", null, HandoffSignal(true, HandoffReason.OUT_OF_SCOPE), notAnswered = true)
-
-        send(id, "Outra sem resposta").andExpect {
-            jsonPath("$.status") { value("open") }
-            jsonPath("$.messages[-1:].handoffSuggested") { value(true) }
-        }
+        assertThat(handedOffEvents(id)).isEmpty()
     }
 
     @Test
@@ -468,16 +400,17 @@ class AssistantHandoffIntegrationTest {
         val turns = ai.asked.single().history
         assertThat(turns.map { it.text }).containsExactly("Pergunta antes", "Resposta [NIS2 art. 21]")
         assertThat(actionsOf(id)).contains("assistant.conversation-handed-back")
-        // Asking for a person again hands off again.
-        send(id, "Quero falar com o consultor outra vez").andExpect { jsonPath("$.status") { value("handed_off") } }
-        assertThat(handedOffEvents(id)).hasSize(2)
+        // Asking for a person again points to the e-mail: no second handoff.
+        send(id, "Quero falar com o consultor outra vez").andExpect { jsonPath("$.status") { value("reviewed") } }
+        assertThat(handedOffEvents(id)).hasSize(1)
     }
 
     @Test
     fun `a handed-off conversation can be handed back with a reply still held`() {
         val id = create()
-        ai.next = draft("Talvez.", AnswerKind.LEGAL, HandoffSignal(true, HandoffReason.LOW_CONFIDENCE))
-        send(id, "Pergunta difícil").andExpect { status { isOk() } }
+        ai.next = draft("Talvez.", AnswerKind.GUIDANCE)
+        send(id, "Escreve uma carta à CNPD").andExpect { status { isOk() } }
+        handoff(id).andExpect { status { isOk() } }
 
         // The held reply must stay reachable for review.
         handback(id).andExpect {
@@ -490,8 +423,8 @@ class AssistantHandoffIntegrationTest {
     @Test
     fun `asking for a person with a reply held shows it to the consultant only, until it is reviewed`() {
         val id = create()
-        ai.next = draft("Rascunho retido.", AnswerKind.LEGAL, HandoffSignal(true, HandoffReason.LOW_CONFIDENCE))
-        send(id, "Pergunta difícil").andExpect { status { isOk() } }
+        ai.next = draft("Rascunho retido.", AnswerKind.GUIDANCE)
+        send(id, "Escreve uma carta à CNPD").andExpect { status { isOk() } }
 
         fun texts(sub: String, role: String) = conversationAs(id, sub, role).get("messages").toList().map { it.path("text").asString("") }
 
