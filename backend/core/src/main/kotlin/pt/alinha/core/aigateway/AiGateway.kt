@@ -69,7 +69,57 @@ interface AiGateway {
      * (a copy, changed or not, is refused): only a checked draft gets provenance (alinha#237).
      */
     fun recordProvenance(draft: AiDraft, task: AiTask, entityType: String, entityId: String)
+
+    /**
+     * The text of one knowledge-base excerpt (public legislation), so the person can read what an answer cites. The
+     * reference must be one the knowledge base lists: this is how the answer's `sources` are shown, never a search.
+     * Read-only, no LLM and no tenant data leave the core. Call it outside a transaction.
+     * @throws UnknownSourceException when the knowledge base does not list [reference].
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     */
+    fun excerpt(reference: String): SourceExcerpt = throw UnsupportedOperationException("excerpts are not supported by ${this::class.simpleName}")
+
+    /**
+     * Drafts a policy document (RF23) from the person's [AiPolicyRequest.answers], the answers being untrusted data.
+     * Same rules as [ask]: no transaction, redacted before it leaves the core, the output checked before it is
+     * trusted (it must cite legislation). Whatever it returns is a draft for a consultant to approve (RNF12): the caller
+     * holds it, never showing it to the client first.
+     * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     */
+    fun draftPolicy(request: AiPolicyRequest): AiDraft = throw UnsupportedOperationException("policy drafts are not supported by ${this::class.simpleName}")
 }
+
+/** A knowledge-base excerpt as the AI Service holds it: public legislation text. */
+data class SourceExcerpt(val reference: String, val text: String)
+
+/** The knowledge base does not list the reference. The message never carries it back. */
+class UnknownSourceException : RuntimeException("unknown source reference")
+
+/** One question of a policy type (`contracts/assistant/policies.v1.yaml`). [label] is European Portuguese. */
+data class PolicyQuestion(val id: String, val label: String)
+
+/** A policy the assistant can draft: a trusted catalogue entry, data and not code (RNF18). */
+data class PolicyType(
+    val id: String,
+    val title: String,
+    val description: String,
+    val legislation: List<String>,
+    val questions: List<PolicyQuestion>,
+)
+
+/** What the person answered to one question of the policy type. Untrusted client text. */
+data class PolicyAnswer(val questionId: String, val answer: String)
+
+/**
+ * A guided policy draft (RF23). [policy] is trusted (the core's catalogue); [answers] are client text: they travel
+ * under `untrusted` and are redacted (RNF13). [personalData] as for [AiQuestionRequest.personalData].
+ */
+data class AiPolicyRequest(
+    val policy: PolicyType,
+    val answers: List<PolicyAnswer>,
+    val personalData: Set<String> = emptySet(),
+)
 
 /** What to draft. Selects the AI Service's prompt: never taken from text the client wrote. */
 enum class AiTask(val wireName: String, val ranked: Boolean) {
@@ -81,6 +131,9 @@ enum class AiTask(val wireName: String, val ranked: Boolean) {
 
     /** A free-form legal question from one page (FR21): free text, no items. */
     QUESTION("question", ranked = false),
+
+    /** A policy document from the person's answers (RF23): free text that cites legislation, no items. */
+    POLICY("policy", ranked = false),
 }
 
 data class AiRequest(

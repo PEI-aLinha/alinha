@@ -6,6 +6,9 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiGateway
+import pt.alinha.core.aigateway.AiPolicyRequest
+import pt.alinha.core.aigateway.SourceExcerpt
+import pt.alinha.core.aigateway.UnknownSourceException
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiRequest
 import pt.alinha.core.aigateway.AiTask
@@ -37,6 +40,8 @@ class DefaultAiGateway(
     private val properties: AiServiceProperties,
     /** Validates what the AI proposes (ADR 0019); without it a question's proposals are all dropped. */
     private val assistantActions: AssistantActions? = null,
+    /** The references the knowledge base lists: an excerpt is looked up only for one of them. */
+    private val knownSources: KnownSources? = null,
 ) : AiGateway {
     private val json = JsonMapper.builder().build()
 
@@ -111,6 +116,7 @@ class DefaultAiGateway(
      * that may leave the core. No HTTP call.
      */
     internal fun prepare(request: AiRequest): Map<String, Any?> {
+        require(request.task != AiTask.POLICY) { "a policy draft is made with draftPolicy()" }
         val context = contextBuilder.build(request)
         require((context["gaps"] as? List<*>).orEmpty().isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
         actionIdsOf(context) // the AI Service's limits on context.actions: refused here, before any call or queueing
@@ -134,6 +140,50 @@ class DefaultAiGateway(
         val draft = send(body, tenants.current())
         markIssued(draft)
         return draft
+    }
+
+    override fun draftPolicy(request: AiPolicyRequest): AiDraft {
+        check(!TransactionSynchronizationManager.isActualTransactionActive()) {
+            "call AiGateway.draftPolicy() outside a transaction: it holds the database connection while the LLM runs"
+        }
+        val body = try {
+            checked(AiTask.POLICY, policyContext(request), request.personalData)
+        } catch (refused: IllegalArgumentException) {
+            throw InvalidAiRequestException(refused.message ?: "invalid AI request")
+        }
+        val draft = send(body, tenants.current())
+        markIssued(draft)
+        return draft
+    }
+
+    /**
+     * `context.policy` is the core's catalogue entry (trusted); the person's answers go under `untrusted`, the only
+     * place client text may be (prompt injection), and are redacted with the rest of the context (RNF13).
+     */
+    private fun policyContext(request: AiPolicyRequest): Map<String, Any?> = mapOf(
+        "policy" to mapOf(
+            "id" to request.policy.id,
+            "title" to request.policy.title,
+            "legislation" to request.policy.legislation,
+            "questions" to request.policy.questions.map { mapOf("id" to it.id, "label" to it.label) },
+        ),
+        "untrusted" to mapOf(
+            "policy" to mapOf("answers" to request.answers.map { mapOf("questionId" to it.questionId, "answer" to it.answer) }),
+        ),
+    )
+
+    override fun excerpt(reference: String): SourceExcerpt {
+        check(!TransactionSynchronizationManager.isActualTransactionActive()) {
+            "call AiGateway.excerpt() outside a transaction: it holds the database connection while the AI Service answers"
+        }
+        if (reference.isBlank() || reference.length > MAX_REFERENCE_CHARS || knownSources?.contains(reference) != true) {
+            throw UnknownSourceException()
+        }
+        backoff.remaining(tenants.current())?.let {
+            throw AiServiceUnavailableException(HTTP_TOO_MANY_REQUESTS, TENANT_RATE_LIMITED, it)
+        }
+        val text = client.getExcerpt(reference) ?: throw UnknownSourceException()
+        return SourceExcerpt(reference, text.take(MAX_EXCERPT_CHARS))
     }
 
     /** Limits, redaction, the contract's check of the request, the call, and the output checks. */
@@ -163,7 +213,7 @@ class DefaultAiGateway(
             ?: throw InvalidAiRequestException("AI request with an unknown task")
         val context = body["context"] as? Map<*, *> ?: throw InvalidAiRequestException("AI request without a context")
         // Only a structured task sends actions; a question is free text and has none.
-        val actionIds = if (task == AiTask.QUESTION) null else actionIdsOf(context)
+        val actionIds = if (task == AiTask.QUESTION || task == AiTask.POLICY) null else actionIdsOf(context)
         backoff.remaining(tenant)?.let { throw AiServiceUnavailableException(HTTP_TOO_MANY_REQUESTS, TENANT_RATE_LIMITED, it) }
         val answer = try {
             client.createDraft(body)
@@ -219,6 +269,12 @@ class DefaultAiGateway(
         const val DRAFT_REQUESTED = "ai.draft.requested"
         const val DRAFT_FAILED = "ai.draft.failed"
         const val AI_REQUEST = "ai-request"
+
+        /** The contract's `GET /v1/excerpts` `reference` maxLength. */
+        const val MAX_REFERENCE_CHARS = 200
+
+        /** One article is a few thousand characters; the cap keeps a misbehaving service from filling a response. */
+        const val MAX_EXCERPT_CHARS = 20_000
         private val PLUGIN_ID = Regex("^[a-z][a-z0-9-]*$")
 
         /** The first insert, and one more when the open request it conflicted with ended in between. */
