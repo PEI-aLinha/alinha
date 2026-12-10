@@ -6,26 +6,25 @@ import { AIBadge, Button, TextInput } from '@alinha/ui'
 import { useActionResult, type ActionOutcome, type ProposedAction } from './api'
 import { areaPath } from './area'
 
-const PERSONAL_LABELS: Readonly<Record<string, string>> = { email: 'E-mail', phone: 'Telefone', name: 'Nome' }
-
 const STATE_LABEL: Readonly<Record<Exclude<ProposedAction['state'], 'pending'>, string>> = {
   executed: 'Feito',
   dismissed: 'Não executado',
   failed: 'Não foi possível concluir',
 }
 
-const label = (key: string) => PERSONAL_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1)
-const show = (value: unknown) => (Array.isArray(value) ? value.join(', ') : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value))
+const FALLBACK_LABELS: Readonly<Record<string, string>> = { email: 'E-mail', phone: 'Telefone', name: 'Nome' }
+const fallbackLabel = (key: string) => FALLBACK_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1)
 
-function Params({ params }: { params: ProposedAction['params'] }) {
-  const entries = Object.entries(params).filter(([, v]) => v !== null && v !== undefined && v !== '')
-  if (entries.length === 0) return null
+/** What will happen, one line per value, with the labels the core built (never the raw parameter names). */
+function Details({ details }: { details: ProposedAction['details'] }) {
+  const lines = details.filter((d) => d.value.trim() !== '')
+  if (lines.length === 0) return null
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[0.8125rem]">
-      {entries.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="font-bold text-ink-soft">{label(k)}</dt>
-          <dd className="break-words">{show(v)}</dd>
+      {lines.map((d) => (
+        <div key={d.label} className="contents">
+          <dt className="font-bold text-ink-soft">{d.label}</dt>
+          <dd className="break-words">{d.value}</dd>
         </div>
       ))}
     </dl>
@@ -43,26 +42,26 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
   const { pathname } = useLocation()
   const report = useActionResult()
   const [local, setLocal] = useState<ProposedAction['state'] | null>(null)
-  /** After a failed attempt the card stays open (the core already holds `failed`), so the person can retry. */
-  const [retrying, setRetrying] = useState(false)
   const [values, setValues] = useState<Readonly<Record<string, string>>>({})
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const baseId = useId()
 
-  const state = retrying ? 'pending' : local ?? action.state
+  const state = local ?? action.state
   const finish = async (outcome: ActionOutcome) => {
     try {
       await report.mutateAsync({ id: conversationId, actionId: action.id, outcome })
     } catch {
       // The operation itself is already done (or refused): the card still shows it.
     }
-    setRetrying(false)
     setLocal(outcome)
   }
 
-  const missing = action.personalParams.filter((p) => !values[p]?.trim())
+  const fields = action.personalFields ?? []
+  const personal = [...new Set([...action.personalParams, ...fields.map((f) => f.name)])]
+    .map((name) => ({ name, label: fields.find((f) => f.name === name)?.label ?? fallbackLabel(name) }))
+  const missing = personal.filter((p) => !values[p.name]?.trim())
 
   const confirm = async () => {
     setTouched(true)
@@ -76,18 +75,18 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
       } else {
         const request = action.request
         if (!request) throw new Error('Sem pedido')
-        const personal = Object.fromEntries(action.personalParams.map((p) => [p, values[p].trim()]))
+        const typed = Object.fromEntries(personal.map((p) => [p.name, values[p.name].trim()]))
         await api(request.path, {
           method: request.method,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...(request.body ?? {}), ...personal }),
+          body: JSON.stringify({ ...(request.body ?? {}), ...typed }),
         })
       }
       await finish('executed')
     } catch (e) {
+      // Not reported yet: the core's states are final (409), so reporting `failed` here would make a retry that
+      // works impossible to record. The card stays open with the error; `failed` is reported if the person gives up.
       setError(errorMessage(e))
-      setRetrying(true)
-      report.mutate({ id: conversationId, actionId: action.id, outcome: 'failed' })
     } finally {
       setBusy(false)
     }
@@ -95,7 +94,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
 
   const dismiss = async () => {
     setBusy(true)
-    await finish('dismissed')
+    await finish(error ? 'failed' : 'dismissed')
     setBusy(false)
   }
 
@@ -108,6 +107,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
           {state === 'executed' ? <Check className="size-4 text-brand" aria-hidden /> : <CircleAlert className="size-4" aria-hidden />}
           {STATE_LABEL[state]}
         </p>
+        {state === 'failed' && <p className="text-[0.75rem] text-ink-soft">Pode pedir de novo ao assistente.</p>}
       </section>
     )
   }
@@ -116,13 +116,13 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
     <section aria-label={`Operação proposta: ${action.title}`} className={frame}>
       <div className="flex items-center gap-2"><AIBadge kind="proposal" /><span className="text-[0.875rem] font-extrabold">{action.title}</span></div>
       <p className="text-[0.8125rem] leading-normal">{action.summary}</p>
-      <Params params={action.params} />
-      {canAct && action.personalParams.map((p) => {
+      <Details details={action.details ?? []} />
+      {canAct && personal.map(({ name: p, label }) => {
         const id = `${baseId}-${p}`
         const invalid = touched && !values[p]?.trim()
         return (
           <div key={p} className="flex flex-col gap-1">
-            <label htmlFor={id} className="text-[0.75rem] font-bold text-ink-soft">{label(p)}</label>
+            <label htmlFor={id} className="text-[0.75rem] font-bold text-ink-soft">{label}</label>
             <TextInput
               id={id}
               type={p === 'email' ? 'email' : 'text'}

@@ -24,6 +24,7 @@ const listOf = (...conversations: Conversation[]) => ({ consultantEmail: 'ana@co
 const action = (o: Partial<ProposedAction> = {}): ProposedAction => ({
   id: 'a1', actionId: 'create-asset', kind: 'write', title: 'Registar o ativo Servidor', summary: 'Vou registar o ativo «Servidor».',
   params: { name: 'Servidor', criticality: 'high' }, personalParams: [], route: null,
+  details: [{ label: 'Nome', value: 'Servidor' }, { label: 'Criticidade', value: 'Alta' }], personalFields: [],
   request: { method: 'POST', path: '/risk-assets/assets', body: { name: 'Servidor' } }, state: 'pending', ...o,
 })
 const withAction = (a: ProposedAction, o: Partial<Conversation> = {}) => conversation({
@@ -107,7 +108,9 @@ describe('action cards', () => {
     const card = await screen.findByRole('region', { name: /Operação proposta: Registar o ativo Servidor/ })
     expect(within(card).getByText(/Proposta pela IA/)).toBeInTheDocument()
     expect(within(card).getByText('Vou registar o ativo «Servidor».')).toBeInTheDocument()
-    expect(within(card).getByText('Criticality')).toBeInTheDocument()
+    expect(within(card).getByText('Criticidade')).toBeInTheDocument()
+    expect(within(card).getByText('Alta')).toBeInTheDocument()
+    expect(within(card).queryByText('Criticality')).not.toBeInTheDocument()
     expect(callsTo(api, '/risk-assets/assets')).toBe(0)
 
     fireEvent.click(within(card).getByRole('button', { name: /Confirmar/ }))
@@ -123,7 +126,7 @@ describe('action cards', () => {
   })
 
   it('write: a personal value is required, typed in the card and only goes into the request body', async () => {
-    const a = action({ actionId: 'invite', personalParams: ['email'], request: { method: 'POST', path: '/organization/invitations', body: { role: 'analyst' } } })
+    const a = action({ actionId: 'invite', personalParams: ['email'], personalFields: [{ name: 'email', label: 'E-mail do convidado' }], request: { method: 'POST', path: '/organization/invitations', body: { role: 'analyst' } } })
     const api = fakeApi({
       [`GET ${BASE}`]: listOf(withAction(a)),
       'POST /organization/invitations': {},
@@ -136,7 +139,7 @@ describe('action cards', () => {
     expect(await screen.findByText('Preencha este campo.')).toBeInTheDocument()
     expect(callsTo(api, '/organization/invitations')).toBe(0)
 
-    fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'rui@acme.pt' } })
+    fireEvent.change(screen.getByLabelText('E-mail do convidado'), { target: { value: 'rui@acme.pt' } })
     fireEvent.click(confirm)
 
     await waitFor(() => expect(api).toHaveBeenCalledWith(`${BASE}/c1/actions/a1/result`, expect.anything()))
@@ -144,24 +147,45 @@ describe('action cards', () => {
     expect(JSON.stringify(api.mock.calls.filter(([p]) => p.startsWith(BASE)))).not.toContain('rui@acme.pt')
   })
 
-  it('write failure: shows the message, reports failed and lets the person try again', async () => {
+  it('write failure: shows the message and lets the person try again, reporting only the final outcome', async () => {
     let fail = true
     const api = fakeApi({
       [`GET ${BASE}`]: listOf(withAction(action())),
       'POST /risk-assets/assets': () => (fail ? new ApiError(422, '/risk-assets/assets', undefined, { code: 'X', detail: 'Já existe um ativo com esse nome.' }) : {}),
-      [`POST ${BASE}/c1/actions/a1/result`]: withAction(action({ state: 'failed' })),
+      [`POST ${BASE}/c1/actions/a1/result`]: withAction(action({ state: 'executed' })),
     })
     renderWithHost(<Harness />, { host: { ...client, api } })
     fireEvent.click(await screen.findByRole('button', { name: /Confirmar/ }))
 
     expect(await screen.findByText('Já existe um ativo com esse nome.')).toHaveAttribute('role', 'alert')
-    await waitFor(() => expect(result(api)).toEqual({ outcome: 'failed' }))
-    // Still offered, though the core already holds `failed`.
+    // Nothing is final yet: the core would refuse (409) to record the success of the retry.
+    expect(callsTo(api, `${BASE}/c1/actions/a1/result`)).toBe(0)
     expect(screen.getByRole('button', { name: /Confirmar/ })).toBeEnabled()
 
     fail = false
     fireEvent.click(screen.getByRole('button', { name: /Confirmar/ }))
     expect(await screen.findByText('Feito')).toBeInTheDocument()
+    expect(result(api)).toEqual({ outcome: 'executed' })
+  })
+
+  it('write failure: giving up reports failed', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(withAction(action())),
+      'POST /risk-assets/assets': new ApiError(422, '/risk-assets/assets', undefined, { code: 'X', detail: 'Falhou.' }),
+      [`POST ${BASE}/c1/actions/a1/result`]: withAction(action({ state: 'failed' })),
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    fireEvent.click(await screen.findByRole('button', { name: /Confirmar/ }))
+    await screen.findByText('Falhou.')
+    fireEvent.click(screen.getByRole('button', { name: /Agora não/ }))
+    expect(await screen.findByText('Não foi possível concluir')).toBeInTheDocument()
+    expect(result(api)).toEqual({ outcome: 'failed' })
+  })
+
+  it('keeps working with personalParams alone (no personalFields): a generic label', async () => {
+    const a = action({ personalParams: ['phone'], personalFields: [] })
+    renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf(withAction(a)) }) } })
+    expect(await screen.findByLabelText('Telefone')).toBeInTheDocument()
   })
 
   it('navigate: goes to the page in the client area, then reports executed', async () => {
@@ -349,5 +373,184 @@ describe('polling', () => {
     const before = callsTo(api, BASE)
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL * 3) })
     expect(callsTo(api, BASE)).toBe(before)
+  })
+})
+
+const assistantReply = (o: Partial<Message> = {}) => message({
+  id: 'm2', role: 'assistant', text: 'Resposta.', aiGenerated: true, answerKind: 'legal', sources: ['NIS2 art. 21'], ...o,
+})
+
+describe('source excerpts', () => {
+  const url = '/assistant/sources?reference=NIS2%20art.%2021'
+
+  it('opens the excerpt of a source on click, as plain text', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(conversation({ messages: [message(), assistantReply()] })),
+      [url]: { reference: 'NIS2 art. 21', text: 'As entidades devem <b>adotar</b> medidas.' },
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    const chip = await screen.findByRole('button', { name: /NIS2 art\. 21/ })
+    expect(callsTo(api, url)).toBe(0)
+
+    fireEvent.click(chip)
+
+    const region = await screen.findByRole('region', { name: 'Texto da fonte NIS2 art. 21' })
+    expect(await within(region).findByText('As entidades devem <b>adotar</b> medidas.')).toBeInTheDocument()
+    expect(region.querySelector('b')).toBeNull()
+    fireEvent.click(chip)
+    expect(screen.queryByRole('region', { name: /Texto da fonte/ })).not.toBeInTheDocument()
+  })
+
+  it('says so when the source is unknown or the service fails', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(conversation({ messages: [message(), assistantReply()] })),
+      [url]: new ApiError(404, url, undefined, { code: 'NOT_FOUND', detail: 'x' }),
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    fireEvent.click(await screen.findByRole('button', { name: /NIS2 art\. 21/ }))
+    expect(await screen.findByText('Não encontrámos o texto desta fonte.')).toHaveAttribute('role', 'alert')
+  })
+
+  it('shows loading, then a failure message', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(conversation({ messages: [message(), assistantReply()] })),
+      [url]: new ApiError(502, url, undefined, { code: 'AI_UNAVAILABLE', detail: 'Indisponível.' }),
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    fireEvent.click(await screen.findByRole('button', { name: /NIS2 art\. 21/ }))
+    expect(screen.getByText('A carregar o texto…')).toBeInTheDocument()
+    expect(await screen.findByText(/Não foi possível mostrar o texto/)).toBeInTheDocument()
+  })
+})
+
+describe('feedback', () => {
+  const fb = `PUT ${BASE}/c1/messages/m2/feedback`
+
+  it('rates up with one click and reflects the stored rating', async () => {
+    let stored = assistantReply()
+    const api = fakeApi({
+      [`GET ${BASE}`]: () => listOf(conversation({ messages: [message(), stored] })),
+      [fb]: (_p: string, init?: RequestInit) => (stored = assistantReply({ feedback: JSON.parse(init?.body as string) })),
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    const up = await screen.findByRole('button', { name: 'Resposta útil' })
+    expect(up).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(up)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resposta útil' })).toHaveAttribute('aria-pressed', 'true'))
+    expect(body(api, `${BASE}/c1/messages/m2/feedback`)).toEqual({ rating: 'up' })
+    expect(api.mock.calls.find(([p]) => p === `${BASE}/c1/messages/m2/feedback`)?.[1]?.method).toBe('PUT')
+  })
+
+  it('thumbs down offers reasons and sends the chosen one', async () => {
+    let stored = assistantReply()
+    const api = fakeApi({
+      [`GET ${BASE}`]: () => listOf(conversation({ messages: [message(), stored] })),
+      [fb]: (_p: string, init?: RequestInit) => (stored = assistantReply({ feedback: JSON.parse(init?.body as string) })),
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Resposta pouco útil' }))
+    const reasons = await screen.findByRole('group', { name: 'O que correu mal?' })
+    for (const name of ['Está errado', 'Está incompleto', 'Não ajuda', 'Não percebi', 'Outro motivo']) expect(within(reasons).getByRole('button', { name })).toBeInTheDocument()
+
+    fireEvent.click(within(reasons).getByRole('button', { name: 'Está incompleto' }))
+
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'O que correu mal?' })).not.toBeInTheDocument())
+    const last = JSON.parse(api.mock.calls.filter(([p]) => p === `${BASE}/c1/messages/m2/feedback`).at(-1)?.[1]?.body as string)
+    expect(last).toEqual({ rating: 'down', reason: 'incomplete' })
+    expect(await screen.findByText('Motivo: Está incompleto')).toBeInTheDocument()
+  })
+
+  it('shows a failure and is absent for a consultant reading a client conversation', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(conversation({ messages: [message(), assistantReply()] }), conversation({ id: 'c2', topic: 'Do cliente', mine: false, messages: [message(), assistantReply({ id: 'm3' })] })),
+      [fb]: new ApiError(422, 'x', undefined, { code: 'X', detail: 'Não foi possível guardar.' }),
+    })
+    renderWithHost(<Harness />, { host: { api } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Resposta útil' }))
+    expect(await screen.findByText('Não foi possível guardar.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Do cliente/ }))
+    await screen.findByRole('article', { name: 'Resposta do assistente' })
+    expect(screen.queryByRole('button', { name: 'Resposta útil' })).not.toBeInTheDocument()
+  })
+})
+
+describe('guided policy draft', () => {
+  const POLICIES = [
+    { id: 'password', title: 'Política de palavras-passe', description: 'Como proteger o acesso.', legislation: ['NIS2'], questions: [{ id: 'q1', label: 'Quem usa a rede?' }, { id: 'q2', label: 'Há acesso remoto?' }] },
+  ]
+  const draftConversation = (o: Partial<Conversation> = {}) => conversation({ id: 'p1', kind: 'policy_draft', topic: null, ...o })
+
+  it('starts a policy_draft conversation, asks the questions and sends the answers', async () => {
+    const held = draftConversation({
+      status: 'awaiting_review',
+      messages: [message({ id: 'u1', text: 'Política de palavras-passe' }), assistantReply({ id: 'a1', heldForReview: true, sources: [], text: '# Rascunho' }),
+        message({ id: 'n1', role: 'notice', text: 'O rascunho vai ser revisto pela equipa.' })],
+    })
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(),
+      [`POST ${BASE}`]: draftConversation(),
+      '/assistant/policies': POLICIES,
+      [`POST ${BASE}/p1/policy-draft`]: held,
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Redigir uma política' }))
+    await waitFor(() => expect(body(api, BASE)).toEqual({ kind: 'policy_draft' }))
+
+    const form = await screen.findByRole('form', { name: 'Redigir uma política' })
+    const submit = within(form).getByRole('button', { name: 'Pedir rascunho' })
+    expect(submit).toBeDisabled()
+    fireEvent.change(within(form).getByLabelText('Que política quer redigir?'), { target: { value: 'password' } })
+    const q1 = within(form).getByLabelText('Quem usa a rede?')
+    expect(q1).toHaveAttribute('maxlength', '500')
+    fireEvent.change(q1, { target: { value: 'Dez pessoas' } })
+    expect(within(form).getByText('11/500')).toBeInTheDocument()
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+
+    await waitFor(() => expect(body(api, `${BASE}/p1/policy-draft`)).toEqual({ policyType: 'password', answers: [{ questionId: 'q1', answer: 'Dez pessoas' }] }))
+    expect(await screen.findByText(/À espera de aprovação/)).toBeInTheDocument()
+    expect(screen.queryByText('Rascunho')).not.toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Redigir uma política' })).not.toBeInTheDocument()
+  })
+
+  it('shows a failure of the draft and keeps the answers', async () => {
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(draftConversation()),
+      '/assistant/policies': POLICIES,
+      [`POST ${BASE}/p1/policy-draft`]: new ApiError(502, 'x', undefined, { code: 'AI_UNAVAILABLE', detail: 'O assistente falhou.' }),
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    const form = await screen.findByRole('form', { name: 'Redigir uma política' })
+    fireEvent.change(await within(form).findByLabelText('Que política quer redigir?'), { target: { value: 'password' } })
+    fireEvent.change(within(form).getByLabelText('Há acesso remoto?'), { target: { value: 'Sim' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Pedir rascunho' }))
+    expect(await within(form).findByText('O assistente falhou.')).toHaveAttribute('role', 'alert')
+    expect(within(form).getByLabelText('Há acesso remoto?')).toHaveValue('Sim')
+  })
+
+  it('renders the approved Markdown reply', async () => {
+    const approved = draftConversation({
+      status: 'reviewed',
+      messages: [message({ id: 'u1', text: 'Política' }), assistantReply({ id: 'a1', sources: [], text: '**Objetivo**\n\n- um\n- dois' })],
+    })
+    const { container } = renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf(approved) }) } })
+    await screen.findByRole('article', { name: 'Resposta do assistente' })
+    expect(container.ownerDocument.querySelector('strong')).toHaveTextContent('Objetivo')
+    expect(screen.queryByRole('form', { name: 'Redigir uma política' })).not.toBeInTheDocument()
+  })
+
+  it('shows an error loading the policies', async () => {
+    const api = fakeApi({ [`GET ${BASE}`]: listOf(draftConversation()), '/assistant/policies': new ApiError(500, 'x', undefined, { code: 'X', detail: 'Erro.' }) })
+    renderWithHost(<Harness />, { host: { ...client, api } })
+    expect(await screen.findByRole('button', { name: /Tentar de novo/ })).toBeInTheDocument()
+  })
+})
+
+describe('chat input', () => {
+  it('says it can also do things, not only answer', async () => {
+    renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
+    expect(await screen.findByPlaceholderText('Pergunte ou peça-me para fazer algo…')).toBeInTheDocument()
   })
 })

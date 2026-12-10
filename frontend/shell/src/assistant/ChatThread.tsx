@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Send } from 'lucide-react'
 import { Button, TextArea, cn } from '@alinha/ui'
-import { MAX_MESSAGE_LENGTH, type Conversation, type Message, type ReviewBody } from './api'
+import { MAX_MESSAGE_LENGTH, type Conversation, type Message, type PolicyDraftBody, type ReviewBody } from './api'
 import { MessageItem, UserBubble } from './MessageItem'
 import { HandoffBanner, HandoffButton } from './Handoff'
+import { PolicyDraftForm, PolicyPending } from './PolicyDraft'
 import { HandoffPanel, ReviewBanner, ReviewPanel } from './ReviewPanel'
 import { GREETING, type Suggestion } from './suggestions'
 
@@ -17,6 +18,10 @@ export interface ChatThreadProps {
   draft: string
   onDraftChange: (text: string) => void
   onSend: (text: string, suggestion?: Suggestion) => void
+  /** Sends the answers of a guided policy draft. */
+  onPolicyDraft: (draft: PolicyDraftBody) => Promise<unknown>
+  /** Starts the guided policy draft (a new conversation of kind `policy_draft`). */
+  onStartPolicy: () => void
   onApprove: (review: ReviewBody) => Promise<unknown>
   /** The owner passes the conversation to the consultant. */
   onHandoff: () => void
@@ -56,7 +61,7 @@ function Typing() {
 }
 
 export function ChatThread(props: ChatThreadProps) {
-  const { conversation, expanded, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onApprove, onHandoff, handoffBusy, onReply, onHandback, pendingText, failure } = props
+  const { conversation, expanded, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, onHandoff, handoffBusy, onReply, onHandback, pendingText, failure } = props
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
@@ -69,6 +74,10 @@ export function ChatThread(props: ChatThreadProps) {
   // A consultant never asks themselves; once handed off, the button would only repeat the banner.
   const canHandoff = !canReview && !withTeam
   const isEmpty = messages.length === 0 && !busy
+  const policy = conversation?.kind === 'policy_draft'
+  // A guided draft asks its questions first; once they are answered the reply is held for the consultant.
+  const drafting = policy && conversation.mine && !reviewing && messages.length === 0
+  const policyHeld = policy && conversation.mine && awaiting && messages.length > 0
 
   useEffect(() => {
     const el = listRef.current
@@ -95,13 +104,15 @@ export function ChatThread(props: ChatThreadProps) {
             <MessageItem key={m.id} message={m} conversation={conversation} question={questionBefore(messages, i)} consultantEmail={consultantEmail}
               canHandoff={canHandoff} onHandoff={onHandoff} handoffBusy={handoffBusy} />
           ))}
+          {drafting && <PolicyDraftForm key={conversation.id} onSubmit={onPolicyDraft} />}
+          {policyHeld && <PolicyPending />}
           {pendingText !== null && <UserBubble text={pendingText} />}
           {busy && !withTeam && <Typing />}
-          {isEmpty && !reviewing && (
+          {isEmpty && !reviewing && !policy && (
             <div className="flex flex-wrap gap-2 pt-1">
               {suggestions.map((s) => (
-                <button key={s.label} type="button" onClick={() => (s.handoff ? onHandoff() : onSend(s.label, s))}
-                  disabled={s.handoff && handoffBusy}
+                <button key={s.label} type="button" onClick={() => (s.handoff ? onHandoff() : s.policy ? onStartPolicy() : onSend(s.label, s))}
+                  disabled={(s.handoff || s.policy) && handoffBusy}
                   className="min-h-11 rounded-[22px] border border-brand-soft bg-paper px-3.5 py-2 text-left text-[0.8125rem] font-bold text-brand hover:bg-paper-soft focus-visible:outline-2 focus-visible:outline-signal">
                   {s.label}
                 </button>
@@ -120,7 +131,7 @@ export function ChatThread(props: ChatThreadProps) {
               : awaiting && conversation
                 ? <ReviewPanel key={conversation.updatedAt} conversation={conversation} onApprove={onApprove} />
                 : null
-          ) : (
+          ) : drafting ? null : (
             <form noValidate aria-label="Escrever ao assistente" className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
               <TextArea
                 ref={inputRef}
@@ -130,7 +141,7 @@ export function ChatThread(props: ChatThreadProps) {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() }
                 }}
-                placeholder="Pergunte sobre riscos, roadmap ou legislação…"
+                placeholder="Pergunte ou peça-me para fazer algo…"
                 aria-label="A sua pergunta"
                 aria-describedby={hintId}
                 maxLength={MAX_MESSAGE_LENGTH}
@@ -142,10 +153,10 @@ export function ChatThread(props: ChatThreadProps) {
               </Button>
             </form>
           )}
-          {!reviewing && canHandoff && !isEmpty && (
+          {!reviewing && !drafting && canHandoff && !isEmpty && (
             <div className="flex"><HandoffButton onHandoff={onHandoff} busy={handoffBusy} /></div>
           )}
-          {!reviewing && (
+          {!reviewing && !drafting && (
             <p id={hintId} className="flex justify-between gap-2 text-[0.6875rem] text-muted">
               <span>{HINT} As respostas de IA podem conter erros.</span>
               <span className="flex-none tabular-nums">{draft.length}/{MAX_MESSAGE_LENGTH}</span>

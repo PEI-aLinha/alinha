@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Clock, Info, UserCheck } from 'lucide-react'
-import { AIBadge, AnswerSources, AskConsultant } from '@alinha/ui'
+import { AIBadge, AskConsultant } from '@alinha/ui'
 import type { Conversation, Message, OrganizationSource } from './api'
 import { ActionCard } from './ActionCard'
+import { Feedback } from './Feedback'
 import { HandoffButton, HandoffSuggestion } from './Handoff'
 import { Markdown } from './Markdown'
+import { SourcesList } from './SourcesList'
 
 const ORG_CITATION = /\[(org:[a-z0-9_-]+)\]/gi
 const ORG_FALLBACK = 'Dados da organização'
@@ -84,7 +86,8 @@ export function MessageItem({ message: m, conversation, question, consultantEmai
           {m.edited && <span className={`text-muted ${LABEL}`}>Revista pela equipa de consultoria</span>}
         </span>
         <div className={`${BOT_BUBBLE} border-brand-soft bg-paper`}><Markdown text={renderCitations(m.text, m.organizationSources)} /></div>
-        {m.answerKind !== 'guidance' && <AnswerSources sources={m.sources} organizationSources={m.organizationSources} />}
+        {m.answerKind !== 'guidance' && <SourcesList sources={m.sources} organizationSources={m.organizationSources} />}
+        {conversation.mine && !m.notAnswered && <Feedback conversation={conversation} message={m} />}
         {showAsk
           ? (
             <div className="flex flex-wrap items-center gap-2">

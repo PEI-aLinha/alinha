@@ -17,10 +17,21 @@ export type ConversationStatus = Conversation['status']
 export type MessageRole = Message['role']
 export type ProposedAction = Schemas['ProposedAction']
 export type ActionOutcome = Schemas['ActionResultRequest']['outcome']
+export type SourceExcerpt = Schemas['SourceExcerpt']
+export type HandoffInboxItem = Schemas['HandoffInboxItem']
+export type PolicyType = Schemas['PolicyType']
+export type PolicyDraftBody = Schemas['PolicyDraftRequest']
+export type FeedbackBody = Schemas['MessageFeedbackRequest']
+export type FeedbackRating = FeedbackBody['rating']
+export type FeedbackReason = NonNullable<FeedbackBody['reason']>
 
 export const MAX_MESSAGE_LENGTH = 1000
 /** A reviewed reply's text: the contract's `ReviewConversationRequest.editedText` maxLength. */
 export const MAX_EDITED_LENGTH = 20000
+/** One answer of a guided policy draft: the contract's `PolicyDraftRequest` answer maxLength (RNF13: kept short). */
+export const MAX_ANSWER_LENGTH = 500
+/** How often the consultant's inbox is refreshed. */
+export const INBOX_POLL_MS = 30000
 
 const BASE = '/assistant/conversations'
 const LIST_KEY = ['assistant', 'conversations']
@@ -81,7 +92,7 @@ function useDropConversation() {
 
 interface Request {
   path: string
-  method: 'POST' | 'PATCH' | 'DELETE'
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
 }
 
@@ -173,6 +184,58 @@ export function useReviewConversation() {
   const store = useStoreConversation()
   return useAssistantMutation<{ id: string; review: ReviewBody }, Conversation>(
     ({ id, review }) => ({ path: `${BASE}/${id}/review`, method: 'POST', body: review }),
+    store,
+  )
+}
+
+/** Rates an assistant reply (thumbs); rating again replaces the previous rating. The returned message replaces the old one. */
+export function useRateMessage() {
+  const queryClient = useQueryClient()
+  return useAssistantMutation<{ conversationId: string; messageId: string; rating: FeedbackBody }, Message>(
+    ({ conversationId, messageId, rating }) => ({ path: `${BASE}/${conversationId}/messages/${messageId}/feedback`, method: 'PUT', body: rating }),
+    (message, { conversationId }) => {
+      queryClient.setQueryData<ConversationList>(FULL_LIST_KEY, (list) => list && {
+        ...list,
+        conversations: list.conversations.map((c) => (c.id === conversationId
+          ? { ...c, messages: c.messages.map((m) => (m.id === message.id ? message : m)) }
+          : c)),
+      })
+      void queryClient.invalidateQueries({ queryKey: LIST_KEY })
+    },
+  )
+}
+
+/** The text of a legislation excerpt a reply cites. Fetched only while `reference` is set (a chip was clicked). */
+export function useSourceExcerpt(reference: string | null) {
+  return useApiQuery<SourceExcerpt>(['assistant', 'source'], `/assistant/sources?reference=${encodeURIComponent(reference ?? '')}`, {
+    enabled: reference !== null,
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  })
+}
+
+/**
+ * The consultant's inbox: conversations waiting for a person, across the organizations of the portfolio (no
+ * `X-Alinha-Tenant`, ADR 0010). Polled modestly, and only while `enabled` (a consultant is looking at the shell).
+ */
+export function useHandoffInbox(enabled: boolean) {
+  return useApiQuery<HandoffInboxItem[]>(['assistant', 'handoffs'], '/assistant/handoffs', {
+    enabled,
+    refetchInterval: INBOX_POLL_MS,
+    retry: false,
+  })
+}
+
+/** The policies the assistant can draft, with their questions. Fetched only while `enabled`. */
+export function usePolicies(enabled: boolean) {
+  return useApiQuery<PolicyType[]>(['assistant', 'policies'], '/assistant/policies', { enabled, staleTime: 10 * 60 * 1000 })
+}
+
+/** Sends the answers of a guided policy draft; the reply comes back held for the consultant (RNF12). */
+export function useDraftPolicy() {
+  const store = useStoreConversation()
+  return useAssistantMutation<{ id: string; draft: PolicyDraftBody }, Conversation>(
+    ({ id, draft }) => ({ path: `${BASE}/${id}/policy-draft`, method: 'POST', body: draft }),
     store,
   )
 }

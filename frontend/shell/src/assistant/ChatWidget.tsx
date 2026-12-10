@@ -5,8 +5,8 @@ import { ApiError, errorMessage, isAiUnavailable, useHost } from '@alinha/plugin
 import { ErrorState, SkeletonRows, cn, useToast } from '@alinha/ui'
 import {
   activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback,
-  useHandoff, useRenameConversation, useReviewConversation, useSendMessage, useStoreConversation, type Conversation,
-  type ReviewBody,
+  useDraftPolicy, useHandoff, useRenameConversation, useReviewConversation, useSendMessage, useStoreConversation, type Conversation,
+  type PolicyDraftBody, type ReviewBody,
 } from './api'
 import { pageRoute } from './area'
 import { ChatThread } from './ChatThread'
@@ -111,6 +111,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
   const handoff = useHandoff()
   const consultantReply = useConsultantReply()
   const handback = useHandback()
+  const draftPolicy = useDraftPolicy()
 
   const [expanded, setExpanded] = useState(false)
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
@@ -140,7 +141,6 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
     setDraft(target, '')
     try {
       let id = active?.id
-      // Always a question: `policy_draft` waits for RF23's flow (#355), and the core refuses it until then.
       if (!active) {
         const created = await create.mutateAsync({ kind: 'question' })
         // Shown under both keys, so the question never blinks while the new conversation takes over.
@@ -178,6 +178,19 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
     }
   }
 
+  /** Opens a new guided policy draft conversation (RF23). */
+  const startPolicy = async () => {
+    if (pending || create.isPending) return
+    setFailure(null)
+    try {
+      const created = await create.mutateAsync({ kind: 'policy_draft' })
+      store(created)
+      setChoice(created.id)
+    } catch (error) {
+      setFailure({ key, error })
+    }
+  }
+
   const nav: ConversationNavProps = {
     conversations: all,
     activeId: active?.id ?? null,
@@ -192,6 +205,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
 
   const reply = (text: string) => consultantReply.mutateAsync({ id: (active as Conversation).id, text })
   const giveBack = () => handback.mutateAsync({ id: (active as Conversation).id })
+  const submitPolicy = (draft: PolicyDraftBody) => draftPolicy.mutateAsync({ id: (active as Conversation).id, draft })
   const approve = (body: ReviewBody) => review.mutateAsync({ id: (active as Conversation).id, review: body })
 
   let body: ReactNode
@@ -208,6 +222,8 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         draft={drafts[key] ?? ''}
         onDraftChange={(text) => setDraft(key, text)}
         onSend={(text, s) => void send(text, s)}
+        onPolicyDraft={submitPolicy}
+        onStartPolicy={() => void startPolicy()}
         onApprove={approve}
         onHandoff={() => void askTeam()}
         handoffBusy={handoff.isPending || create.isPending}

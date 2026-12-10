@@ -170,11 +170,14 @@ describe('ChatWidget', () => {
     expect(screen.queryByText('Texto retido')).not.toBeInTheDocument()
   })
 
-  it('does not suggest the guided policy draft yet (post-MVP)', async () => {
+  it('suggests the guided policy draft to a client, not to a consultant', async () => {
+    const asClient = { can: (_r: string, action: string) => action !== 'review' }
+    const { unmount } = renderWithHost(<Harness />, { host: { ...asClient, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
+    expect(await screen.findByRole('button', { name: 'Redigir uma política' })).toBeInTheDocument()
+    unmount()
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
-
     await screen.findByRole('button', { name: 'O que é a NIS2?' })
-    expect(screen.queryByRole('button', { name: /rascunho de política/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Redigir uma política' })).not.toBeInTheDocument()
   })
 
   it('shows the consultant suggestions to whoever can review', async () => {
