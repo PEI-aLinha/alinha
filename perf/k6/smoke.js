@@ -1,5 +1,5 @@
 // NFR16 performance smoke test: 50 concurrent users on the main read endpoints, plus one assessment submit under
-// that same load. Run it through `perf/README.md`; the dev defaults below are the credentials in the dev realm.
+// that same load. Run it through `perf/README.md`; it holds no credential, they are passed as environment variables.
 // Every request carries `kind: read|submit`, which is what the thresholds select on.
 import http from 'k6/http';
 import { check, sleep } from 'k6';
@@ -7,11 +7,16 @@ import { check, sleep } from 'k6';
 const BASE_URL = __ENV.PERF_BASE_URL || 'http://localhost:8080';
 const TOKEN_URL = __ENV.PERF_TOKEN_URL || 'http://localhost:8180/realms/alinha/protocol/openid-connect/token';
 
-// Dev realm values (deploy/keycloak/alinha-realm.json, deploy/openbao/init.sh). Never a real credential.
+// No credential is written here: the dev realm's values are in `perf/README.md` and are passed as environment
+// variables, so this file never holds a secret (SonarCloud flags hardcoded passwords, correctly).
 const CLIENT_ID = __ENV.PERF_CLIENT_ID || 'bff';
-const CLIENT_SECRET = __ENV.PERF_CLIENT_SECRET || 'dev-bff-secret';
 const USERNAME = __ENV.PERF_USER || 'rui.santos@compagueda.pt';
-const PASSWORD = __ENV.PERF_PASSWORD || 'alinha-dev-1';
+// Read in `setup()`, never at import time, so `k6 inspect` still parses the script without any environment.
+function required(name) {
+  const value = __ENV[name];
+  if (!value) throw new Error(`${name} is not set; the dev realm's value is in perf/README.md`);
+  return value;
+}
 
 // Rui's own organization (Componentes Águeda): the tenant from the token, sent explicitly as ADR 0002 allows.
 const TENANT = __ENV.PERF_TENANT || '11111111-1111-4111-8111-111111111111';
@@ -62,14 +67,16 @@ const READS = [
 ];
 
 export function setup() {
+  const clientSecret = required('PERF_CLIENT_SECRET');
+  const password = required('PERF_PASSWORD');
   const res = http.post(
     TOKEN_URL,
     {
       grant_type: 'password',
       client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
+      client_secret: clientSecret,
       username: USERNAME,
-      password: PASSWORD,
+      password,
     },
     { tags: { kind: 'setup' } },
   );

@@ -50,24 +50,28 @@ docker compose -f deploy/docker-compose.dev.yml up -d --force-recreate keycloak
 ## 3. Run it
 
 ```bash
-docker run --rm -v "$PWD/perf:/perf" --network host grafana/k6 run /perf/k6/smoke.js
+docker run --rm -v "$PWD/perf:/perf" --network host \
+  -e PERF_CLIENT_SECRET=dev-bff-secret -e PERF_PASSWORD=alinha-dev-1 \
+  grafana/k6 run /perf/k6/smoke.js
 ```
 
 `--network host` is what lets the container reach `:8080` and `:8180` on the host. **On macOS**, run k6 on the host
-instead (`brew install k6 && k6 run perf/k6/smoke.js`): the dev Keycloak builds the token's `iss` from the host the
+instead (`brew install k6 && PERF_CLIENT_SECRET=dev-bff-secret PERF_PASSWORD=alinha-dev-1 k6 run perf/k6/smoke.js`): the
+dev Keycloak builds the token's `iss` from the host the
 grant was requested on, so a token asked for over `host.docker.internal` names an issuer the backend does not accept
 and every request is a 401. On the host, the issuer is `http://localhost:8180/...`, which is the one it validates.
 
-Every setting is an environment variable (`-e NAME=value`), with these dev defaults:
+Every setting is an environment variable (`-e NAME=value`). The two credentials have no default in the script, which
+never holds a secret; their dev values are in this table:
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `PERF_BASE_URL` | `http://localhost:8080` | backend |
 | `PERF_TOKEN_URL` | `http://localhost:8180/realms/alinha/protocol/openid-connect/token` | Keycloak token endpoint |
 | `PERF_CLIENT_ID` | `bff` | Keycloak client (the `alinha-api` audience) |
-| `PERF_CLIENT_SECRET` | `dev-bff-secret` | its secret (`BFF_CLIENT_SECRET` in `deploy/openbao/init.sh`) |
+| `PERF_CLIENT_SECRET` | **required**, no default | its secret: `dev-bff-secret` (`BFF_CLIENT_SECRET` in `deploy/openbao/init.sh`) |
 | `PERF_USER` | `rui.santos@compagueda.pt` | Rui Santos, realm role `responsible` |
-| `PERF_PASSWORD` | `alinha-dev-1` | dev password (`deploy/keycloak/README.md`) |
+| `PERF_PASSWORD` | **required**, no default | Rui's password: `alinha-dev-1` (`deploy/keycloak/README.md`) |
 | `PERF_TENANT` | `11111111-1111-4111-8111-111111111111` | Componentes Águeda, Rui's `tenant_id` |
 | `PERF_ASSESSMENT_ID` | `de330000-0000-4000-8000-000000000001` | demo draft NIS2 assessment of that organization |
 | `PERF_DURATION` | `1m` | how long the read load runs |
