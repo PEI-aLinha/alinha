@@ -20,7 +20,7 @@ package pt.alinha.core.aigateway
  * - Small: at most [AssistantContextSection.MAX_FACTS] facts. The core cuts what is longer.
  *
  * The arguments come from a model and are untrusted: the core passes only the params the spec declares, each already
- * checked against it (type, enum, range, length; nothing coerced) and every required one present. An absent optional
+ * checked against it (type, enum, range, length; only a number written as text is converted) and every required one present. An absent optional
  * param is absent from the map. A STRING arrives as a trimmed, non-empty [String], an INTEGER as an [Int], an ENUM as
  * one of its values. A tool that throws is reported to the model as failed and never fails the answer.
  *
