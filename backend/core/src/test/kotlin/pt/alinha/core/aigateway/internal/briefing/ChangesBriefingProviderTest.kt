@@ -53,20 +53,21 @@ class ChangesBriefingProviderTest {
 
     @Test
     fun `counts the last seven days' events per area, most changed first, without payloads or actors`() {
-        val history = FakeHistory(List(5) { entry("risk") } + List(2) { entry("asset") } + entry("something-new"))
+        val history = FakeHistory(List(5) { entry("risk") } + List(2) { entry("asset") } + entry("something-new") + entry("critical_service"))
 
         val section = provider(history).briefingFor(caller())!!
 
         assertThat(history.filters.single().from).isEqualTo(now.minusSeconds(7 * 86_400))
         assertThat(section.status).isEqualTo(BriefingStatus.OK)
         assertThat(section.items.map { it.label to it.value }).containsExactly(
-            "Total nos últimos 7 dias" to "8 alterações",
+            "Total nos últimos 7 dias" to "9 alterações",
             "Riscos" to "5 alterações",
             "Ativos" to "2 alterações",
-            "something-new" to "1 alteração",
+            "Outras áreas" to "1 alteração",
+            "Serviços críticos" to "1 alteração",
         )
         val text = section.items.joinToString { "${it.label} ${it.value}" }
-        assertThat(text).doesNotContain("maria-the-actor", "secret payload", "x.updated")
+        assertThat(text).doesNotContain("maria-the-actor", "secret payload", "x.updated", "something-new", "critical_service")
     }
 
     @Test

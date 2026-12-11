@@ -40,7 +40,7 @@ class ChangesBriefingProvider(
         while (read < MAX_EVENTS) {
             val found = history.find(AuditFilter(from = since), PageRequest.of(page++, PAGE_SIZE, newestFirst))
             total = found.totalElements
-            found.content.forEach { counts.merge(it.entityType, 1, Int::plus) }
+            found.content.forEach { counts.merge(areaOf(it.entityType), 1, Int::plus) }
             read += found.content.size
             if (!found.hasNext()) break
         }
@@ -49,13 +49,17 @@ class ChangesBriefingProvider(
         }
         val more = total > MAX_EVENTS
         val items = counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-            .map { BriefingItem(AREAS[it.key] ?: it.key, if (it.value == 1) "1 alteração" else "${it.value} alterações") }
+            .map { BriefingItem(it.key, if (it.value == 1) "1 alteração" else "${it.value} alterações") }
         val head = BriefingItem("Total nos últimos $DAYS dias", if (more) "mais de $MAX_EVENTS alterações" else "$total alterações")
         return BriefingSection(ID, TITLE, BriefingStatus.OK, listOf(head) + items)
     }
 
+    /** The label of an audit entity type; a type nobody labelled counts under "Outras áreas", never as its internal name. */
+    private fun areaOf(entityType: String): String = AREAS[entityType.replace('_', '-')] ?: OTHER_AREAS
+
     companion object {
         const val ID = "changes"
+        private const val OTHER_AREAS = "Outras áreas"
         const val ORDER = 70
         const val DAYS = 7L
         const val PAGE_SIZE = 200
