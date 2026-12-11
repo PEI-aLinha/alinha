@@ -429,7 +429,7 @@ facts about this company and are never a legal source.
 C. Cite each result you use by its "sectionId" in square brackets, copied exactly: a sectionId "org:assets" is cited \
 [org:assets].
 D. If a result's status is "denied" or "not_found", say that you cannot see that data, and do not guess it.
-E. Copy an id into a proposal only from a tool result."""
+E. Copy an id into a proposal only from a tool result or a fact in "context.untrusted.organization"; never make one up."""
 
 QUESTION_V8 = PromptTemplate(
     task="question",
