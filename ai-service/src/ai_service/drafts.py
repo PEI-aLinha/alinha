@@ -32,7 +32,7 @@ from ai_service.assistant import (
     validate_proposals,
 )
 from ai_service.auth import require_service_token
-from ai_service.config import get_settings
+from ai_service.config import Settings, get_settings
 from ai_service.deps import get_knowledge, get_provider
 from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
@@ -104,7 +104,7 @@ _REFERENCE_SHAPE = re.compile(
 )
 
 
-def _depth(value: Any) -> int:
+def nesting_depth(value: Any) -> int:
     """Nesting depth of dicts/lists, computed iteratively (no recursion on hostile input)."""
     deepest = 0
     stack: list[tuple[Any, int]] = [(value, 1)]
@@ -122,7 +122,7 @@ def _depth(value: Any) -> int:
 def query_text(value: Any) -> str:
     """The strings in ``value``, in key order, joined by spaces and capped at MAX_QUERY_CHARS.
 
-    Iterative like _depth. Numbers, booleans, keys, ids, statuses, levels and answers are left out: they carry no meaning for
+    Iterative like nesting_depth. Numbers, booleans, keys, ids, statuses, levels and answers are left out: they carry no meaning for
     the search, and in a query cut at the model's limit they would push out the words that do.
     """
     parts: list[str] = []
@@ -345,7 +345,7 @@ class DraftRequest(BaseModel):
     @field_validator("context")
     @classmethod
     def _not_too_deep(cls, value: dict[str, Any]) -> dict[str, Any]:
-        if _depth(value) > MAX_CONTEXT_DEPTH:
+        if nesting_depth(value) > MAX_CONTEXT_DEPTH:
             raise ValueError(f"context is nested more than {MAX_CONTEXT_DEPTH} levels")
         return value
 
@@ -469,6 +469,78 @@ def prepare_excerpts(task: str, context: dict[str, Any], hits: list[Hit], knowle
     return [knowledge.expand(h) for h in merged]
 
 
+async def search_excerpts(
+    task: str, context: dict[str, Any], actions: list[dict[str, Any]], knowledge: KnowledgeBase, settings: Settings
+) -> list[Hit]:
+    """The excerpts sent to the model for ``context``. Deterministic: the same request gets the same excerpts."""
+    is_question = task == QUESTION_TASK
+    is_policy = task == POLICY_TASK
+    # A policy searches by its title and legislation only: the client's answers are not about the law.
+    queries = policy_queries(context) if is_policy else build_queries(context)
+    # No text in the context means nothing to search for: no excerpts, and no sources invented.
+    # The model runs on the CPU for a while: in a worker thread, so the event loop (and /health) keeps serving.
+    budget = excerpt_budget(len(queries), settings.knowledge_top_k, QUESTION_MIN_EXCERPTS if is_question or is_policy else 0)
+    hits = (
+        await run_in_threadpool(knowledge.search_many, queries, budget, settings.knowledge_min_score)
+        if queries
+        else []
+    )
+
+    # A structured task's actions name their own legal references: their excerpts come first, within the same budget
+    # (no-op for a free-text task).
+    hits = with_action_references(hits, actions, knowledge, budget)
+    return prepare_excerpts(task, context, hits, knowledge, budget)
+
+
+def user_message(context: dict[str, Any], hits: list[Hit]) -> str:
+    """The context and the excerpts go only here, as data; the instructions stay in `system`."""
+    return json.dumps(
+        {
+            "context": context,
+            "legislation": [{"reference": h.reference, "text": h.text} for h in hits],
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+
+
+def _checked_citations(
+    cited_text: str, hits: list[Hit], sections: dict[str, str]
+) -> tuple[list[str], list[OrganizationSource], bool]:
+    """The sources and organization sections ``cited_text`` cites, and whether it also cites one nothing supports."""
+    sources = cited_references(cited_text, hits)
+    invented = invented_citations(cited_text, sources)
+    if invented:
+        # Only the count: the text may echo the client's context. The core refuses this draft.
+        log.warning("draft cites %d reference(s) outside its excerpts", invented)
+    organization = cited_organization_sources(cited_text, sections)
+    invented_organization = invented_organization_citations(cited_text, sections)
+    if invented_organization:
+        log.warning("draft cites %d organization section(s) the request did not send", invented_organization)
+    # A bracket shaped like a reference, or an [org:...] the request did not send, is a claim no excerpt supports.
+    return sources, organization, bool(invented or invented_organization)
+
+
+def finalize_question(
+    context: dict[str, Any],
+    prompt_version: str,
+    model: str,
+    answer: str,
+    hits: list[Hit],
+    settings: Settings,
+) -> AiDraft:
+    """The draft of a question from the model's ``answer``: tags out, citations checked, kind, proposals and handoff.
+
+    The organization sections the answer may cite are the ones in ``context``.
+    """
+    # The assistant's tags are not part of the answer: out before the citation checks and before the text is returned.
+    parsed = parse_answer(answer)
+    sources, organization, unsupported = _checked_citations(parsed.text, hits, organization_sections(context))
+    return _question_draft(
+        context, prompt_version, model, parsed, parsed.text, sources, organization, hits, settings, unsupported
+    )
+
+
 @router.post("/drafts", response_model=AiDraft, response_model_exclude_none=True)
 async def create_draft(
     body: DraftRequest,
@@ -491,41 +563,17 @@ async def create_draft(
         check_policy_context(body.context)
 
     settings = get_settings()
-    # A policy searches by its title and legislation only: the client's answers are not about the law.
-    queries = policy_queries(body.context) if is_policy else build_queries(body.context)
-    # No text in the context means nothing to search for: no excerpts, and no sources invented.
-    # The model runs on the CPU for a while: in a worker thread, so the event loop (and /health) keeps serving.
-    budget = excerpt_budget(len(queries), settings.knowledge_top_k, QUESTION_MIN_EXCERPTS if is_question or is_policy else 0)
-    hits = (
-        await run_in_threadpool(knowledge.search_many, queries, budget, settings.knowledge_min_score)
-        if queries
-        else []
-    )
+    hits = await search_excerpts(body.task, body.context, actions, knowledge, settings)
 
-    # A structured task's actions name their own legal references: their excerpts come first, within the same budget
-    # (no-op for a free-text task).
-    hits = with_action_references(hits, actions, knowledge, budget)
-    hits = prepare_excerpts(body.task, body.context, hits, knowledge, budget)
-
-    # The context and the excerpts go only in the user message, as data; the instructions stay in `system`.
-    user = json.dumps(
-        {
-            "context": body.context,
-            "legislation": [{"reference": h.reference, "text": h.text} for h in hits],
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-    )
+    user = user_message(body.context, hits)
     structured = template.output == "items"
     result = await provider.complete(system=template.system, user=user, json_output=structured)
+    if is_question:
+        return finalize_question(body.context, template.version, result.model, result.text, hits, settings)
 
     items = None
     text = result.text
     cited_text = result.text
-    parsed = parse_answer(result.text) if is_question else None
-    if parsed is not None:
-        # The assistant's tags are not part of the answer: out before the citation checks and before the text is returned.
-        text = cited_text = parsed.text
     if structured:
         items = parse_items(
             result.text, actions, ranked=template.ranked, cite=lambda t: cited_references(t, hits)
@@ -535,30 +583,15 @@ async def create_draft(
         # reference in a title must not become a source the model never cited (RNF14).
         cited_text = "\n".join(i.rationale for i in items)
 
-    sources = cited_references(cited_text, hits)
-    invented = invented_citations(cited_text, sources)
-    if invented:
-        # Only the count: the text may echo the client's context. The core refuses this draft.
-        log.warning("draft cites %d reference(s) outside its excerpts", invented)
-    sections = organization_sections(body.context) if is_question else {}
-    organization = cited_organization_sources(cited_text, sections)
-    invented_organization = invented_organization_citations(cited_text, sections)
-    if invented_organization:
-        log.warning("draft cites %d organization section(s) the request did not send", invented_organization)
-    if not is_question:
-        return AiDraft(
-            text=text,
-            model=result.model,
-            prompt_version=template.version,
-            sources=sources,
-            generated_at=datetime.now(UTC),
-            items=items,
-            organization_sources=organization or None,
-        )
-    # A bracket shaped like a reference, or an [org:...] the request did not send, is a claim no excerpt supports.
-    unsupported = bool(invented or invented_organization)
-    return _question_draft(
-        body.context, template.version, result.model, parsed, text, sources, organization, hits, settings, unsupported
+    sources, organization, _ = _checked_citations(cited_text, hits, {})
+    return AiDraft(
+        text=text,
+        model=result.model,
+        prompt_version=template.version,
+        sources=sources,
+        generated_at=datetime.now(UTC),
+        items=items,
+        organization_sources=organization or None,
     )
 
 

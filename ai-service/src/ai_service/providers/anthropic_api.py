@@ -9,11 +9,15 @@ import anthropic
 import httpx2
 from pydantic import SecretStr
 
+from ai_service.providers.anthropic_tools import claude_step
 from ai_service.providers.base import (
     LlmResult,
     ProviderError,
     ProviderTimeout,
     ProviderTruncated,
+    StepResult,
+    ToolSpec,
+    Turn,
 )
 
 # The model cannot be prefilled, and the answer has no fixed schema across tasks, so JSON is
@@ -78,6 +82,18 @@ class AnthropicApiProvider:
 
         model = message.model if isinstance(message.model, str) and message.model.strip() else self._model
         return LlmResult(text=text, model=model)
+
+    async def step(self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float) -> StepResult:
+        return await claude_step(
+            self._client,
+            model=self._model,
+            provenance=None,
+            system=system,
+            turns=turns,
+            tools=tools,
+            max_output_tokens=self._max_output_tokens,
+            timeout=timeout,
+        )
 
     async def aclose(self) -> None:
         await self._client.close()

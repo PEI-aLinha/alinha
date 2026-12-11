@@ -12,6 +12,10 @@ import anthropic
 from ai_service.providers.base import LlmResult, ProviderError, ProviderTimeout, ProviderTruncated
 from ai_service.providers.vertex import provenance_model
 
+# Apart from the imports above, which complete() uses.
+from ai_service.providers.anthropic_tools import claude_step
+from ai_service.providers.base import StepResult, ToolSpec, Turn
+
 
 class AnthropicVertexProvider:
     def __init__(
@@ -59,6 +63,18 @@ class AnthropicVertexProvider:
         if not text.strip():
             raise ProviderError("empty completion")
         return LlmResult(text=text, model=provenance_model(self._region, self._model))
+
+    async def step(self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float) -> StepResult:
+        return await claude_step(
+            self._client,
+            model=self._model,
+            provenance=provenance_model(self._region, self._model),
+            system=system,
+            turns=turns,
+            tools=tools,
+            max_output_tokens=self._max_output_tokens,
+            timeout=timeout,
+        )
 
     async def aclose(self) -> None:
         await self._client.close()

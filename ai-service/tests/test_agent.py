@@ -1,0 +1,347 @@
+"""POST /v1/agent/turns: one retrieval and one model call per step; the core runs the tools and the loop."""
+
+import json
+
+import pytest
+from fakes import contract_validator
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from ai_service import drafts
+from ai_service.main import create_app
+from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated, StepResult, ToolCall
+from ai_service.providers.fake import FakeProvider
+
+TOKEN = "test-service-token"
+ARTICLE = "Decreto-Lei n.º 125/2025, artigo 27.º"
+QUESTION = "Que medidas técnicas e organizativas devo ter para gerir riscos nos meus ativos?"
+TOOL = {
+    "name": "list_assets",
+    "description": "Lists the organization's assets.",
+    "parameters": {"type": "object", "properties": {"criticality": {"type": "string"}}},
+}
+CALL = {"id": "call_1", "name": "list_assets", "arguments": {"criticality": "high"}}
+RESULT = {
+    "callId": "call_1",
+    "sectionId": "org:assets",
+    "label": "Ativos",
+    "status": "ok",
+    "facts": [{"label": "Ativos críticos", "value": "3"}],
+}
+PAST = {"toolCalls": [CALL], "results": [RESULT]}
+
+
+def context(**untrusted):
+    return {"untrusted": {"question": [QUESTION], **untrusted}}
+
+
+def asks(*calls, text="", opaque=None):
+    return StepResult(text=text, tool_calls=calls, model="fake-model", opaque=opaque)
+
+
+def says(text):
+    return StepResult(text=text, tool_calls=(), model="fake-model")
+
+
+def call(name="list_assets", id="call_1", **arguments):
+    return ToolCall(id=id, name=name, arguments=arguments)
+
+
+def turn(provider, token=TOKEN, app_options=None, **body):
+    app = create_app(provider=provider, service_token=SecretStr(TOKEN), **(app_options or {}))
+    request = {"task": "question", "context": context(), "tools": [TOOL], **body}
+    with TestClient(app) as client:
+        return client.post("/v1/agent/turns", json=request, headers={"Authorization": f"Bearer {token}"})
+
+
+def final(response):
+    assert response.status_code == 200, response.text
+    body = response.json()
+    contract_validator("AgentStep").validate(body)
+    assert body["kind"] == "final"
+    return body["draft"]
+
+
+def test_tool_calls_come_back_for_the_core_to_run():
+    provider = FakeProvider(steps=[asks(call(criticality="high", owner=None), text="Vou ver.", opaque="state")])
+
+    response = turn(provider)
+
+    assert response.status_code == 200
+    body = response.json()
+    contract_validator("AgentStep").validate(body)
+    assert body == {
+        "kind": "tool_calls",
+        # The arguments are the model's, nulls included.
+        "toolCalls": [{"id": "call_1", "name": "list_assets", "arguments": {"criticality": "high", "owner": None}}],
+        "text": "Vou ver.",
+        "opaque": "state",
+        "model": "fake-model",
+        "promptVersion": "question.v8",
+    }
+
+
+def test_the_model_gets_the_agent_prompt_the_tools_and_the_question_with_its_legislation():
+    provider = FakeProvider(steps=[says("Olá.")])
+
+    turn(provider)
+
+    [sent] = provider.step_calls
+    assert "untrusted_tool_result" in sent["system"]
+    assert [(t.name, t.description, t.parameters) for t in sent["tools"]] == [
+        (TOOL["name"], TOOL["description"], TOOL["parameters"])
+    ]
+    [first] = sent["turns"]
+    assert first.role == "user"
+    message = json.loads(first.text)
+    assert message["context"] == context()
+    assert ARTICLE in [e["reference"] for e in message["legislation"]]
+
+
+def test_the_retrieval_is_the_drafts_one_and_the_same_on_every_step():
+    provider = FakeProvider(text="Sim.", steps=[says("Sim."), says("Sim.")])
+    app = create_app(provider=provider, service_token=SecretStr(TOKEN))
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    with TestClient(app) as client:
+        body = {"task": "question", "context": context()}
+        client.post("/v1/drafts", json=body, headers=headers)
+        client.post("/v1/agent/turns", json={**body, "tools": [TOOL]}, headers=headers)
+        client.post("/v1/agent/turns", json={**body, "tools": [TOOL], "steps": [PAST]}, headers=headers)
+
+    [(_, drafts_message)] = provider.calls
+    first, second = provider.step_calls
+    assert first["turns"][0].text == drafts_message
+    assert second["turns"][0].text == drafts_message
+
+
+def test_earlier_steps_are_replayed_as_turns_with_the_results_marked_untrusted():
+    provider = FakeProvider(steps=[says("Pronto [org:assets].")])
+
+    turn(provider, steps=[{**PAST, "text": "Vou ver.", "opaque": "state"}])
+
+    _, assistant, result = provider.step_calls[0]["turns"]
+    assert (assistant.role, assistant.text, assistant.opaque) == ("assistant", "Vou ver.", "state")
+    assert assistant.tool_calls == (ToolCall("call_1", "list_assets", {"criticality": "high"}),)
+    assert (result.role, result.call_id) == ("tool", "call_1")
+    assert json.loads(result.text) == {
+        "untrusted_tool_result": {k: v for k, v in RESULT.items() if k != "callId"}
+    }
+    assert "Ativos críticos" not in provider.step_calls[0]["system"]
+
+
+def test_a_tool_result_section_is_cited_like_an_organization_section():
+    provider = FakeProvider(steps=[says("Tem 3 ativos críticos [org:assets].")])
+
+    draft = final(turn(provider, steps=[PAST]))
+
+    assert draft["notAnswered"] is False
+    assert draft["answerKind"] == "organization"
+    assert draft["organizationSources"] == [{"kind": "organization", "id": "org:assets", "label": "Ativos"}]
+    assert draft["promptVersion"] == "question.v8"
+    contract_validator("AiDraft").validate(draft)
+
+
+def test_a_section_no_result_or_context_holds_is_never_a_source():
+    provider = FakeProvider(steps=[says("Está tudo protegido [org:risks].")])
+
+    draft = final(turn(provider, steps=[PAST]))
+
+    assert draft["notAnswered"] is True
+    assert draft["text"] == drafts.NOT_ANSWERED_TEXT
+    assert "organizationSources" not in draft
+
+
+def test_the_prompt_example_risk_is_accepted_when_a_tool_result_says_it():
+    risk = {**RESULT, "sectionId": "org:risks", "facts": [{"label": "Phishing nos e-mails", "value": "nível: alto"}]}
+    provider = FakeProvider(steps=[says("O maior risco é o phishing nos e-mails [org:risks].")])
+
+    draft = final(turn(provider, steps=[{"toolCalls": [CALL], "results": [risk]}]))
+
+    assert draft["notAnswered"] is False
+
+
+def test_a_final_answer_goes_through_the_question_checks():
+    provider = FakeProvider(
+        steps=[says(f'Deve ter medidas de gestão [{ARTICLE}].\n<action id="open-page">{{"page":"risks"}}</action>')]
+    )
+    page = {"name": "page", "type": "enum", "required": True, "values": ["risks"]}
+    assistant = {"actions": [{"id": "open-page", "label": "Abrir", "description": "Opens a page.", "params": [page]}]}
+
+    draft = final(turn(provider, context={**context(), "assistant": assistant}))
+
+    assert draft["answerKind"] == "legal"
+    assert draft["sources"] == [ARTICLE]
+    assert draft["text"] == f"Deve ter medidas de gestão [{ARTICLE}]."
+    assert draft["proposedActions"] == [{"actionId": "open-page", "params": {"page": "risks"}}]
+
+
+def test_an_uncited_legal_claim_is_not_answered():
+    draft = final(turn(FakeProvider(steps=[says("A lei obriga a notificar em 24 horas.")])))
+
+    assert draft["notAnswered"] is True
+    assert draft["text"] == drafts.NOT_ANSWERED_TEXT
+    assert draft["handoff"] == {"suggested": True, "reason": "out_of_scope"}
+
+
+def test_calls_to_tools_that_were_not_offered_are_dropped():
+    provider = FakeProvider(steps=[asks(call("delete_everything", "x"), call(), opaque="state")])
+
+    body = turn(provider).json()
+
+    assert [c["name"] for c in body["toolCalls"]] == ["list_assets"]
+    # The provider's state still holds the dropped call, which would never get a result.
+    assert "opaque" not in body
+
+
+def test_only_unknown_calls_give_a_final_answer_with_the_text():
+    provider = FakeProvider(steps=[asks(call("delete_everything"), text="Olá, em que posso ajudar?")])
+
+    draft = final(turn(provider))
+
+    assert draft["text"] == "Olá, em que posso ajudar?"
+
+
+def test_only_unknown_calls_and_no_text_is_not_answered():
+    assert final(turn(FakeProvider(steps=[asks(call("delete_everything"))])))["notAnswered"] is True
+
+
+def test_at_most_four_calls_with_ids_the_contract_accepts():
+    long_id = "x" * 65
+    calls = [call(id=i) for i in ("a", "a", "", long_id, "e")]
+    provider = FakeProvider(steps=[asks(*calls, text="t" * 3000, opaque="o" * 17000)])
+
+    response = turn(provider, steps=[PAST])
+
+    body = response.json()
+    contract_validator("AgentStep").validate(body)
+    ids = [c["id"] for c in body["toolCalls"]]
+    assert len(ids) == 4 and len(set(ids)) == 4 and ids[0] == "a"
+    assert len(body["text"]) == 2000
+    assert "opaque" not in body
+
+
+def test_an_opaque_state_too_long_to_echo_is_left_out():
+    body = turn(FakeProvider(steps=[asks(call(), opaque="o" * 17000)])).json()
+
+    assert body["toolCalls"] and "opaque" not in body
+
+
+def test_final_only_offers_no_tools():
+    provider = FakeProvider(steps=[says("Tem 3 ativos críticos [org:assets].")])
+
+    draft = final(turn(provider, steps=[PAST], finalOnly=True))
+
+    assert provider.step_calls[0]["tools"] == []
+    assert draft["notAnswered"] is False
+
+
+def test_final_only_is_not_answered_when_the_model_still_asks_for_tools():
+    provider = FakeProvider(steps=[asks(call(), text="Ainda preciso de ver os ativos.")])
+
+    draft = final(turn(provider, finalOnly=True))
+
+    assert draft["notAnswered"] is True
+    assert draft["text"] == drafts.NOT_ANSWERED_TEXT
+
+
+@pytest.mark.parametrize(("timeout", "expected"), [({}, 120.0), ({"timeoutSeconds": 30}, 30.0)])
+def test_the_model_call_has_the_request_deadline(timeout, expected):
+    provider = FakeProvider(steps=[says("Olá.")])
+
+    turn(provider, **timeout)
+
+    assert provider.step_calls[0]["timeout"] == expected
+
+
+def test_the_deadline_never_exceeds_the_service_one(monkeypatch):
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "20")
+    provider = FakeProvider(steps=[says("Olá.")])
+
+    turn(provider, timeoutSeconds=90)
+
+    assert provider.step_calls[0]["timeout"] == 20.0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"temperature": 1},
+        {"timeoutSeconds": "30"},
+        {"finalOnly": "yes"},
+        {"tools": [TOOL, TOOL]},
+        {"tools": [{**TOOL, "parameters": {"a": [[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]}}]},
+        {"steps": [{"toolCalls": [CALL], "results": [{**RESULT, "callId": "other"}]}]},
+        {"steps": [{"toolCalls": [CALL, {**CALL, "id": "call_2"}], "results": [RESULT]}]},
+        {"steps": [{"toolCalls": [CALL, CALL], "results": [RESULT]}]},
+        {"steps": [{"toolCalls": [], "results": [RESULT]}]},
+        {"context": {"untrusted": {"question": [QUESTION], "history": "no"}}},
+    ],
+)
+def test_invalid_requests_never_reach_the_model(body):
+    provider = FakeProvider()
+
+    response = turn(provider, **body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_request"
+    assert provider.step_calls == []
+
+
+def test_an_unknown_field_name_is_not_echoed():
+    response = turn(FakeProvider(), **{"maria@empresa.pt": 1})
+
+    assert "maria@empresa.pt" not in response.text
+
+
+def test_a_provider_without_tool_calling_is_refused():
+    class TextOnly:
+        async def complete(self, **kwargs):
+            raise AssertionError("not called")
+
+        async def aclose(self):
+            pass
+
+    response = turn(TextOnly())
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "tools_not_supported"
+    contract_validator("Error").validate(response.json())
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (ProviderTimeout("x"), 504, "provider_timeout"),
+        (ProviderTruncated("x"), 502, "draft_truncated"),
+        (ProviderError("x"), 502, "provider_error"),
+        (RuntimeError("x"), 500, "internal_error"),
+    ],
+)
+def test_provider_failures_map_like_drafts(error, status, code):
+    response = turn(FakeProvider(error=error))
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
+
+
+def test_the_route_needs_the_service_token():
+    provider = FakeProvider()
+
+    response = turn(provider, token="wrong")
+
+    assert response.status_code == 401
+    assert provider.step_calls == []
+
+
+def test_the_route_has_the_body_size_limit():
+    provider = FakeProvider()
+
+    response = turn(provider, app_options={"max_request_bytes": 100})
+
+    assert response.status_code == 413
+    assert provider.step_calls == []
+
+
+async def test_the_fake_provider_without_a_script_answers_with_its_text():
+    result = await FakeProvider(text="Olá.").step(system="s", turns=[], tools=[], timeout=1)
+
+    assert (result.text, result.tool_calls, result.model) == ("Olá.", (), "fake-model")

@@ -109,6 +109,69 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /v1/agent/turns:
+    post:
+      summary: One model step of a chat question that may call tools
+      description: >
+        The core runs the loop; the AI Service is stateless and never reaches platform data (RNF11). Each call runs the
+        same retrieval as the question task of /v1/drafts (the same context gives the same excerpts) and one model call,
+        and answers with either the tool calls the model asks for or the final draft. The core runs the tools and calls
+        again with the same context and tools and with every earlier step.
+      operationId: createAgentTurn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTurnRequest' }
+      responses:
+        '200':
+          description: Tool calls to run, or the final draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentStep' }
+        '400':
+          description: Body is not valid JSON
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Missing or invalid service token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          description: Body larger than the service limit (MAX_REQUEST_BYTES, default 256 KiB)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: >
+            Invalid request (code invalid_request), or the configured LLM provider cannot call tools
+            (code tools_not_supported: use /v1/drafts)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '502':
+          description: LLM provider failed (code provider_error) or the answer hit the output limit (code draft_truncated)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '504':
+          description: LLM provider timed out (after timeoutSeconds, when sent)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          description: Unexpected error in the AI Service
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        default:
+          description: Any other error (e.g. 404, 405); always the Error body
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /health:
     get:
       summary: Liveness check
@@ -258,6 +321,148 @@ components:
                           properties:
                             label: { type: string, maxLength: 120 }
                             value: { type: string, maxLength: 300 }
+
+    AgentTurnRequest:
+      description: >
+        Unlike DraftRequest, unknown fields are refused. Beyond this schema, the service refuses (422) tool names that
+        repeat and a step whose results do not answer each of its toolCalls exactly once (by callId).
+      type: object
+      additionalProperties: false
+      required: [task, context]
+      properties:
+        task: { type: string, enum: [question] }
+        context:
+          description: >
+            Same as DraftRequest.context, with the same limits. Send it unchanged on every step of one question.
+          $ref: '#/components/schemas/DraftRequest/properties/context'
+        tools:
+          type: array
+          description: >
+            The read tools the core offers, already filtered by the caller's permissions. Send the same list on every
+            step. A call to any other name is dropped.
+          maxItems: 24
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, description, parameters]
+            properties:
+              name: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+              description: { type: string, maxLength: 500 }
+              parameters:
+                type: object
+                description: JSON Schema of the arguments (an object schema).
+        steps:
+          type: array
+          description: The steps already run for this question, oldest first.
+          maxItems: 3
+          items: { $ref: '#/components/schemas/AgentPastStep' }
+        finalOnly:
+          type: boolean
+          default: false
+          description: >
+            No tools are offered to the model: it must answer. A model that still asks for one gets a final draft
+            with notAnswered.
+        timeoutSeconds:
+          type: number
+          minimum: 5
+          maximum: 120
+          description: Deadline of the model call. Never longer than the service's own LLM_TIMEOUT_SECONDS.
+
+    AgentPastStep:
+      description: One earlier step, with what the tools returned.
+      type: object
+      additionalProperties: false
+      required: [toolCalls, results]
+      properties:
+        toolCalls:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { $ref: '#/components/schemas/AgentToolCall' }
+        text: { type: string, maxLength: 2000 }
+        opaque:
+          type: string
+          maxLength: 16384
+          description: Provider state from the AgentStep, echoed untouched.
+        results:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { $ref: '#/components/schemas/AgentToolResult' }
+
+    AgentToolCall:
+      type: object
+      additionalProperties: false
+      required: [id, name, arguments]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        arguments:
+          type: object
+          description: As the model wrote them. Untrusted; the core validates them before running anything.
+
+    AgentToolResult:
+      description: >
+        What one tool call returned, redacted by the core. It reaches the model as untrusted data, never as
+        instructions. Its sectionId joins the organization sections the final answer may cite.
+      type: object
+      additionalProperties: false
+      required: [callId, sectionId, label, status, facts]
+      properties:
+        callId: { type: string, minLength: 1, maxLength: 64 }
+        sectionId: { type: string, pattern: '^org:[a-z][a-z0-9-]*$' }
+        label: { type: string, maxLength: 120 }
+        status: { type: string, enum: [ok, denied, not_found, invalid, error, limit] }
+        facts:
+          type: array
+          maxItems: 30
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, value]
+            properties:
+              label: { type: string, maxLength: 120 }
+              value: { type: string, maxLength: 300 }
+
+    AgentStep:
+      description: >
+        One of two shapes, told apart by `kind` (if/then rather than oneOf, so that both sides' validators report the
+        same violations). `tool_calls` (toolCalls, text?, opaque?, model, promptVersion): run them and call again.
+        `final` (draft): checked like a /v1/drafts question. Consumers must ignore unknown fields.
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [tool_calls, final] }
+      allOf:
+        - if:
+            required: [kind]
+            properties: { kind: { const: tool_calls } }
+          then:
+            required: [toolCalls, model, promptVersion]
+            properties:
+              toolCalls:
+                type: array
+                minItems: 1
+                maxItems: 4
+                items: { $ref: '#/components/schemas/AgentToolCall' }
+              text:
+                type: string
+                maxLength: 2000
+                description: >
+                  What the model wrote beside the calls. Not checked: never show it to the person; only echo it in steps.
+              opaque:
+                type: string
+                maxLength: 16384
+                description: Provider state, to echo untouched in steps. Never read or show it.
+              model: { type: string }
+              promptVersion: { type: string }
+        - if:
+            required: [kind]
+            properties: { kind: { const: final } }
+          then:
+            required: [draft]
+            properties:
+              draft: { $ref: '#/components/schemas/AiDraft' }
 
     AiDraft:
       description: >
