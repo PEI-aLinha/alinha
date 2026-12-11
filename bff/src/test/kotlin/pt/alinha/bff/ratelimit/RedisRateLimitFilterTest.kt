@@ -80,7 +80,7 @@ class RedisRateLimitFilterTest {
             .thenReturn(Mono.just(InternalMe(emptyList(), emptyList(), tenants.toList())))
     }
 
-    private val assistantSuffixes = listOf("/messages", "/messages/stream", "/policy-draft")
+    private val assistantSuffixes = listOf("/messages", "/messages/stream", "/policy-draft", "/ai-suggestions")
 
     private fun exchange(
         path: String = "/api/me",
@@ -229,6 +229,7 @@ class RedisRateLimitFilterTest {
             "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/messages",
             "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/messages/stream",
             "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/policy-draft",
+            "/api/assessment/assessments/3f1c0e1a-0000-4000-8000-000000000001/ai-suggestions",
         ],
     )
     fun `an assistant route counts against its own, tighter per-user bucket`(path: String) {

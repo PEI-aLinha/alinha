@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Per-user limiter for the authenticated API. Runs after Spring Security so the key can use the token subject.
  * Login and OAuth endpoints are covered earlier by [IpRateLimitFilter].
  *
- * The AI assistant routes ([ASSISTANT_PATHS]: the page assistant, a message or a policy draft in a conversation) cost one
+ * The AI assistant routes ([ASSISTANT_PATHS]: the page assistant, a message or a policy draft in a conversation,
+ * the AI suggestions of an assessment) cost one
  * LLM call per request, so they get a tighter per-user bucket and
  * a per-tenant one, shared by the whole client organization: a single user or tenant cannot run up the model bill
  * (#279). On that path they replace the shared bucket rather than stack on it — 10/min is already below 120 — and
@@ -153,6 +154,8 @@ class RedisRateLimitFilter(
             "/api/assistant/conversations/{id}/messages",
             "/api/assistant/conversations/{id}/messages/stream",
             "/api/assistant/conversations/{id}/policy-draft",
+            // A plugin's route, but its POST waits for the model like the ones above.
+            "/api/assessment/assessments/{id}/ai-suggestions",
         )
         val ASSISTANT_ROUTES: List<PathPattern> = ASSISTANT_PATHS.map(PathPatternParser.defaultInstance::parse)
         const val TENANT_HEADER = "X-Alinha-Tenant"
