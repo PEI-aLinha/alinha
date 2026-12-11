@@ -4,6 +4,7 @@ The model PROPOSES; the AI Service strips the tags, checks every proposal agains
 the answer kind and the handoff reason from deterministic signals, never from the model's confidence.
 """
 
+import re
 import pytest
 from fakes import HashingEmbedder
 from fastapi.testclient import TestClient
@@ -844,10 +845,11 @@ def test_an_id_param_copied_with_its_label_keeps_only_the_id():
     assert proposals == [{"actionId": "submit-assessment", "params": {"assessmentId": uuid}}]
 
 
-# A light model answered with the prompt example's own risk, citing a register that only said it was not released yet.
-def test_the_prompt_examples_risk_copied_into_a_reply_is_refused():
+# A light model gave the prompt example back as the answer: with its placeholders, beside a real source or not.
+@pytest.mark.parametrize("cited", ["", f" [{ARTICLE}]"])
+def test_the_prompt_examples_placeholders_in_a_reply_are_refused(cited):
     organization = [{"id": "org:risks", "label": "Riscos", "facts": [{"label": "Registo de riscos", "value": "por validar"}]}]
-    provider = FakeProvider(text="O risco mais alto registado é o phishing nos e-mails [org:risks].")
+    provider = FakeProvider(text=f"‹o facto da empresa› [org:risks].{cited}")
     app = create_app(provider=provider, service_token=SecretStr(TOKEN), knowledge=knowledge())
     context = {"untrusted": {"question": ["Quais são os meus maiores riscos?"], "organization": organization}}
 
@@ -857,5 +859,10 @@ def test_the_prompt_examples_risk_copied_into_a_reply_is_refused():
     assert body["notAnswered"] is True and body["text"] == drafts.NOT_ANSWERED_TEXT
 
 
-def test_the_guarded_risk_is_the_one_the_prompt_example_shows():
-    assert drafts.EXAMPLE_RISK in prompts.TEMPLATES["question"].system.casefold()
+@pytest.mark.parametrize("template", [prompts.TEMPLATES["question"], prompts.AGENT_TEMPLATES["question"]])
+def test_the_prompts_worked_example_holds_nothing_that_could_pass_as_data(template):
+    example = template.system[template.system.index("Example of the form of an answer") :]
+    example = example[: example.index("Before answering, check:")]
+
+    assert not re.search(r"\d|phishing|Decreto", example, re.IGNORECASE)
+    assert "[org:‹secção›]" in example and "[‹referência›]" in example

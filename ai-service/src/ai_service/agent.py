@@ -204,13 +204,18 @@ async def create_agent_turn(
     settings = get_settings()
     # From the request's context alone, never from the tool results: the same excerpts on every step.
     hits = await search_excerpts(body.task, body.context, [], knowledge, settings)
-    offered = [] if body.final_only else [ToolSpec(t.name, t.description, t.parameters) for t in body.tools]
+    # Declared even when the model must answer: a provider may need them to replay the earlier calls unchanged.
+    declared = [ToolSpec(t.name, t.description, t.parameters) for t in body.tools]
 
     result = await provider.step(
-        system=template.system, turns=_turns(body, hits), tools=offered, timeout=_timeout(body, settings)
+        system=template.system,
+        turns=_turns(body, hits),
+        tools=declared,
+        timeout=_timeout(body, settings),
+        answer_only=body.final_only,
     )
 
-    calls = _offered_calls(result.tool_calls, offered, body.steps)
+    calls = _offered_calls(result.tool_calls, [] if body.final_only else declared, body.steps)
     if calls:
         return JSONResponse(_tool_calls_body(result, calls, template.version))
     # Told to answer and asked for a tool instead: what it wrote beside the call is not an answer.

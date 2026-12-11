@@ -103,6 +103,8 @@ services:
       # Binds alinha.ai-service.base-url (AiServiceProperties). ALINHA_AI_BASE_URL binds alinha.ai.base-url and is
       # ignored: the gateway then called localhost:8000 and every AI call answered "unreachable".
       ALINHA_AISERVICE_BASEURL: http://ai-service:8000
+      # The assistant looks data up with tools before it answers (ADR 0023). Off unless set (DEPLOYMENT.md).
+      ALINHA_ASSISTANT_AGENT_ENABLED: ${ALINHA_ASSISTANT_AGENT_ENABLED:-false}
       # Regex for BFF_IP.
       ALINHA_TRUSTED_PROXIES: ${ALINHA_TRUSTED_PROXIES:-172\.31\.0\.10}
     volumes:

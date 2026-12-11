@@ -10,3 +10,5 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: demo
       ALINHA_DEMO_ALLOW_IN_DEPLOYMENT: "true"
+      # The assistant's tool loop (ADR 0023), on in the local demo; ALINHA_ASSISTANT_AGENT_ENABLED=false turns it off.
+      ALINHA_ASSISTANT_AGENT_ENABLED: ${ALINHA_ASSISTANT_AGENT_ENABLED:-true}

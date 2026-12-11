@@ -8,16 +8,25 @@ import { useSendMessage, type Conversation } from './api'
  * Progress of a sent message (ADR 0020). The core streams only where it is in its own pipeline, never model tokens:
  * the reply is validated and stored before any of it is sent, and arrives whole as the last event.
  */
-export type Stage = 'retrieving' | 'drafting' | 'verifying'
+type FixedStage = 'retrieving' | 'drafting' | 'verifying'
+
+/** `consulting` is a tool running (ADR 0023): the core writes its text, «A consultar: <tool>». */
+export type Stage = FixedStage | { readonly consulting: string }
 
 /** What the person reads while they wait (European Portuguese, plain). */
-export const STAGE_LABEL: Readonly<Record<Stage, string>> = {
+const STAGE_LABEL: Readonly<Record<FixedStage, string>> = {
   retrieving: 'A procurar na legislação…',
   drafting: 'A redigir a resposta…',
   verifying: 'A verificar as fontes…',
 }
 
-const isStage = (v: unknown): v is Stage => v === 'retrieving' || v === 'drafting' || v === 'verifying'
+export const stageLabel = (stage: Stage): string => (typeof stage === 'string' ? STAGE_LABEL[stage] : stage.consulting)
+
+/** The stage of a `status` event, or null for one this shell does not know. */
+function toStage({ stage, label }: Record<string, unknown>): Stage | null {
+  if (stage === 'retrieving' || stage === 'drafting' || stage === 'verifying') return stage
+  return stage === 'consulting' && typeof label === 'string' && label ? { consulting: label } : null
+}
 
 /** The stream could not be used before any event arrived: the plain endpoint answers instead. */
 export class StreamUnavailableError extends Error {
@@ -124,7 +133,8 @@ export async function streamMessage({ tenantId, conversationId, body, onStage, f
           throw new Error('The message stream sent something that is not JSON')
         }
         if (event === 'status') {
-          if (isRecord(value) && isStage(value.stage)) onStage(value.stage)
+          const stage = isRecord(value) ? toStage(value) : null
+          if (stage) onStage(stage)
         } else if (event === 'message') {
           return value as Conversation
         } else if (event === 'error') {

@@ -82,7 +82,11 @@ class OpenAiCompatProvider:
 
         return LlmResult(text=text, model=self._provenance(body))
 
-    async def step(self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float) -> StepResult:
+    async def step(
+        self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float, answer_only: bool = False
+    ) -> StepResult:
+        # Backends differ on tool_choice "none": forced to answer, none are sent.
+        tools = [] if answer_only else tools
         payload: dict[str, Any] = {
             "model": self._model,
             "messages": [{"role": "system", "content": system}, *_messages(turns, with_tools=bool(tools))],
