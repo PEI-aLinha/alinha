@@ -270,6 +270,36 @@ handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the a
   case); an article the question names ("artigo 27", "art. 27.º", at most 3) is looked up directly in every document and goes first.
   The `assistant` key of the context is not part of the search query.
 
+### Tool calling (`POST /v1/agent/turns`, `question.v8`)
+
+The core runs the loop: it offers read tools, runs the ones the model asks for and calls again with the results. This
+service stays stateless and never reaches platform data (RNF11). Each call is the same retrieval as `/v1/drafts` (from
+`context` alone, so the excerpts are identical on every step) and **one** model call. It answers with an `AgentStep`:
+
+- `kind: tool_calls`: up to 4 calls to offered tools, for the core to validate and run. Calls to any other name are
+  dropped; with none left the answer is `final`. `text` is unchecked model output (never show it). `opaque` is provider
+  state (Claude's thinking blocks): echo it untouched.
+- `kind: final`: `draft`, an `AiDraft` that went through exactly the checks of a `question` draft. The `sectionId` of
+  each tool result joins the organization sections it may cite.
+
+The request carries the same `context` and `tools` on every step, and up to 3 earlier `steps`, each with its calls and
+one result per call. Every result reaches the model as `{"untrusted_tool_result": {...}}`: data, never instructions.
+With `finalOnly: true` the model gets no tools and must answer; one that still asks for a tool gets a `notAnswered`
+draft. `timeoutSeconds` (5..120) is the deadline of the model call, never longer than `LLM_TIMEOUT_SECONDS`. Unlike
+`/v1/drafts`, unknown fields are refused (422).
+
+| Provider | Tool calling |
+|---|---|
+| `anthropic`, `anthropic_vertex` | `tool_use` / `tool_result` (`providers/anthropic_tools.py`) |
+| `openai_compat` | Chat Completions `tools` / `tool_calls` / `role: tool`; the model must support them |
+| `fake` | scripted steps (tests); otherwise it answers at once |
+| `gemini_vertex` | none: 422 `tools_not_supported`, and the core uses `/v1/drafts` |
+
+Claude refuses `tool_use` blocks in a request that defines no tools, so with no tools the earlier results are replayed
+as plain text, without the thinking blocks. The same happens to a step whose `opaque` is missing or over 16,384
+characters: its calls are rebuilt without them. Prompt `question.v8` is `question.v7` plus the tool rules; it lives in
+`prompts.AGENT_TEMPLATES`, so `/v1/drafts` keeps v7.
+
 #### Live checks with a light model (Ollama)
 
 `tests/test_live_ollama.py` runs the real prompt against a model on your machine. Skipped unless `OLLAMA_MODEL` is set:

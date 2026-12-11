@@ -5,7 +5,7 @@ adapter, so switching provider is a configuration change.
 """
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Literal, Protocol, TypeGuard
 
 
 @dataclass(frozen=True)
@@ -50,3 +50,60 @@ class LlmProvider(Protocol):
     async def aclose(self) -> None:
         """Close any resources (e.g. HTTP session) held by the provider."""
         ...
+
+
+# --- tool calling (POST /v1/agent/turns): optional, a provider without step() only completes -------------------------
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool offered to the model; ``parameters`` is the JSON Schema of its arguments."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A tool the model asks for. The arguments are model output: untrusted."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One message of the conversation: the data (user), what the model said (assistant) or one tool's result."""
+
+    role: Literal["user", "assistant", "tool"]
+    text: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()  # assistant
+    call_id: str | None = None  # tool: the call it answers
+    opaque: str | None = None  # assistant: the provider's own StepResult.opaque, echoed back
+
+
+@dataclass(frozen=True)
+class StepResult:
+    """What one model call returned: tool calls to run, or (none) the answer in ``text``."""
+
+    text: str
+    tool_calls: tuple[ToolCall, ...]
+    model: str
+    # Provider state needed to replay this turn (Claude's thinking blocks). Only the provider reads it.
+    opaque: str | None = None
+
+
+class ToolCallingProvider(LlmProvider, Protocol):
+    async def step(self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float) -> StepResult:
+        """One model call over ``turns``, offering ``tools`` (none: the model must answer), within ``timeout`` seconds.
+
+        As in complete(), `system` holds our instructions and everything else is data. Raises ProviderTimeout,
+        ProviderTruncated or ProviderError, never a library-specific error.
+        """
+        ...
+
+
+def supports_tools(provider: LlmProvider) -> TypeGuard[ToolCallingProvider]:
+    return callable(getattr(provider, "step", None))

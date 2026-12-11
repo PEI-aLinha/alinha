@@ -1,0 +1,23 @@
+{
+  "unknown-field.json": [
+    "/: additionalProperties"
+  ],
+  "task-not-question.json": [
+    "/task: enum"
+  ],
+  "tool-bad-name.json": [
+    "/tools/0/name: pattern"
+  ],
+  "four-steps.json": [
+    "/steps: maxItems"
+  ],
+  "unknown-result-status.json": [
+    "/steps/0/results/0/status: enum"
+  ],
+  "section-id-not-organization.json": [
+    "/steps/0/results/0/sectionId: pattern"
+  ],
+  "timeout-too-long.json": [
+    "/timeoutSeconds: maximum"
+  ]
+}

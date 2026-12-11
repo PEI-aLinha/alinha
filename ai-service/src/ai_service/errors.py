@@ -23,6 +23,10 @@ class UnknownTask(Exception):
     """The request names a task with no prompt template (maps to HTTP 422)."""
 
 
+class ToolsNotSupported(Exception):
+    """The configured provider cannot call tools (maps to HTTP 422): the core asks for a plain draft instead."""
+
+
 def error_response(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"code": code, "message": message})
 
@@ -71,13 +75,23 @@ async def _unknown_task(request: Request, exc: Exception) -> JSONResponse:
     return error_response(422, "unknown_task", f"Unknown task. Known tasks: {known}.")
 
 
+async def _tools_not_supported(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(422, "tools_not_supported", "The configured LLM provider cannot call tools.")
+
+
 async def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
     # Only field locations, never the input values (they may contain client context).
     fields = []
     if isinstance(exc, RequestValidationError):
-        fields = sorted({".".join(str(p) for p in err.get("loc", ())) for err in exc.errors()})
+        fields = sorted({".".join(str(p) for p in _location(err)) for err in exc.errors()})
     message = "Invalid request" + (f": {', '.join(fields)}" if fields else ".")
     return error_response(422, "invalid_request", message)
+
+
+def _location(error: dict) -> tuple:
+    # The name of a field the contract does not declare comes from the request, so it is not shown either.
+    location = error.get("loc", ())
+    return location[:-1] if error.get("type") == "extra_forbidden" else location
 
 
 _HTTP_CODES = {
@@ -122,6 +136,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ProviderError, _provider_error)
     app.add_exception_handler(Unauthorized, _unauthorized)
     app.add_exception_handler(UnknownTask, _unknown_task)
+    app.add_exception_handler(ToolsNotSupported, _tools_not_supported)
     app.add_exception_handler(InvalidDraft, _invalid_draft)
     app.add_exception_handler(InvalidContext, _invalid_context)
     app.add_exception_handler(RequestValidationError, _invalid_request)

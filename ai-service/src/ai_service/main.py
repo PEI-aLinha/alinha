@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from pydantic import SecretStr
 
+from ai_service.agent import router as agent_router
 from ai_service.config import get_settings
 from ai_service.drafts import router as drafts_router
 from ai_service.errors import register_error_handlers
@@ -52,6 +53,7 @@ def create_app(
     # Added last, so it is the outermost middleware: the body is bounded before anything reads it.
     app.add_middleware(BodySizeLimit)
     app.include_router(drafts_router)
+    app.include_router(agent_router)
     app.include_router(excerpts_router)
 
     @app.get("/health")

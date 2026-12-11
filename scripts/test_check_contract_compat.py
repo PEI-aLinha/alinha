@@ -59,7 +59,7 @@ def test_a_loosened_request_schema_is_compatible():
 
 
 def test_response_schemas_come_from_the_operations():
-    assert response_schemas(yaml.safe_load(CONTRACT.read_text())) == {"AiDraft", "Error"}
+    assert response_schemas(yaml.safe_load(CONTRACT.read_text())) == {"AgentStep", "AiDraft", "Error"}
 
 
 def test_a_removed_schema_is_reported():
