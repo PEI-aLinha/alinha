@@ -122,7 +122,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
           {done ? <Check className="size-4" aria-hidden /> : <CircleAlert className="size-4" aria-hidden />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[0.875rem] font-extrabold">{action.title}</p>
+          <p className="text-sm font-extrabold">{action.title}</p>
           <p className="flex flex-wrap gap-x-1.5 text-[0.75rem] text-muted">
             <span>{STATE_LABEL[state]}</span>
             {done && (action.details ?? []).map((d) => <span key={d.label} className="break-all before:mr-1.5 before:content-['·']">{d.value}</span>)}
@@ -139,12 +139,12 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
     )
   }
 
-  const button = 'min-h-11 cursor-pointer rounded-[10px] px-3 text-[0.8438rem] font-extrabold disabled:cursor-default disabled:opacity-60'
+  const button = 'min-h-11 cursor-pointer rounded-[10px] px-3 text-sm font-extrabold disabled:cursor-default disabled:opacity-60'
   return (
     <section aria-label={label} className="w-full max-w-[460px] self-start overflow-hidden rounded-[14px] border-[1.5px] border-brand bg-paper shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.07)]">
       <header className="flex items-center gap-2.5 bg-brand px-4.5 py-2.5 text-white">
         <Icon className="size-4 flex-none" aria-hidden />
-        <span className="text-[0.875rem] font-extrabold">{action.title}</span>
+        <span className="text-sm font-extrabold">{action.title}</span>
         <span className="ml-auto flex-none text-[0.6875rem] font-semibold opacity-80">Proposta pela IA</span>
       </header>
       <div className="flex flex-col gap-3 px-4.5 pb-4 pt-3.5">
@@ -153,7 +153,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
             onChange={(name, value) => setEdited((v) => ({ ...v, [name]: value }))} />
         ) : (
           <>
-            <p className="text-[0.875rem] leading-normal">{action.summary}</p>
+            <p className="text-sm leading-normal">{action.summary}</p>
             <Details details={action.details ?? []} />
           </>
         )}
