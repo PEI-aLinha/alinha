@@ -13,6 +13,8 @@ import org.springframework.transaction.support.SimpleTransactionStatus
 import org.springframework.transaction.support.TransactionOperations
 import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AiDraftRejection
+import pt.alinha.core.aigateway.AssistantActionProvider
+import pt.alinha.core.aigateway.AssistantEntity
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import pt.alinha.core.aigateway.AssistantCaller
@@ -66,6 +68,8 @@ class RecordingTransactions : PlatformTransactionManager {
     override fun rollback(status: TransactionStatus) = Unit
 }
 
+private const val SRV01_ID = "7d1c0c8e-1111-4a43-9f55-0d4f6f1b2c11"
+
 /** ADR 0023: the core's tool loop, with the AI Service stubbed. */
 class AssistantAgentTest {
     private val json = JsonMapper.builder().build()
@@ -89,6 +93,9 @@ class AssistantAgentTest {
             AssistantParamSpec("limit", AssistantParamType.INTEGER, minimum = 1, maximum = 10),
         ),
     )
+    private val updates = object : AssistantActionProvider {
+        override fun actions() = listOf(UPDATE_ASSET)
+    }
     private val organization = object : AssistantContextProvider {
         override val id = "organization"
         override val label = "Organização"
@@ -99,8 +106,9 @@ class AssistantAgentTest {
     private fun agent(
         vararg tools: AssistantTool = arrayOf(assets),
         properties: AssistantAgentProperties = AssistantAgentProperties(enabled = true),
+        providers: List<AssistantActionProvider> = emptyList(),
     ): AssistantAgent {
-        val actions = AssistantActions(emptyList(), permissions)
+        val actions = AssistantActions(providers, permissions)
         val gateway = DefaultAiGateway(
             tenants,
             AiContextBuilder(tenants),
@@ -232,6 +240,51 @@ class AssistantAgentTest {
         assertThat(result["sectionId"]).isEqualTo("org:unknown")
         assertThat(result["status"]).isEqualTo("denied")
         assertThat(answer.tools).containsExactly("unknown:denied")
+    }
+
+    private val inventory = ScriptedTool(
+        "list_assets",
+        answer = {
+            AssistantToolResult(
+                listOf(AssistantFact("SRV01", "criticidade: alta")),
+                listOf(AssistantEntity("asset", SRV01_ID, "SRV01")),
+            )
+        },
+    )
+
+    private fun updating(step: Map<String, Any?>, assetId: String): Map<String, Any?> {
+        @Suppress("UNCHECKED_CAST")
+        val draft = step["draft"] as Map<String, Any?>
+        val proposal = mapOf("actionId" to "update-asset", "params" to mapOf("assetId" to assetId, "criticality" to "low"))
+        return step + ("draft" to draft + ("proposedActions" to listOf(proposal)))
+    }
+
+    private fun offeredActions(body: Map<String, Any?>) =
+        (((body["context"] as Map<*, *>)["assistant"] as Map<*, *>)["actions"] as List<*>).map { (it as Map<*, *>)["id"] }
+
+    @Test
+    fun `a proposal may change a record a tool returned in this turn`() {
+        granted += "asset:edit"
+        script(StubAiService.toolStep("list_assets" to emptyMap()), updating(final, "SRV01"))
+
+        val answer = agent(inventory, providers = listOf(updates)).answered()
+
+        assertThat(offeredActions(stub.turns.first())).contains("update-asset")
+        val card = answer.draft!!.proposedActions.single()
+        assertThat(card.request!!.path).isEqualTo("/risk-assets/assets/$SRV01_ID")
+        assertThat(card.summary).isEqualTo("Alterar o ativo «SRV01».")
+        // Nothing new reaches the AI Service: no entity travels in a step.
+        assertThat(json.writeValueAsString(stub.turns[1])).doesNotContain("entities").doesNotContain("\"entity\"")
+    }
+
+    @Test
+    fun `a record the model names without having looked it up is not proposed`() {
+        granted += "asset:edit"
+        script(updating(StubAiService.finalStep("Posso propor.", kind = "guidance"), SRV01_ID))
+
+        val answer = agent(inventory, providers = listOf(updates)).answered()
+
+        assertThat(answer.draft!!.proposedActions).isEmpty()
     }
 
     @Test

@@ -18,6 +18,8 @@ package pt.alinha.core.aigateway
  * - No people: no names, emails or phone numbers. The core still redacts the facts (RNF13), but a tool must not rely
  *   on that.
  * - Small: at most [AssistantContextSection.MAX_FACTS] facts. The core cuts what is longer.
+ * - Entities: name in [AssistantToolResult.entities] the records the facts are about, when an action of the plugin
+ *   changes them ([AssistantParamSpec.entity]). Only records the caller was just shown, with the current tenant's ids.
  *
  * The arguments come from a model and are untrusted: the core passes only the params the spec declares, each already
  * checked against it (type, enum, range, length; only a number written as text is converted) and every required one present. An absent optional
@@ -48,5 +50,14 @@ data class AssistantToolSpec(
     val params: List<AssistantParamSpec> = emptyList(),
 )
 
-/** What a tool found. An empty list means nothing, like null. */
-data class AssistantToolResult(val facts: List<AssistantFact>)
+/**
+ * What a tool found. No facts means nothing, like null. [entities] are the records behind the facts: an action may only
+ * name one of those returned in the same question. The core keeps them for that turn; they are not sent to the model.
+ */
+data class AssistantToolResult(val facts: List<AssistantFact>, val entities: List<AssistantEntity> = emptyList())
+
+/**
+ * A record a tool showed: [type] as an action's param declares it (`asset`), the [id] its endpoint takes, and the [label]
+ * the person knows it by (its name), which the card shows.
+ */
+data class AssistantEntity(val type: String, val id: String, val label: String)

@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import pt.alinha.core.aigateway.AssistantEntity
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
@@ -139,17 +140,20 @@ class DefaultAiGateway(
     }
 
     /** The checked and redacted body of a question: what may leave the core. */
-    private fun questionBody(request: AiQuestionRequest): Map<String, Any?> = try {
-        checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData)
+    private fun questionBody(request: AiQuestionRequest, withReferences: Boolean = false): Map<String, Any?> = try {
+        checked(AiTask.QUESTION, questionContextBuilder.build(request, withReferences), request.personalData)
     } catch (refused: IllegalArgumentException) {
         // The gateway's own refusal (the contract's limits): typed, so the caller does not mistake an unrelated
         // IllegalArgumentException from elsewhere for an answer it cannot give.
         throw InvalidAiRequestException(refused.message ?: "invalid AI request")
     }
 
-    /** [ask]'s context, for the tool loop to send with each step (ADR 0023). */
+    /**
+     * [ask]'s context, for the tool loop to send with each step (ADR 0023), which also offers the operations on records
+     * the tools look up.
+     */
     internal fun questionContext(request: AiQuestionRequest): Map<String, Any?> =
-        (questionBody(request)["context"] as Map<*, *>).entries.associate { (key, value) -> key as String to value }
+        (questionBody(request, withReferences = true)["context"] as Map<*, *>).entries.associate { (key, value) -> key as String to value }
 
     /** Whether [body] is inside the AI Service's limits on a request. */
     internal fun fits(body: Map<String, Any?>): Boolean =
@@ -180,26 +184,45 @@ class DefaultAiGateway(
         return answer
     }
 
-    /** The tool loop's final draft, checked as [ask]'s; [sections] are the organization sections it may cite. */
-    internal fun checkAnswer(answer: Map<String, Any?>, context: Map<String, Any?>, sections: Map<String, String>): AiDraft {
-        val draft = checkedQuestion(answer, context, sections)
+    /**
+     * The tool loop's final draft, checked as [ask]'s; [sections] are the organization sections it may cite and
+     * [entities] the records its tools returned, the only ones a proposal may change.
+     */
+    internal fun checkAnswer(
+        answer: Map<String, Any?>,
+        context: Map<String, Any?>,
+        sections: Map<String, String>,
+        entities: List<AssistantEntity>,
+    ): AiDraft {
+        val draft = checkedQuestion(answer, context, sections, entities)
         markIssued(draft)
         return draft
     }
 
-    private fun checkedQuestion(answer: Map<String, Any?>, context: Map<*, *>, sections: Map<String, String>): AiDraft =
+    private fun checkedQuestion(
+        answer: Map<String, Any?>,
+        context: Map<*, *>,
+        sections: Map<String, String>,
+        entities: List<AssistantEntity> = emptyList(),
+    ): AiDraft =
         withProposals(
             checks.check(answer, null, AiTask.QUESTION.ranked, allowNotAnswered = true, organizationSections = sections),
             answer,
             context,
+            entities,
         )
 
     /**
      * The AI Service's proposals are never trusted: each is checked again against what this request offered and what
      * the caller may do (ADR 0019).
      */
-    private fun withProposals(draft: AiDraft, answer: Map<String, Any?>, context: Map<*, *>): AiDraft {
-        val proposed = assistantActions?.validate(answer["proposedActions"], offeredActionIds(context)).orEmpty()
+    private fun withProposals(
+        draft: AiDraft,
+        answer: Map<String, Any?>,
+        context: Map<*, *>,
+        entities: List<AssistantEntity>,
+    ): AiDraft {
+        val proposed = assistantActions?.validate(answer["proposedActions"], offeredActionIds(context), entities).orEmpty()
         return if (proposed.isEmpty()) draft else draft.copy(proposedActions = proposed)
     }
 

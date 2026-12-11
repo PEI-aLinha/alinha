@@ -65,3 +65,24 @@ answer once they have the result.
   off for all, a `504 provider_timeout` on a call given less than 120 s does not count towards the shared circuit breaker
   (every other outage does). With the default 100 s deadline no tool-loop timeout counts, so a provider that is only slow
   is noticed by the drafts' calls, not by these.
+
+## Amendment: editing descriptive attributes
+
+«Muda o SRV01 para criticidade baixa» is an operation on a record that already exists. ADR 0019 keeps "setting a status
+or level" off the assistant's list (RNF05). This amendment narrows that line, and only it:
+
+- **A person's own description of a thing may be proposed.** An asset's criticality, type and description, and a critical
+  service's criticality and description, are inputs the organization already types in its own forms. **Statuses,
+  computed risk levels, approvals, domains and integrations stay off**, as do names, owners and the links between
+  records. The person still confirms (ADR 0019), with the endpoint's permission (`asset:edit`, `critical-service:edit`).
+- **The AI never decides which record.** An action param may declare the entity type it references
+  (`AssistantParamSpec.entity`), and a tool names the records it showed (`AssistantToolResult.entities`: type, id,
+  label). The core accepts the value only if it is the id or the unique exact label of a record of that type returned in
+  **this turn**, replaces it with the id and drops the proposal otherwise. The card shows the label, from the core, and
+  the person cannot type or change the record there. Entities are not sent to the AI Service as a field of their own
+  and are not stored beyond what the card holds.
+- **Without tools, not offered.** With the flag off, or on the one-draft fallback, these actions are left out of what the
+  model is told it may propose.
+- **Partial by construction.** The endpoints are `PATCH`es of those attributes alone: what is absent or blank stays. A
+  proposal with nothing to change is dropped. No `version` travels, so the change applies to the record as it is when the
+  person confirms, even if it changed since the card was made.

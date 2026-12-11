@@ -17,6 +17,7 @@ import pt.alinha.core.aigateway.HandoffReason
 import pt.alinha.core.aigateway.HandoffSignal
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
+import pt.alinha.core.aigateway.AssistantActionProvider
 import pt.alinha.core.compliance.CatalogueRegistry
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.DomainEvent
@@ -37,7 +38,10 @@ class DefaultAiGatewayAssistantTest {
         override fun <T> runAs(tenantId: TenantId, block: () -> T): T = error("not used")
         override fun <T> runAs(event: DomainEvent, block: () -> T): T = error("not used")
     }
-    private val actions = AssistantActions(emptyList(), permissions)
+    private val updates = object : AssistantActionProvider {
+        override fun actions() = listOf(UPDATE_ASSET)
+    }
+    private val actions = AssistantActions(listOf(updates), permissions)
     private val gateway = DefaultAiGateway(
         tenants,
         AiContextBuilder(tenants),
@@ -101,6 +105,19 @@ class DefaultAiGatewayAssistantTest {
         val draft = ask(flag = false)
 
         assertThat((stub.requests.single()["context"] as Map<*, *>).keys).containsExactly("untrusted", "page")
+        assertThat(draft.proposedActions).isEmpty()
+    }
+
+    @Test
+    fun `without tools an operation on an existing record is neither offered nor accepted`() {
+        granted += "asset:edit"
+        val proposal = mapOf("actionId" to "update-asset", "params" to mapOf("assetId" to "SRV01", "criticality" to "low"))
+        stub.response = { answer("answerKind" to "guidance", "proposedActions" to listOf(proposal)) }
+
+        val draft = ask()
+
+        val assistant = (stub.requests.single()["context"] as Map<*, *>)["assistant"] as Map<*, *>
+        assertThat((assistant["actions"] as List<*>).map { (it as Map<*, *>)["id"] }).doesNotContain("update-asset")
         assertThat(draft.proposedActions).isEmpty()
     }
 
