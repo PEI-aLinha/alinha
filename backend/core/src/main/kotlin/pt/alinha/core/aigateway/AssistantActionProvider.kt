@@ -14,6 +14,10 @@ package pt.alinha.core.aigateway
  *   endpoint requires: the core filters with it and the endpoint checks it again.
  * - Never an operation that validates, approves or publishes for a consultant (RNF12), connects an external system or
  *   authorises a domain (ADR 0009): those stay human steps on the plugin's page.
+ * - An operation on an existing record declares its id param with [AssistantParamSpec.entity]: the model never decides
+ *   which record. It is offered only when the assistant's tools run (ADR 0023), and a proposal stands only if it names a
+ *   record a tool returned in that question. A `PATCH` changes just what its body carries: send only descriptive
+ *   attributes, never a status, level or approval, and keep what is absent.
  * - `{name}` in [AssistantActionSpec.request]'s path is filled from the param of that name (URL-encoded, never
  *   personal); the other params form the request body.
  * - Ids are `[a-z][a-z0-9-]*`, at most 64 characters, unique across the core's catalogue and every provider. A spec
@@ -58,6 +62,11 @@ data class AssistantParamSpec(
     val label: String? = null,
     /** European Portuguese: what the card shows for each of an enum's [values]; one without a label is shown as given. */
     val valueLabels: Map<String, String> = emptyMap(),
+    /**
+     * The [AssistantEntity.type] this param refers to (a `string`, never `personal`): its value is the id, or the unique
+     * exact label, of an entity an [AssistantTool] returned in this question, and the card shows that label.
+     */
+    val entity: String? = null,
 )
 
 /** A permission as `@RequiresPermission(resource, action)`. */

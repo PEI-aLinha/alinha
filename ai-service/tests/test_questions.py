@@ -108,7 +108,7 @@ QUESTION_V5_SHA256 = "4bad7ed8430df12bf818448a9014c9f3596b92859d9d26c062de975096
 QUESTION_V6_SHA256 = "b8e91c11c9da8ad74c1647e22f2737642eae30065b7cec283961f6d202fc1fb8"
 
 QUESTION_V7_SHA256 = "49b7874ee27b368b8be8c4ef73507bdf21653b578ab87fbf022a52b98d6c0676"
-QUESTION_V8_SHA256 = "227307f1be3c28bf5598a5675d157299e7a07225cf7cec25d8914e008912a1ec"
+QUESTION_V8_SHA256 = "ff54e10f599ec1e3e4bf5cdea6cb584ad28bf97c027cc98013ef98f3532113e9"
 
 def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
@@ -124,6 +124,8 @@ def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
     assert (v8.task, v8.version) == ("question", "question.v8")
     assert v8.system.startswith(QUESTION_V7.system)
     assert "untrusted_tool_result" in v8.system
+    # An edit stands only on a record looked up in this answer (ADR 0023): the model must look even when it "knows" it.
+    assert "call that tool first, even if the data already names the record" in v8.system
     assert TEMPLATES["question"].version == "question.v7"
     assert hashlib.sha256(v8.system.encode()).hexdigest() == QUESTION_V8_SHA256
 

@@ -13,6 +13,7 @@ import pt.alinha.core.aigateway.HandoffReason
 import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.internal.changesARecord
 import pt.alinha.core.aigateway.internal.subject
 import pt.alinha.core.tenant.TenantOwnedEntity
 import java.time.Instant
@@ -223,6 +224,8 @@ class Message(
     /** The same `write` about the same [subject], or [old] names none yet. */
     private fun ProposedAction.replaces(old: ProposedAction): Boolean {
         if (kind != AssistantActionKind.WRITE || actionId != old.actionId) return false
+        // A change of an existing record: the same record, whatever the values.
+        if (changesARecord()) return subject() == old.subject()
         // No required value to compare (an invitation's e-mail is typed in the card): only an exact repeat replaces.
         if (old.fields.none { it.required }) return old.personalParams.isEmpty() && params == old.params
         val theirs = old.subject()

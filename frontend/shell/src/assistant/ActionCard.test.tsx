@@ -67,6 +67,30 @@ describe('ActionCard form', () => {
     expect(sentBody(api, '/risk-assets/risks')).toEqual({ likelihood: 4 })
   })
 
+  it('names the record a change is about, and patches only what has a value', async () => {
+    const update = asset({
+      actionId: 'update-asset', title: 'Alterar um ativo', summary: 'Alterar o ativo «SRV01».',
+      params: { assetId: 'x1', criticality: 'low' },
+      details: [{ label: 'Ativo', value: 'SRV01' }, { label: 'Criticidade', value: 'Baixa' }],
+      fields: [
+        field('criticality', 'Criticidade', 'low', { type: 'enum', required: false, options: [{ value: 'low', label: 'Baixa' }] }),
+        field('description', 'Descrição', null, { required: false }),
+      ],
+      request: { method: 'PATCH', path: '/risk-assets/assets/x1', body: { criticality: 'low' } },
+    })
+    const api = render(update, { 'PATCH /risk-assets/assets/x1': {}, [`POST ${RESULT}`]: { id: 'c1', messages: [] } })
+
+    const card = screen.getByRole('region', { name: /Alterar um ativo/ })
+    expect(within(card).getByText('SRV01')).toBeInTheDocument()
+    // What the form holds is not listed twice.
+    expect(within(card).getAllByText('Criticidade')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar/ }))
+
+    await waitFor(() => expect(api).toHaveBeenCalledWith(RESULT, expect.anything()))
+    expect(api).toHaveBeenCalledWith('/risk-assets/assets/x1', expect.objectContaining({ method: 'PATCH' }))
+    expect(sentBody(api, '/risk-assets/assets/x1')).toEqual({ criticality: 'low' })
+  })
+
   it('keeps the details after it ran and links to the page', () => {
     render(asset({ state: 'executed' }))
 
