@@ -69,10 +69,10 @@ class AssistantToolRegistryTest {
     }
 
     @Test
-    fun `only tools the caller has the permission for are offered, at most 24`() {
-        val registry = AssistantToolRegistry((1..30).map { tool(good.copy(name = "tool_${"%02d".format(it)}")) })
+    fun `only tools the caller has the permission for are offered, at most the maximum`() {
+        val registry = AssistantToolRegistry((1..AssistantToolRegistry.MAX_TOOLS + 6).map { tool(good.copy(name = "tool_${"%02d".format(it)}")) })
 
-        assertThat(registry.offered(caller())).hasSize(24)
+        assertThat(registry.offered(caller())).hasSize(AssistantToolRegistry.MAX_TOOLS)
         assertThat(registry.offered(caller(allowed = false))).isEmpty()
     }
 
