@@ -23,8 +23,17 @@ internal object TextRedaction {
         out = SecretAssignments.redact(out)
         out = Ibans.redact(out)
         out = EMAIL.replace(out, "<email>")
-        out = NIF.replace(out) { if (isNif(digitsOf(it.value))) "<nif>" else it.value }
-        return PHONE.replace(out, "<phone>")
+        out = outsideUuids(out, NIF) { if (isNif(digitsOf(it))) "<nif>" else it }
+        return outsideUuids(out, PHONE) { "<phone>" }
+    }
+
+    /** [pattern] replaced by [replacement], except inside a UUID: a run of its digits is not a number of a person. */
+    private fun outsideUuids(text: String, pattern: Regex, replacement: (String) -> String): String {
+        val ids = UUIDS.findAll(text).map { it.range }.toList()
+        return pattern.replace(text) { match ->
+            val inside = ids.any { match.range.first >= it.first && match.range.last <= it.last }
+            if (inside) match.value else replacement(match.value)
+        }
     }
 
     /**
@@ -77,6 +86,7 @@ internal object TextRedaction {
             "(?<![\\p{L}\\p{N}._%+/:@-])[\\w.-]{1,64}:[^\\s\"<>]{1,128}(?=@[\\p{L}\\p{N}.-]{1,253}(?::\\d{1,5}(?!\\d)|/))",
         ),
     )
+    private val UUIDS = Regex("(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b")
     // Bounded (RFC 5321 limits): an unbounded run before "@" makes a long text without "@" take quadratic time.
     // Letters of any script: "joão@x.pt" is one address, not "jo" plus a leaked "ão@x.pt".
     private val EMAIL = Regex("[\\p{L}\\p{N}._%+-]{1,64}@[\\p{L}\\p{N}.-]{1,253}\\.\\p{L}{2,63}")
