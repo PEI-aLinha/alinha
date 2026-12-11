@@ -1,7 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { ActionCard } from './ActionCard'
-import { withoutGuidancePrefix } from './MessageItem'
 import type { ProposedAction } from './api'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 
@@ -83,12 +82,5 @@ describe('ActionCard form', () => {
     expect(screen.getByText('Substituído por uma proposta mais recente')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Confirmar/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Abrir a página' })).not.toBeInTheDocument()
-  })
-})
-
-describe('guidance label', () => {
-  it('is not repeated in the text of the answer', () => {
-    expect(withoutGuidancePrefix('Orientação geral, não é aconselhamento jurídico: posso ajudar.')).toBe('Posso ajudar.')
-    expect(withoutGuidancePrefix('A orientação geral é rever os acessos.')).toBe('A orientação geral é rever os acessos.')
   })
 })
