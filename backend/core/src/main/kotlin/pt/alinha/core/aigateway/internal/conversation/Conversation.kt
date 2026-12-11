@@ -219,7 +219,17 @@ class Message(
     /** Records that the assistant has gone on after the card [actionId]: it never does again. */
     fun markContinued(actionId: java.util.UUID) {
         val all = actions
-        actionsJson = StoredActions.write(all.map { if (it.id == actionId) it.copy(continuation = ProposedContinuation.DONE) else it })
+        actionsJson = StoredActions.write(
+            all.map { if (it.id == actionId) it.copy(continuation = ProposedContinuation.DONE, continuationClaimedAt = null) else it },
+        )
+    }
+
+    /** Moves the continuation of card [actionId] to [to]; [claimedAt] is the lease start of an in-progress claim. */
+    fun setContinuation(actionId: java.util.UUID, to: ProposedContinuation, claimedAt: java.time.Instant? = null) {
+        val all = actions
+        actionsJson = StoredActions.write(
+            all.map { if (it.id == actionId) it.copy(continuation = to, continuationClaimedAt = claimedAt) else it },
+        )
     }
 
     /** Replaces the pending operations [newer] proposes again, so only the latest card can be confirmed. */

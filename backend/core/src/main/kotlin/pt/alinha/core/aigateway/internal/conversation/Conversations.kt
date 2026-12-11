@@ -556,31 +556,69 @@ class Conversations(
         consulting: (String) -> Unit = {},
     ): ConversationView {
         // No `retrieving` stage: nothing is looked up in the legislation for this turn.
-        val plan = tx.execute { prepareContinuation(caller, id, actionId, createdRecordId) }!!
         val loop = agent?.takeIf { it.enabled }
+        val plan = tx.execute { prepareContinuation(caller, id, actionId, createdRecordId, claim = loop != null) }!!
         if (plan == null || loop == null) return unchanged(caller, id)
-        progress(SendStage.DRAFTING)
-        val request = AiQuestionRequest(
-            plan.question, history = plan.history, includeOrganizationContext = true, includeAssistantActions = true,
-        )
-        val looked = loop.answer(request, plan.known, consulting)
-        if (looked !is AgentResult.Answered) return unchanged(caller, id)
-        progress(SendStage.VERIFYING)
-        return tx.execute { storeContinuation(caller, id, actionId, looked) }!!
+        // The card is claimed: whatever happens next but a stored continuation gives it back.
+        val looked = try {
+            progress(SendStage.DRAFTING)
+            val request = AiQuestionRequest(
+                plan.question, history = plan.history, includeOrganizationContext = true, includeAssistantActions = true,
+            )
+            loop.answer(request, plan.known, consulting)
+        } catch (failure: Throwable) {
+            releaseClaim(id, actionId, failure)
+            throw failure
+        }
+        if (looked !is AgentResult.Answered) {
+            releaseClaim(id, actionId, null)
+            return unchanged(caller, id)
+        }
+        return try {
+            progress(SendStage.VERIFYING)
+            tx.execute { storeContinuation(caller, id, actionId, looked) }!!
+        } catch (failure: Throwable) {
+            releaseClaim(id, actionId, failure)
+            throw failure
+        }
+    }
+
+    /** Gives the card back to [ProposedContinuation.AVAILABLE] if this request still holds it; never hides the original failure. */
+    private fun releaseClaim(id: UUID, actionId: UUID, original: Throwable?) {
+        try {
+            tx.executeWithoutResult {
+                val conversation = conversations.findLockedById(id) ?: return@executeWithoutResult
+                val holder = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
+                    .firstOrNull { it.role == MessageRole.ASSISTANT && it.card(actionId) != null } ?: return@executeWithoutResult
+                if (holder.card(actionId)!!.continuation == ProposedContinuation.IN_PROGRESS) {
+                    holder.setContinuation(actionId, ProposedContinuation.AVAILABLE)
+                    conversation.touch(clock.instant())
+                }
+            }
+        } catch (error: RuntimeException) {
+            log.warn("Cannot release the continuation claim of a card ({}); it expires after {}", error.javaClass.simpleName, CLAIM_LEASE)
+            original?.addSuppressed(error)
+        }
     }
 
     private fun unchanged(caller: Caller, id: UUID): ConversationView = tx.execute { view(owned(caller, id), caller) }!!
 
     /** The card it is about, checked; null when there is nothing to do now (a consultant is in the thread, or no continuation). */
-    private fun prepareContinuation(caller: Caller, id: UUID, actionId: UUID, recordId: String?): Continuation? {
-        val conversation = owned(caller, id)
+    private fun prepareContinuation(caller: Caller, id: UUID, actionId: UUID, recordId: String?, claim: Boolean): Continuation? {
+        // Locked: two requests for one card cannot both pass this point as the one that runs the model.
+        val conversation = owned(caller, id, lock = true)
         val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
         val card = cardOf(all, actionId)
         if (card.state != ProposedActionState.EXECUTED || card.continuation == ProposedContinuation.DONE) throw ActionNotContinuableException()
+        val now = clock.instant()
+        if (card.continuation == ProposedContinuation.IN_PROGRESS && !claimExpired(card, now)) throw ActionNotContinuableException()
+        val takeable = card.continuation == ProposedContinuation.AVAILABLE || card.continuation == ProposedContinuation.IN_PROGRESS
         val paused = conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive
-        if (card.continuation != ProposedContinuation.AVAILABLE || paused) return null
+        if (!takeable || paused || !claim) return null
+        all.first { it.card(actionId) != null && it.role == MessageRole.ASSISTANT && !it.heldForReview }
+            .setContinuation(actionId, ProposedContinuation.IN_PROGRESS, now)
         val known = assistantActions.recordsOf(card, recordId)
-        return Continuation(historyOf(all), continuationText(card, known), known)
+        return Continuation(historyOf(all), continuationText(card), known)
     }
 
     /** A held reply is not shown to the person, so its cards are not theirs to confirm or continue. */
@@ -588,10 +626,16 @@ class Conversations(
         all.filter { it.role == MessageRole.ASSISTANT && !it.heldForReview }.firstNotNullOfOrNull { it.card(actionId) }
             ?: throw ActionNotFoundException()
 
-    /** The platform's own words in the person's voice: what was confirmed and the name of its record, one sentence to ask for. */
-    private fun continuationText(card: ProposedAction, known: List<AssistantEntity>): String {
-        val records = if (known.isEmpty()) "" else known.joinToString(prefix = " (", postfix = ")") { "«${it.label}»" }
-        return "Confirmei a operação «${card.title}»$records e já está feita. " +
+    /** A claim whose request died (crash, lost connection) is void after the lease. */
+    private fun claimExpired(card: ProposedAction, now: java.time.Instant): Boolean =
+        card.continuationClaimedAt?.let { it.plus(CLAIM_LEASE) <= now } ?: true
+
+    /**
+     * The platform's own words in the person's voice: only what was confirmed, by the catalogue's own title. No record
+     * name or other stored text goes in: the records reach the model as entities, which it treats as data.
+     */
+    private fun continuationText(card: ProposedAction): String {
+        return "Confirmei a operação «${card.title}» e já está feita. " +
             "Diga numa só frase o que ficou feito. Se o meu pedido anterior tinha um passo seguinte, proponha-o agora."
     }
 
@@ -601,8 +645,8 @@ class Conversations(
         val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
         val cardMessage = all.firstOrNull { it.role == MessageRole.ASSISTANT && !it.heldForReview && it.card(actionId) != null }
             ?: throw ActionNotFoundException()
-        // Checked again under the lock: another request of the same card won the race.
-        if (cardMessage.card(actionId)!!.continuation != ProposedContinuation.AVAILABLE) throw ActionNotContinuableException()
+        // Checked again under the lock: the claim is still ours (it is gone if it expired and another request took the card).
+        if (cardMessage.card(actionId)!!.continuation != ProposedContinuation.IN_PROGRESS) throw ActionNotContinuableException()
         // A consultant joined meanwhile: the assistant stays quiet, and the card may continue when it is handed back.
         if (conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive) return view(conversation, caller)
         val draft = answer.draft
@@ -709,6 +753,7 @@ class Conversations(
         /** Followed by the outcome: `assistant.action-executed`, `-dismissed`, `-failed`. */
         const val ACTION_PREFIX = "assistant.action-"
         /** The assistant went on by itself after a confirmed card (ADR 0023, amendment). */
+        val CLAIM_LEASE: java.time.Duration = java.time.Duration.ofMinutes(5)
         const val ACTION_CONTINUED = "assistant.action-continued"
         const val FEEDBACK_GIVEN = "assistant.message-rated"
         const val POLICY_DRAFTED = "assistant.policy-drafted"

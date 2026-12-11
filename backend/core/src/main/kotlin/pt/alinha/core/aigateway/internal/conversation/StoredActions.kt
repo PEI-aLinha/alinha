@@ -35,6 +35,7 @@ internal object StoredActions {
                 "request" to action.request?.let { mapOf("method" to it.method, "path" to it.path, "body" to it.body) },
                 "state" to action.state.wireName,
                 "continuation" to action.continuation.wireName,
+                "continuationClaimedAt" to action.continuationClaimedAt?.toString(),
                 "details" to action.details.map { mapOf("label" to it.label, "value" to it.value) },
                 "personalFields" to action.personalFields.map { mapOf("name" to it.name, "label" to it.label) },
                 "fields" to action.fields.map { field ->
@@ -73,6 +74,8 @@ internal object StoredActions {
             fields = node.get("fields").orEmptyList().map(::fieldOf),
             // Stored before the assistant could continue: it cannot.
             continuation = ProposedContinuation.of(node.get("continuation")?.takeIf { it.isString }?.asString()),
+            continuationClaimedAt = node.get("continuationClaimedAt")?.takeIf { it.isString }
+                ?.let { runCatching { java.time.Instant.parse(it.asString()) }.getOrNull() },
         )
     }
 

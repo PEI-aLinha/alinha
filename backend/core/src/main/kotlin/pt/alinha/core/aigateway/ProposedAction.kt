@@ -15,10 +15,12 @@ enum class ProposedActionState(val wireName: String) {
 
 /**
  * Whether the assistant may go on by itself once the person confirms a card (ADR 0023, amendment): [AVAILABLE] is set when
- * the reply that proposed it came from the tool loop, [DONE] when that continuation has been stored. At most one per card.
+ * the reply that proposed it came from the tool loop, [IN_PROGRESS] while a request is running the model for it (claimed
+ * before the AI call, with a lease in [ProposedAction.continuationClaimedAt]; released again if it fails), [DONE] when
+ * that continuation has been stored. At most one per card. Older readers see an unknown value as [NONE].
  */
 enum class ProposedContinuation(val wireName: String) {
-    NONE("none"), AVAILABLE("available"), DONE("done");
+    NONE("none"), AVAILABLE("available"), IN_PROGRESS("in-progress"), DONE("done");
 
     companion object {
         fun of(wireName: String?): ProposedContinuation = entries.firstOrNull { it.wireName == wireName } ?: NONE
@@ -75,6 +77,8 @@ data class ProposedAction(
     val personalFields: List<ProposedPersonalField> = emptyList(),
     val fields: List<ProposedField> = emptyList(),
     val continuation: ProposedContinuation = ProposedContinuation.NONE,
+    /** When the current [ProposedContinuation.IN_PROGRESS] claim was taken; a claim older than the lease is void. */
+    val continuationClaimedAt: java.time.Instant? = null,
 )
 
 /** What an answer is (RF21 as amended, ADR 0019): derived by the services from the sources it cites. */
