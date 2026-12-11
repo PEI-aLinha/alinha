@@ -6,6 +6,8 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import pt.alinha.core.access.Permissions
+import pt.alinha.core.aigateway.AssistantParamType
+import pt.alinha.core.aigateway.AssistantParamSpec
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
@@ -238,13 +240,14 @@ class AssistantAgent(
         }
 
         /**
-         * The declared params only, each checked and none coerced; null when a required one is missing or any given one
-         * does not fit: a filter silently left out would answer another question.
+         * The declared params only, each checked; null when a required one is missing or any given one does not fit: a
+         * filter silently left out would answer another question. Models write "nothing" as "" or "null" and numbers as
+         * text, so those are read as what they mean.
          */
         private fun argumentsOf(tool: RegisteredTool, arguments: Map<*, *>): Map<String, Any?>? {
             val args = LinkedHashMap<String, Any?>()
             for (param in tool.spec.params) {
-                val value = arguments[param.name]
+                val value = written(param, arguments[param.name])
                 if (value == null) {
                     if (param.required) return null
                     continue
@@ -252,6 +255,13 @@ class AssistantAgent(
                 args[param.name] = AssistantParams.check(param, value) ?: return null
             }
             return args
+        }
+
+        private fun written(param: AssistantParamSpec, value: Any?): Any? = when {
+            value !is String -> value
+            value.isBlank() || value.trim().equals("null", ignoreCase = true) -> null
+            param.type == AssistantParamType.INTEGER -> value.trim().toLongOrNull() ?: value
+            else -> value
         }
 
         private fun execute(tool: RegisteredTool, args: Map<String, Any?>): CallResult {

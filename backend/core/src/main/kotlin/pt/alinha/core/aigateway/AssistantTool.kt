@@ -23,6 +23,9 @@ package pt.alinha.core.aigateway
  * checked against it (type, enum, range, length; nothing coerced) and every required one present. An absent optional
  * param is absent from the map. A STRING arrives as a trimmed, non-empty [String], an INTEGER as an [Int], an ENUM as
  * one of its values. A tool that throws is reported to the model as failed and never fails the answer.
+ *
+ * It runs on the request thread and only database statements are timed out: a tool reads the database and returns
+ * quickly, it never calls another service.
  */
 interface AssistantTool {
     val spec: AssistantToolSpec
