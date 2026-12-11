@@ -385,6 +385,9 @@ def cited_organization_sources(text: str, sections: dict[str, str]) -> list[Orga
     return [OrganizationSource(id=i, label=label) for i, label in sections.items() if _normalise(i).strip() in cited]
 
 
+_LOGGABLE_SECTION_ID = re.compile(r"org:[a-z][a-z0-9-]{0,39}")
+
+
 def invented_organization_ids(text: str, sections: dict[str, str]) -> list[str]:
     """The ``[org:...]`` citations that name a section the request did not send: the core refuses those drafts."""
     known = {_normalise(i).strip() for i in sections}
@@ -521,8 +524,10 @@ def _checked_citations(
     invented_ids = invented_organization_ids(cited_text, sections)
     invented_organization = len(invented_ids)
     if invented_organization:
-        # Section ids are the platform's own names (org:assets), never the client's data.
-        log.warning("draft cites %d organization section(s) the request did not send: %s", invented_organization, ", ".join(invented_ids))
+        # The text is model output and may echo the client's context: only an id shaped like the platform's own
+        # section names (org:assets) is named, the rest is not.
+        named = ", ".join(i if _LOGGABLE_SECTION_ID.fullmatch(i) else "<malformed>" for i in invented_ids)
+        log.warning("draft cites %d organization section(s) the request did not send: %s", invented_organization, named)
     # A bracket shaped like a reference, or an [org:...] the request did not send, is a claim no excerpt supports.
     return sources, organization, bool(invented or invented_organization)
 
