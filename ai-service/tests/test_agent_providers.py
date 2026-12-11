@@ -324,6 +324,22 @@ async def test_openai_without_tools_sends_none(compat, mock):
     assert "tools" not in json.loads(route.calls.last.request.content)
     assert (result.text, result.tool_calls, result.model, result.opaque) == ("Olá.", (), "eu-model-2025", None)
 
+async def test_openai_without_tools_replays_the_results_as_plain_text(compat, mock):
+    sent = mock.post(url__regex=".*/chat/completions").mock(return_value=httpx.Response(200, json=completion()))
+    turns = (
+        Turn("user", "QUESTION"),
+        Turn("assistant", "", tool_calls=(ToolCall("c1", "list_assets", {}), ToolCall("c2", "list_risks", {}))),
+        Turn("tool", "FIRST", call_id="c1"),
+        Turn("tool", "SECOND", call_id="c2"),
+    )
+
+    await run(compat, turns=turns, tools=())
+
+    assert json.loads(sent.calls.last.request.content)["messages"][1:] == [
+        {"role": "user", "content": "QUESTION"},
+        {"role": "user", "content": "FIRST\n\nSECOND"},
+    ]
+
 
 async def test_openai_returns_the_tool_calls(compat, mock):
     calls = [function_call(), function_call("c2", "")]

@@ -85,7 +85,7 @@ class OpenAiCompatProvider:
     async def step(self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float) -> StepResult:
         payload: dict[str, Any] = {
             "model": self._model,
-            "messages": [{"role": "system", "content": system}, *(_message(t) for t in turns)],
+            "messages": [{"role": "system", "content": system}, *_messages(turns, with_tools=bool(tools))],
             "temperature": 0.2,
             "max_tokens": self._max_output_tokens,
         }
@@ -137,6 +137,30 @@ class OpenAiCompatProvider:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+
+def _messages(turns: list[Turn], *, with_tools: bool) -> list[dict[str, Any]]:
+    """``turns`` as Chat Completions messages.
+
+    Without tools the earlier calls are replayed as plain text: some backends refuse tool messages in a request that
+    defines no tools.
+    """
+    if with_tools:
+        return [_message(t) for t in turns]
+    messages: list[dict[str, Any]] = []
+    results: list[str] = []
+    for turn in turns:
+        if turn.role == "tool":
+            results = [*results, turn.text or ""]
+            continue
+        if results:
+            messages.append({"role": "user", "content": "\n\n".join(results)})
+            results = []
+        if turn.role == "user" or (turn.text or "").strip():
+            messages.append({"role": turn.role, "content": turn.text})
+    if results:
+        messages.append({"role": "user", "content": "\n\n".join(results)})
+    return messages
 
 
 def _message(turn: Turn) -> dict[str, Any]:
