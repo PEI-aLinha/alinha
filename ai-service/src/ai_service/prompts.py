@@ -350,6 +350,22 @@ QUESTION_V5 = PromptTemplate(
 {_ASSISTANT_EXAMPLE}""",
 )
 
+# A small model gave v4's example back as fact: its risk, its law and its deadline looked like data. From v7 the example
+# holds only placeholders, which drafts.py recognises if they come back.
+_QUESTION_EXAMPLE_V7 = """\
+Example of the form of an answer. It is not about any company or law: everything between ‹ and › is a placeholder, \
+and no placeholder or sentence of this example may appear in an answer.
+Excerpt reference: "‹referência›". Organization section: {"id": "org:‹secção›", "facts": [{"label": "‹nome do facto›", \
+"value": "‹valor›"}]}.
+Question: "‹pergunta sobre a empresa e a lei›"
+Answer: "‹o facto da empresa› [org:‹secção›]. ‹o que o excerto diz› [‹referência›]."
+
+Before answering, check:
+- every legal statement ends with the excerpt's reference in square brackets, copied character by character \
+(never shortened: not "art." for "artigo", not "DL" for "Decreto-Lei");
+- every fact about the company ends with its section id in square brackets, e.g. [org:risks];
+- nothing else is in square brackets."""
+
 # The consultant is reached by e-mail, never through the chat: v5 told the person their conversation was passed on.
 _RULE_5 = """\
 5. If the person asks for a human or a consultant, answer in one sentence that they can write to the consulting team \
@@ -412,7 +428,7 @@ QUESTION_V7 = PromptTemplate(
 
 {_UNTRUSTED_CONTEXT_RULES}
 
-{_QUESTION_EXAMPLE}
+{_QUESTION_EXAMPLE_V7}
 
 {_ASSISTANT_EXAMPLE_V7}""",
 )

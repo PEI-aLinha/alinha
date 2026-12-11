@@ -83,7 +83,9 @@ class AnthropicApiProvider:
         model = message.model if isinstance(message.model, str) and message.model.strip() else self._model
         return LlmResult(text=text, model=model)
 
-    async def step(self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float) -> StepResult:
+    async def step(
+        self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float, answer_only: bool = False
+    ) -> StepResult:
         return await claude_step(
             self._client,
             model=self._model,
@@ -93,6 +95,7 @@ class AnthropicApiProvider:
             tools=tools,
             max_output_tokens=self._max_output_tokens,
             timeout=timeout,
+            answer_only=answer_only,
         )
 
     async def aclose(self) -> None:

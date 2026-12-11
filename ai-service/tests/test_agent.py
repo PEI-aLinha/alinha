@@ -151,6 +151,32 @@ def test_a_section_no_result_or_context_holds_is_never_a_source():
     assert "organizationSources" not in draft
 
 
+@pytest.mark.parametrize(
+    "unsupported",
+    [
+        "‹facto da empresa› [org:assets].",
+        "Tem [org:assets] ‹valor›.",
+    ],
+)
+def test_a_placeholder_of_the_prompt_example_is_not_answered_even_beside_a_real_source(unsupported):
+    provider = FakeProvider(steps=[says(f"Deve ter medidas de gestão [{ARTICLE}]. {unsupported}")])
+
+    draft = final(turn(provider, steps=[PAST]))
+
+    assert draft["notAnswered"] is True
+    assert draft["text"] == drafts.NOT_ANSWERED_TEXT
+    assert draft["sources"] == []
+
+
+def test_a_cited_answer_may_elaborate_in_a_sentence_without_its_own_reference():
+    answer = f"Deve ter medidas de gestão [{ARTICLE}]. É obrigatório rever essas medidas."
+
+    draft = final(turn(FakeProvider(steps=[says(answer)])))
+
+    assert draft["notAnswered"] is False
+    assert draft["text"] == answer
+
+
 def test_the_prompt_example_risk_is_accepted_when_a_tool_result_says_it():
     risk = {**RESULT, "sectionId": "org:risks", "facts": [{"label": "Phishing nos e-mails", "value": "nível: alto"}]}
     provider = FakeProvider(steps=[says("O maior risco é o phishing nos e-mails [org:risks].")])
@@ -226,12 +252,13 @@ def test_an_opaque_state_too_long_to_echo_is_left_out():
     assert body["toolCalls"] and "opaque" not in body
 
 
-def test_final_only_offers_no_tools():
+def test_final_only_forbids_calls_and_still_declares_the_tools():
     provider = FakeProvider(steps=[says("Tem 3 ativos críticos [org:assets].")])
 
     draft = final(turn(provider, steps=[PAST], finalOnly=True))
 
-    assert provider.step_calls[0]["tools"] == []
+    assert provider.step_calls[0]["answer_only"] is True
+    assert [t.name for t in provider.step_calls[0]["tools"]] == ["list_assets"]
     assert draft["notAnswered"] is False
 
 

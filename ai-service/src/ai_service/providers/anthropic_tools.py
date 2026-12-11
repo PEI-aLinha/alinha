@@ -32,6 +32,7 @@ async def claude_step(
     tools: list[ToolSpec],
     max_output_tokens: int,
     timeout: float,
+    answer_only: bool = False,
 ) -> StepResult:
     """One Messages API call. ``provenance`` names the model in the result; None takes the one that answered."""
     arguments: dict[str, Any] = {"model": model, "system": system, "max_tokens": max_output_tokens}
@@ -40,6 +41,9 @@ async def claude_step(
             {"name": t.name, "description": t.description, "input_schema": {"type": "object", **t.parameters}}
             for t in tools
         ]
+        # Not by leaving the tools out: the model's thinking blocks are only valid with the same tools and earlier turns.
+        if answer_only:
+            arguments["tool_choice"] = {"type": "none"}
     arguments["messages"] = _messages(turns, with_tools=bool(tools))
     try:
         async with asyncio.timeout(timeout):
@@ -62,6 +66,8 @@ def _result(message: Any, model: str, max_output_tokens: int) -> StepResult:
         raise ProviderError("the model refused to answer")
     if message.stop_reason == "max_tokens":
         raise ProviderTruncated(f"completion hit max_tokens={max_output_tokens}")
+    if message.stop_reason == "model_context_window_exceeded":
+        raise ProviderTruncated("completion hit the model's context window")
     text = "".join(block.text for block in message.content if block.type == "text")
     if len(text) > max_output_tokens * MAX_CHARS_PER_TOKEN:
         raise ProviderError("completion longer than the output limit allows")

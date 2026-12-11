@@ -58,6 +58,20 @@ if c["app"]["environment"].get("ALINHA_AISERVICE_BASEURL") != "http://ai-service
 done
 echo "ok   ai-service is reachable from the internal network only"
 
+# The assistant's tool loop (ADR 0023) is off unless the environment turns it on; only the local demo does by itself.
+for expected in "false -f docker-compose.prod.yml" "false -f docker-compose.prod.yml -f docker-compose.staging.yml" \
+  "true -f docker-compose.prod.yml -f docker-compose.staging.yml -f docker-compose.demo.yml"; do
+  want=${expected%% *}
+  # shellcheck disable=SC2086
+  env -u ALINHA_ASSISTANT_AGENT_ENABLED docker compose ${expected#* } config --format json | python3 -c '
+import json, sys
+got = json.load(sys.stdin)["services"]["app"]["environment"].get("ALINHA_ASSISTANT_AGENT_ENABLED")
+if got != sys.argv[1]:
+    sys.exit(f"FAIL ALINHA_ASSISTANT_AGENT_ENABLED is {got!r}, expected {sys.argv[1]!r}")
+' "$want" || exit 1
+done
+echo "ok   the assistant's tool loop is off by default (on in the local demo only)"
+
 # The env files of the local stacks (make staging-env, demo-env) must satisfy the same rule.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

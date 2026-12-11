@@ -69,7 +69,7 @@ def reply(content, stop_reason="tool_use"):
 class Claude:
     """An Anthropic API provider over a mock transport."""
 
-    def __init__(self, body=None, status=200, error=None):
+    def __init__(self, body=None, status=200, error=None, max_output_tokens=100):
         self.requests = []
 
         def handler(request):
@@ -83,12 +83,12 @@ class Claude:
             model=MODEL,
             api_key=SecretStr("sk-ant-test"),
             timeout_seconds=60,
-            max_output_tokens=100,
+            max_output_tokens=max_output_tokens,
             http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
         )
 
-    async def step(self, turns=(Turn("user", "QUESTION"),), tools=(SPEC,), timeout=5):
-        return await self.provider.step(system="SYS", turns=list(turns), tools=list(tools), timeout=timeout)
+    async def step(self, turns=(Turn("user", "QUESTION"),), tools=(SPEC,), timeout=5, **kwargs):
+        return await self.provider.step(system="SYS", turns=list(turns), tools=list(tools), timeout=timeout, **kwargs)
 
 
 async def test_claude_sends_the_tools_and_the_history_as_tool_use_and_tool_result():
@@ -180,6 +180,36 @@ async def test_claude_without_tools_replays_the_results_as_plain_text():
     ]
 
 
+async def test_claude_forces_an_answer_with_the_history_as_the_model_wrote_it():
+    # Sonnet 5.5 ties thinking blocks to the tools and the earlier turns: both must stay as they were.
+    content = [THINKING, *TOOL_USE]
+    first = await Claude(reply(content)).step()
+    claude = Claude()
+    turns = [Turn("user", "QUESTION"), Turn("assistant", "", tool_calls=CALLS, opaque=first.opaque), *HISTORY[2:]]
+
+    await claude.step(turns=turns, answer_only=True)
+
+    [body] = claude.requests
+    assert body["tool_choice"] == {"type": "none"}
+    assert [t["name"] for t in body["tools"]] == ["list_assets"]
+    assert body["messages"][1]["content"] == content
+    assert [b["type"] for b in body["messages"][2]["content"]] == ["tool_result", "tool_result"]
+
+
+async def test_claude_takes_the_service_output_limit_without_streaming():
+    # The SDK refuses some large non-streaming requests; the deployed limit must not be one.
+    claude = Claude(max_output_tokens=24576)
+
+    await claude.step()
+
+    assert claude.requests[0]["max_tokens"] == 24576
+
+
+async def test_claude_refuses_an_answer_cut_by_the_context_window():
+    with pytest.raises(ProviderTruncated):
+        await Claude(reply([{"type": "text", "text": "Tem 3"}], "model_context_window_exceeded")).step()
+
+
 async def test_claude_final_text_has_no_tool_calls():
     result = await Claude().step()
 
@@ -244,6 +274,16 @@ async def test_vertex_steps_like_the_anthropic_api_with_its_own_provenance():
     assert result.model == "vertex/europe-west1/m"
     assert json.loads(result.opaque) == [THINKING, TOOL_USE[0]]
     assert client.messages.create.call_args.kwargs["tools"][0]["input_schema"] == SPEC.parameters
+
+
+async def test_vertex_step_forces_an_answer_the_same_way():
+    answer = SimpleNamespace(content=[block(type="text", text="Olá.")], stop_reason="end_turn", model="m")
+    provider, client = vertex(answer)
+
+    await provider.step(system="s", turns=HISTORY, tools=[SPEC], timeout=5, answer_only=True)
+
+    assert client.messages.create.call_args.kwargs["tool_choice"] == {"type": "none"}
+    assert client.messages.create.call_args.kwargs["tools"][0]["name"] == "list_assets"
 
 
 async def test_vertex_step_stops_at_the_request_deadline():
@@ -339,6 +379,16 @@ async def test_openai_without_tools_replays_the_results_as_plain_text(compat, mo
         {"role": "user", "content": "QUESTION"},
         {"role": "user", "content": "FIRST\n\nSECOND"},
     ]
+
+
+async def test_openai_forced_to_answer_sends_no_tools_and_no_tool_messages(compat, mock):
+    route = mock.post(ENDPOINT).respond(200, json=completion())
+
+    await compat.step(system="SYS", turns=list(HISTORY), tools=[SPEC], timeout=5, answer_only=True)
+
+    body = json.loads(route.calls.last.request.content)
+    assert "tools" not in body
+    assert [m["role"] for m in body["messages"]] == ["system", "user", "assistant", "user"]
 
 
 async def test_openai_returns_the_tool_calls(compat, mock):
