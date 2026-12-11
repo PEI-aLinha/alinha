@@ -8,6 +8,8 @@ import { SourcesList } from './SourcesList'
 
 const ORG_CITATION = /[ \t]*\[(?:org:[a-z0-9_-]+)\]/gi
 
+const GUIDANCE_NOTICE = 'Orientação geral — não é aconselhamento legal.'
+
 /**
  * Leaves out the `[org:<section>]` marks of the organization's own data: the reply already lists them under «fontes»,
  * and a bracket in the middle of a sentence only confuses. Legislation citations stay as they are.
@@ -82,6 +84,8 @@ export function MessageItem({ message: m, conversation }: MessageItemProps) {
               <div className={`${BOT_BUBBLE} bg-paper-soft`}>
                 <Markdown text={renderCitations(m.text)} />
                 {m.answerKind !== 'guidance' && <SourcesList sources={m.sources} organizationSources={m.organizationSources} />}
+                {/* Fixed on screen: the notice must not depend on the model's wording. */}
+                {m.answerKind === 'guidance' && <p className="mt-2 text-xs text-muted">{GUIDANCE_NOTICE}</p>}
               </div>
             </div>
             {conversation.mine && !m.notAnswered && <Feedback conversation={conversation} message={m} />}

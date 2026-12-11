@@ -22,8 +22,8 @@ room, an address of its own and a place in the menu.
   bar) and can expand into the page. On the page there is no panel and no button for it: never two chats at once.
 - **The AI label is one line under the composer**, in the page and in the panel («Respostas geradas por IA, podem ter
   erros.», with the link to the consultancy team), not a badge on each reply. The consultant's and «Revista pela equipa
-  de consultoria» labels stay on the replies they belong to. `guidance` replies get no separate chip: the answer's own
-  text opens with the general-guidance wording.
+  de consultoria» labels stay on the replies they belong to. `guidance` replies carry a fixed notice line, «Orientação geral — não é
+  aconselhamento legal», drawn by the shell whatever the model wrote.
 - **The address says which conversation is open.** Without an id it is a new one; the first question creates it and
   replaces the address. An unknown id is asked for again and, if still missing, says that the conversation no longer
   exists and goes back to the new one.

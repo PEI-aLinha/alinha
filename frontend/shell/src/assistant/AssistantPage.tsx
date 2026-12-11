@@ -17,6 +17,12 @@ const topBtn = 'flex min-h-9 items-center gap-2 rounded-[10px] px-3 text-[0.8125
  * conversation is open; without an id it is a new one.
  */
 export function AssistantPage() {
+  // Keyed by organization: drafts and a send in flight must not carry over to another client's page.
+  const { org = '' } = useParams()
+  return <AssistantPageBody key={org} />
+}
+
+function AssistantPageBody() {
   // The slug comes from the address: it is there even before the host knows the organization.
   const { org = '', conversationId } = useParams()
   const { pathname } = useLocation()
