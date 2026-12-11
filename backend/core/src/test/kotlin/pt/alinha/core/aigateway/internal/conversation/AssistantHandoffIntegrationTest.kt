@@ -325,6 +325,18 @@ class AssistantHandoffIntegrationTest {
     }
 
     @Test
+    fun `operations the person completes with personal values never replace each other`() {
+        val id = create()
+        fun invite() = assetAction().copy(actionId = "invite-analyst", params = emptyMap(), personalParams = listOf("email"))
+        ai.next = draft(actions = listOf(invite()))
+        send(id, "Convida a primeira pessoa").andExpect { status { isOk() } }
+        ai.next = draft(actions = listOf(invite()))
+        send(id, "Convida a segunda pessoa").andExpect { status { isOk() } }
+
+        assertThat(statesOf(id)).containsExactly("pending", "pending")
+    }
+
+    @Test
     fun `a proposal with no subject keeps a filled card, and a named one replaces a blank card`() {
         val id = create()
         ai.next = draft(actions = listOf(formAction("SRV01")))

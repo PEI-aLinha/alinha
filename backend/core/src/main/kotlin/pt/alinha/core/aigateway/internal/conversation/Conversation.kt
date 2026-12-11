@@ -223,6 +223,8 @@ class Message(
     /** The same `write` about the same [subject], or [old] names none yet. */
     private fun ProposedAction.replaces(old: ProposedAction): Boolean {
         if (kind != AssistantActionKind.WRITE || actionId != old.actionId) return false
+        // No required value to compare (an invitation's e-mail is typed in the card): only an exact repeat replaces.
+        if (old.fields.none { it.required }) return old.personalParams.isEmpty() && params == old.params
         val theirs = old.subject()
         return theirs == null || theirs == subject()
     }
