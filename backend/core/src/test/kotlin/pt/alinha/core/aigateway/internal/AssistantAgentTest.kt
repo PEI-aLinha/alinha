@@ -338,10 +338,10 @@ class AssistantAgentTest {
     }
 
     @Test
-    fun `arguments are never coerced and a missing required one is invalid`() {
+    fun `an argument that does not fit and a missing required one are invalid`() {
         val tool = ScriptedTool("get_asset", params = listOf(AssistantParamSpec("number", AssistantParamType.INTEGER, required = true)))
         script(
-            StubAiService.toolStep("get_asset" to emptyMap(), "get_asset" to mapOf("number" to "3"), "get_asset" to mapOf("number" to null)),
+            StubAiService.toolStep("get_asset" to emptyMap(), "get_asset" to mapOf("number" to "três"), "get_asset" to mapOf("number" to null)),
             StubAiService.finalStep("Sem dados.", kind = "guidance"),
         )
 
@@ -350,6 +350,27 @@ class AssistantAgentTest {
         assertThat(tool.runs).isEmpty()
         assertThat(results(stub.turns[1]).map { it["status"] }).containsExactly("invalid", "invalid", "invalid")
         assertThat(answer.tools).containsExactly("get_asset:invalid", "get_asset:invalid", "get_asset:invalid")
+    }
+
+    @Test
+    fun `an absent argument written as text and a number written as text are understood`() {
+        // Seen with a small model: criticality "null", limit "20".
+        val tool = ScriptedTool(
+            "get_asset",
+            params = listOf(
+                AssistantParamSpec("number", AssistantParamType.INTEGER, required = true),
+                AssistantParamSpec("filter", AssistantParamType.STRING),
+                AssistantParamSpec("other", AssistantParamType.STRING),
+            ),
+        )
+        script(
+            StubAiService.toolStep("get_asset" to mapOf("number" to " 20 ", "filter" to "null", "other" to "")),
+            StubAiService.finalStep("Sem dados.", kind = "guidance"),
+        )
+
+        agent(tool).answered()
+
+        assertThat(tool.runs).containsExactly(mapOf("number" to 20))
     }
 
     @Test
