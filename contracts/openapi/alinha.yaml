@@ -3660,9 +3660,12 @@ paths:
         Server-Sent Events (ADR 0020). Model tokens are NEVER streamed: the reply is validated (sources, output
         checks) and stored before any of it is written. The stream is, in order:
 
-        * `event: status`, zero to three times, `data` = `{"stage":"retrieving"|"drafting"|"verifying"}`: the core
+        * `event: status`, `data` = `{"stage":"retrieving"|"drafting"|"verifying"}`, each at most once: the core
           moves on (no text). A conversation handed off to a consultant has no AI step, so it may have only
           `retrieving`.
+        * while the assistant looks data up with tools (ADR 0023), `event: status`, `data` =
+          `{"stage":"consulting","label":"A consultar: Ativos"}`, once per tool run, between `drafting` and
+          `verifying`. A client must ignore a `stage` it does not know.
         * then exactly ONE of `event: message`, `data` = the `Conversation` JSON `sendConversationMessage` returns, or
           `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with (its `status` is the
           HTTP status it would have had; the HTTP status of the stream itself is already `200`).
@@ -3685,7 +3688,7 @@ paths:
                 type: string
                 description: |
                   Server-Sent Events. `event: message` carries a `Conversation`, `event: error` a `Problem`,
-                  `event: status` an object with `stage`.
+                  `event: status` an object with `stage` (and `label` when `stage` is `consulting`).
               example: |
                 event: status
                 data: {"stage":"retrieving"}

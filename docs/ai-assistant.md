@@ -100,8 +100,9 @@ The shell shows the same chat in two places. «Assistente» (`/org/<org>/assista
 
 `POST /api/assistant/conversations/{id}/messages/stream` takes the same body as `.../messages` and runs the same
 `Conversations.send` (permission, tenant, audit, held for review, handoff). It answers with Server-Sent Events:
-`event: status` (`{"stage":"retrieving"|"drafting"|"verifying"}`, no text), then one `event: message` (the plain
-endpoint's JSON) or `event: error` (its problem JSON). No model token is ever streamed: the reply is validated and
+`event: status` (`{"stage":"retrieving"|"drafting"|"verifying"}`, no text; and, before each tool run, ADR 0023,
+`{"stage":"consulting","label":"A consultar: <tool>"}`), then one `event: message` (the plain endpoint's JSON) or
+`event: error` (its problem JSON). No model token is ever streamed: the reply is validated and
 stored before any of it is written. `422` is refused as a normal response before the stream starts, and a client that
 disconnects does not cancel the work. The shell (`frontend/shell/src/assistant/stream.ts`) shows the stage under the
 pending question and falls back to the plain request if the stream fails before its first event.
@@ -258,13 +259,58 @@ under `context.untrusted.organization`, capped and redacted like the rest. Promp
 `[org:<id>]`; the gateway accepts only sections it sent, and the chat lists them under «Fontes» as «Dados da
 organização: <label>», apart from the legislation. Compliance status still comes only from the Compliance Engine.
 
-## Tool calling (AI Service side)
+## Tools (ADR 0023)
 
-The contract has `POST /v1/agent/turns` for a question that may read the company's data through tools before it is
-answered. The core runs the loop and the tools, with the caller's permissions; the AI Service only does one retrieval and
-one model call per step and never reaches platform data (RNF11). Tool results are untrusted data, cited as `[org:<id>]`
-like the organization's own sections, and the final answer passes the same checks as any other. Details in
-`ai-service/README.md`, "Tool calling".
+With `alinha.assistant.agent.enabled=true`, a chat question may look the company's data up before it is answered.
+Policy drafts and the page panels do not. The core runs the loop (`AssistantAgent`) and the tools, with the caller's
+permissions; the AI Service does one retrieval and one model call per `POST /v1/agent/turns` and never reaches platform
+data (RNF11, details in `ai-service/README.md`, "Tool calling").
+
+**Adding a tool** (a plugin): a bean of `core.aigateway.AssistantTool` in its `internal` package.
+
+```kotlin
+@Component
+class OverdueTasksTool(private val tasks: TaskRepository) : AssistantTool {
+    override val spec = AssistantToolSpec(
+        name = "list_overdue_tasks",                       // [a-z][a-z0-9_]*, unique
+        label = "Tarefas em atraso",                       // what the person reads
+        description = "Lists the organization's overdue tasks.", // for the model, English
+        permission = AssistantPermissionSpec("task", "read"),    // the endpoint's own
+        params = listOf(AssistantParamSpec("limit", AssistantParamType.INTEGER, minimum = 1, maximum = 20)),
+    )
+
+    override fun call(caller: AssistantCaller, args: Map<String, Any?>): AssistantToolResult? = ...
+}
+```
+
+The rules are in the interface's KDoc: read-only, current tenant, same permission and release rules as the plugin's
+endpoint, facts and no people. The model's arguments reach `call` already checked against the spec.
+
+**One turn.** The context is the one a question sends (redacted), the same on every step. Only the tools the caller has
+the permission for are offered (at most 24). Each call runs in a read-only transaction (5 s) and comes back as a result
+with a status: `ok`, `denied`, `not_found` (nothing), `invalid` (an argument does not fit), `error` (the tool threw) or
+`limit`. Its facts are cut (30; label 120, value 300 characters) and redacted. The final draft is checked as any answer,
+and may cite `[org:<tool-name>]`.
+
+| Property (`alinha.assistant.agent.`) | Default | |
+|---|---|---|
+| `enabled` | `false` | off: one draft per question, as before |
+| `max-steps` | 4 | model calls; the last one must answer |
+| `max-calls-per-step` | 4 | |
+| `max-calls-per-turn` | 8 | |
+| `deadline` | `100s` | the whole turn |
+
+Not configurable: 48 KiB of facts per turn, and 256 KiB per request (past it the newest results are left out and the
+model must answer).
+
+**Fallback.** No tool offered, or an AI Service that answers the first step with 404 or `422 tools_not_supported`
+(remembered 5 minutes): the question goes the usual way. Any other failure is the AI being unavailable.
+
+**Audit.** `assistant.message-answered` carries `mode` (`agent`, `text`, `text-fallback`), `steps` and `tools`
+(`name:status`), never arguments, results or text. Results are not stored.
+
+**Never links or images.** Tool results are untrusted data that reaches the model: assistant text must render no link
+and load no image.
 
 ## Permission
 

@@ -1,0 +1,67 @@
+# ADR 0023 — The assistant looks things up with read tools
+
+- **Status:** accepted
+- **Date:** 2026-12-11
+- **Refs:** ADR 0016, 0017, 0019, 0020; technical report RF21, RNF03–RNF05, RNF07/08, RNF11–RNF14;
+  `docs/ai-assistant.md`, `contracts/ai/ai-service.v1.yaml` (`/v1/agent/turns`)
+
+## Context
+Every question carries the same few facts about the organization (ADR 0017): counts and a top 10. «Que ativos de
+criticidade alta não têm responsável?» needs data chosen by the question, and sending everything every time neither
+fits nor respects "only what is needed". Language models can ask for it: they name a tool and its arguments, and
+answer once they have the result.
+
+## Decision
+- **The loop is in the core; the AI Service stays stateless.** Each step is one `POST /v1/agent/turns` with the same
+  context and tools and every earlier step; it answers with the calls to run or the final draft. The core runs the
+  tools, so the permissions, the tenant filter and the audit are the platform's own, and the AI Service still reaches no
+  platform data (RNF11). The model's text beside a call is echoed back and never shown or stored.
+- **A tool is a plugin's bean** (`core.aigateway.AssistantTool`: spec and `call`), like the context providers, so the
+  core depends on no plugin and `plugin-api` does not change. Rules:
+  - read-only (it runs in a read-only transaction, 5 s) and only the current tenant's data (RNF03);
+  - the same permission and release rules as the plugin's own endpoint; a tool the caller may not use is neither
+    offered nor run;
+  - facts, not judgements (RNF05), nothing unapproved the caller may not see (RNF12), and no people;
+  - no `personal` params. Arguments are the model's, so untrusted: only declared params reach the tool, checked like
+    an action's (ADR 0019), nothing coerced. A value that does not fit makes the call `invalid` rather than being
+    dropped, because a filter silently left out answers another question.
+- **Limits** (`alinha.assistant.agent`): off by default; 4 model calls per question, the last one made to answer;
+  4 tool calls per step and 8 per question; 100 s for the whole turn (each model call gets what is left less 10 s, at
+  most 120 s, and under 30 s left it must answer); 30 facts per result, 48 KiB of facts per turn, 256 KiB per request.
+  An identical call in a turn is answered from the first one's result.
+- **Results are never stored.** They live for the turn. The conversation keeps the answer and the ids it cites; the
+  audit keeps `mode` (`agent`, `text`, `text-fallback`), the number of model calls and each tool as `name:status`,
+  never arguments, results or text (RNF14).
+- **Redaction and citations.** Facts go through the `Redactor` like the rest of the context (RNF13). Each result is a
+  section `org:<tool-name>` (`-2`, `-3` for further ones) that the answer may cite; the final draft passes the same
+  checks as any answer (ADR 0017, 0019), the hold for review (ADR 0016) included. A stored citation shows the tool's
+  label.
+- **Fallback.** With the flag off, no tool the caller may use, or an AI Service without the path (404) or a provider
+  without tools (422 `tools_not_supported`, remembered for 5 minutes), the question is answered by one draft, as before.
+  Any later failure is the AI being unavailable: nothing is stored.
+- **Progress.** The streaming endpoint (ADR 0020) sends `status` with stage `consulting` and «A consultar: <tool>».
+- **Invariant: assistant text renders no links or images.** A tool result is untrusted data that reaches the model;
+  an answer that could render a link or load an image would let an injected instruction send data out.
+- **Writing stays a proposal the person confirms** (ADR 0019). Tools only read; this ADR decides nothing else about
+  operations that change data.
+
+## Considered options
+- **The loop in the AI Service, calling back into the core for each tool.** Needs the AI Service to hold the person's
+  token or a credential that reads any tenant, an API into the core for it, and tenant and permission checks across a
+  process boundary. Rejected.
+- **More facts in the context instead.** Grows every request for every question, sends data the question does not need
+  and still cannot filter. Rejected.
+- **Free queries over the database, or tools generated from the OpenAPI.** No place to decide what a model may read.
+  Rejected.
+
+## Consequences
+- (+) Answers about the company's own data, chosen by the question and cited.
+- (−) A question can take several model calls and holds a request thread for up to the deadline.
+- (−) More of the organization's data may reach the AI Service in one turn: bounded, redacted, per permission. A plugin
+  adding a tool must follow the rules in its KDoc; a review should check its permission, tenant filter and that it
+  returns no personal data.
+- (−) The 5 s limit bounds database statements, not a tool that is slow elsewhere.
+- (−) The model-call timeout shrinks with the turn's deadline. So that one organization's slow turns do not switch AI
+  off for all, a `504 provider_timeout` on a call given less than 120 s does not count towards the shared circuit breaker
+  (every other outage does). With the default 100 s deadline no tool-loop timeout counts, so a provider that is only slow
+  is noticed by the drafts' calls, not by these.

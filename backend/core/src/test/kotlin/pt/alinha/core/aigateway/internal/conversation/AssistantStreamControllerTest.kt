@@ -31,8 +31,13 @@ class AssistantStreamControllerTest {
         check(call.method.name == "send") { "unexpected ${call.method.name}" }
         calls += call.arguments.toList()
         @Suppress("UNCHECKED_CAST")
-        behaviour(call.arguments[4] as (SendStage) -> Unit)
+        val result = behaviour(call.arguments[4] as (SendStage) -> Unit)
+        @Suppress("UNCHECKED_CAST")
+        consulting?.let { (call.arguments[5] as (String) -> Unit)(it) }
+        result
     }
+    /** A tool the next `send` reports, after its stages. */
+    private var consulting: String? = null
     private val id = UUID.randomUUID()
     private val ana = Principal { "ana" }
     private lateinit var mvc: MockMvc
@@ -91,6 +96,19 @@ class AssistantStreamControllerTest {
             .containsExactly("retrieving", "drafting", "verifying")
         // The very JSON the plain endpoint returns for the same view.
         assertThat(json.readTree(events.last().second)).isEqualTo(json.readTree(json.writeValueAsString(view)))
+    }
+
+    @Test
+    fun `a tool being run is a consulting status event with its label`() {
+        consulting = "Ativos"
+        behaviour = { progress -> progress(SendStage.DRAFTING); view }
+
+        val events = events(stream().andReturn().response.contentAsString)
+
+        assertThat(events.map { it.first }).containsExactly("status", "status", "message")
+        val status = json.readTree(events[1].second)
+        assertThat(status.get("stage").asString()).isEqualTo("consulting")
+        assertThat(status.get("label").asString()).isEqualTo("A consultar: Ativos")
     }
 
     @Test

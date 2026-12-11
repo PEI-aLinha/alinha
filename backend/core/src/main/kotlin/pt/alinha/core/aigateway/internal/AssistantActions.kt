@@ -181,7 +181,7 @@ class AssistantActions(
                 options = param.values.map { ProposedOption(it, param.valueLabels[it] ?: SummaryWords.show(it)) },
                 minimum = param.minimum,
                 maximum = param.maximum,
-                maxLength = if (param.type == AssistantParamType.STRING) param.maxLength ?: DEFAULT_MAX_STRING else null,
+                maxLength = if (param.type == AssistantParamType.STRING) param.maxLength ?: AssistantParams.DEFAULT_MAX_STRING else null,
             )
         }
 
@@ -195,23 +195,12 @@ class AssistantActions(
             ProposedDetail(param.label ?: param.name, param.valueLabels[value] ?: value)
         }
 
-    /** The value when it fits [param]'s declaration (nothing is coerced or cut), null otherwise. */
-    private fun check(param: AssistantParamSpec, value: Any, spec: AssistantActionSpec): Any? = when (param.type) {
-        AssistantParamType.STRING -> (value as? String)?.trim()?.takeIf {
-            it.isNotEmpty() && it.length <= (param.maxLength ?: DEFAULT_MAX_STRING) && it.none(::isControl)
-        }
-        // Only types a Long holds exactly: toLong() would wrap a BigInteger into the bounds.
-        AssistantParamType.INTEGER -> (value as? Number)?.takeIf { it is Int || it is Long || it is Short || it is Byte }?.toLong()?.takeIf {
-            it >= (param.minimum ?: Int.MIN_VALUE) && it <= (param.maximum ?: Int.MAX_VALUE)
-        }?.toInt()
-        AssistantParamType.ENUM -> (value as? String)?.takeIf { it in enumValues(param, spec) }
-    }
+    private fun check(param: AssistantParamSpec, value: Any, spec: AssistantActionSpec): Any? =
+        AssistantParams.check(param, value, enumValues(param, spec))
 
     /** An enum's values; a `navigate` action's page only among those the caller may open. */
     private fun enumValues(param: AssistantParamSpec, spec: AssistantActionSpec): List<String> =
         if (spec.kind == AssistantActionKind.NAVIGATE && param.name == PAGE_PARAM) pagesAllowed(spec) else param.values
-
-    private fun isControl(c: Char) = Character.isISOControl(c) && c != '\n' && c != '\t'
 
     private fun allowedVersion(spec: AssistantActionSpec): AssistantActionSpec? = when (spec.kind) {
         AssistantActionKind.WRITE -> spec.takeIf { it.permission?.let(::has) == true }
@@ -310,7 +299,6 @@ class AssistantActions(
         /** The AI contract's `context.assistant.actions` maxItems. */
         const val MAX_CONTEXT_ACTIONS = 40
         private const val MAX_SUMMARY = 300
-        private const val DEFAULT_MAX_STRING = 500
         private const val PAGE_PARAM = "page"
         private val ID = Regex("^[a-z][a-z0-9-]{0,63}$")
         private val PLACEHOLDER = Regex("\\{([A-Za-z][A-Za-z0-9]*)}")

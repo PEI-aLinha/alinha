@@ -120,7 +120,12 @@ class AssistantController(
         // Proxies (Nginx) must not buffer the events.
         response.setHeader("X-Accel-Buffering", "no")
         try {
-            val view = conversations.send(caller(principal), id, text, route) { stream.send("status", mapOf("stage" to it.value)) }
+            val view = conversations.send(
+                caller(principal), id, text, route,
+                progress = { stream.send("status", mapOf("stage" to it.value)) },
+                // A stage of its own: a shell that does not know it keeps what it shows (ADR 0023).
+                consulting = { stream.send("status", mapOf("stage" to CONSULTING, "label" to "A consultar: $it")) },
+            )
             stream.send("message", view)
         } catch (e: Exception) {
             stream.send("error", problemOf(e, servletRequest))
@@ -211,6 +216,7 @@ class AssistantController(
         Caller(principal.name, permissions.has("conversation", "review"))
 
     private companion object {
+        const val CONSULTING = "consulting"
         const val MAX_QUESTION = 1000
         const val MAX_EDITED = 20_000
         const val MAX_NOTE = 300

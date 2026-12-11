@@ -586,6 +586,22 @@ class AssistantControllerIntegrationTest {
     }
 
     @Test
+    fun `without the tool loop an answer is audited as text mode, one step and no tools`() {
+        val id = create()
+
+        send(id, "O que é a NIS2?").andExpect { status { isOk() } }
+
+        val details = jdbc.queryForObject(
+            "select details::text from audit.audit_event where tenant_id = ? and entity_id = ? and action = 'assistant.message-answered'",
+            String::class.java, tenant.value, id,
+        )
+        val audited = json(details!!)
+        assertThat(audited.get("mode").asString()).isEqualTo("text")
+        assertThat(audited.get("steps").asInt()).isEqualTo(1)
+        assertThat(audited.get("tools").size()).isZero()
+    }
+
+    @Test
     fun `rename and delete by the owner, audited without any text`() {
         val id = create()
         send(id, "Segredo pessoal sobre a NIS2").andExpect { status { isOk() } }
