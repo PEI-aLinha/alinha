@@ -25,6 +25,7 @@ it proposes and the person confirms ("Actions"), and the way to the consultant (
    A follow-up is also searched together with the person's previous question (see "Conversations").
    `sources` holds the references of the excerpts the answer cites — and nothing else. When it cites none, the service
    replaces the text with its own "não tenho essa informação; pergunte à equipa de consultoria" and sets `notAnswered`.
+   A valid action proposal survives this: the text is replaced, the card stays.
 6. `AiOutputChecks` refuses an answer whose `notAnswered` is `true` with sources or with a blank text, and only
    accepts the not-answered outcome on the question path: a roadmap draft with no sources is still a failure. On the
    question path an answer with no source at all is accepted only when the service declares it `guidance` or
@@ -138,6 +139,12 @@ The chat can **propose** an operation (open a page, register an asset, start an 
    built by the core from the validated params (never AI text), for `navigate` the `route`, for `write` the
    `request {method, path, body}` (placeholders filled and URL-encoded, the body without them) and `state: pending`.
    Only the owner sees the cards.
+**The card is a form.** A `write` card carries `fields` (the params that are neither personal nor part of the request path), with the
+proposed values. A missing or invalid required value no longer drops the proposal: the field is empty and the person fills
+it in. The shell sends the values the person confirmed to the plugin's endpoint and reports them with `executed`; the core
+keeps those that fit the spec, for the card's record. A newer proposal of the same operation about the same thing marks the
+pending card `superseded`. After it runs, the card keeps its details and links to the page (`resultRoute`).
+
 5. **The click.** The shell shows the card; on confirmation it calls `request` with **the person's own session**
    (so the plugin's `@RequiresPermission`, tenant filter and audit apply as for any click; the write is audited by the
    plugin as the person's) and reports the outcome with `POST .../actions/{actionId}/result` (`executed`, `dismissed`,

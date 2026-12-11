@@ -4602,6 +4602,25 @@ export interface components {
                 name: string;
                 label: string;
             }[];
+            /** @description For `write`, the form of the card: what the person may fill in or correct before confirming. Empty for `navigate` and for a card stored before it was a form. */
+            fields?: {
+                name: string;
+                label: string;
+                /** @enum {string} */
+                type: "string" | "integer" | "enum";
+                required: boolean;
+                /** @description What the AI proposed and the core accepted; null when the person has to fill it in. */
+                value?: unknown;
+                options: {
+                    value: string;
+                    label: string;
+                }[];
+                minimum?: number | null;
+                maximum?: number | null;
+                maxLength?: number | null;
+            }[];
+            /** @description The page, relative to the area, where what the operation creates or changes is shown. */
+            resultRoute?: string | null;
             /** @description For `navigate`, the page relative to the area (`assets`, `assessment/results`). */
             route?: string | null;
             /** @description For `write`, what the shell calls after the click, relative to `/api`. */
@@ -4614,7 +4633,7 @@ export interface components {
                 } | null;
             } | null;
             /** @enum {string} */
-            state: "pending" | "executed" | "dismissed" | "failed";
+            state: "pending" | "executed" | "dismissed" | "failed" | "superseded";
         };
         MessageFeedbackRequest: {
             /** @enum {string} */
@@ -4718,6 +4737,10 @@ export interface components {
         ActionResultRequest: {
             /** @enum {string} */
             outcome: "executed" | "dismissed" | "failed";
+            /** @description With `executed`, the values of `fields` the person confirmed; the core keeps those that fit. */
+            params?: {
+                [key: string]: unknown;
+            };
         };
         NewConversationRequest: {
             /**

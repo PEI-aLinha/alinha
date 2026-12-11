@@ -6978,6 +6978,53 @@ components:
                 type: string
               label:
                 type: string
+        fields:
+          type: array
+          description: >
+            For `write`, the form of the card: what the person may fill in or correct before confirming. Empty for
+            `navigate` and for a card stored before it was a form.
+          items:
+            type: object
+            required: [name, label, type, required, options]
+            properties:
+              name:
+                type: string
+              label:
+                type: string
+              type:
+                type: string
+                enum: [string, integer, enum]
+              required:
+                type: boolean
+              value:
+                description: What the AI proposed and the core accepted; null when the person has to fill it in.
+              options:
+                type: array
+                items:
+                  type: object
+                  required: [value, label]
+                  properties:
+                    value:
+                      type: string
+                    label:
+                      type: string
+              minimum:
+                type:
+                  - integer
+                  - 'null'
+              maximum:
+                type:
+                  - integer
+                  - 'null'
+              maxLength:
+                type:
+                  - integer
+                  - 'null'
+        resultRoute:
+          type:
+            - string
+            - 'null'
+          description: The page, relative to the area, where what the operation creates or changes is shown.
         route:
           type:
             - string
@@ -7002,7 +7049,7 @@ components:
               additionalProperties: true
         state:
           type: string
-          enum: [pending, executed, dismissed, failed]
+          enum: [pending, executed, dismissed, failed, superseded]
 
     MessageFeedbackRequest:
       type: object
@@ -7200,6 +7247,10 @@ components:
         outcome:
           type: string
           enum: [executed, dismissed, failed]
+        params:
+          type: object
+          additionalProperties: true
+          description: With `executed`, the values of `fields` the person confirmed; the core keeps those that fit.
 
     NewConversationRequest:
       type: object

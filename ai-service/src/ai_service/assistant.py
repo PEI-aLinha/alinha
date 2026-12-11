@@ -22,7 +22,7 @@ MAX_PROPOSED_ACTIONS = 3
 HANDOFF_REASONS = ("low_confidence", "sensitive_topic", "out_of_scope", "requested")
 
 # `<action id="x">`, `<action id='x'>`, `<action id=x>` and the self-closing `<action id="x"/>`.
-_ACTION_OPEN = re.compile(r"<action\s+id\s*=\s*(?:\"([^\"<>]*)\"|'([^'<>]*)'|([^\s\"'<>/]+))\s*(/?)\s*>", re.IGNORECASE)
+_ACTION_OPEN = re.compile(r"<action\s+id\s*=\s*(?:\"([^\"<>]*)\"|'([^'<>]*)'|([^\s\"'<>/{]+))\s*(?:(/?)\s*>|(?=\{))", re.IGNORECASE)
 _ACTION_CLOSE = re.compile(r"</action\s*>", re.IGNORECASE)
 _HANDOFF = re.compile(r"<handoff\b[^<>]*?/?>(?:\s*</handoff\s*>)?", re.IGNORECASE)
 _HANDOFF_REASON = re.compile(r"reason\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'/>]+))", re.IGNORECASE)
@@ -30,6 +30,9 @@ _HANDOFF_REASON = re.compile(r"reason\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'/>
 _STRAY_TAG = re.compile(r"</?(?:action|handoff)\b[^<>]*>?", re.IGNORECASE)
 _BLANK_LINES = re.compile(r"\n{3,}")
 _SPACES = re.compile(r"\s+")
+_TAG_END = re.compile(r"\s*/?>")
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+_UUID_LENGTH = 36
 
 
 @dataclass(frozen=True)
@@ -100,6 +103,8 @@ def _read_params(text: str, start: int) -> tuple[dict[str, Any] | None, int]:
         end = offset + used
     if closing and end <= closing.start():
         end = closing.end()  # skip whatever sits between the object and the closing tag
+    elif params is not None and (tail := _TAG_END.match(text, end)):
+        end = tail.end()  # the "/>" of a tag that never got its ">" before the object
     return params, end
 
 
@@ -127,8 +132,8 @@ def validate_proposals(
     """The proposals that fit the catalogue, as ``{"actionId", "params"}``: at most MAX_PROPOSED_ACTIONS, none repeated.
 
     Dropped: an unknown action id; every param the action does not declare; every `personal` param (the person types it);
-    every value that does not fit its declaration (the param, and with it the proposal when the param is required). A
-    proposal missing a required param that is not personal is dropped whole.
+    every value that does not fit its declaration. A proposal missing a required param that is neither personal nor
+    `fillable` (the person types it in the card) is dropped whole.
     """
     valid: list[dict[str, Any]] = []
     for action_id, raw in proposals:
@@ -156,8 +161,8 @@ def _fit_params(action: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any] |
         value = _fit_value(spec, raw[name]) if name in raw else None
         if value is not None:
             params[name] = value
-        elif spec.get("required") is True:
-            return None
+        elif spec.get("required") is True and spec.get("fillable") is not True:
+            return None  # the person cannot type it in the card (an id, a page)
     return params
 
 
@@ -182,6 +187,10 @@ def _fit_value(spec: dict[str, Any], value: Any) -> Any:
         return next((v for v in allowed if v == value or v.casefold() == value.casefold()), None)
     if kind == "string":
         limit = spec.get("maxLength")
+        # An id copied with its fact's label ("id=<uuid>; NIS2 ..."): keep the id when there is exactly one.
+        if limit == _UUID_LENGTH and len(value) > limit:
+            ids = _UUID.findall(value)
+            value = ids[0] if len(ids) == 1 else value
         return None if isinstance(limit, int) and len(value) > limit else value
     return None
 

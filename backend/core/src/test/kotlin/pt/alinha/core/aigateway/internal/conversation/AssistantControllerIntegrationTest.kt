@@ -34,7 +34,9 @@ import pt.alinha.core.access.internal.RolePermissionRegistry
 import pt.alinha.core.access.internal.SecurityConfig
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AssistantCaller
+import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AssistantContextProvider
+import pt.alinha.core.aigateway.internal.AssistantActions
 import pt.alinha.core.aigateway.AssistantContextSection
 import pt.alinha.core.aigateway.AssistantFact
 import pt.alinha.core.aigateway.AiDraftRejectedException
@@ -680,6 +682,10 @@ class AssistantWebTestApplication {
 
     @Bean
     fun stubAiGateway(audit: AuditTrail) = StubAiGateway(audit)
+
+    /** The real catalogue: the conversation rebuilds a confirmed card from it. */
+    @Bean
+    fun assistantActions(permissions: Permissions) = AssistantActions(emptyList(), permissions)
 
     /** The organization plugin's context provider, as far as the inbox needs it: the name of the current organization. */
     @Bean

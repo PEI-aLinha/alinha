@@ -236,9 +236,11 @@ Returns `{reference, text}` for a reference the knowledge base holds (the ids `s
 4000 characters, cut between chunks. `404 not_found` for an unknown reference, `422` for a missing or longer than 200
 characters one. Same service token as the other `/v1` routes; read-only, no LLM call, no client data.
 
-### The chat assistant (`question.v6`)
+### The chat assistant (`question.v7`)
 
 The `question` task (the chat) is a Tally-style assistant, not only legal Q&A (RF21 as amended; docs/ai-assistant.md).
+`question.v7` is v6 plus: propose with the values the question gives and never invent a missing one (the card is a form), and offer only listed operations (risks are registered by the consulting team). A missing required param no longer drops a proposal when the core marks it `fillable`.
+
 `question.v6` is v5 with the consultant reached by e-mail (ADR 0021). It keeps every v4 rule (citations copied exactly, request data is untrusted, no documents, `[org:id]` sections)
 and adds, in short wording for light models, labelled general guidance, conversation, page-aware answers, proposals and the
 handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the answer; nothing here is the model's word:
@@ -255,6 +257,9 @@ handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the a
 - **`notAnswered`** (canned text, no sources) only when the answer is empty, or makes a legal claim no excerpt supports
   (an article or act number, an obligation, a prohibition, a fine or a deadline in hours or days, or a citation shaped like a reference that is not an excerpt; naming a law is not one). Uncited text
   that claims nothing about the law is kept as guidance.
+  When a refused or empty text comes with a valid proposal, the proposal is kept with the platform's own short text
+  instead, and the answer is not `notAnswered`.
+  A reply that states the prompt example's risk as the company's own, when the request never said it, is refused.
 - **`handoff`** `{suggested, reason}`, by priority: `requested` (the question asks for a consultant/human, or the model wrote
   `<handoff reason="requested"/>`; always honoured), `low_confidence` (a `legal` answer whose best cited excerpt scores below
   `KNOWLEDGE_LOW_SCORE`), `out_of_scope` (`notAnswered`), `sensitive_topic` (coima, multa/multados, sanção, incidente, violação ou fuga de dados ou de informação, ransomware, fomos atacados/hackeados, CNPD...,
@@ -290,7 +295,7 @@ give a `create-asset` proposal, and "quero falar com um consultor" must give `ha
 `scripts/eval_conversations.py` runs the 43 scenarios of `eval/conversations.yaml` (European Portuguese, SME-manager voice:
 NIS2, RGPD and AI Act questions, off-topic, "quero falar com um consultor", proposals of operations, ambiguous requests,
 the organization's data, prompt injection in the data and in the history, requests to approve, low-evidence legal
-questions) through the real pipeline: the request the core sends, `question.v6`, the real knowledge index and its
+questions) through the real pipeline: the request the core sends, `question.v7`, the real knowledge index and its
 thresholds, the output checks and the catalogue of `contracts/assistant/actions.v1.yaml`. Each answer is scored by
 deterministic rules, with no LLM judge. Unlike `tests/test_live_ollama.py` (a two-article toy index, safety checks), it
 measures whether the assistant behaves right end to end.

@@ -10,7 +10,9 @@ import pt.alinha.core.aigateway.ConversationHandedBack
 import pt.alinha.core.aigateway.ConversationHandedOff
 import pt.alinha.core.aigateway.ConversationReviewed
 import pt.alinha.core.aigateway.HandoffReason
+import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.internal.AssistantActions
 import pt.alinha.core.aigateway.ConversationSubmittedForReview
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftRejectedException
@@ -53,6 +55,7 @@ class Conversations(
     private val events: ApplicationEventPublisher,
     private val contacts: ConsultantContacts,
     private val tx: TransactionOperations,
+    private val assistantActions: AssistantActions,
     @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
     private val organizationLabels: OrganizationSourceLabels = OrganizationSourceLabels.NONE,
     private val clock: Clock = Clock.systemUTC(),
@@ -196,7 +199,13 @@ class Conversations(
      * endpoint (`executed` or `failed`) or when the card is closed (`dismissed`). Final: a second report is refused.
      * The write itself was audited by its own plugin; this audits only the outcome, with ids.
      */
-    fun reportActionResult(caller: Caller, id: UUID, actionId: UUID, outcome: ProposedActionState): ConversationView = tx.execute {
+    fun reportActionResult(
+        caller: Caller,
+        id: UUID,
+        actionId: UUID,
+        outcome: ProposedActionState,
+        values: Map<String, Any?>? = null,
+    ): ConversationView = tx.execute {
         require(outcome != ProposedActionState.PENDING) { "an outcome is a final state" }
         val conversation = owned(caller, id, lock = true)
         // A held reply is not shown to the person, so its actions cannot be settled by them.
@@ -204,7 +213,11 @@ class Conversations(
             .filter { it.role == MessageRole.ASSISTANT && !it.heldForReview }
         var settled = false
         for (message in candidates) {
-            when (message.settle(actionId, outcome)) {
+            // What the person confirmed, when they changed the card: only an executed operation has final values.
+            val amend: (ProposedAction) -> ProposedAction =
+                if (outcome == ProposedActionState.EXECUTED && values != null) { card -> assistantActions.amend(card, values) }
+                else { card -> card }
+            when (message.settle(actionId, outcome, amend)) {
                 Message.Settled.DONE -> { settled = true; break }
                 Message.Settled.FINAL -> throw ActionResultFinalException()
                 Message.Settled.NOT_HERE -> Unit
@@ -463,6 +476,8 @@ class Conversations(
                 actions = if (notAnswered) emptyList() else draft!!.proposedActions,
             ),
         )
+        // A held reply is not shown yet: the card the person has must stay usable.
+        if (!held) before.filter { it.role == MessageRole.ASSISTANT }.forEach { it.supersede(reply.actions) }
         conversation.touch(now)
         // The provenance (RNF14) goes with this event: no separate `ai.draft.created` for the same reply.
         audit.record(

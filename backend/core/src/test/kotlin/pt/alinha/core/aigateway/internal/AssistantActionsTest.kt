@@ -135,19 +135,58 @@ class AssistantActionsTest {
     }
 
     @Test
-    fun `unknown params are dropped and a missing required one drops the proposal`() {
-        val sut = actions(*everything)
+    fun `unknown params are dropped`() {
+        val result = actions(*everything).validate(listOf(proposal("create-asset", asset + ("isAdmin" to true))), listOf("create-asset"))
 
-        val result = sut.validate(
-            listOf(
-                proposal("create-asset", asset + ("isAdmin" to true)),
-                proposal("create-asset", asset - "owner"),
-            ),
-            listOf("create-asset"),
-        )
-
-        assertThat(result).hasSize(1)
         assertThat(result.single().params.keys).containsExactlyInAnyOrder("name", "type", "owner", "criticality")
+    }
+
+    @Test
+    fun `a write missing a required value becomes a form the person completes`() {
+        val card = actions(*everything).validate(listOf(proposal("create-asset", asset - "owner")), listOf("create-asset")).single()
+
+        assertThat(card.params).doesNotContainKey("owner")
+        assertThat(card.summary).isEqualTo("Registar um ativo. Preencha os campos em falta no cartão.")
+        assertThat(card.fields.map { it.name }).containsExactly("name", "type", "owner", "criticality", "description")
+        val owner = card.fields.single { it.name == "owner" }
+        assertThat(owner.required).isTrue()
+        assertThat(owner.value).isNull()
+        assertThat(owner.maxLength).isEqualTo(120)
+        val type = card.fields.single { it.name == "type" }
+        assertThat(type.value).isEqualTo("server")
+        assertThat(type.options.first().label).isEqualTo("Servidor")
+    }
+
+    @Test
+    fun `only a write's own params are fillable, never a page or a personal value`() {
+        val shaped = actions(*everything).contextActions().associateBy { it["id"] }
+        fun fillable(id: String) = (shaped.getValue(id)["params"] as List<*>).map { it as Map<*, *> }
+            .filter { it["fillable"] == true }.map { it["name"] }
+
+        assertThat(fillable("create-asset")).containsExactly("name", "type", "owner", "criticality", "description")
+        assertThat(fillable("open-page")).isEmpty()
+        assertThat(fillable("invite-analyst")).isEmpty()
+        assertThat(actions(*everything).validate(listOf(proposal("open-page", emptyMap())), listOf("open-page"))).isEmpty()
+    }
+
+    @Test
+    fun `the card is amended with what the person confirmed, ignoring what does not fit`() {
+        val sut = actions(*everything)
+        val card = sut.validate(listOf(proposal("create-asset", asset - "owner")), listOf("create-asset")).single()
+
+        val amended = sut.amend(card, mapOf("owner" to "Direção", "criticality" to "low", "isAdmin" to true))
+
+        assertThat(amended.params).containsEntry("owner", "Direção").containsEntry("criticality", "low").doesNotContainKey("isAdmin")
+        assertThat(amended.details.map { it.value }).contains("Direção", "Baixa")
+    }
+
+    @Test
+    fun `an amendment that loses a required value keeps the card as it was`() {
+        val sut = actions(*everything)
+        val card = sut.validate(listOf(proposal("create-asset", asset)), listOf("create-asset")).single()
+
+        assertThat(sut.amend(card, mapOf("name" to ""))).isEqualTo(card)
+        assertThat(sut.amend(card, mapOf("owner" to "Ana")).summary).contains("responsável: Ana")
     }
 
     @Test
@@ -155,20 +194,22 @@ class AssistantActionsTest {
         val sut = actions(*everything)
         val risk = mapOf("threat" to "Ransomware", "likelihood" to 3, "impact" to 4)
 
-        fun kept(params: Map<String, Any?>) = sut.validate(listOf(proposal("create-risk", params)), listOf("create-risk")).size
+        // A value that does not fit never reaches the card: its field is left empty for the person.
+        fun kept(name: String, value: Any) = sut.validate(listOf(proposal("create-risk", risk + (name to value))), listOf("create-risk"))
+            .single().params.containsKey(name)
 
-        assertThat(kept(risk)).isEqualTo(1)
-        assertThat(kept(risk + ("likelihood" to 6))).describedAs("above the maximum").isZero()
-        assertThat(kept(risk + ("impact" to 0))).describedAs("below the minimum").isZero()
-        assertThat(kept(risk + ("impact" to "4"))).describedAs("a string is not an integer").isZero()
-        assertThat(kept(risk + ("impact" to 4.5))).describedAs("a fraction is not an integer").isZero()
-        assertThat(kept(risk + ("threat" to "x".repeat(201)))).describedAs("over maxLength").isZero()
-        assertThat(kept(risk + ("threat" to "   "))).describedAs("blank").isZero()
-        assertThat(kept(risk + ("threat" to "a\u0000b"))).describedAs("control character").isZero()
+        assertThat(kept("likelihood", 5)).isTrue()
+        assertThat(kept("likelihood", 6)).describedAs("above the maximum").isFalse()
+        assertThat(kept("impact", 0)).describedAs("below the minimum").isFalse()
+        assertThat(kept("impact", "4")).describedAs("a string is not an integer").isFalse()
+        assertThat(kept("impact", 4.5)).describedAs("a fraction is not an integer").isFalse()
+        assertThat(kept("threat", "x".repeat(201))).describedAs("over maxLength").isFalse()
+        assertThat(kept("threat", "   ")).describedAs("blank").isFalse()
+        assertThat(kept("threat", "a\u0000b")).describedAs("control character").isFalse()
         // An optional param that does not fit is dropped alone.
         val optional = sut.validate(listOf(proposal("create-risk", risk + ("vulnerability" to 12))), listOf("create-risk")).single()
         assertThat(optional.params).doesNotContainKey("vulnerability")
-        assertThat(sut.validate(listOf(proposal("start-assessment", mapOf("framework" to "gdpr"))), listOf("start-assessment")))
+        assertThat(sut.validate(listOf(proposal("start-assessment", mapOf("framework" to "gdpr"))), listOf("start-assessment")).single().params)
             .describedAs("not in the enum").isEmpty()
         assertThat(sut.validate(listOf(proposal("start-assessment", mapOf("framework" to "soc-cmm"))), listOf("start-assessment"))).hasSize(1)
     }
@@ -241,7 +282,8 @@ class AssistantActionsTest {
     fun `an integer outside the long range is not wrapped into the bounds`() {
         val params = mapOf("threat" to "Ransomware", "likelihood" to BigInteger("18446744073709551619"), "impact" to 4)
 
-        assertThat(actions(*everything).validate(listOf(proposal("create-risk", params)), listOf("create-risk"))).isEmpty()
+        val card = actions(*everything).validate(listOf(proposal("create-risk", params)), listOf("create-risk")).single()
+        assertThat(card.params).doesNotContainKey("likelihood")
     }
 
     @Test

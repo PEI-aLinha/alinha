@@ -26,6 +26,7 @@ import pt.alinha.core.aigateway.ConversationSubmittedForReview
 import pt.alinha.core.aigateway.HandoffReason
 import pt.alinha.core.aigateway.HandoffSignal
 import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedField
 import pt.alinha.core.aigateway.ProposedRequest
 import pt.alinha.core.audit.internal.AuditDatabase
 import pt.alinha.pluginapi.TenantId
@@ -299,6 +300,46 @@ class AssistantHandoffIntegrationTest {
             String::class.java, tenant.value, id,
         ).single()
         assertThat(details).contains(action.id.toString(), id).doesNotContain("Servidor").doesNotContain("risk-assets")
+    }
+
+    private fun formAction(name: String) = assetAction().copy(
+        fields = listOf(ProposedField("name", "Nome", "string", true, name, maxLength = 200)),
+    )
+
+    private fun statesOf(id: String) = conversationAs(id, rui, "analyst").get("messages")
+        .toList().flatMap { it.get("proposedActions").toList() }.map { it.get("state").asString() }
+
+    @Test
+    fun `a newer proposal about the same thing replaces the pending card, another thing keeps both`() {
+        val id = create()
+        ai.next = draft(actions = listOf(formAction("SRV01")))
+        send(id, "Regista o SRV01").andExpect { status { isOk() } }
+        ai.next = draft(actions = listOf(formAction("SRV02")))
+        send(id, "Regista o SRV02").andExpect { status { isOk() } }
+        assertThat(statesOf(id)).containsExactly("pending", "pending")
+
+        ai.next = draft(actions = listOf(formAction("srv01")))
+        send(id, "Muda a criticidade do SRV01").andExpect { status { isOk() } }
+
+        assertThat(statesOf(id)).containsExactly("superseded", "pending", "pending")
+    }
+
+    @Test
+    fun `the values the person confirmed are what the card shows afterwards, and superseded is not an outcome`() {
+        val id = create()
+        val action = formAction("Servidor")
+        ai.next = draft(actions = listOf(action))
+        send(id, "Regista o servidor").andExpect { status { isOk() } }
+
+        post("$id/actions/${action.id}/result", """{"outcome":"superseded"}""", rui, "analyst")
+            .andExpect { status { isUnprocessableContent() } }
+        post("$id/actions/${action.id}/result", """{"outcome":"executed","params":{"name":"Servidor novo","owner":"Ana"}}""", rui, "analyst")
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.messages[1].proposedActions[0].resultRoute") { value("assets") }
+                jsonPath("$.messages[1].proposedActions[0].fields[0].value") { value("Servidor novo") }
+                jsonPath("$.messages[1].proposedActions[0].params.name") { value("Servidor novo") }
+            }
     }
 
     @Test

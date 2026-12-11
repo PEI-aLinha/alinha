@@ -17,6 +17,14 @@ export function renderCitations(text: string, organizationSources: readonly Orga
   })
 }
 
+/** The model opens a guidance answer with the words the label above it already says. */
+const GUIDANCE_PREFIX = /^\s*Orientação geral[^:\n]{0,60}:\s*/i
+
+export function withoutGuidancePrefix(text: string): string {
+  const rest = text.replace(GUIDANCE_PREFIX, '')
+  return rest === text ? text : rest.charAt(0).toUpperCase() + rest.slice(1)
+}
+
 const LABEL = 'text-[0.75rem] font-bold'
 const BOT_BUBBLE = 'max-w-[85%] self-start break-words rounded-[16px_16px_16px_4px] border px-3.5 py-2.5 text-[0.9375rem] leading-normal'
 
@@ -74,7 +82,7 @@ export function MessageItem({ message: m, conversation }: MessageItemProps) {
           {m.answerKind === 'guidance' && <span className={`text-muted ${LABEL}`}>Orientação geral — não é aconselhamento legal</span>}
           {m.edited && <span className={`text-muted ${LABEL}`}>Revista pela equipa de consultoria</span>}
         </span>
-        <div className={`${BOT_BUBBLE} border-brand-soft bg-paper`}><Markdown text={renderCitations(m.text, m.organizationSources)} /></div>
+        <div className={`${BOT_BUBBLE} border-brand-soft bg-paper`}><Markdown text={renderCitations(m.answerKind === 'guidance' ? withoutGuidancePrefix(m.text) : m.text, m.organizationSources)} /></div>
         {m.answerKind !== 'guidance' && <SourcesList sources={m.sources} organizationSources={m.organizationSources} />}
         {conversation.mine && !m.notAnswered && <Feedback conversation={conversation} message={m} />}
       </article>

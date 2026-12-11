@@ -13,6 +13,8 @@ import pt.alinha.core.aigateway.AssistantPermissionSpec
 import pt.alinha.core.aigateway.AssistantRequestSpec
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedDetail
+import pt.alinha.core.aigateway.ProposedOption
+import pt.alinha.core.aigateway.ProposedField
 import pt.alinha.core.aigateway.ProposedPersonalField
 import pt.alinha.core.aigateway.ProposedRequest
 import tools.jackson.databind.JsonNode
@@ -52,7 +54,7 @@ class AssistantActions(
             "id" to spec.id,
             "label" to spec.label,
             "description" to spec.description,
-            "params" to spec.params.map(::paramOf),
+            "params" to spec.params.map { paramOf(it, spec) },
         )
     }
 
@@ -96,18 +98,20 @@ class AssistantActions(
             val valid = if (value == null) null else check(param, value, spec)
             when {
                 valid != null -> params[param.name] = valid
-                param.required -> return null
+                // The person types it in the card; only what the card cannot ask for (an id, a page) drops the proposal.
+                param.required && !fillable(param, spec) -> return null
             }
         }
         val personal = spec.params.filter { it.personal }.map { it.name }
         val details = detailsOf(spec, params)
-        val fields = spec.params.filter { it.personal }.map { ProposedPersonalField(it.name, it.label ?: it.name) }
+        val personalFields = spec.params.filter { it.personal }.map { ProposedPersonalField(it.name, it.label ?: it.name) }
+        val fields = fieldsOf(spec, params)
         return when (spec.kind) {
             AssistantActionKind.NAVIGATE -> {
                 val page = params["page"] as? String ?: return null
                 ProposedAction(
                     UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params), params, personal,
-                    route = page, request = null, details = details, personalFields = fields,
+                    route = page, request = null, details = details, personalFields = personalFields,
                 )
             }
             AssistantActionKind.WRITE -> {
@@ -124,11 +128,55 @@ class AssistantActions(
                 ProposedAction(
                     UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params), params, personal,
                     route = null, request = ProposedRequest(request.method, path, body),
-                    details = details, personalFields = fields,
+                    details = details, personalFields = personalFields, fields = fields,
                 )
             }
         }
     }
+
+    /**
+     * The card after the person confirmed it with their own [values]: the same operation, its params, details and
+     * sentence rebuilt from the values that fit the spec. Anything else is ignored: the write already happened.
+     */
+    fun amend(action: ProposedAction, values: Map<String, Any?>): ProposedAction {
+        val spec = specs.firstOrNull { it.id == action.actionId } ?: return action
+        val editable = spec.params.filter { fillable(it, spec) }
+        if (editable.isEmpty() || action.fields.isEmpty()) return action
+        val params = LinkedHashMap(action.params)
+        for (param in editable) {
+            if (param.name !in values) continue
+            val valid = values[param.name]?.let { check(param, it, spec) }
+            if (valid == null) params.remove(param.name) else params[param.name] = valid
+        }
+        // A required value the report leaves out or garbles keeps what the card had: the report is only a record.
+        if (editable.any { it.required && params[it.name] == null }) return action
+        return action.copy(
+            params = params, summary = summaryOf(spec, params), details = detailsOf(spec, params),
+            fields = fieldsOf(spec, params),
+        )
+    }
+
+    /** Whether the person can type [param] in the card: a `write` param that is neither personal nor part of the path. */
+    private fun fillable(param: AssistantParamSpec, spec: AssistantActionSpec): Boolean {
+        if (spec.kind != AssistantActionKind.WRITE || param.personal) return false
+        val request = spec.request ?: return false
+        return request.method != "DELETE" && "{${param.name}}" !in request.path
+    }
+
+    private fun fieldsOf(spec: AssistantActionSpec, params: Map<String, Any?>): List<ProposedField> =
+        spec.params.filter { fillable(it, spec) }.map { param ->
+            ProposedField(
+                name = param.name,
+                label = param.label ?: param.name,
+                type = param.type.wireName,
+                required = param.required,
+                value = params[param.name],
+                options = param.values.map { ProposedOption(it, param.valueLabels[it] ?: SummaryWords.show(it)) },
+                minimum = param.minimum,
+                maximum = param.maximum,
+                maxLength = if (param.type == AssistantParamType.STRING) param.maxLength ?: DEFAULT_MAX_STRING else null,
+            )
+        }
 
     /**
      * One line per validated param, in the spec's order: the catalogue's label and, for an enum, the catalogue's label
@@ -177,7 +225,8 @@ class AssistantActions(
 
     private fun has(permission: AssistantPermissionSpec) = permissions.has(permission.resource, permission.action)
 
-    private fun paramOf(param: AssistantParamSpec): Map<String, Any?> = buildMap {
+    private fun paramOf(param: AssistantParamSpec, spec: AssistantActionSpec): Map<String, Any?> = buildMap {
+        if (fillable(param, spec)) put("fillable", true)
         put("name", param.name)
         put("type", param.type.wireName)
         put("required", param.required)
@@ -192,6 +241,9 @@ class AssistantActions(
     /** The core's sentence for the card: the spec's template, or the label and the values. Never the AI's own text. */
     private fun summaryOf(spec: AssistantActionSpec, params: Map<String, Any?>): String {
         fun shown(name: String) = SummaryWords.show(params[name])
+        if (spec.params.any { it.required && !it.personal && params[it.name] == null }) {
+            return "${spec.label}. Preencha os campos em falta no cartão.".take(MAX_SUMMARY)
+        }
         val template = spec.summary ?: SummaryWords.templateOf(spec.id)
         val text = if (template != null) {
             PLACEHOLDER.replace(template) { shown(it.groupValues[1]) }

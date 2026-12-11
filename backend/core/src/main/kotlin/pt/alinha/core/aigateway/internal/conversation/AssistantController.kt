@@ -38,7 +38,7 @@ data class HandoffRequest(val note: String? = null)
 
 data class ConsultantReplyRequest(val text: String? = null)
 
-data class ActionResultRequest(val outcome: String? = null)
+data class ActionResultRequest(val outcome: String? = null, val params: Map<String, Any?>? = null)
 
 data class ReviewRequest(val editedText: String? = null, val message: String? = null)
 
@@ -188,9 +188,9 @@ class AssistantController(
         @PathVariable actionId: UUID,
         @RequestBody request: ActionResultRequest,
     ): ConversationView {
-        val outcome = ProposedActionState.of(request.outcome ?: "")?.takeIf { it != ProposedActionState.PENDING }
+        val outcome = ProposedActionState.of(request.outcome ?: "")?.takeIf { it != ProposedActionState.PENDING && it != ProposedActionState.SUPERSEDED }
             ?: throw InvalidConversationInputException("outcome", "O resultado indicado não é válido.")
-        return conversations.reportActionResult(caller(principal), id, actionId, outcome)
+        return conversations.reportActionResult(caller(principal), id, actionId, outcome, request.params)
     }
 
     @RequiresPermission("conversation", "review")

@@ -149,8 +149,10 @@ export function useHandback() {
 /** Tells the core what the person did with a proposed action (the state is final). */
 export function useActionResult() {
   const store = useStoreConversation()
-  return useAssistantMutation<{ id: string; actionId: string; outcome: ActionOutcome }, Conversation>(
-    ({ id, actionId, outcome }) => ({ path: `${BASE}/${id}/actions/${actionId}/result`, method: 'POST', body: { outcome } }),
+  return useAssistantMutation<{ id: string; actionId: string; outcome: ActionOutcome; params?: Record<string, unknown> }, Conversation>(
+    ({ id, actionId, outcome, params }) => ({
+      path: `${BASE}/${id}/actions/${actionId}/result`, method: 'POST', body: { outcome, ...(params && { params }) },
+    }),
     store,
   )
 }
