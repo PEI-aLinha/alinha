@@ -1,6 +1,9 @@
 package pt.alinha.core.aigateway.internal
 
 import org.slf4j.LoggerFactory
+import org.springframework.security.authentication.AnonymousAuthenticationToken
+import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionSynchronizationManager
@@ -83,13 +86,20 @@ class AssistantAgent(
         }
         val deadline = clock.instant().plus(properties.deadline)
         val tenant = tenants.current()
-        val caller = AssistantCaller(tenant, permissions)
+        val caller = AssistantCaller(tenant, permissions, currentSubject())
         val offered = registry.offered(caller)
         if (offered.isEmpty()) return AgentResult.NotUsed(fallback = false)
         if (clock.instant().isBefore(unsupportedUntil)) return AgentResult.NotUsed(fallback = true)
 
         val turn = Turn(request, caller, tenant, offered, proposalToolsFor(offered), gateway.questionContext(request), consulting, known)
         return turn.run(deadline)
+    }
+
+    /** The token's `sub` of the request this turn runs in (as the audit actor); null without a signed-in person. */
+    private fun currentSubject(): String? {
+        val auth = SecurityContextHolder.getContext().authentication
+        if (auth == null || auth is AnonymousAuthenticationToken || !auth.isAuthenticated) return null
+        return (auth.principal as? Jwt)?.subject ?: auth.name
     }
 
     /**
