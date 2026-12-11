@@ -159,10 +159,12 @@ describe('ChatWidget', () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(used) }) } })
 
     const article = await screen.findByRole('article', { name: 'Resposta do assistente' })
+    // The organization's data is listed under «fontes», never as a bracket in the sentence; the law stays cited.
     expect(article).toHaveTextContent(
-      'Tem dois riscos altos [Dados da organização: Riscos] e um ativo [Dados da organização], segundo a lei [Diretiva (UE) 2022/2555, art. 21.º].',
+      'Tem dois riscos altos e um ativo, segundo a lei [Diretiva (UE) 2022/2555, art. 21.º].',
     )
     expect(article).not.toHaveTextContent('[org:')
+    expect(article).not.toHaveTextContent('[Dados da organização')
   })
 
   it('puts the question of the open conversation in the e-mail to the consultant', async () => {

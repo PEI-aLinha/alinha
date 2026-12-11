@@ -1,20 +1,19 @@
 import { Clock, Info, UserCheck } from 'lucide-react'
-import type { Conversation, Message, OrganizationSource } from './api'
+import type { Conversation, Message } from './api'
 import { ActionCard } from './ActionCard'
 import { AssistantMark } from './AssistantMark'
 import { Feedback } from './Feedback'
 import { Markdown } from '@alinha/ui'
 import { SourcesList } from './SourcesList'
 
-const ORG_CITATION = /\[(org:[a-z0-9_-]+)\]/gi
-const ORG_FALLBACK = 'Dados da organização'
+const ORG_CITATION = /[ \t]*\[(?:org:[a-z0-9_-]+)\]/gi
 
-/** Shows `[org:<section>]` citations as «[Dados da organização: <label>]»; legislation citations stay as they are. */
-export function renderCitations(text: string, organizationSources: readonly OrganizationSource[]): string {
-  return text.replace(ORG_CITATION, (_, id: string) => {
-    const label = organizationSources.find((s) => s.id === id)?.label
-    return label ? `[${ORG_FALLBACK}: ${label}]` : `[${ORG_FALLBACK}]`
-  })
+/**
+ * Leaves out the `[org:<section>]` marks of the organization's own data: the reply already lists them under «fontes»,
+ * and a bracket in the middle of a sentence only confuses. Legislation citations stay as they are.
+ */
+export function renderCitations(text: string): string {
+  return text.replace(ORG_CITATION, '')
 }
 
 const LABEL = 'text-[0.75rem] font-bold'
@@ -81,7 +80,7 @@ export function MessageItem({ message: m, conversation }: MessageItemProps) {
             <div className="relative">
               <span className="absolute bottom-0 right-full mr-3"><AssistantMark /></span>
               <div className={`${BOT_BUBBLE} bg-paper-soft`}>
-                <Markdown text={renderCitations(m.text, m.organizationSources)} />
+                <Markdown text={renderCitations(m.text)} />
                 {m.answerKind !== 'guidance' && <SourcesList sources={m.sources} organizationSources={m.organizationSources} />}
               </div>
             </div>
