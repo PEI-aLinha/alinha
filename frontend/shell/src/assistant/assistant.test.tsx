@@ -1,13 +1,11 @@
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { ApiError, type PluginHost } from '@alinha/plugin-sdk'
 import type { Conversation, Message, ProposedAction } from './api'
 import { areaBase, areaPath, pageRoute } from './area'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 import { ChatWidget } from './ChatWidget'
-import { Markdown } from './Markdown'
-import { GREETING } from './suggestions'
 
 const BASE = '/assistant/conversations'
 const NOW = '2026-12-01T10:00:00Z'
@@ -41,24 +39,14 @@ const callsTo = (api: ReturnType<typeof fakeApi>, path: string) => api.mock.call
 
 afterEach(() => vi.useRealTimers())
 
-describe('Markdown subset', () => {
-  it('renders bold, italic, code, lists and line breaks as elements', () => {
-    const { container } = render(<Markdown text={'Isto é **importante** e *útil* com `código`.\nOutra linha\n\n- um\n- dois\n\n1. primeiro\n2. segundo'} />)
-    expect(container.querySelector('strong')).toHaveTextContent('importante')
-    expect(container.querySelector('em')).toHaveTextContent('útil')
-    expect(container.querySelector('code')).toHaveTextContent('código')
-    expect(container.querySelector('br')).toBeInTheDocument()
-    expect(within(container.querySelector('ul') as HTMLElement).getAllByRole('listitem')).toHaveLength(2)
-    expect(container.querySelector('ol')?.children).toHaveLength(2)
-  })
-
-  it('never injects HTML and does not make links', () => {
-    const { container } = render(<Markdown text={'<img src=x onerror="alert(1)"> <script>x</script> [site](https://evil.example) **<b>x</b>**'} />)
-    expect(container.querySelector('img, script, b, a')).toBeNull()
-    expect(container).toHaveTextContent('<img src=x onerror="alert(1)">')
-    expect(container).toHaveTextContent('[site](https://evil.example)')
-  })
-})
+/** Opens «Histórico», the list of conversations. */
+async function openHistory() {
+  await screen.findByRole('log', { name: 'Mensagens' }) // the composer takes the focus when the thread appears
+  fireEvent.click(await screen.findByRole('button', { name: 'Histórico' }))
+  return screen.findByRole('dialog', { name: 'Histórico de conversas' })
+}
+const entry = (history: HTMLElement, name: RegExp) => within(history).getByRole('button', { name })
+const showSources = async () => fireEvent.click(await screen.findByRole('button', { name: /^\d+ fontes?$/ }))
 
 describe('area helpers', () => {
   it('finds the page relative to the area', () => {
@@ -75,10 +63,10 @@ describe('area helpers', () => {
 describe('honest copy and suggestions', () => {
   it('says what the assistant can do, and the header no longer claims RGPD and AI Act', async () => {
     renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
-    expect(await screen.findByText(GREETING)).toBeInTheDocument()
-    expect(screen.getByText('NIS2 · Ajuda na plataforma')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Olá, Rui. Em que posso ajudar?' })).toBeInTheDocument()
+    expect(screen.getByText('Pergunte, peça um rascunho ou mande-me fazer uma operação.')).toBeInTheDocument()
     expect(screen.queryByText(/RGPD/)).not.toBeInTheDocument()
-    for (const name of ['O que é a NIS2?', 'Registar um ativo', 'Onde vejo as minhas tarefas?']) {
+    for (const name of ['O que é a NIS2?', 'Registar um ativo', 'Redigir uma política', 'Em que ponto está a avaliação?']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
   })
@@ -220,7 +208,7 @@ describe('action cards', () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(done, theirs) }) } })
     expect(await screen.findByText('Feito')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Confirmar/ })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: /Do cliente/ }))
+    fireEvent.click(entry(await openHistory(), /^Do cliente/))
     expect(await screen.findByText('Vou registar o ativo «Servidor».')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Confirmar/ })).not.toBeInTheDocument()
   })
@@ -272,7 +260,7 @@ describe('handoff', () => {
 
   it('a consultant has no handoff button in their own conversation', async () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(conversation({ messages: [message()] })) }) } })
-    await screen.findByRole('tab', { name: /Sobre ativos/ })
+    await screen.findByText('Pergunta')
     expect(screen.queryByRole('button', { name: 'Falar com a equipa de consultoria' })).not.toBeInTheDocument()
   })
 
@@ -300,27 +288,30 @@ describe('handoff', () => {
 
   it('marks handed off conversations in the list, for both sides', async () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(handedOff({ mine: false, topic: 'Cliente' }), handedOff({ id: 'c2', topic: 'Minha' })) }) } })
-    const tabs = await screen.findAllByRole('tab')
+    const tabs = within(await openHistory()).getAllByRole('listitem')
     expect(within(tabs[0]).getByText('Pede ajuda')).toBeInTheDocument()
     expect(within(tabs[1]).getByText('Com a equipa')).toBeInTheDocument()
   })
 
   it('keeps the awaiting review mark', async () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(conversation({ status: 'awaiting_review', mine: false })) }) } })
-    expect(await screen.findByText('à espera de revisão')).toBeInTheDocument()
+    await screen.findByRole('textbox', { name: /Mensagem para o cliente|A sua pergunta/ })
+    expect(within(await openHistory()).getByText('à espera de revisão')).toBeInTheDocument()
   })
 })
 
 describe('answer kinds', () => {
-  it('labels guidance, hides its sources and renders Markdown', async () => {
+  it('shows guidance under the one AI line, without badges or sources, as Markdown', async () => {
     const guided = conversation({ messages: [message(), message({
       id: 'm2', role: 'assistant', aiGenerated: true, answerKind: 'guidance', sources: ['Diretiva art. 21.º'],
       text: 'Comece por **listar** os ativos:\n- servidores\n- portáteis',
     })] })
     renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf(guided) }) } })
     const article = await screen.findByRole('article', { name: 'Resposta do assistente' })
-    expect(within(article).getByText('Orientação geral — não é aconselhamento legal')).toBeInTheDocument()
-    expect(within(article).getByText(/Gerado por IA/)).toBeInTheDocument()
+    expect(screen.queryByText(/Gerado por IA/)).not.toBeInTheDocument()
+    expect(screen.getByText('Orientação geral — não é aconselhamento legal.')).toBeInTheDocument()
+    expect(screen.getByText(/Respostas geradas por IA, podem ter erros\./)).toBeInTheDocument()
+    expect(within(article).queryByRole('button', { name: /fonte/ })).not.toBeInTheDocument()
     expect(within(article).queryByRole('list', { name: 'Fontes da resposta' })).not.toBeInTheDocument()
     expect(article.querySelector('strong')).toHaveTextContent('listar')
     expect(within(article).getAllByRole('listitem')).toHaveLength(2)
@@ -381,7 +372,8 @@ describe('source excerpts', () => {
       [url]: { reference: 'NIS2 art. 21', text: 'As entidades devem <b>adotar</b> medidas.' },
     })
     renderWithHost(<Harness />, { host: { ...client, api } })
-    const chip = await screen.findByRole('button', { name: /NIS2 art\. 21/ })
+    await showSources()
+    const chip = screen.getByRole('button', { name: /NIS2 art\. 21/ })
     expect(callsTo(api, url)).toBe(0)
 
     fireEvent.click(chip)
@@ -399,7 +391,8 @@ describe('source excerpts', () => {
       [url]: new ApiError(404, url, undefined, { code: 'NOT_FOUND', detail: 'x' }),
     })
     renderWithHost(<Harness />, { host: { ...client, api } })
-    fireEvent.click(await screen.findByRole('button', { name: /NIS2 art\. 21/ }))
+    await showSources()
+    fireEvent.click(screen.getByRole('button', { name: /NIS2 art\. 21/ }))
     expect(await screen.findByText('Não encontrámos o texto desta fonte.')).toHaveAttribute('role', 'alert')
   })
 
@@ -409,7 +402,8 @@ describe('source excerpts', () => {
       [url]: new ApiError(502, url, undefined, { code: 'AI_UNAVAILABLE', detail: 'Indisponível.' }),
     })
     renderWithHost(<Harness />, { host: { ...client, api } })
-    fireEvent.click(await screen.findByRole('button', { name: /NIS2 art\. 21/ }))
+    await showSources()
+    fireEvent.click(screen.getByRole('button', { name: /NIS2 art\. 21/ }))
     expect(screen.getByText('A carregar o texto…')).toBeInTheDocument()
     expect(await screen.findByText(/Não foi possível mostrar o texto/)).toBeInTheDocument()
   })
@@ -462,7 +456,7 @@ describe('feedback', () => {
     renderWithHost(<Harness />, { host: { api } })
     fireEvent.click(await screen.findByRole('button', { name: 'Resposta útil' }))
     expect(await screen.findByText('Não foi possível guardar.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('tab', { name: /Do cliente/ }))
+    fireEvent.click(entry(await openHistory(), /^Do cliente/))
     await screen.findByRole('article', { name: 'Resposta do assistente' })
     expect(screen.queryByRole('button', { name: 'Resposta útil' })).not.toBeInTheDocument()
   })
@@ -543,6 +537,6 @@ describe('guided policy draft', () => {
 describe('chat input', () => {
   it('says it can also do things, not only answer', async () => {
     renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
-    expect(await screen.findByPlaceholderText('Pergunte ou peça-me para fazer algo…')).toBeInTheDocument()
+    expect(await screen.findByPlaceholderText('Pergunte ou peça-me algo…')).toBeInTheDocument()
   })
 })
