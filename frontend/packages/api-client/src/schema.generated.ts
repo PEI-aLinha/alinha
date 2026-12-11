@@ -1483,6 +1483,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard-reports/export": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The organization's compliance report as a PDF, for the board or the auditors
+         * @description One PDF with the organization's **validated** results (dashboard-reports#5, FR12, US17): for each framework,
+         *     the catalogue's title and the version the assessment used (RNF18), the date of the evaluation and of the
+         *     consultant's validation, who validated it, and the Compliance Engine's figures (coverage and open gaps). The
+         *     numbers are the engine's, read from the read models; this endpoint never computes a compliance decision of its
+         *     own (RNF05), and it never shows an evaluation the consultant has not approved.
+         *
+         *     Names are read from the identity provider on each call, not stored: when it does not answer, the validator is
+         *     null and the report writes "Nome indisponível" instead of blocking the export.
+         *
+         *     Before anything is validated the request is refused with `409 REPORT_NOT_VALIDATED`: there is no report to
+         *     give a board yet. Only the current organization's data (the read models filter by tenant).
+         *
+         *     The export is a read that writes an audit entry (`report.export`), because an auditor's copy leaving the
+         *     platform has to be on record. Permission `dashboard:read` (Designated Officer, consultant).
+         *
+         *     The dashboard names the file it saves from the organization's slug and ignores `Content-Disposition`; the header
+         *     is there for a client that downloads the URL directly.
+         */
+        get: operations["exportComplianceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/risk-assets/export": {
         parameters: {
             query?: never;
@@ -4838,6 +4881,8 @@ export interface components {
     headers: {
         /** @description Always `attachment; filename="inventario-ativos.csv"`, so the browser saves it with that name. */
         InventoryExportFile: string;
+        /** @description Always `attachment; filename="relatorio-de-conformidade.pdf"`, so the browser saves it with that name. */
+        ComplianceReportFile: string;
         /** @description Seconds to wait before trying again. */
         RetryAfter: number;
     };
@@ -6991,6 +7036,38 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    exportComplianceReport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    "Content-Disposition": components["headers"]["ComplianceReportFile"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
         };
     };
     exportInventory: {
