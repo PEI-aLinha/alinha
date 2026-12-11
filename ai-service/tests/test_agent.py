@@ -78,6 +78,8 @@ def test_tool_calls_come_back_for_the_core_to_run():
         "opaque": "state",
         "model": "fake-model",
         "promptVersion": "question.v8",
+        # A provider that reports no tokens still counts its calls.
+        "usage": {"modelCalls": 1},
     }
 
 

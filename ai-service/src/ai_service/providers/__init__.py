@@ -20,6 +20,7 @@ def build_provider(settings: Settings) -> LlmProvider:
             api_key=read_llm_api_key(settings),
             timeout_seconds=settings.llm_timeout_seconds,
             max_output_tokens=settings.llm_max_output_tokens,
+            prompt_cache=settings.llm_prompt_cache,
         )
 
     from ai_service.providers.openai_compat import OpenAiCompatProvider
@@ -52,7 +53,7 @@ def _build_vertex(settings: Settings) -> LlmProvider:
     }
     if settings.llm_provider == "anthropic_vertex":
         from ai_service.providers.anthropic_vertex import AnthropicVertexProvider
-        return AnthropicVertexProvider(**common)
+        return AnthropicVertexProvider(**common, prompt_cache=settings.llm_prompt_cache)
 
     from ai_service.providers.gemini_vertex import GeminiVertexProvider
     return GeminiVertexProvider(**common)
