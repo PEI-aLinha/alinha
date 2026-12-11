@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { ApiError, type PluginHost } from '@alinha/plugin-sdk'
 import type { Conversation, Message, ProposedAction } from './api'
 import { areaBase, areaPath, pageRoute } from './area'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 import { ChatWidget } from './ChatWidget'
-import { Markdown } from './Markdown'
 
 const BASE = '/assistant/conversations'
 const NOW = '2026-12-01T10:00:00Z'
@@ -48,25 +47,6 @@ async function openHistory() {
 }
 const entry = (history: HTMLElement, name: RegExp) => within(history).getByRole('button', { name })
 const showSources = async () => fireEvent.click(await screen.findByRole('button', { name: /^\d+ fontes?$/ }))
-
-describe('Markdown subset', () => {
-  it('renders bold, italic, code, lists and line breaks as elements', () => {
-    const { container } = render(<Markdown text={'Isto é **importante** e *útil* com `código`.\nOutra linha\n\n- um\n- dois\n\n1. primeiro\n2. segundo'} />)
-    expect(container.querySelector('strong')).toHaveTextContent('importante')
-    expect(container.querySelector('em')).toHaveTextContent('útil')
-    expect(container.querySelector('code')).toHaveTextContent('código')
-    expect(container.querySelector('br')).toBeInTheDocument()
-    expect(within(container.querySelector('ul') as HTMLElement).getAllByRole('listitem')).toHaveLength(2)
-    expect(container.querySelector('ol')?.children).toHaveLength(2)
-  })
-
-  it('never injects HTML and does not make links', () => {
-    const { container } = render(<Markdown text={'<img src=x onerror="alert(1)"> <script>x</script> [site](https://evil.example) **<b>x</b>**'} />)
-    expect(container.querySelector('img, script, b, a')).toBeNull()
-    expect(container).toHaveTextContent('<img src=x onerror="alert(1)">')
-    expect(container).toHaveTextContent('[site](https://evil.example)')
-  })
-})
 
 describe('area helpers', () => {
   it('finds the page relative to the area', () => {

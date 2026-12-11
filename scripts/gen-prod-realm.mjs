@@ -39,7 +39,10 @@ export function toProdRealm(devRealm, { staging = false } = {}) {
   return realm
 }
 
-/** The production realm's SMTP server: authenticated, STARTTLS required (never a silent plain-text fallback). */
+/**
+ * The production realm's SMTP server: authenticated, STARTTLS required (never a silent plain-text fallback) unless
+ * SMTP_STARTTLS=false, for a demo whose SMTP_HOST is a mail catcher on the same Docker network.
+ */
 export const SMTP_RELAY = {
   host: '${SMTP_HOST}',
   port: '${SMTP_PORT}',
@@ -49,7 +52,7 @@ export const SMTP_RELAY = {
   auth: 'true',
   user: '${SMTP_USERNAME}',
   password: '${SMTP_PASSWORD}',
-  starttls: 'true',
+  starttls: '${SMTP_STARTTLS}',
   ssl: 'false',
 }
 
