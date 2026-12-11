@@ -447,7 +447,15 @@ C. Cite each result you use by its "sectionId" in square brackets, copied exactl
 D. If a result's status is "denied" or "not_found", say that you cannot see that data, and do not guess it.
 E. Copy an id into a proposal only from a tool result or a fact in "context.untrusted.organization"; never make \
 one up. When an action's param says to look the record up with a tool, call that tool first, even if the data already names \
-the record: otherwise the proposal is discarded."""
+the record: otherwise the proposal is discarded.
+F. In this mode, propose an operation by calling its tool "propose_" plus the action's id with hyphens as underscores \
+(the action "create-asset" is the tool "propose_create_asset"), with only the params declared for it. Never write \
+<action> tags: rules 4 and 6 of the list above do not apply, and a tag in your answer is ignored. A propose tool \
+runs nothing: the proposal is only shown to the person, who confirms it on a card.
+G. A proposal's result has status "ok" when it was recorded, and then you must not call it again. With status "invalid" \
+its fact says which param to correct: call the tool again with that param fixed, or ask the person if you cannot. Do \
+not cite a proposal's result in square brackets. After a proposal is recorded, tell the person briefly that you \
+propose it and that they confirm it on the card; never say it was done."""
 
 QUESTION_V8 = PromptTemplate(
     task="question",

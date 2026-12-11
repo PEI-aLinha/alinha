@@ -372,3 +372,39 @@ async def test_the_fake_provider_without_a_script_answers_with_its_text():
     result = await FakeProvider(text="Olá.").step(system="s", turns=[], tools=[], timeout=1)
 
     assert (result.text, result.tool_calls, result.model) == ("Olá.", (), "fake-model")
+
+
+PROPOSE_TOOL = {
+    "name": "propose_create_asset",
+    "description": "Propose this operation for the person to confirm in a card; nothing runs until they do.",
+    "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": []},
+}
+PROPOSE_CALL = {"id": "call_1", "name": "propose_create_asset", "arguments": {"name": "SRV01"}}
+PROPOSE_REFUSED = {
+    "callId": "call_1",
+    "sectionId": "org:proposal",
+    "label": "Proposta",
+    "status": "invalid",
+    "facts": [{"label": "Result", "value": "param 'type' is not valid: expected one of: server, network"}],
+}
+
+
+def test_a_propose_call_comes_back_like_any_tool_call_and_the_service_keeps_nothing():
+    provider = FakeProvider(steps=[asks(ToolCall("call_1", "propose_create_asset", {"name": "SRV01"}))])
+
+    response = turn(provider, tools=[TOOL, PROPOSE_TOOL])
+
+    body = response.json()
+    contract_validator("AgentStep").validate(body)
+    assert body["toolCalls"] == [PROPOSE_CALL]
+    assert [t.name for t in provider.step_calls[0]["tools"]] == ["list_assets", "propose_create_asset"]
+
+
+def test_the_reason_of_a_refused_proposal_is_replayed_to_the_model_as_an_untrusted_result():
+    provider = FakeProvider(steps=[says("Corrijo e proponho de novo.")])
+
+    final(turn(provider, tools=[TOOL, PROPOSE_TOOL], steps=[{"toolCalls": [PROPOSE_CALL], "results": [PROPOSE_REFUSED]}]))
+
+    _, _, result = provider.step_calls[0]["turns"]
+    data = json.loads(result.text)["untrusted_tool_result"]
+    assert (data["status"], data["facts"][0]["value"]) == ("invalid", "param 'type' is not valid: expected one of: server, network")

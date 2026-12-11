@@ -17,6 +17,7 @@ import pt.alinha.core.aigateway.AssistantCaller
 import pt.alinha.core.aigateway.AssistantContextSection
 import pt.alinha.core.aigateway.AssistantEntity
 import pt.alinha.core.aigateway.AssistantFact
+import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.json.JsonMapper
@@ -51,6 +52,7 @@ sealed interface AgentResult {
 class AssistantAgent(
     private val gateway: DefaultAiGateway,
     private val registry: AssistantToolRegistry,
+    private val actions: AssistantActions,
     private val tenants: TenantContext,
     private val permissions: Permissions,
     private val redactor: Redactor,
@@ -82,8 +84,19 @@ class AssistantAgent(
         if (offered.isEmpty()) return AgentResult.NotUsed(fallback = false)
         if (clock.instant().isBefore(unsupportedUntil)) return AgentResult.NotUsed(fallback = true)
 
-        val turn = Turn(request, caller, tenant, offered, gateway.questionContext(request), consulting)
+        val turn = Turn(request, caller, tenant, offered, proposalToolsFor(offered), gateway.questionContext(request), consulting)
         return turn.run(deadline)
+    }
+
+    /**
+     * The `propose_*` tools of the operations the caller may confirm, within the request's room for tools; one that would
+     * take a read tool's name is left out. An operation without its tool cannot be proposed in this turn.
+     */
+    private fun proposalToolsFor(offered: List<RegisteredTool>): List<ProposalTool> {
+        val all = actions.proposalTools().filter { registry.find(it.name) == null }
+        val room = (AssistantToolRegistry.MAX_TOOLS - offered.size).coerceAtLeast(0)
+        if (all.size > room) log.warn("{} assistant operations have no propose tool: a request carries at most {} tools", all.size - room, AssistantToolRegistry.MAX_TOOLS)
+        return all.take(room)
     }
 
     /** One tool call's outcome, as it is sent back. */
@@ -111,10 +124,15 @@ class AssistantAgent(
         private val caller: AssistantCaller,
         private val tenant: TenantId,
         private val offered: List<RegisteredTool>,
+        private val proposers: List<ProposalTool>,
         private val context: Map<String, Any?>,
         private val consulting: (String) -> Unit,
     ) {
-        private val definitions = offered.map { it.definition() }
+        private val definitions = offered.map { it.definition() } + proposers.map { it.definition }
+        private val proposerByName = proposers.associateBy { it.name }
+        private val proposalSections = mutableSetOf<String>()
+        /** The proposals the model made through its tools and the core accepted, one per operation and subject. */
+        private val recorded = LinkedHashMap<Pair<String, Any>, ProposedAction>()
         private val contextSections = organizationSectionsOf(context)
         private val takenSections = contextSections.keys.toMutableSet()
         private val cache = HashMap<Pair<String, Map<String, Any?>>, CallResult>()
@@ -164,11 +182,18 @@ class AssistantAgent(
         }
 
         private fun finalAnswer(draft: Map<*, *>, modelCalls: Int): AgentResult {
-            val toolSections = past.flatMap { it.results }.associate { it["sectionId"] as String to it["label"] as String }
+            // A proposal's result is the core's note to the model, not a fact about the company: it is never cited.
+            val toolSections = past.flatMap { it.results }
+                .filter { it["sectionId"] !in proposalSections }
+                .associate { it["sectionId"] as String to it["label"] as String }
             @Suppress("UNCHECKED_CAST")
             val body = draft as Map<String, Any?>
             return try {
-                answered(gateway.checkAnswer(body, context, contextSections + toolSections, entities.toList()), null, modelCalls)
+                answered(gateway.checkAnswer(
+                        body, context, contextSections + toolSections, entities.toList(),
+                        // Without propose tools the model has only the tags of its text.
+                        recorded = if (proposers.isEmpty()) null else recorded.values.toList(),
+                    ), null, modelCalls)
             } catch (rejected: AiDraftRejectedException) {
                 answered(null, rejected, modelCalls)
             }
@@ -207,8 +232,10 @@ class AssistantAgent(
             val name = call["name"] as String
             val result = outcomeOf(index, name, call["arguments"] as Map<*, *>)
             // Only a registered name is kept: any other is the model's own text.
-            trace += "${if (registry.find(name) == null) UNKNOWN else name}:${result.status}"
-            val facts = withinBudget(result.facts)
+            val known = registry.find(name) != null || name in proposerByName
+            trace += "${if (known) name else UNKNOWN}:${result.status}"
+            // The core's own short note: it never counts against the budget of what tools returned.
+            val facts = if (result.sectionId in proposalSections) result.facts else withinBudget(result.facts)
             val status = if (result.facts.isNotEmpty() && facts.isEmpty()) LIMIT else result.status
             return mapOf(
                 "callId" to call["id"] as String,
@@ -220,6 +247,7 @@ class AssistantAgent(
         }
 
         private fun outcomeOf(index: Int, name: String, arguments: Map<*, *>): CallResult {
+            proposerByName[name]?.let { return proposalOutcome(index, it, arguments) }
             val tool = offered.firstOrNull { it.spec.name == name } ?: return refused(registry.find(name), DENIED)
             if (index >= properties.maxCallsPerStep) return refused(tool, LIMIT)
             // Checked again as it runs: offering a tool is not the permission to run it.
@@ -229,6 +257,43 @@ class AssistantAgent(
             if (toolRuns >= properties.maxCallsPerTurn) return refused(tool, LIMIT)
             toolRuns++
             return execute(tool, args).also { cache[name to args] = it }
+        }
+
+        /**
+         * A `propose_*` call, handled here and never by plugin code: the core validates it like a proposal in the text.
+         * It counts towards the limits of the turn. A valid one is kept for the final answer's cards; an invalid one is
+         * answered with the reason, so the model can correct it.
+         */
+        private fun proposalOutcome(index: Int, tool: ProposalTool, arguments: Map<*, *>): CallResult {
+            if (index >= properties.maxCallsPerStep) return proposed(LIMIT, null)
+            val key = tool.name to arguments.entries.associate { it.key.toString() to it.value }
+            cache[key]?.let { return it }
+            if (toolRuns >= properties.maxCallsPerTurn) return proposed(LIMIT, null)
+            toolRuns++
+            return recordProposal(tool, arguments).also { cache[key] = it }
+        }
+
+        private fun recordProposal(tool: ProposalTool, arguments: Map<*, *>): CallResult =
+            when (val check = actions.propose(tool.actionId, arguments, entities.toList())) {
+                is ProposalCheck.Rejected -> proposed(if (check.denied) DENIED else INVALID, check.reason.takeUnless { check.denied })
+                is ProposalCheck.Accepted -> {
+                    val card = check.action
+                    val key = card.actionId to (card.subject() ?: card.params)
+                    if (key !in recorded && recorded.size >= AssistantActions.MAX_PROPOSALS) {
+                        proposed(INVALID, "at most ${AssistantActions.MAX_PROPOSALS} proposals per answer: do not propose more")
+                    } else {
+                        // The same operation on the same subject again replaces the earlier proposal.
+                        recorded[key] = card
+                        proposed(OK, "proposal recorded; the person will confirm it on a card. Do not say it was done.")
+                    }
+                }
+            }
+
+        private fun proposed(status: String, note: String?): CallResult {
+            val id = newSectionId(PROPOSAL_SECTION)
+            proposalSections += id
+            val facts = note?.let { listOf(mapOf("label" to PROPOSAL_NOTE, "value" to cut(it, OrganizationContextCollector.MAX_VALUE_CHARS))) }
+            return CallResult(id, PROPOSAL_LABEL, status, facts.orEmpty())
         }
 
         private fun refused(tool: RegisteredTool?, status: String) = CallResult(
@@ -337,6 +402,9 @@ class AssistantAgent(
         const val UNKNOWN = "unknown"
         const val UNKNOWN_SECTION = OrganizationContextCollector.SOURCE_PREFIX + UNKNOWN
         const val UNKNOWN_LABEL = "Dados da organização"
+        const val PROPOSAL_SECTION = OrganizationContextCollector.SOURCE_PREFIX + "proposal"
+        const val PROPOSAL_LABEL = "Proposta"
+        const val PROPOSAL_NOTE = "Result"
         const val TOOLS_NOT_SUPPORTED = "tools_not_supported"
         const val HTTP_NOT_FOUND = 404
         const val HTTP_UNPROCESSABLE = 422

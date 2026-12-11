@@ -338,8 +338,10 @@ components:
         tools:
           type: array
           description: >
-            The read tools the core offers, already filtered by the caller's permissions. Send the same list on every
-            step. A call to any other name is dropped.
+            The tools the core offers, already filtered by the caller's permissions: read tools, and a `propose_<id>`
+            tool for each operation the person may confirm. The core answers a `propose_*` call itself, with status ok
+            (recorded) or invalid (a `facts` entry says which param to correct); nothing about it is the service's to
+            keep. Send the same list on every step. A call to any other name is dropped.
           maxItems: 24
           items:
             type: object
