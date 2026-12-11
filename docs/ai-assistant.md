@@ -260,6 +260,19 @@ under `context.untrusted.organization`, capped and redacted like the rest. Promp
 `[org:<id>]`; the gateway accepts only sections it sent, and the chat lists them under «Fontes» as «Dados da
 organização: <label>», apart from the legislation. Compliance status still comes only from the Compliance Engine.
 
+## The consultant's client briefing (ADR 0024)
+
+`GET /api/assistant/briefing` (`conversation:review`, tenant from the token and `X-Alinha-Tenant`) returns a facts-only
+dossier of the client: a section per plugin that has something for the caller (`organization`, `assessment`,
+`risk-assets`, `code-repository`, `external-surface`), the core's `conversations` waiting for a consultant and the
+`changes` of the last 7 days, and rule-ordered `nextActions`, each with a reason. A plugin adds a section with a bean of
+`core.aigateway.AssistantBriefingProvider`, reading its own data with its endpoints' permissions; it returns null for a
+caller who may not and never people, contacts or NIF. For a reviewer the briefing is also one context section
+(`org:briefing`, one fact per section) and the tool `get_client_briefing` (`section` for one section's items).
+`POST /api/assistant/conversations/{id}/suggest-reply` asks the question path for a draft reply to the client's last
+question; the consultant edits it and sends it with `/reply`. Nothing is stored; `assistant.reply-suggested` records ids
+and provenance only.
+
 ## Tools (ADR 0023)
 
 With `alinha.assistant.agent.enabled=true`, a chat question may look the company's data up before it is answered.
