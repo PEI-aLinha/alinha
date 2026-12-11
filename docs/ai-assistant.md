@@ -114,7 +114,7 @@ model. The AI Service derives it and `AiOutputChecks` derives it again:
 |---|---|---|
 | `legal` | says something about the law | legislation excerpts (`[<reference>]`), checked as always |
 | `organization` | says something about the company | only `[org:<id>]` sections the request sent (ADR 0017) |
-| `guidance` | general good practice, no sources shown (ADR 0022) | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
+| `guidance` | general good practice; the text itself opens with the "orientação geral" wording, no sources shown (ADR 0022) | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
 | `conversation` | a greeting, thanks or a clarifying question | nothing |
 
 A `not answered` reply has no kind and keeps the platform's own sentence. RF21 said "apenas na legislação de
