@@ -193,7 +193,7 @@ class AssistantAgent(
             "steps" to past.map { it.toBody() },
             "finalOnly" to mustAnswer,
             // The AI Service gives up before the turn does, leaving time to check and store the answer.
-            "timeoutSeconds" to (remaining.seconds - ANSWER_MARGIN_SECONDS).coerceIn(MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS).toInt(),
+            "timeoutSeconds" to (remaining.seconds - ANSWER_MARGIN_SECONDS).coerceIn(MIN_TIMEOUT_SECONDS, MAX_TURN_TIMEOUT_SECONDS).toInt(),
         )
 
         private fun resultOf(index: Int, call: Map<*, *>): Map<String, Any?> {
@@ -330,8 +330,7 @@ class AssistantAgent(
         val FINAL_ONLY_UNDER: Duration = Duration.ofSeconds(30)
         val UNSUPPORTED_FOR: Duration = Duration.ofMinutes(5)
         const val ANSWER_MARGIN_SECONDS = 10
-        /** The contract's `timeoutSeconds` limits. */
+        /** The contract's shortest `timeoutSeconds`; the longest is [MAX_TURN_TIMEOUT_SECONDS]. */
         const val MIN_TIMEOUT_SECONDS = 5L
-        const val MAX_TIMEOUT_SECONDS = 120L
     }
 }

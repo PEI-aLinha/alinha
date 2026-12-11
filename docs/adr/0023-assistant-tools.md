@@ -61,5 +61,7 @@ answer once they have the result.
   adding a tool must follow the rules in its KDoc; a review should check its permission, tenant filter and that it
   returns no personal data.
 - (−) The 5 s limit bounds database statements, not a tool that is slow elsewhere.
-- (−) The model-call timeout shrinks with the turn's deadline, and the circuit breaker is shared by every organization:
-  a provider's timeout on a shortened call counts as an outage like any other.
+- (−) The model-call timeout shrinks with the turn's deadline. So that one organization's slow turns do not switch AI
+  off for all, a `504 provider_timeout` on a call given less than 120 s does not count towards the shared circuit breaker
+  (every other outage does). With the default 100 s deadline no tool-loop timeout counts, so a provider that is only slow
+  is noticed by the drafts' calls, not by these.
