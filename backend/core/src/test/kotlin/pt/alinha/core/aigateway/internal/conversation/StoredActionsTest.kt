@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test
 import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedDetail
+import pt.alinha.core.aigateway.ProposedField
+import pt.alinha.core.aigateway.ProposedOption
 import pt.alinha.core.aigateway.ProposedPersonalField
 import pt.alinha.core.aigateway.ProposedRequest
 import java.util.UUID
@@ -16,6 +18,10 @@ class StoredActionsTest {
         listOf("email"), null, ProposedRequest("POST", "/organization/invitations", emptyMap()),
         details = listOf(ProposedDetail("Criticidade", "Alta")),
         personalFields = listOf(ProposedPersonalField("email", "E-mail do colega")),
+        fields = listOf(
+            ProposedField("type", "Tipo", "enum", true, "server", listOf(ProposedOption("server", "Servidor"))),
+            ProposedField("likelihood", "Probabilidade", "integer", true, null, minimum = 1, maximum = 5),
+        ),
     )
 
     @Test
@@ -34,6 +40,7 @@ class StoredActionsTest {
 
         assertThat(read.details).isEmpty()
         assertThat(read.personalFields).isEmpty()
+        assertThat(read.fields).isEmpty()
         assertThat(read.route).isEqualTo("risks")
     }
 

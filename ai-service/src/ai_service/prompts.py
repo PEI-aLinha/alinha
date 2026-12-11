@@ -383,6 +383,40 @@ QUESTION_V6 = PromptTemplate(
 {_ASSISTANT_EXAMPLE_V6}""",
 )
 
+# A light model copied the example's proposal into unrelated requests, and asked for nothing (or invented it) when a
+# value was missing: the card now has fields the person fills in.
+_ASSISTANT_RULES_V7 = _ASSISTANT_RULES_V6 + """
+7. Propose only what this question asks for. Never copy the names or values of the example below: take them from the \
+question, and propose nothing when the question asks for no operation.
+8. When the person asks for an operation and some values are missing, still propose it, with only the values the \
+question or the history gives: leave the others out and never invent or guess one. Say that they can fill in or \
+correct the fields in the card before confirming.
+9. If the person asks for an operation that is not in the list, say you cannot propose it. Risks are registered by \
+the consulting team: without "create-risk" in the list, say so and do not send them to the page to do it."""
+# No owner in the example: the question it answers gives none.
+_ASSISTANT_EXAMPLE_V7 = _ASSISTANT_EXAMPLE_V6.replace('"owner":"TI",', '')
+
+QUESTION_V7 = PromptTemplate(
+    task="question",
+    version="question.v7",
+    system=f"""\
+{_QUESTION_INSTRUCTIONS_V5}
+
+{_ASSISTANT_RULES_V7}
+
+{_CONVERSATION_RULES}
+
+{_ORGANIZATION_RULES}
+
+{_NO_DOCUMENTS_RULES}
+
+{_UNTRUSTED_CONTEXT_RULES}
+
+{_QUESTION_EXAMPLE}
+
+{_ASSISTANT_EXAMPLE_V7}""",
+)
+
 # RF23 / US18: a guided policy draft. The catalogue entry (context.policy) is trusted: it comes from the platform. The
 # person's answers (context.untrusted.policy.answers) are data. Every legal statement comes from the excerpts, and what
 # the answers do not say is left as a visible placeholder for the consultant, never invented.
@@ -423,7 +457,7 @@ This is a draft: a consultant will review and approve it before the client sees 
 )
 
 # The current version of each task. Older versions stay defined above so their text is kept.
-TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V6, POLICY_V1)}
+TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V7, POLICY_V1)}
 
 
 def get_template(task: str) -> PromptTemplate | None:

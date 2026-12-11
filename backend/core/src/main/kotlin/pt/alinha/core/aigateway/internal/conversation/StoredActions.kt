@@ -3,6 +3,8 @@ package pt.alinha.core.aigateway.internal.conversation
 import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedDetail
+import pt.alinha.core.aigateway.ProposedOption
+import pt.alinha.core.aigateway.ProposedField
 import pt.alinha.core.aigateway.ProposedPersonalField
 import pt.alinha.core.aigateway.ProposedActionState
 import pt.alinha.core.aigateway.ProposedRequest
@@ -33,6 +35,13 @@ internal object StoredActions {
                 "state" to action.state.wireName,
                 "details" to action.details.map { mapOf("label" to it.label, "value" to it.value) },
                 "personalFields" to action.personalFields.map { mapOf("name" to it.name, "label" to it.label) },
+                "fields" to action.fields.map { field ->
+                    linkedMapOf<String, Any?>(
+                        "name" to field.name, "label" to field.label, "type" to field.type, "required" to field.required,
+                        "value" to field.value, "options" to field.options.map { mapOf("value" to it.value, "label" to it.label) },
+                        "minimum" to field.minimum, "maximum" to field.maximum, "maxLength" to field.maxLength,
+                    )
+                },
             )
         },
     )
@@ -58,8 +67,22 @@ internal object StoredActions {
             // Stored before the card showed labels: none, and the card then lists nothing (the summary still says it).
             details = node.get("details").orEmptyList().map { ProposedDetail(it.get("label").asString(), it.get("value").asString()) },
             personalFields = node.get("personalFields").orEmptyList().map { ProposedPersonalField(it.get("name").asString(), it.get("label").asString()) },
+            // Stored before the card was a form: no fields, and the card shows its details as before.
+            fields = node.get("fields").orEmptyList().map(::fieldOf),
         )
     }
+
+    private fun fieldOf(node: JsonNode) = ProposedField(
+        name = node.get("name").asString(),
+        label = node.get("label").asString(),
+        type = node.get("type").asString(),
+        required = node.get("required").asBoolean(),
+        value = node.get("value")?.let(::plain),
+        options = node.get("options").orEmptyList().map { ProposedOption(it.get("value").asString(), it.get("label").asString()) },
+        minimum = node.get("minimum")?.takeIf { it.isNumber }?.asInt(),
+        maximum = node.get("maximum")?.takeIf { it.isNumber }?.asInt(),
+        maxLength = node.get("maxLength")?.takeIf { it.isNumber }?.asInt(),
+    )
 
     private fun JsonNode?.orEmptyList(): List<JsonNode> = this?.takeIf { it.isArray }?.toList().orEmpty()
 

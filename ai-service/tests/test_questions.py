@@ -13,6 +13,7 @@ from pydantic import SecretStr
 
 from fakes import HashingEmbedder
 
+from ai_service import prompts
 from ai_service import drafts
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.index import KnowledgeBase
@@ -65,7 +66,7 @@ def test_question_citing_an_excerpt_is_answered():
     body = r.json()
     assert body["notAnswered"] is False
     assert body["sources"] == [ARTICLE]
-    assert body["promptVersion"] == "question.v6"
+    assert body["promptVersion"] == "question.v7"
 
 
 def test_question_ignores_instructions_inside_the_text():
@@ -110,13 +111,13 @@ def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
     assert hashlib.sha256(QUESTION_V5.system.encode()).hexdigest() == QUESTION_V5_SHA256
     assert hashlib.sha256(QUESTION_V6.system.encode()).hexdigest() == QUESTION_V6_SHA256
-    assert TEMPLATES["question"] is QUESTION_V6
+    assert TEMPLATES["question"] is prompts.QUESTION_V7
 
 
 def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     system = TEMPLATES["question"].system
 
-    assert TEMPLATES["question"].version == "question.v6"
+    assert TEMPLATES["question"].version == "question.v7"
     assert "context.untrusted.question" in system
     assert "context.untrusted.history" in system
     assert "exactly as it is printed" in system
@@ -262,3 +263,12 @@ def test_a_request_to_rephrase_searches_with_the_history_and_without_one_searche
     assert drafts.build_queries({"untrusted": {"question": ["pode explicar melhor?"]}}) == []
     queries = drafts.build_queries({"untrusted": {"question": ["pode explicar melhor?"], "history": HISTORY}})
     assert queries[0] == f"{HISTORY[0]['text']} pode explicar melhor?"
+
+
+def test_v7_asks_only_what_was_asked_and_never_invents_a_missing_value():
+    system = prompts.QUESTION_V7.system
+
+    assert "Propose only what this question asks for" in system
+    assert "never invent" in system
+    assert "do not send them to the page" in system
+    assert '"owner":"TI"' not in system

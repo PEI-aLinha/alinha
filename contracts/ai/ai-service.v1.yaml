@@ -205,6 +205,7 @@ components:
                             type: { type: string, enum: [string, integer, enum] }
                             required: { type: boolean }
                             personal: { type: boolean }
+                            fillable: { type: boolean, description: 'The person can type it in the card: a missing value does not drop the proposal.' }
                             description: { type: string, maxLength: 200 }
                             values: { type: array, maxItems: 30, items: { type: string, maxLength: 60 } }
                             minimum: { type: integer }

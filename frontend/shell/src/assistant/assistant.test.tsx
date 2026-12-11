@@ -157,7 +157,7 @@ describe('action cards', () => {
     renderWithHost(<Harness />, { host: { ...client, api } })
     fireEvent.click(await screen.findByRole('button', { name: /Confirmar/ }))
     await screen.findByText('Falhou.')
-    fireEvent.click(screen.getByRole('button', { name: /Agora não/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Descartar/ }))
     expect(await screen.findByText('Não foi possível concluir')).toBeInTheDocument()
     expect(result(api)).toEqual({ outcome: 'failed' })
   })
@@ -185,10 +185,10 @@ describe('action cards', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/assets'))
   })
 
-  it('Agora não reports dismissed and runs nothing', async () => {
+  it('Descartar reports dismissed and runs nothing', async () => {
     const api = fakeApi({ [`GET ${BASE}`]: listOf(withAction(action())), [`POST ${BASE}/c1/actions/a1/result`]: withAction(action({ state: 'dismissed' })) })
     renderWithHost(<Harness />, { host: { ...client, api } })
-    fireEvent.click(await screen.findByRole('button', { name: /Agora não/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Descartar/ }))
     expect(await screen.findByText('Não executado')).toBeInTheDocument()
     expect(result(api)).toEqual({ outcome: 'dismissed' })
     expect(callsTo(api, '/risk-assets/assets')).toBe(0)
