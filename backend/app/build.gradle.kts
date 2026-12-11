@@ -43,6 +43,8 @@ dependencies {
 
 // Tests (ModularityTest, CI) run without OpenBao: no secrets are needed to verify the modules.
 tasks.test {
+    // ModularityTest (ArchUnit) plus the full-context integration tests need more than the default heap in CI.
+    maxHeapSize = "1536m"
     // DemoSeedIntegrationTest reads these outside the module: a change to them alone must run the tests again.
     inputs.file(rootProject.file("deploy/keycloak/alinha-realm.json"))
         .withPropertyName("demoRealm").withPathSensitivity(PathSensitivity.RELATIVE)
