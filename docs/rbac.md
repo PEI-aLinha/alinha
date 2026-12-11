@@ -146,7 +146,7 @@ Served by the BFF or public, so not in the generated table:
 | `assessment:submit` | no | yes | no | no | 1 | none |
 | `asset:create` | no | yes | yes | no | 1 | none |
 | `asset:delete` | no | yes | no | no | 1 | none |
-| `asset:edit` | no | yes | yes | no | 1 | none |
+| `asset:edit` | no | yes | yes | no | 2 | none |
 | `asset:read` | yes | yes | yes | no | 3 | none |
 | `assistant:ask` | yes | yes | yes | no | 3 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
@@ -159,7 +159,7 @@ Served by the BFF or public, so not in the generated table:
 | `conversation:write` | yes | yes | yes | no | 9 | none |
 | `critical-service:create` | no | yes | no | no | 1 | none |
 | `critical-service:delete` | no | yes | no | no | 1 | none |
-| `critical-service:edit` | no | yes | no | no | 1 | none |
+| `critical-service:edit` | no | yes | no | no | 2 | none |
 | `critical-service:read` | yes | yes | yes | no | 2 | none |
 | `dashboard:read` | yes | yes | no | no | 2 | none |
 | `external-surface:activate` | no | yes | no | no | 1 | none |
@@ -285,6 +285,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/risk-assets/assets` | `asset:create` | no | yes | yes | no |
 | `GET /api/risk-assets/assets/{assetId}` | `asset:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
+| `PATCH /api/risk-assets/assets/{assetId}` | `asset:edit` | no | yes | yes | no |
 | `DELETE /api/risk-assets/assets/{assetId}` | `asset:delete` | no | yes | no | no |
 | `GET /api/risk-assets/export` | `asset:read` | yes | yes | yes | no |
 | `GET /api/risk-assets/risk-matrix` | `risk:read` | yes | yes | no | no |
@@ -300,6 +301,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/risk-assets/services` | `critical-service:create` | no | yes | no | no |
 | `GET /api/risk-assets/services/{serviceId}` | `critical-service:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/services/{serviceId}` | `critical-service:edit` | no | yes | no | no |
+| `PATCH /api/risk-assets/services/{serviceId}` | `critical-service:edit` | no | yes | no | no |
 | `DELETE /api/risk-assets/services/{serviceId}` | `critical-service:delete` | no | yes | no | no |
 | `POST /api/users/names` | `user:read` | yes | yes | yes | no |
 | `GET /internal/me` (BFF only) | `session:read` | yes | yes | yes | yes |

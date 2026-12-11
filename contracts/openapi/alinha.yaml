@@ -1025,6 +1025,45 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+    patch:
+      tags: [risk-assets]
+      operationId: patchCriticalService
+      summary: Change some attributes of a critical service
+      description: |
+        A partial update, used by the assistant's confirmation card (ADR 0023): only `criticality` and `description` can change, and what
+        is absent, null or blank stays as it is. Other properties are ignored. No `version` is sent: the change applies
+        to the current data. A body with nothing to change is `422`. An id of another organization is `404`
+        (`code` = `SERVICE_NOT_FOUND`). Permission `critical-service:edit` (Designated Officer).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriticalServicePatch'
+      responses:
+        '200':
+          description: A critical service after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CriticalService'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another write got in between (`code` = `VERSION_CONFLICT`): try again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
     delete:
       tags: [risk-assets]
       operationId: deleteCriticalService
@@ -1185,6 +1224,45 @@ paths:
         '409':
           description: |
             The asset changed since it was read (`code` = `VERSION_CONFLICT`): reload and try again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+    patch:
+      tags: [risk-assets]
+      operationId: patchAsset
+      summary: Change some attributes of an asset
+      description: |
+        A partial update, used by the assistant's confirmation card (ADR 0023): only `criticality`, `type` and `description` can change, and what
+        is absent, null or blank stays as it is. Other properties are ignored. No `version` is sent: the change applies
+        to the current data. A body with nothing to change is `422`. An id of another organization is `404`
+        (`code` = `ASSET_NOT_FOUND`). Permission `asset:edit` (Designated Officer, analyst).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetPatch'
+      responses:
+        '200':
+          description: An asset after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another write got in between (`code` = `VERSION_CONFLICT`): try again.
           content:
             application/problem+json:
               schema:
@@ -5882,6 +5960,16 @@ components:
               format: int64
               description: The `version` that was read. A different value is `409` (`VERSION_CONFLICT`).
 
+    CriticalServicePatch:
+      type: object
+      description: At least one property with a value; the others stay as they are.
+      properties:
+        criticality:
+          $ref: '#/components/schemas/Criticality'
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+
     CriticalService:
       allOf:
         - $ref: '#/components/schemas/CriticalServiceInput'
@@ -5970,6 +6058,18 @@ components:
               items:
                 type: string
                 format: uuid
+
+    AssetPatch:
+      type: object
+      description: At least one property with a value; the others stay as they are.
+      properties:
+        criticality:
+          $ref: '#/components/schemas/Criticality'
+        type:
+          $ref: '#/components/schemas/AssetType'
+        description:
+          type: [string, 'null']
+          maxLength: 2000
 
     Asset:
       allOf:

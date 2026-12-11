@@ -37,6 +37,7 @@ private val RESULT_ROUTES = mapOf(
     "create-asset" to "assets", "create-service" to "assets", "create-risk" to "risks",
     "start-assessment" to "assessment", "submit-assessment" to "assessment/results",
     "invite-analyst" to "team", "mark-notifications-read" to "notifications",
+    "update-asset" to "assets", "update-service" to "assets",
 )
 
 /** An operation the assistant proposes and the owner confirms (ADR 0019), as the card shows it. */
