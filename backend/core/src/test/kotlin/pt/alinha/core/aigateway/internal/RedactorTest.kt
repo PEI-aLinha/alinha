@@ -54,6 +54,15 @@ class RedactorTest {
     }
 
     @Test
+    fun `digits inside a UUID are not a phone number or a NIF, the ones beside it still are`() {
+        // The assistant's tools pass record ids to the model, which sends them back to read one record.
+        val ids = "ids 3f1c0e1a-0000-4000-8000-a912345678bc e 3f1c0e1a-0000-4000-8000-b123456789cd"
+        assertThat(redactor.redact(mapOf("f" to ids), emptySet())).isEqualTo(mapOf("f" to ids))
+        assertThat(redactor.redact(mapOf("f" to "$ids, tel. 912345678, NIF 123456789"), emptySet()))
+            .isEqualTo(mapOf("f" to "$ids, tel. <phone>, NIF <nif>"))
+    }
+
+    @Test
     fun `a value under a secret key is replaced whole`() {
         assertThat(redactor.redact(mapOf("apiKey" to "abc", "password" to "hunter2"), emptySet()))
             .isEqualTo(mapOf("apiKey" to "<secret>", "password" to "<secret>"))
