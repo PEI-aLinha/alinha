@@ -9,6 +9,7 @@ from typing import Any
 
 import anthropic
 
+from ai_service.providers.anthropic_api import JSON_INSTRUCTION
 from ai_service.providers.base import LlmResult, ProviderError, ProviderTimeout, ProviderTruncated
 from ai_service.providers.vertex import provenance_model
 
@@ -37,12 +38,12 @@ class AnthropicVertexProvider:
             max_retries=0,  # a retry inside a user request is the AI Gateway's decision (#35), not the SDK's
         )
 
-    async def complete(self, *, system: str, user: str) -> LlmResult:
+    async def complete(self, *, system: str, user: str, json_output: bool = False) -> LlmResult:
         try:
             async with asyncio.timeout(self._timeout_seconds):
                 message = await self._client.messages.create(
                     model=self._model,
-                    system=system,
+                    system=system + JSON_INSTRUCTION if json_output else system,
                     messages=[{"role": "user", "content": user}],
                     max_tokens=self._max_output_tokens,  # output goes to a paid LLM: always bounded
                 )
