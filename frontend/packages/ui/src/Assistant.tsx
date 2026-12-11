@@ -150,7 +150,12 @@ export function AnswerSources({
  * The one way to the consultant (FR21, ADR 0021): an email with the question, or, without an address, the question
  * copied for the person to send. Nothing when there is neither.
  */
-export function AskConsultant({ email, question }: { email: string | null; question: string }) {
+export function AskConsultant({ email, question, variant = 'secondary' }: {
+  email: string | null
+  question: string
+  /** `link`: inside a line of text. */
+  variant?: 'secondary' | 'link'
+}) {
   const toast = useToast()
   // Without a consultant address there is nothing to address the email to: hand the question over instead.
   const copy = async () => {
@@ -162,9 +167,10 @@ export function AskConsultant({ email, question }: { email: string | null; quest
     }
   }
   if (!email && !question) return null
+  const look = variant === 'link' ? 'self-center text-[0.75rem] whitespace-normal' : 'self-start'
   return email
-    ? <a className={cn(buttonClass({ variant: 'secondary', size: 'sm' }), 'self-start')} href={mailto(email, question)}>{CONSULTANT_LABEL}</a>
-    : <Button variant="secondary" size="sm" className="self-start" onClick={copy}>{CONSULTANT_LABEL}</Button>
+    ? <a className={cn(buttonClass({ variant, size: 'sm' }), look)} href={mailto(email, question)}>{CONSULTANT_LABEL}</a>
+    : <Button variant={variant} size="sm" className={look} onClick={copy}>{CONSULTANT_LABEL}</Button>
 }
 
 const CONSULTANT_LABEL = 'Falar com a equipa de consultoria'
