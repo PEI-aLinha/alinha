@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import pt.alinha.core.aigateway.AssistantEntity
+import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
@@ -186,15 +187,18 @@ class DefaultAiGateway(
 
     /**
      * The tool loop's final draft, checked as [ask]'s; [sections] are the organization sections it may cite and
-     * [entities] the records its tools returned, the only ones a proposal may change.
+     * [entities] the records its tools returned, the only ones a proposal may change. [recorded] are the proposals the
+     * model made through its `propose_*` tools, already checked: when not null they are the cards, and any `<action>` tag
+     * in the text is ignored.
      */
     internal fun checkAnswer(
         answer: Map<String, Any?>,
         context: Map<String, Any?>,
         sections: Map<String, String>,
         entities: List<AssistantEntity>,
+        recorded: List<ProposedAction>? = null,
     ): AiDraft {
-        val draft = checkedQuestion(answer, context, sections, entities)
+        val draft = checkedQuestion(answer, context, sections, entities, recorded)
         markIssued(draft)
         return draft
     }
@@ -204,13 +208,15 @@ class DefaultAiGateway(
         context: Map<*, *>,
         sections: Map<String, String>,
         entities: List<AssistantEntity> = emptyList(),
-    ): AiDraft =
-        withProposals(
-            checks.check(answer, null, AiTask.QUESTION.ranked, allowNotAnswered = true, organizationSections = sections),
-            answer,
-            context,
-            entities,
-        )
+        recorded: List<ProposedAction>? = null,
+    ): AiDraft {
+        val draft = checks.check(answer, null, AiTask.QUESTION.ranked, allowNotAnswered = true, organizationSections = sections)
+        if (recorded != null) {
+            val cards = recorded.take(AssistantActions.MAX_PROPOSALS)
+            return if (cards.isEmpty()) draft else draft.copy(proposedActions = cards)
+        }
+        return withProposals(draft, answer, context, entities)
+    }
 
     /**
      * The AI Service's proposals are never trusted: each is checked again against what this request offered and what

@@ -19,5 +19,37 @@ internal object AssistantParams {
         AssistantParamType.ENUM -> (value as? String)?.takeIf { it in enumValues }
     }
 
+    /** The JSON Schema of a param, for a tool the model may call (`enum` over [enumValues]). */
+    fun schema(param: AssistantParamSpec, enumValues: List<String> = param.values): Map<String, Any?> = buildMap {
+        put("type", if (param.type == AssistantParamType.INTEGER) "integer" else "string")
+        if (param.description.isNotBlank()) put("description", param.description)
+        when (param.type) {
+            AssistantParamType.ENUM -> put("enum", enumValues)
+            AssistantParamType.INTEGER -> {
+                param.minimum?.let { put("minimum", it) }
+                param.maximum?.let { put("maximum", it) }
+            }
+            AssistantParamType.STRING -> put("maxLength", param.maxLength ?: DEFAULT_MAX_STRING)
+        }
+    }
+
+    /**
+     * What a model meant: it writes "nothing" as "" or "null" and numbers as text, so those are read as what they mean.
+     * Anything else is returned as given, for [check] to judge.
+     */
+    fun written(param: AssistantParamSpec, value: Any?): Any? = when {
+        value !is String -> value
+        value.isBlank() || value.trim().equals("null", ignoreCase = true) -> null
+        param.type == AssistantParamType.INTEGER -> value.trim().toLongOrNull() ?: value
+        else -> value
+    }
+
+    /** What [param] accepts, as a phrase for the model (never a value it sent). */
+    fun expected(param: AssistantParamSpec, enumValues: List<String> = param.values): String = when (param.type) {
+        AssistantParamType.STRING -> "text of at most ${param.maxLength ?: DEFAULT_MAX_STRING} characters"
+        AssistantParamType.INTEGER -> "a whole number from ${param.minimum ?: Int.MIN_VALUE} to ${param.maximum ?: Int.MAX_VALUE}"
+        AssistantParamType.ENUM -> "one of: ${enumValues.joinToString(", ")}"
+    }
+
     private fun isControl(c: Char) = Character.isISOControl(c) && c != '\n' && c != '\t'
 }

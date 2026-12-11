@@ -34,6 +34,15 @@ internal fun ProposedAction.subject(): String? =
 /** A partial change of one existing record. */
 internal fun ProposedAction.changesARecord(): Boolean = request?.method == "PATCH"
 
+/** What the core made of a proposal: the card, or the reason it was refused, written for the model and never echoing a value. */
+internal sealed interface ProposalCheck {
+    data class Accepted(val action: ProposedAction) : ProposalCheck
+    data class Rejected(val reason: String, val denied: Boolean = false) : ProposalCheck
+}
+
+/** The `propose_<id>` tool of one operation: [definition] is what `POST /v1/agent/turns` offers. */
+internal data class ProposalTool(val name: String, val actionId: String, val label: String, val definition: Map<String, Any?>)
+
 /**
  * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v1.yaml` (shipped in
  * the jar) plus every [AssistantActionProvider] bean. It does three things, and never trusts the AI Service:
@@ -89,7 +98,7 @@ class AssistantActions(
         val kept = LinkedHashMap<Pair<String, Any>, ProposedAction>()
         var dropped = 0
         for (proposal in proposals) {
-            val built = (proposal as? Map<*, *>)?.let { build(it, allowed, offered.toSet(), entities) }
+            val built = ((proposal as? Map<*, *>)?.let { build(it, allowed, offered.toSet(), entities) } as? ProposalCheck.Accepted)?.action
             if (built == null) {
                 dropped++
                 continue
@@ -101,25 +110,76 @@ class AssistantActions(
         return kept.values.take(MAX_PROPOSALS)
     }
 
+    /**
+     * The proposal the model made by calling `propose_<id>` (ADR 0023, amendment): the same checks as [validate], but a
+     * value the model gave that does not fit is reported, with the param and what it accepts and never the value, so it
+     * can correct the call. A value it left out is still the person's to fill in the card, as in [validate].
+     */
+    internal fun propose(actionId: String, arguments: Map<*, *>, entities: List<AssistantEntity>): ProposalCheck {
+        val spec = allowed().firstOrNull { it.id == actionId } ?: return ProposalCheck.Rejected(UNAVAILABLE, denied = true)
+        val given = spec.params.filter { !it.personal }.mapNotNull { param ->
+            AssistantParams.written(param, arguments[param.name])?.let { param.name to it }
+        }.toMap()
+        return build(mapOf("actionId" to actionId, "params" to given), mapOf(actionId to spec), setOf(actionId), entities, strict = true)
+    }
+
+    /** One `propose_<id>` tool per operation the caller may confirm (ADR 0023, amendment), in the catalogue's order. */
+    internal fun proposalTools(): List<ProposalTool> = allowed().mapNotNull { spec ->
+        val name = PROPOSAL_PREFIX + spec.id.replace('-', '_')
+        if (name.length > MAX_TOOL_NAME) {
+            log.warn("Assistant action {} has no propose tool: its name is longer than {}", spec.id, MAX_TOOL_NAME)
+            return@mapNotNull null
+        }
+        val params = spec.params.filter { !it.personal }
+        ProposalTool(
+            name, spec.id, spec.label,
+            mapOf(
+                "name" to name,
+                "description" to PROPOSAL_INTRO + spec.description,
+                "parameters" to mapOf(
+                    "type" to "object",
+                    "properties" to params.associate { it.name to proposalSchema(it, spec) },
+                    // What the card cannot ask for (a record, a page) is required; the rest may be left to the person.
+                    "required" to params.filter { it.required && !fillable(it, spec) }.map { it.name },
+                    "additionalProperties" to false,
+                ),
+            ),
+        )
+    }
+
+    private fun proposalSchema(param: AssistantParamSpec, spec: AssistantActionSpec): Map<String, Any?> {
+        val schema = AssistantParams.schema(param, enumValues(param, spec))
+        if (!fillable(param, spec)) return schema
+        val note = "Leave it out when the person did not say it: they fill it in the card."
+        return schema + ("description" to listOf(param.description, note).filter { it.isNotBlank() }.joinToString(" "))
+    }
+
     private fun build(
         proposal: Map<*, *>,
         allowed: Map<String, AssistantActionSpec>,
         offered: Set<String>,
         entities: List<AssistantEntity>,
-    ): ProposedAction? {
-        val id = proposal["actionId"] as? String ?: return null
-        if (id !in offered) return null
-        val spec = allowed[id] ?: return null
+        strict: Boolean = false,
+    ): ProposalCheck {
+        val id = proposal["actionId"] as? String ?: return ProposalCheck.Rejected(UNAVAILABLE, denied = true)
+        if (id !in offered) return ProposalCheck.Rejected(UNAVAILABLE, denied = true)
+        val spec = allowed[id] ?: return ProposalCheck.Rejected(UNAVAILABLE, denied = true)
         val given = proposal["params"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
         val params = LinkedHashMap<String, Any?>()
         val labels = HashMap<String, String>()
+        val problems = mutableListOf<String>()
         for (param in spec.params) {
             if (param.personal) continue // the AI never fills them in, whatever it sent
             val value = given[param.name]
             if (param.entity != null) {
                 if (value == null && !param.required) continue
                 // Which record is never the model's to decide: one the person was not shown drops the proposal.
-                val record = referenced(param.entity, value, entities) ?: return null
+                val record = referenced(param.entity, value, entities)
+                if (record == null) {
+                    problems += "param '${param.name}' must be the id, or the exact name, of a ${param.entity} that a tool " +
+                        "returned in this conversation turn: look it up with a tool first, then propose again"
+                    continue
+                }
                 params[param.name] = record.id
                 labels[param.name] = record.label
                 continue
@@ -128,26 +188,32 @@ class AssistantActions(
             when {
                 valid != null -> params[param.name] = valid
                 // The person types it in the card; only what the card cannot ask for (an id, a page) drops the proposal.
-                param.required && !fillable(param, spec) -> return null
+                param.required && !fillable(param, spec) ->
+                    problems += "param '${param.name}' is required and must be ${AssistantParams.expected(param, enumValues(param, spec))}"
+                strict && value != null ->
+                    problems += "param '${param.name}' is not valid: expected ${AssistantParams.expected(param, enumValues(param, spec))}"
             }
         }
+        if (problems.isNotEmpty()) return ProposalCheck.Rejected(problems.joinToString("; "))
         val personal = spec.params.filter { it.personal }.map { it.name }
         val details = detailsOf(spec, params, labels)
         val personalFields = spec.params.filter { it.personal }.map { ProposedPersonalField(it.name, it.label ?: it.name) }
         val fields = fieldsOf(spec, params)
         return when (spec.kind) {
             AssistantActionKind.NAVIGATE -> {
-                val page = params["page"] as? String ?: return null
-                ProposedAction(
-                    UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params, labels), params, personal,
-                    route = page, request = null, details = details, personalFields = personalFields,
+                val page = params["page"] as? String ?: return ProposalCheck.Rejected("param 'page' is required")
+                ProposalCheck.Accepted(
+                    ProposedAction(
+                        UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params, labels), params, personal,
+                        route = page, request = null, details = details, personalFields = personalFields,
+                    ),
                 )
             }
             AssistantActionKind.WRITE -> {
-                val request = spec.request ?: return null
+                val request = spec.request ?: return ProposalCheck.Rejected(UNAVAILABLE, denied = true)
                 val placeholders = PLACEHOLDER.findAll(request.path).map { it.groupValues[1] }.toSet()
                 // Encoding leaves dots alone, and a "." or ".." segment would reach another endpoint with the person's session.
-                if (placeholders.any { params[it].toString() in DOT_SEGMENTS }) return null
+                if (placeholders.any { params[it].toString() in DOT_SEGMENTS }) return ProposalCheck.Rejected("a param is not valid")
                 val path = PLACEHOLDER.replace(request.path) { match ->
                     URLEncoder.encode(params[match.groupValues[1]].toString(), StandardCharsets.UTF_8).replace("+", "%20")
                 }
@@ -155,11 +221,16 @@ class AssistantActions(
                 val body = if (bodyParams.isEmpty() || request.method == "DELETE") null
                 else params.filterKeys { it !in placeholders }
                 // A change that changes nothing is no operation.
-                if (request.method == "PATCH" && params.keys.none { it !in placeholders && it !in labels }) return null
-                ProposedAction(
-                    UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params, labels), params, personal,
-                    route = null, request = ProposedRequest(request.method, path, body),
-                    details = details, personalFields = personalFields, fields = fields,
+                if (request.method == "PATCH" && params.keys.none { it !in placeholders && it !in labels }) {
+                    val names = spec.params.filter { fillable(it, spec) }.joinToString(", ") { it.name }
+                    return ProposalCheck.Rejected("nothing to change: give at least one of: $names")
+                }
+                ProposalCheck.Accepted(
+                    ProposedAction(
+                        UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params, labels), params, personal,
+                        route = null, request = ProposedRequest(request.method, path, body),
+                        details = details, personalFields = personalFields, fields = fields,
+                    ),
                 )
             }
         }
@@ -348,6 +419,10 @@ class AssistantActions(
 
     companion object {
         const val MAX_PROPOSALS = 3
+        const val PROPOSAL_PREFIX = "propose_"
+        private const val MAX_TOOL_NAME = 64
+        private const val UNAVAILABLE = "this operation is not available"
+        private const val PROPOSAL_INTRO = "Propose this operation for the person to confirm in a card; nothing runs until they do. "
         private val DOT_SEGMENTS = setOf(".", "..")
         /** The AI contract's `context.assistant.actions` maxItems. */
         const val MAX_CONTEXT_ACTIONS = 40

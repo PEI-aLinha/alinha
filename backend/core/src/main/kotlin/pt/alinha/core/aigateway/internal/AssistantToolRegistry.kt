@@ -21,24 +21,11 @@ class RegisteredTool(val spec: AssistantToolSpec, private val tool: AssistantToo
         "description" to spec.description,
         "parameters" to mapOf(
             "type" to "object",
-            "properties" to spec.params.associate { it.name to schemaOf(it) },
+            "properties" to spec.params.associate { it.name to AssistantParams.schema(it) },
             "required" to spec.params.filter { it.required }.map { it.name },
             "additionalProperties" to false,
         ),
     )
-
-    private fun schemaOf(param: AssistantParamSpec): Map<String, Any?> = buildMap {
-        put("type", if (param.type == AssistantParamType.INTEGER) "integer" else "string")
-        if (param.description.isNotBlank()) put("description", param.description)
-        when (param.type) {
-            AssistantParamType.ENUM -> put("enum", param.values)
-            AssistantParamType.INTEGER -> {
-                param.minimum?.let { put("minimum", it) }
-                param.maximum?.let { put("maximum", it) }
-            }
-            AssistantParamType.STRING -> put("maxLength", param.maxLength ?: AssistantParams.DEFAULT_MAX_STRING)
-        }
-    }
 }
 
 /**
