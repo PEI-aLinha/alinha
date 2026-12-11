@@ -1,0 +1,15 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": ["Que lacunas têm prioridade?"]
+    },
+    "assistant": {
+      "role": "consultant",
+      "area": "portfolio",
+      "canHandoff": true,
+      "page": { "route": "results" },
+      "actions": []
+    }
+  }
+}

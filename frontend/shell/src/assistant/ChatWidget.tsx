@@ -13,7 +13,7 @@ import { ContinuationProvider, type ContinueRequest } from './continuation'
 import { ChatThread } from './ChatThread'
 import { ConversationSidebar, ConversationTabs, type ConversationNavProps } from './ConversationNav'
 import { useStreamedSend } from './stream'
-import { suggestionsFor, type Suggestion } from './suggestions'
+import { audienceOf, greetingFor, suggestionsFor, type Suggestion } from './suggestions'
 
 const TITLE = 'Assistente da aLinha'
 /** Draft key of the new, not yet saved conversation. */
@@ -98,10 +98,11 @@ export interface ChatWidgetProps {
  * (the core's `/api/assistant/conversations`) only.
  */
 export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
-  const { can, organization } = useHost()
+  const { can, organization, user } = useHost()
   const { pathname } = useLocation()
   const toast = useToast()
   const canReview = can('conversation', 'review')
+  const audience = audienceOf({ roles: user?.roles ?? [], canReview, hasOrganization: organization !== null })
   /** undefined: none chosen yet (the newest); null: a new conversation. */
   const [choice, setChoice] = useState<string | null | undefined>(undefined)
   const list = useConversations(open, choice)
@@ -219,7 +220,8 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         expanded={expanded}
         consultantEmail={list.data.consultantEmail}
         canReview={canReview}
-        suggestions={suggestionsFor(canReview)}
+        suggestions={suggestionsFor(audience)}
+        greeting={greetingFor(audience)}
         draft={drafts[key] ?? ''}
         onDraftChange={(text) => setDraft(key, text)}
         onSend={(text, s) => void send(text, s)}

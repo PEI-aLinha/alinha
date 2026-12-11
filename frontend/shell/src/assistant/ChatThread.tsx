@@ -6,7 +6,7 @@ import { MessageItem, UserBubble } from './MessageItem'
 import { HandoffBanner } from './Handoff'
 import { PolicyDraftForm, PolicyPending } from './PolicyDraft'
 import { HandoffPanel, ReviewBanner, ReviewPanel } from './ReviewPanel'
-import { GREETING, type Suggestion } from './suggestions'
+import { type Suggestion } from './suggestions'
 import { stageLabel, type Stage } from './stream'
 
 export interface ChatThreadProps {
@@ -16,6 +16,7 @@ export interface ChatThreadProps {
   consultantEmail: string | null
   canReview: boolean
   suggestions: readonly Suggestion[]
+  greeting: string
   draft: string
   onDraftChange: (text: string) => void
   onSend: (text: string, suggestion?: Suggestion) => void
@@ -39,10 +40,10 @@ export interface ChatThreadProps {
 
 const HINT = 'Não escreva dados pessoais (nomes, contactos, números de identificação).'
 
-function Greeting() {
+function Greeting({ text }: { text: string }) {
   return (
     <div className="max-w-[85%] self-start whitespace-pre-wrap rounded-[16px_16px_16px_4px] border border-brand-soft bg-paper px-3.5 py-2.5 text-[0.9375rem] leading-normal">
-      {GREETING}
+      {text}
     </div>
   )
 }
@@ -63,7 +64,7 @@ function Typing() {
 }
 
 export function ChatThread(props: ChatThreadProps) {
-  const { conversation, expanded, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure } = props
+  const { conversation, expanded, consultantEmail, canReview, suggestions, greeting, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure } = props
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
@@ -102,7 +103,7 @@ export function ChatThread(props: ChatThreadProps) {
       <div ref={listRef} role="log" aria-live="polite" aria-label="Mensagens"
         className={cn('min-h-0 flex-1 overflow-y-auto bg-paper-soft', expanded ? 'p-6 md:px-8' : 'p-[18px]')}>
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-3.5">
-          {!reviewing && <Greeting />}
+          {!reviewing && <Greeting text={greeting} />}
           {conversation && messages.map((m) => <MessageItem key={m.id} message={m} conversation={conversation} />)}
           {drafting && <PolicyDraftForm key={conversation.id} onSubmit={onPolicyDraft} />}
           {policyHeld && <PolicyPending />}
