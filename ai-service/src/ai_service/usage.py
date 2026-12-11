@@ -12,6 +12,14 @@ from pydantic.alias_generators import to_camel
 from ai_service.providers.base import Usage
 
 log = logging.getLogger("ai_service.usage")
+# Uvicorn leaves the root logger at WARNING, so without this the line below would never be written. Only this logger
+# is raised, with its own stderr handler: the rest of the service keeps the default level.
+log.setLevel(logging.INFO)
+if not log.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+    log.addHandler(_handler)
+    log.propagate = False
 
 
 class UsageReport(BaseModel):

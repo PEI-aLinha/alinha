@@ -409,3 +409,12 @@ def test_a_draft_without_reported_tokens_has_no_usage():
     response = post(FakeProvider(text="Rascunho."), "/v1/drafts", {"task": "question", "context": {"untrusted": {"question": [QUESTION]}}})
 
     assert "usage" not in response.json()
+
+
+def test_usage_logger_writes_info_lines_without_extra_configuration():
+    import logging
+
+    from ai_service import usage
+
+    assert usage.log.getEffectiveLevel() <= logging.INFO
+    assert usage.log.handlers, "the line must be written even when the root logger stays at WARNING"
