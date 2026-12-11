@@ -90,7 +90,7 @@ export interface AssistantChatInput {
   route: string | undefined
 }
 
-/** The conversations and what the person can do with them, shared by the floating panel and the «Conversas» page. */
+/** The conversations and what the person can do with them, shared by the floating panel and the «Assistente» page. */
 export function useAssistantChat({ enabled, choice, setChoice, route }: AssistantChatInput) {
   const { can } = useHost()
   const toast = useToast()

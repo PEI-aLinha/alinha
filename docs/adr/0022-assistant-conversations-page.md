@@ -1,8 +1,8 @@
-# ADR 0022 — The assistant is also a page («Conversas»)
+# ADR 0022 — The assistant is also a page («Assistente»)
 
 - **Status:** accepted
 - **Date:** 2026-12-11
-- **Supersedes:** none (amends ADR 0016: where the chat is shown)
+- **Supersedes:** none (amends ADR 0016: where the chat is shown; and ADR 0019: guidance replies are no longer labelled on screen)
 - **Refs:** technical report RF21; `docs/ai-assistant.md`
 
 ## Context
@@ -12,11 +12,17 @@ room, an address of its own and a place in the menu.
 
 ## Decision
 - **The chat has a page in each organization area**: `/org/:org/assistant/:conversationId?` and
-  `/portfolio/:org/assistant/:conversationId?`, in the menu as «Conversas», with `conversation:read`. The list of
-  conversations is on the left (tabs on small screens), one composer stays at the bottom, and only the messages scroll.
-  There is no page on `/portfolio` itself: a conversation belongs to an organization.
+  `/portfolio/:org/assistant/:conversationId?`, in the menu as «Assistente», right after «Início», with
+  `conversation:read`. There is no page on `/portfolio` itself: a conversation belongs to an organization.
+- **The chat is the page.** No banner, header block or conversation column: one centred column, the composer at the
+  bottom, only the messages scroll. «Histórico» (a popover grouped by date, with rename and delete) and «Nova conversa»
+  sit at the top. The `h1` is there for screen readers only.
 - **The page is the primary way in; the floating panel stays** on every other page, so a question can be asked without
-  leaving a screen. On the page there is no panel and no button for it: never two chats at once.
+  leaving a screen. It opens from a small round button at the bottom right (on small screens, from the icon in the top
+  bar) and can expand into the page. On the page there is no panel and no button for it: never two chats at once.
+- **The AI label is one line under the composer**, in the page and in the panel («Respostas geradas por IA, podem ter
+  erros.», with the link to the consultancy team), not a badge on each reply. The consultant's and «Revista pela equipa
+  de consultoria» labels stay on the replies they belong to. `guidance` replies get no label of their own.
 - **The address says which conversation is open.** Without an id it is a new one; the first question creates it and
   replaces the address. An unknown id is asked for again and, if still missing, says that the conversation no longer
   exists and goes back to the new one.

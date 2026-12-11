@@ -1,4 +1,4 @@
-import { MessagesSquare, Plug } from 'lucide-react'
+import { MessageCircle, Plug } from 'lucide-react'
 import type { FrontendPlugin, NavArea, NavItem } from '@alinha/plugin-sdk'
 import { ASSISTANT_PATH, headerNav, INTEGRATIONS_PATH, integrationNav, pluginNav } from '../routing/plugins'
 import type { Can } from '../session/permissions'
@@ -6,7 +6,8 @@ import type { FrameLink } from './frameLinks'
 
 /** Menu positions of the shell's own entries (plugins use `order` on the same scale). */
 const INTEGRATIONS_ORDER = 70
-const ASSISTANT_ORDER = 72
+/** Right after «Início» / «Visão geral», which the plugins put at 10. */
+const ASSISTANT_ORDER = 11
 
 const DEFAULT_ORDER = 100
 
@@ -14,12 +15,12 @@ type MenuEntry = Pick<NavItem, 'label' | 'path' | 'icon' | 'order' | 'shortLabel
 
 /**
  * Side menu of an organization area, under `base` (e.g. /org/acme): the plugins' entries, one "Integrações" entry
- * when the user can see at least one evidence provider, and "Conversas" for whoever may read conversations.
+ * when the user can see at least one evidence provider, and "Assistente" for whoever may read conversations.
  */
 export function areaLinks(plugins: readonly FrontendPlugin[], area: NavArea, can: Can, base: string): FrameLink[] {
   const hub: MenuEntry = { label: 'Integrações', path: INTEGRATIONS_PATH, icon: Plug, order: INTEGRATIONS_ORDER }
   // No mobile position: it goes under "Mais" when the tab bar is full. The portfolio has no organization to ask about.
-  const assistant: MenuEntry = { label: 'Conversas', path: ASSISTANT_PATH, icon: MessagesSquare, order: ASSISTANT_ORDER }
+  const assistant: MenuEntry = { label: 'Assistente', path: ASSISTANT_PATH, icon: MessageCircle, order: ASSISTANT_ORDER }
   const entries: MenuEntry[] = [
     ...pluginNav(plugins, area, can),
     ...(integrationNav(plugins, area, can).length > 0 ? [hub] : []),

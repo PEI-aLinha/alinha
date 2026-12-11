@@ -123,7 +123,7 @@ function AreaHome({ plugins, area }: { plugins: readonly FrontendPlugin[]; area:
   const base = `${AREA_BASE[area]}/${encodeURIComponent(org)}`
   const [params] = useSearchParams()
   const chat = params.get(CHAT_PARAM)
-  // Notifications link to the area with `?chat=<id>`: the conversation opens on «Conversas».
+  // Notifications link to the area with `?chat=<id>`: the conversation opens on «Assistente».
   if (chat && can('conversation', 'read')) return <Navigate to={`${base}/${ASSISTANT_PATH}/${encodeURIComponent(chat)}`} replace />
   const [first] = pluginNav(plugins, area, can)
   if (first) return <Navigate to={`${base}/${first.path}`} replace />
@@ -138,7 +138,7 @@ const areaChildren = (plugins: readonly FrontendPlugin[], area: NavArea): RouteO
     // One route for both addresses, so the page stays mounted while the conversation changes.
     path: `${ASSISTANT_PATH}/:conversationId?`,
     element: <RequirePermission resource="conversation" action="read"><AssistantPage /></RequirePermission>,
-    handle: { title: 'Conversas' },
+    handle: { title: 'Assistente' },
   },
   ...pluginRoutes(plugins, area),
   { path: '*', element: <NotFoundPage /> },

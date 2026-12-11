@@ -35,7 +35,7 @@ export function pluginRoutes(plugins: readonly FrontendPlugin[], area: Area): Ro
 /** Menu entries of evidence providers live under this path; the shell groups them on its "Integrações" page. */
 export const INTEGRATIONS_PATH = 'integrations'
 
-/** The shell's «Conversas» page (ADR 0022), at this path and below it (`assistant/<conversation>`). */
+/** The shell's «Assistente» page (ADR 0022), at this path and below it (`assistant/<conversation>`). */
 export const ASSISTANT_PATH = 'assistant'
 
 const isAssistant = (path: string) => path === ASSISTANT_PATH || path.startsWith(`${ASSISTANT_PATH}/`)
@@ -53,7 +53,7 @@ const trimSlashes = (path: string) => {
 /**
  * `integrations` itself is the shell's "Integrações" page, registered before the plugins' routes: a plugin route or
  * menu entry at exactly that path would be silently replaced by it. Providers use `integrations/<id>` instead.
- * `assistant` and everything below it is the shell's «Conversas» page, for the same reason.
+ * `assistant` and everything below it is the shell's «Assistente» page, for the same reason.
  * A plugin bug, so it stops the app at start-up, naming the plugin.
  */
 export function checkReservedPaths(plugins: readonly FrontendPlugin[]): void {
@@ -62,7 +62,7 @@ export function checkReservedPaths(plugins: readonly FrontendPlugin[]): void {
     const routes = areas.flatMap((area) => plugin.routes[area] ?? [])
     const paths = [...routes.flatMap((r) => r.path ?? []), ...(plugin.nav ?? []).map((n) => n.path)].map(trimSlashes)
     if (paths.some(isAssistant)) {
-      throw new Error(`Plugin "${plugin.id}": '${ASSISTANT_PATH}' and anything below it is the shell's Conversas page.`)
+      throw new Error(`Plugin "${plugin.id}": '${ASSISTANT_PATH}' and anything below it is the shell's Assistente page.`)
     }
     if (paths.includes(INTEGRATIONS_PATH)) {
       throw new Error(

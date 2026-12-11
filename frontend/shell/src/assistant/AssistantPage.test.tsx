@@ -71,53 +71,68 @@ function render({ url, role = 'responsible', permissions = PERMISSIONS, conversa
   return view
 }
 
-const title = () => screen.findByRole('heading', { level: 1, name: 'Conversas' })
+const title = () => screen.findByRole('heading', { level: 1, name: 'Assistente' })
 const log = () => screen.getByRole('log', { name: 'Mensagens' })
-const sidebar = () => screen.getByRole('complementary', { name: 'Lista de conversas' })
+/** Opens «Histórico», the list of conversations. */
+async function openHistory() {
+  await screen.findByRole('log', { name: 'Mensagens' }) // the composer takes the focus when the thread appears
+  fireEvent.click(await screen.findByRole('button', { name: 'Histórico' }))
+  return screen.findByRole('dialog', { name: 'Histórico de conversas' })
+}
+const entry = (history: HTMLElement, name: RegExp) => within(history).getByRole('button', { name })
 const composer = () => screen.getByRole('textbox', { name: 'A sua pergunta' })
 const listGets = (calls: { url: string; init: RequestInit }[]) =>
   calls.filter((c) => c.url === BASE && (c.init.method ?? 'GET') === 'GET').length
 
 describe('AssistantPage', () => {
-  it('is a page of the area with the list on the left and a new conversation, without the floating widget', async () => {
+  it('is the chat itself: a hidden title, two buttons, a greeting and the suggestions, without the floating widget', async () => {
     render({ url: '/org/acme/assistant' })
 
-    await title()
-    expect(await within(await screen.findByRole('complementary', { name: 'Lista de conversas' })).findByRole('tab', { name: /Roadmap/ })).toBeInTheDocument()
-    expect(within(sidebar()).queryByRole('tab', { selected: true })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'O que é a NIS2?' })).toBeInTheDocument()
+    expect(await title()).toHaveClass('sr-only')
+    expect(await screen.findByRole('heading', { name: 'Olá, Rui. Em que posso ajudar?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Histórico' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Nova conversa' })).toBeInTheDocument()
+    for (const name of ['Registar um ativo', 'Redigir uma política', 'Em que ponto está a avaliação?', 'O que é a NIS2?']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
     expect(composer()).toBeInTheDocument()
+    expect(screen.getByText(/Respostas geradas por IA, podem ter erros\./)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Falar com a equipa de consultoria' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Assistente IA' })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     const menu = screen.getByRole('navigation', { name: 'Navegação principal' })
-    expect(within(menu).getByRole('link', { name: 'Conversas' })).toHaveAttribute('aria-current', 'page')
+    expect(within(menu).getByRole('link', { name: 'Assistente' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('opens the conversation named in the address, and the list changes the address', async () => {
+  it('offers the suggestions behind «+» too, and sends the one chosen', async () => {
+    const { calls } = render({ url: '/org/acme/assistant/c1' })
+    await within(await screen.findByRole('log', { name: 'Mensagens' })).findByText('Pergunta')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sugestões' }))
+    const menu = await screen.findByRole('dialog', { name: 'Sugestões' })
+    fireEvent.click(within(menu).getByRole('button', { name: 'O que é a NIS2?' }))
+
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith(`${BASE}/c1/messages`))).toBe(true))
+    expect(screen.queryByRole('dialog', { name: 'Sugestões' })).not.toBeInTheDocument()
+  })
+
+  it('opens the conversation named in the address, and the history changes the address', async () => {
     const { router } = render({ url: '/org/acme/assistant/c2' })
 
     await title()
     expect(await within(await screen.findByRole('log', { name: 'Mensagens' })).findByText('E o roadmap?')).toBeInTheDocument()
 
-    fireEvent.click(within(sidebar()).getByRole('tab', { name: /Sobre a NIS2/ }))
+    const history = await openHistory()
+    expect(entry(history, /^Roadmap/)).toHaveAttribute('aria-current', 'true')
+    fireEvent.click(entry(history, /^Sobre a NIS2/))
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assistant/c1'))
+    expect(screen.queryByRole('dialog', { name: 'Histórico de conversas' })).not.toBeInTheDocument()
     expect(within(log()).getByText('Pergunta')).toBeInTheDocument()
-    expect(composer()).toHaveFocus()
+    await waitFor(() => expect(composer()).toHaveFocus())
 
-    fireEvent.click(within(sidebar()).getByRole('button', { name: 'Nova conversa' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conversa' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assistant'))
     expect(within(log()).queryByText('Pergunta')).not.toBeInTheDocument()
-  })
-
-  it('offers the conversations as tabs too, for small screens', async () => {
-    const { router } = render({ url: '/org/acme/assistant' })
-    await title()
-    await waitFor(() => expect(screen.getAllByRole('tab', { name: /Roadmap/ })).toHaveLength(2))
-
-    const outside = screen.getAllByRole('tab', { name: /Roadmap/ }).find((t) => !sidebar().contains(t))!
-    fireEvent.click(outside)
-
-    await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assistant/c2'))
   })
 
   it('creates the conversation on the first question, replaces the address and sends no page route', async () => {
@@ -147,9 +162,9 @@ describe('AssistantPage', () => {
   it('goes back to the new conversation after deleting the open one, without saying it is gone', async () => {
     const { router } = render({ url: '/org/acme/assistant/c1' })
     await title()
-    const list = await screen.findByRole('complementary', { name: 'Lista de conversas' })
-    fireEvent.click(await within(list).findByRole('button', { name: 'Apagar a conversa Sobre a NIS2' }))
-    fireEvent.click(within(list).getByRole('button', { name: 'Confirmar apagar' }))
+    const history = await openHistory()
+    fireEvent.click(await within(history).findByRole('button', { name: 'Apagar a conversa Sobre a NIS2' }))
+    fireEvent.click(within(history).getByRole('button', { name: 'Confirmar apagar' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assistant'))
     expect(screen.queryByText('Esta conversa já não existe.')).not.toBeInTheDocument()
@@ -162,9 +177,9 @@ describe('AssistantPage', () => {
     await act(() => router.navigate('/org/acme/assistant/c2'))
 
     await within(await screen.findByRole('log', { name: 'Mensagens' })).findByText('E o roadmap?')
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Conversas' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Assistente' })).toHaveFocus())
     expect(composer()).not.toHaveFocus()
-    expect(document.title).toBe('Conversas · Acme, Lda. · aLinha')
+    expect(document.title).toBe('Assistente · Acme, Lda. · aLinha')
   })
 
   it('brings the floating widget back on the other pages', async () => {
@@ -194,7 +209,7 @@ describe('AssistantPage', () => {
     const { router, calls } = render({ url: '/org/acme/assistant', permissions })
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Não tem acesso a esta página' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Conversas' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Assistente' })).not.toBeInTheDocument()
     expect(listGets(calls)).toBe(0)
 
     await act(() => router.navigate('/org/acme?chat=c2'))

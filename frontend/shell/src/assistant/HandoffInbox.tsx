@@ -17,7 +17,7 @@ const since = (iso: string) => {
 
 /**
  * The consultant's inbox of the assistant: the conversations that wait for a person, in every client organization.
- * Each opens the conversation on that client's «Conversas» page. Nothing for anyone who cannot review,
+ * Each opens the conversation on that client's «Assistente» page. Nothing for anyone who cannot review,
  * and silent while it is empty or unavailable (the sidebar is not the place for an error).
  */
 export function HandoffInbox() {

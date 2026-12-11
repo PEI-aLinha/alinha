@@ -90,10 +90,10 @@ together after the AI answers: when the AI is unavailable nothing is stored. The
 
 ## Where the chat is (ADR 0022)
 
-The shell shows the same chat in two places. «Conversas» (`/org/<org>/assistant/<conversation>`, and the same under
+The shell shows the same chat in two places. «Assistente» (`/org/<org>/assistant/<conversation>`, and the same under
 `/portfolio/<org>`) is a full page in the menu; the floating panel is on every other page. Both need
 `conversation:read`. Links with `?chat=<id>` to an area's index open the page. A question asked on the page carries no
-`page.route`.
+`page.route`. One line under the composer says the replies are AI-generated; replies carry no badge of their own.
 
 ## Progress while the assistant works (ADR 0020)
 
@@ -114,7 +114,7 @@ model. The AI Service derives it and `AiOutputChecks` derives it again:
 |---|---|---|
 | `legal` | says something about the law | legislation excerpts (`[<reference>]`), checked as always |
 | `organization` | says something about the company | only `[org:<id>]` sections the request sent (ADR 0017) |
-| `guidance` | general good practice, labelled "orientação geral, não é aconselhamento legal" | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
+| `guidance` | general good practice, no sources shown (ADR 0022) | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
 | `conversation` | a greeting, thanks or a clarifying question | nothing |
 
 A `not answered` reply has no kind and keeps the platform's own sentence. RF21 said "apenas na legislação de

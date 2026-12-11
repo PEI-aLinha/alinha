@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { useHost } from '@alinha/plugin-sdk'
-import { PageHeader, useToast } from '@alinha/ui'
+import { History, SquarePen } from 'lucide-react'
+import { useToast } from '@alinha/ui'
 import { ASSISTANT_PATH } from '../routing/plugins'
 import { areaBase } from './area'
 import { ChatThread } from './ChatThread'
-import { ConversationSidebar, ConversationTabs } from './ConversationNav'
+import { HistoryMenu } from './ConversationNav'
 import { ConversationsError, ConversationsLoading, GONE, useAssistantChat, useDeepLink, type Choice } from './useAssistantChat'
 
 const noop = () => {}
 
+const topBtn = 'flex min-h-9 items-center gap-2 rounded-[10px] px-3 text-[0.8125rem] font-bold text-ink-soft hover:bg-paper-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-signal aria-expanded:bg-paper-soft aria-expanded:text-ink'
+
 /**
- * «Conversas»: the assistant as a full page of one organization's area (ADR 0022). The address says which
+ * «Assistente»: the assistant as a full page of one organization's area (ADR 0022). The address says which
  * conversation is open; without an id it is a new one.
  */
 export function AssistantPage() {
@@ -66,16 +69,15 @@ export function AssistantPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-line-soft px-8 py-4 max-md:px-5 max-md:py-3">
-        <PageHeader title="Conversas" />
+      {/* The chat is the page: the title is only for screen readers and for the focus after navigating. */}
+      <h1 className="sr-only">Assistente</h1>
+      <div className="flex justify-end gap-1.5 px-7 pb-1 pt-[22px] max-md:px-3 max-md:pt-2">
+        <HistoryMenu {...nav}>
+          <button type="button" className={topBtn}><History className="size-4" aria-hidden />Histórico</button>
+        </HistoryMenu>
+        <button type="button" onClick={nav.onAdd} className={topBtn}><SquarePen className="size-4" aria-hidden />Nova conversa</button>
       </div>
-      <div className="flex min-h-0 flex-1">
-        <ConversationSidebar {...nav} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="md:hidden"><ConversationTabs {...nav} /></div>
-          <div className="flex min-h-0 flex-1">{body}</div>
-        </div>
-      </div>
+      <div className="flex min-h-0 flex-1">{body}</div>
     </div>
   )
 }
