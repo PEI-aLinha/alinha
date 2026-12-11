@@ -42,6 +42,32 @@ class HttpAiServiceClientTest {
     }
 
     @Test
+    fun `an agent turn is posted to v1 agent turns with the same token`() {
+        server.expect(requestTo("http://ai.test/v1/agent/turns"))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer t0k"))
+            .andExpect(jsonPath("$.task").value("question"))
+            .andRespond(withSuccess("""{"kind":"final"}""", MediaType.APPLICATION_JSON))
+
+        assertThat(client.createAgentTurn(mapOf("task" to "question"))).isEqualTo(mapOf("kind" to "final"))
+        server.verify()
+    }
+
+    @Test
+    fun `an agent turn shares the circuit with drafts, and a missing path does not open it`() {
+        val properties = AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = 1)
+        val breaking = HttpAiServiceClient(properties, builder, MutableClock())
+        server.expect(requestTo("http://ai.test/v1/agent/turns")).andRespond(withStatus(HttpStatus.NOT_FOUND))
+        server.expect(requestTo("http://ai.test/v1/agent/turns")).andRespond(withStatus(HttpStatus.BAD_GATEWAY))
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createAgentTurn(request) }.status).isEqualTo(404)
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createAgentTurn(request) }.status).isEqualTo(502)
+
+        assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code).isEqualTo("circuit_open")
+        server.verify()
+    }
+
+    @Test
     fun `a blank token fails without any HTTP call`() {
         val unconfigured = HttpAiServiceClient(AiServiceProperties(baseUrl = "http://ai.test", token = " "), builder)
 

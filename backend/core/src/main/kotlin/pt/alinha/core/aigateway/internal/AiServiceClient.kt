@@ -20,10 +20,17 @@ import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
-/** The AI Service's `POST /v1/drafts` and `GET /v1/excerpts`. Checking the bodies is the gateway's job. */
+/** The AI Service's `POST /v1/drafts`, `POST /v1/agent/turns` and `GET /v1/excerpts`. Checking the bodies is the gateway's job. */
 interface AiServiceClient {
     /** @throws AiServiceUnavailableException when the service cannot be reached or answers with an error. */
     fun createDraft(body: Map<String, Any?>): Map<String, Any?>
+
+    /**
+     * One step of a question that may call tools (`POST /v1/agent/turns`, ADR 0023).
+     * @throws AiServiceUnavailableException as [createDraft]; a 404 means the service has no such path.
+     */
+    fun createAgentTurn(body: Map<String, Any?>): Map<String, Any?> =
+        throw AiServiceUnavailableException(null, AiServiceUnavailableException.NOT_CONFIGURED)
 
     /**
      * The text of the knowledge-base excerpt [reference] (`GET /v1/excerpts`), or null when the service does not know it.
@@ -62,7 +69,9 @@ class HttpAiServiceClient internal constructor(
     private val json = JsonMapper.builder().build()
     private val circuit = CircuitBreaker(properties.failureThreshold, properties.openFor, clock)
 
-    override fun createDraft(body: Map<String, Any?>): Map<String, Any?> = guarded { call(body) }
+    override fun createDraft(body: Map<String, Any?>): Map<String, Any?> = guarded { call(DRAFTS, body) }
+
+    override fun createAgentTurn(body: Map<String, Any?>): Map<String, Any?> = guarded { call(AGENT_TURNS, body) }
 
     /** A 404 is an answer ("not in the knowledge base"), not an outage, and does not open the circuit. */
     override fun getExcerpt(reference: String): String? = guarded { excerpt(reference) }
@@ -127,10 +136,10 @@ class HttpAiServiceClient internal constructor(
         }
     }
 
-    private fun call(body: Map<String, Any?>): Map<String, Any?> {
+    private fun call(path: String, body: Map<String, Any?>): Map<String, Any?> {
         try {
             return http.post()
-                .uri(DRAFTS)
+                .uri(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_JSON)
                 .headers { it.setBearerAuth(properties.token) }
@@ -173,6 +182,7 @@ class HttpAiServiceClient internal constructor(
 
     private companion object {
         const val DRAFTS = "/v1/drafts"
+        const val AGENT_TURNS = "/v1/agent/turns"
         const val EXCERPTS = "/v1/excerpts"
         const val NOT_FOUND = 404
         const val MAX_ERROR_BYTES = 4096

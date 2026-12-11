@@ -24,7 +24,9 @@ import pt.alinha.core.aigateway.PolicyType
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiTurn
 import pt.alinha.core.aigateway.AiTurnRole
+import pt.alinha.core.aigateway.internal.AgentResult
 import pt.alinha.core.aigateway.internal.AiRejections
+import pt.alinha.core.aigateway.internal.AssistantAgent
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.tenant.ConsultantContacts
 import pt.alinha.core.tenant.CorrelationContext
@@ -58,6 +60,8 @@ class Conversations(
     private val assistantActions: AssistantActions,
     @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
     private val organizationLabels: OrganizationSourceLabels = OrganizationSourceLabels.NONE,
+    /** The tool loop (ADR 0023); without it, or switched off, a question is answered by one draft. */
+    private val agent: AssistantAgent? = null,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val platformConsultant = consultantEmail.ifBlank { null }
@@ -109,34 +113,44 @@ class Conversations(
      *
      * The AI is not called when a consultant is in the thread (the message is stored for them), or when the person asks
      * for one ([HandoffRule]): they are pointed to the consultant's e-mail (ADR 0021). [route] is the page the
-     * person is on; the AI also gets the operations it may propose, filtered by the caller's permissions (ADR 0019).
+     * person is on; the AI also gets the operations it may propose, filtered by the caller's permissions (ADR 0019),
+     * and may look data up with tools first (ADR 0023): [consulting] hears the label of each one run.
      */
     fun send(
         caller: Caller, id: UUID, text: String, route: String? = null,
         progress: (SendStage) -> Unit = {},
+        consulting: (String) -> Unit = {},
     ): ConversationView {
         progress(SendStage.RETRIEVING)
         val asked = tx.execute { prepare(caller, id, text) }!!
         if (asked.withoutAi) return tx.execute { storeWithoutAi(caller, id, text) }!!
         progress(SendStage.DRAFTING)
-        val answer = try {
-            Answer(
-                ai.ask(
-                    AiQuestionRequest(
-                        text, history = asked.history, includeOrganizationContext = true,
-                        page = route?.takeIf { it.isNotEmpty() }, includeAssistantActions = true,
-                    ),
-                ),
-                null,
-            )
-        } catch (rejected: AiDraftRejectedException) {
-            // Like the core's assistant: a reply that fails the checks is "not covered", not an outage.
-            log.info("Assistant reply rejected ({}): stored as not answered", rejected.reason)
-            Answer(null, rejected)
-        }
+        val answer = answerTo(
+            AiQuestionRequest(
+                text, history = asked.history, includeOrganizationContext = true,
+                page = route?.takeIf { it.isNotEmpty() }, includeAssistantActions = true,
+            ),
+            consulting,
+        )
+        // Like the core's assistant: a reply that fails the checks is "not covered", not an outage.
+        answer.rejected?.let { log.info("Assistant reply rejected ({}): stored as not answered", it.reason) }
         // The gateway has already run its output checks; what is left is the core's own (rejections, held-for-review).
         progress(SendStage.VERIFYING)
         return tx.execute { storeExchange(caller, id, text, asked.held, answer) }!!
+    }
+
+    /** With tools when the loop takes the question, otherwise one draft. Never in a transaction. */
+    private fun answerTo(request: AiQuestionRequest, consulting: (String) -> Unit): Answer {
+        val looked = agent?.answer(request, consulting) ?: AgentResult.NotUsed(fallback = false)
+        val mode = when (looked) {
+            is AgentResult.Answered -> return Answer(looked.draft, looked.rejected, MODE_AGENT, looked.steps, looked.tools)
+            is AgentResult.NotUsed -> if (looked.fallback) MODE_TEXT_FALLBACK else MODE_TEXT
+        }
+        return try {
+            Answer(ai.ask(request), null, mode)
+        } catch (rejected: AiDraftRejectedException) {
+            Answer(null, rejected, mode)
+        }
     }
 
     /**
@@ -368,8 +382,17 @@ class Conversations(
     /** [withoutAi]: a consultant is in the thread, or the person asks for one: the AI is not called (ADR 0018). */
     private data class Asked(val history: List<AiTurn>, val held: Boolean, val withoutAi: Boolean)
 
-    /** The AI's checked reply, or why the output checks refused it. */
-    private data class Answer(val draft: AiDraft?, val rejected: AiDraftRejectedException?)
+    /**
+     * The AI's checked reply, or why the output checks refused it; and how it was made, for the audit: the model calls
+     * and each tool as `name:status`, never arguments, results or text (ADR 0023).
+     */
+    private data class Answer(
+        val draft: AiDraft?,
+        val rejected: AiDraftRejectedException?,
+        val mode: String,
+        val steps: Int = 1,
+        val tools: List<String> = emptyList(),
+    )
 
     /** Checks the caller owns the conversation and reads what the AI is sent; stores nothing. */
     private fun prepare(caller: Caller, id: UUID, text: String): Asked {
@@ -491,6 +514,7 @@ class Conversations(
             mapOf(
                 "messageId" to reply.id.toString(), "notAnswered" to notAnswered, "heldForReview" to held,
                 "handoffSuggested" to suggested, "proposedActions" to reply.actions.size,
+                "mode" to answer.mode, "steps" to answer.steps, "tools" to answer.tools,
             ),
             draft?.provenance(),
         )
@@ -581,6 +605,9 @@ class Conversations(
         const val POLICY_DRAFTED = "assistant.policy-drafted"
         /** The summary's bucket for a thumbs down given without a reason. */
         const val NO_REASON = "none"
+        const val MODE_AGENT = "agent"
+        const val MODE_TEXT = "text"
+        const val MODE_TEXT_FALLBACK = "text-fallback"
         const val REQUESTED_NOTICE =
             "Passámos a conversa à equipa de consultoria. Um consultor vai responder aqui assim que possível; até lá, o assistente não responde."
         const val CONTACT_NOTICE =
