@@ -157,6 +157,9 @@ and release rules, the current tenant, no people). The tools of the MVP:
 | assessment | `get_roadmap` | `roadmap:read` | validated or not, and the actions in order with title, priority and due date; the client's people only once validated (as `/roadmap`), before that «em preparação» |
 | organization | `get_regulatory_scope` | `organization:read` | NIS2 classification (official or indicative), size, sector, entity types and what applies, as `/scope` |
 | organization | `list_my_tasks` | `task:read` | only the caller's own tasks (as `/tasks/mine`), never the team's |
+| notifications | `list_my_notifications` | `notification:read` | only the caller's own notices (as `/api/notifications`), unread first: kind, date and whether read; never the title, body or link |
+| code-repository | `get_code_repository_status` | `code-repository:read` | connected or not, host kind and how, state and date of the last collection, per check the repositories that pass, fail or could not be seen; no account or repository names, people or evidence details |
+| external-surface | `get_external_surface_status` | `external-surface:read` | active or not, the profile's domain and the extra hosts, state and date of the last check, per check the hosts that pass, fail or gave no result; no evidence details |
 
 - **The caller's `sub`.** A tool that shows only what is the caller's own needs to know who asks.
   `AssistantCaller.subject` is the token's `sub` of the request the turn runs in (null without a signed-in person, and
