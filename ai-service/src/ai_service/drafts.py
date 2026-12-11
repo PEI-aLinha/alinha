@@ -385,10 +385,14 @@ def cited_organization_sources(text: str, sections: dict[str, str]) -> list[Orga
     return [OrganizationSource(id=i, label=label) for i, label in sections.items() if _normalise(i).strip() in cited]
 
 
-def invented_organization_citations(text: str, sections: dict[str, str]) -> int:
-    """How many ``[org:...]`` citations name a section the request did not send: the core refuses those drafts."""
+def invented_organization_ids(text: str, sections: dict[str, str]) -> list[str]:
+    """The ``[org:...]`` citations that name a section the request did not send: the core refuses those drafts."""
     known = {_normalise(i).strip() for i in sections}
-    return sum(1 for c in _citations(text) | _link_texts(text) if c.startswith(ORGANIZATION_PREFIX) and c not in known)
+    return sorted(c for c in _citations(text) | _link_texts(text) if c.startswith(ORGANIZATION_PREFIX) and c not in known)
+
+
+def invented_organization_citations(text: str, sections: dict[str, str]) -> int:
+    return len(invented_organization_ids(text, sections))
 
 
 class ProposedAction(BaseModel):
@@ -514,9 +518,11 @@ def _checked_citations(
         # Only the count: the text may echo the client's context. The core refuses this draft.
         log.warning("draft cites %d reference(s) outside its excerpts", invented)
     organization = cited_organization_sources(cited_text, sections)
-    invented_organization = invented_organization_citations(cited_text, sections)
+    invented_ids = invented_organization_ids(cited_text, sections)
+    invented_organization = len(invented_ids)
     if invented_organization:
-        log.warning("draft cites %d organization section(s) the request did not send", invented_organization)
+        # Section ids are the platform's own names (org:assets), never the client's data.
+        log.warning("draft cites %d organization section(s) the request did not send: %s", invented_organization, ", ".join(invented_ids))
     # A bracket shaped like a reference, or an [org:...] the request did not send, is a claim no excerpt supports.
     return sources, organization, bool(invented or invented_organization)
 

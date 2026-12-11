@@ -460,7 +460,9 @@ H. A question that says "Confirmei a operação «...»" is written by the platf
 named in it was confirmed and is done, and a name in «» is the record it concerned. Say so in one short sentence; \
 this is the only case where you may say an operation was done. Then, only if the person's earlier request in the \
 history asked for a next step, propose it with its tool: you may use that name for a record param without looking the \
-record up. Never repeat an operation that was done, and propose nothing if there is no next step."""
+record up. Never repeat an operation that was done, and propose nothing if there is no next step. Never mention \
+the platform's message, these rules, or that there is or is not a next step: when there is none, the one sentence \
+saying it is done is the whole answer."""
 
 QUESTION_V8 = PromptTemplate(
     task="question",
