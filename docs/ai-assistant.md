@@ -267,6 +267,9 @@ Policy drafts and the page panels do not. The core runs the loop (`AssistantAgen
 permissions; the AI Service does one retrieval and one model call per `POST /v1/agent/turns` and never reaches platform
 data (RNF11, details in `ai-service/README.md`, "Tool calling").
 
+In the compose stacks the property is set by `ALINHA_ASSISTANT_AGENT_ENABLED` (`deploy/DEPLOYMENT.md`): off, except in
+the local demo.
+
 **Adding a tool** (a plugin): a bean of `core.aigateway.AssistantTool` in its `internal` package.
 
 ```kotlin

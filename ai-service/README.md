@@ -284,7 +284,7 @@ service stays stateless and never reaches platform data (RNF11). Each call is th
 
 The request carries the same `context` and `tools` on every step, and up to 3 earlier `steps`, each with its calls and
 one result per call. Every result reaches the model as `{"untrusted_tool_result": {...}}`: data, never instructions.
-With `finalOnly: true` the model gets no tools and must answer; one that still asks for a tool gets a `notAnswered`
+With `finalOnly: true` the model may not call a tool and must answer; one that still asks for one gets a `notAnswered`
 draft. `timeoutSeconds` (5..120) is the deadline of the model call, never longer than `LLM_TIMEOUT_SECONDS`. Unlike
 `/v1/drafts`, unknown fields are refused (422).
 
@@ -295,9 +295,10 @@ draft. `timeoutSeconds` (5..120) is the deadline of the model call, never longer
 | `fake` | scripted steps (tests); otherwise it answers at once |
 | `gemini_vertex` | none: 422 `tools_not_supported`, and the core uses `/v1/drafts` |
 
-Claude refuses `tool_use` blocks in a request that defines no tools, so with no tools the earlier results are replayed
-as plain text, without the thinking blocks. The same happens to a step whose `opaque` is missing or over 16,384
-characters: its calls are rebuilt without them. Prompt `question.v8` is `question.v7` plus the tool rules; it lives in
+Forced to answer, Claude still gets the tools, with `tool_choice: none`: its thinking blocks are only valid with the same
+tools and earlier turns. `openai_compat` sends no tools and replays the results as plain text, as the Claude adapters do
+for a request that has none (the API refuses `tool_use` blocks without tools). A step whose `opaque` is missing or over
+16,384 characters is rebuilt without its thinking blocks. Prompt `question.v8` is `question.v7` plus the tool rules; it lives in
 `prompts.AGENT_TEMPLATES`, so `/v1/drafts` keeps v7.
 
 #### Live checks with a light model (Ollama)

@@ -360,7 +360,7 @@ components:
           type: boolean
           default: false
           description: >
-            No tools are offered to the model: it must answer. A model that still asks for one gets a final draft
+            The model may not call a tool: it must answer. A model that still asks for one gets a final draft
             with notAnswered.
         timeoutSeconds:
           type: number

@@ -73,6 +73,17 @@ describe('streamMessage', () => {
     expect(JSON.parse(init.body as string)).toEqual({ text: 'Olá' })
   })
 
+  it('reports the tool being consulted with the label the core sends', async () => {
+    const stages: Stage[] = []
+    const fetchFn = (async () => textStream(
+      sse('status', { stage: 'consulting', label: 'A consultar: Ativos' }) + sse('status', { stage: 'consulting' }) + sse('message', answered('c1')),
+    )) as typeof fetch
+
+    await streamMessage(options(fetchFn, (s) => stages.push(s)))
+
+    expect(stages).toEqual([{ consulting: 'A consultar: Ativos' }])
+  })
+
   it('reads events split across chunks', async () => {
     const stream = controlledStream()
     const stages: Stage[] = []
@@ -146,6 +157,8 @@ describe('ChatWidget with the message stream', () => {
     expect(await screen.findByText('A procurar na legislação…')).toBeInTheDocument()
     stream.push(sse('status', { stage: 'drafting' }))
     expect(await screen.findByText('A redigir a resposta…')).toBeInTheDocument()
+    stream.push(sse('status', { stage: 'consulting', label: 'A consultar: Ativos' }))
+    expect(await screen.findByText('A consultar: Ativos')).toHaveAttribute('aria-live', 'polite')
     stream.push(sse('status', { stage: 'verifying' }))
     expect(await screen.findByText('A verificar as fontes…')).toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Resposta do assistente' })).not.toBeInTheDocument()

@@ -38,8 +38,12 @@ class FakeProvider:
             raise self._error
         return LlmResult(text=self._text, model=self._model)
 
-    async def step(self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float) -> StepResult:
-        self.step_calls.append({"system": system, "turns": list(turns), "tools": list(tools), "timeout": timeout})
+    async def step(
+        self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float, answer_only: bool = False
+    ) -> StepResult:
+        self.step_calls.append(
+            {"system": system, "turns": list(turns), "tools": list(tools), "timeout": timeout, "answer_only": answer_only}
+        )
         if self._delay_seconds:
             await asyncio.sleep(self._delay_seconds)
         if self._error is not None:

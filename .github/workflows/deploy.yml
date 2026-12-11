@@ -131,6 +131,8 @@ jobs:
           ALINHA_ALLOW_NON_EU_LLM: ${{ vars.ALINHA_ALLOW_NON_EU_LLM }}
           ALINHA_LLM_API_KEY: ${{ secrets.ALINHA_LLM_API_KEY }}
           ALINHA_GCP_SERVICE_ACCOUNT: ${{ secrets.ALINHA_GCP_SERVICE_ACCOUNT }}
+          # The assistant's tool loop (ADR 0023), optional: unset is off.
+          ALINHA_ASSISTANT_AGENT_ENABLED: ${{ vars.ALINHA_ASSISTANT_AGENT_ENABLED }}
           # SMTP relay for Keycloak and the app
           SMTP_HOST: ${{ vars.SMTP_HOST }}
           SMTP_PORT: ${{ vars.SMTP_PORT }}

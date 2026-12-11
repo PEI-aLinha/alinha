@@ -96,8 +96,12 @@ class StepResult:
 
 
 class ToolCallingProvider(LlmProvider, Protocol):
-    async def step(self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float) -> StepResult:
-        """One model call over ``turns``, offering ``tools`` (none: the model must answer), within ``timeout`` seconds.
+    async def step(
+        self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float, answer_only: bool = False
+    ) -> StepResult:
+        """One model call over ``turns``, offering ``tools``, within ``timeout`` seconds.
+
+        With ``answer_only``, or no tools, the model must answer: it may not call any.
 
         As in complete(), `system` holds our instructions and everything else is data. Raises ProviderTimeout,
         ProviderTruncated or ProviderError, never a library-specific error.

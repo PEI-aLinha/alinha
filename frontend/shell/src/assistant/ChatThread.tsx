@@ -7,7 +7,7 @@ import { HandoffBanner } from './Handoff'
 import { PolicyDraftForm, PolicyPending } from './PolicyDraft'
 import { HandoffPanel, ReviewBanner, ReviewPanel } from './ReviewPanel'
 import { GREETING, type Suggestion } from './suggestions'
-import { STAGE_LABEL, type Stage } from './stream'
+import { stageLabel, type Stage } from './stream'
 
 export interface ChatThreadProps {
   /** undefined: a new conversation, not saved yet. */
@@ -49,7 +49,7 @@ function Greeting() {
 
 /** Under the pending bubble: what the core is doing now. Polite, so a screen reader hears it without being interrupted. */
 function StatusLine({ stage }: { stage: Stage }) {
-  return <p aria-live="polite" className="self-start px-1 text-[0.8125rem] font-semibold text-muted">{STAGE_LABEL[stage]}</p>
+  return <p aria-live="polite" className="self-start px-1 text-[0.8125rem] font-semibold text-muted">{stageLabel(stage)}</p>
 }
 
 function Typing() {

@@ -72,8 +72,8 @@ MAX_ARTICLE_LOOKUPS = 3
 
 # The text of a request for a person when the model wrote only the tag: the platform's own sentence.
 HANDOFF_TEXT = "Pode falar com a equipa de consultoria por e-mail, com o botão no fundo desta janela."
-# The risk the prompt's worked example shows (prompts._ORGANIZATION_RULES' example): a light model copies it as a fact.
-EXAMPLE_RISK = "phishing nos e-mails"
+# Opens each placeholder of the prompt's worked example (prompts._QUESTION_EXAMPLE_V7); Portuguese quotes with « ».
+EXAMPLE_PLACEHOLDER = "‹"
 CARD_TEXT = "Pode avançar com a sugestão abaixo."
 REFUSED_WITH_CARD_TEXT = (
     "Não encontrei essa explicação na legislação de referência da plataforma, mas pode avançar com a sugestão abaixo."
@@ -595,13 +595,9 @@ async def create_draft(
     )
 
 
-def _copies_the_example(text, context) -> bool:
-    """Whether text states the prompt example's risk as the company's own when nothing the request sent says it."""
-    return (
-        "[org:risks]" in text
-        and EXAMPLE_RISK in text.casefold()
-        and EXAMPLE_RISK not in str(context.get("untrusted")).casefold()
-    )
+def _copies_the_example(text: str, context: dict[str, Any]) -> bool:
+    """Whether text gives back a placeholder of the prompt's example that nothing the request sent holds."""
+    return EXAMPLE_PLACEHOLDER in text and EXAMPLE_PLACEHOLDER not in str(context.get("untrusted"))
 
 
 def _question_draft(
@@ -615,10 +611,14 @@ def _question_draft(
     # A thank-you or a greeting has no excerpts, so a light model may answer it with the "not answered" line.
     if is_courtesy(question) and (not text or text.startswith(NOT_ANSWERED_TEXT)):
         text = COURTESY_TEXT
-    unsupported = unsupported or _copies_the_example(text, context)
-    # Not answered: nothing at all, or a legal claim (or a citation) no excerpt supports (the text is then the platform's, not a guess).
-    # Text that cites nothing and claims nothing about the law is guidance or conversation, and is kept (RF21 as amended).
-    not_answered = not text or (not sources and (unsupported or makes_uncited_legal_claim(text)))
+    # Not answered: nothing at all, a placeholder of the prompt's example (even beside a real source: only this service
+    # can tell), or, with no excerpt cited, a legal claim or a citation no excerpt supports (the text is then the platform's,
+    # not a guess). A made-up citation beside a real source is the core's to refuse (CITATION_NOT_A_SOURCE, audited), and an
+    # uncited legal sentence beside a cited one is judged on no sentence: a good answer often cites once and elaborates in the
+    # next. Text that cites nothing and claims nothing about the law is guidance or conversation, and is kept (RF21 as amended).
+    not_answered = (
+        not text or _copies_the_example(text, context) or (not sources and (unsupported or makes_uncited_legal_claim(text)))
+    )
     proposed = validate_proposals(parsed.proposals, catalogue_of(context))
     # A card is safe to show (the person confirms it): only the model's text is replaced.
     if not_answered and proposed:
