@@ -1507,6 +1507,123 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
+  /api/assessment/assessments/{assessmentId}/delegations:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+    get:
+      tags: [assessment]
+      operationId: listQuestionDelegations
+      summary: The questions delegated to analysts
+      description: |
+        The questions of this assessment the Designated Officer gave to analysts (assessment#4), open and done, by
+        question id. Each one is a task of the organization plugin (type `assessment-question`, reference
+        `<assessmentId>/<questionId>`). Permission `assessment:delegate` (Designated Officer).
+      responses:
+        '200':
+          description: The delegations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/QuestionDelegation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/assessment/assessments/{assessmentId}/delegations/{questionId}:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+      - $ref: '#/components/parameters/QuestionId'
+    put:
+      tags: [assessment]
+      operationId: delegateQuestion
+      summary: Delegate a question to an analyst
+      description: |
+        Gives the question to an analyst of the organization as a task (assessment#4): the organization plugin creates
+        it, or reassigns and reopens the one the question had, and publishes `TaskAssigned`, so the analyst is
+        notified. The analyst then reads and answers it through `.../assigned-questions/{questionId}`; whoever had it
+        before no longer can. The same analyst and due date again change nothing.
+
+        Only while the assessment is a draft (`409`, `code` = `ASSESSMENT_NOT_EDITABLE`). `assigneeId` must be an
+        analyst of this organization, not the Designated Officer, a consultant or anyone else (`422`,
+        `code` = `VALIDATION_FAILED`, field `assigneeId`). Audited on the assessment
+        (`assessment.question.delegated`, with the question and task ids). Permission `assessment:delegate`
+        (Designated Officer).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DelegateQuestionRequest'
+      responses:
+        '200':
+          description: The delegation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuestionDelegation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            `code` is `ASSESSMENT_NOT_FOUND` or `QUESTION_NOT_IN_ASSESSMENT`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The assessment was already submitted (`code` = `ASSESSMENT_NOT_EDITABLE`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/AssessmentNotEditableProblem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          description: |
+            The team could not be read from the identity provider (`code` = `IDENTITY_UNAVAILABLE`), with
+            `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags: [assessment]
+      operationId: undelegateQuestion
+      summary: Take a delegated question back
+      description: |
+        Removes the question's task, open or done (assessment#4): the analyst can no longer open it; an answer they
+        saved stays. Nothing happens without a task, so a question that is not delegated, or not in this assessment,
+        is also 204 and nothing is audited. Allowed in any status, so the Designated Officer can always clear the
+        analyst's list. Audited on the assessment (`assessment.question.undelegated`). Permission
+        `assessment:delegate` (Designated Officer).
+      responses:
+        '204':
+          description: The question is no longer delegated (or never was).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/assessment/assessments/{assessmentId}/submit:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -4551,8 +4668,10 @@ components:
           type: [string, 'null']
           description: |
             Where the work is done, as a path relative to the client area (e.g. `assessment/<id>`): no scheme, host,
-            leading, trailing or double slash, dots or query. The server refuses anything else when the task is created.
-          pattern: '^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'
+            leading, trailing or double slash, segment starting with a dot (so no `.` or `..`) or query. Dots inside a
+            segment are allowed, for catalogue ids (`assessment/<id>/questions/GV.OC-01-Q1`). The server refuses
+            anything else when the task is created.
+          pattern: '^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$'
           maxLength: 300
         assigneeId:
           type: string
@@ -5513,6 +5632,11 @@ components:
           type: integer
           minimum: 0
           description: Version of `answer`, to send back as `SaveAnswerRequest.version`; `0` while unanswered.
+        answeredBy:
+          type: [string, 'null']
+          description: |
+            Who saved `answer`: their token `sub`, named through `/api/users/names` (assessment#4), so the Designated
+            Officer sees which answers an analyst gave. Null while unanswered, and for answers saved before it was kept.
         verification:
           description: |
             What the evidence providers say about this question's control (assessment#10); absent or null without
@@ -5521,6 +5645,45 @@ components:
           oneOf:
             - $ref: '#/components/schemas/QuestionVerification'
             - type: 'null'
+
+    DelegateQuestionRequest:
+      type: object
+      required: [assigneeId]
+      properties:
+        assigneeId:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The analyst's `sub`, as `Member.id` in `GET /api/organization/members`.
+        dueDate:
+          type: [string, 'null']
+          format: date
+          description: |
+            When the analyst should answer by; none when omitted or null. Not earlier than today: the client enforces
+            it, the server does not, so a past date is stored and shows as overdue.
+
+    QuestionDelegation:
+      type: object
+      required: [questionId, assigneeId, dueDate, status, assignedAt, completedAt]
+      properties:
+        questionId:
+          type: string
+        assigneeId:
+          type: string
+          description: The analyst's `sub` (no name or e-mail, RNF15); named through `/api/users/names`.
+        dueDate:
+          type: [string, 'null']
+          format: date
+        status:
+          type: string
+          enum: [open, done]
+          description: '`done` once the analyst marked the task as done.'
+        assignedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
 
     QuestionVerification:
       type: object

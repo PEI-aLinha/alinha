@@ -118,7 +118,8 @@ recorded in its data); anyone else is answered as "Utilizador removido" (#204).
 `audit:read` (consultant and Designated Officer, never the analyst) reads the history of one record of the current
 organization. The Designated Officer uses it for the **per-record history** in the client area (the "Histórico" tab of
 a risk or an asset); the full "Histórico" page across the organization is **consultant-only** (US09) and needs
-`audit:read-all`. Whether the caller may see the requested record is not checked yet (see `docs/audit.md`, #319).
+`audit:read-all`. Without `audit:read-all`, the plugin that owns the record decides whether the caller may see it,
+and a type no plugin declares is refused (`AuditVisibility`, see `docs/audit.md`, #319).
 
 Served by the BFF or public, so not in the generated table:
 
@@ -138,6 +139,7 @@ Served by the BFF or public, so not in the generated table:
 |---|---|---|---|---|---|---|
 | `assessment:answer` | no | yes | no | no | 1 | none |
 | `assessment:answer-assigned` | no | no | yes | no | 2 | none |
+| `assessment:delegate` | no | yes | no | no | 3 | none |
 | `assessment:read` | yes | yes | no | no | 4 | none |
 | `assessment:review` | yes | no | no | no | 4 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
@@ -203,6 +205,9 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}` | `assessment:answer-assigned` | no | no | yes | no |
 | `PUT /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer` | `assessment:answer-assigned` | no | no | yes | no |
+| `GET /api/assessment/assessments/{assessmentId}/delegations` | `assessment:delegate` | no | yes | no | no |
+| `PUT /api/assessment/assessments/{assessmentId}/delegations/{questionId}` | `assessment:delegate` | no | yes | no | no |
+| `DELETE /api/assessment/assessments/{assessmentId}/delegations/{questionId}` | `assessment:delegate` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/validate` | `assessment:review` | yes | no | no | no |
