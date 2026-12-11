@@ -108,7 +108,7 @@ QUESTION_V5_SHA256 = "4bad7ed8430df12bf818448a9014c9f3596b92859d9d26c062de975096
 QUESTION_V6_SHA256 = "b8e91c11c9da8ad74c1647e22f2737642eae30065b7cec283961f6d202fc1fb8"
 
 QUESTION_V7_SHA256 = "dd560c3868abf7ee8d5bc2af8e2969e35524cd18579f602976e1e8ac3efeb075"
-QUESTION_V8_SHA256 = "433a83830c96ea0f65fd6498bbef21c14052991a592d515c45595bbfbe9b9383"
+QUESTION_V8_SHA256 = "65addbdbe524e8d156267bc0196492525cd7afdb143d14a130c96f4dbcf0f241"
 
 def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
@@ -130,6 +130,10 @@ def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
     assert 'tool "propose_" plus the action\'s id' in v8.system
     assert "Never write <action> tags" in v8.system
     assert "propose_" not in QUESTION_V7.system
+    # A confirmed card makes the platform write the next turn: the model may say it was done, once, and go on (ADR 0023).
+    assert 'A question that says "Confirmei a operação' in v8.system
+    assert "this is the only case where you may say an operation was done" in v8.system
+    assert "Confirmei" not in QUESTION_V7.system
     assert TEMPLATES["question"].version == "question.v7"
     assert hashlib.sha256(v8.system.encode()).hexdigest() == QUESTION_V8_SHA256
 

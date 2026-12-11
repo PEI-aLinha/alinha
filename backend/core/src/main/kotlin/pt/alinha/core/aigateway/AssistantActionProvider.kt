@@ -93,4 +93,15 @@ data class AssistantActionSpec(
     val params: List<AssistantParamSpec> = emptyList(),
     val pagePermissions: Map<String, AssistantPermissionSpec> = emptyMap(),
     val summary: String? = null,
+    /**
+     * Set on a `POST` that creates a record the assistant may go on with (ADR 0023, amendment): once the person confirms,
+     * the shell reports the `id` of the record the endpoint returned, and the next turn may point at it. Never set by the AI.
+     */
+    val produces: AssistantProducedRecord? = null,
 )
+
+/**
+ * The record an operation creates: its [entity] type as an action's param declares it ([AssistantParamSpec.entity]), and
+ * [labelParam], the param of the operation that is its name (what the person knows it by).
+ */
+data class AssistantProducedRecord(val entity: String, val labelParam: String)

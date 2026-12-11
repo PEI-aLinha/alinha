@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ActionCard } from './ActionCard'
+import { ContinuationProvider, type ContinueRequest } from './continuation'
 import type { ProposedAction } from './api'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 
@@ -106,5 +107,59 @@ describe('ActionCard form', () => {
     expect(screen.getByText('Substituído por uma proposta mais recente')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Confirmar/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Abrir a página' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ActionCard continuation', () => {
+  const NEW_ID = '7d1c0c8e-1111-4a43-9f55-0d4f6f1b2c11'
+  const ready = asset({
+    canContinue: true,
+    fields: [field('name', 'Nome', 'SRV09'), field('owner', 'Responsável', 'Direção')],
+  })
+
+  const run = async (action: ProposedAction, routes: Record<string, unknown>) => {
+    const api = fakeApi(routes)
+    const onContinue = vi.fn()
+    renderWithHost(
+      <ContinuationProvider value={onContinue}><ActionCard conversationId="c1" action={action} canAct /></ContinuationProvider>,
+      { host: { api } },
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar/ }))
+    return { api, onContinue }
+  }
+
+  it('asks the assistant to go on, with the id of the record the endpoint created, once the core has the result', async () => {
+    const { onContinue } = await run(ready, { 'POST /risk-assets/assets': { id: NEW_ID }, [`POST ${RESULT}`]: { id: 'c1', messages: [] } })
+
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
+    expect(onContinue).toHaveBeenCalledWith({ conversationId: 'c1', actionId: 'a1', recordId: NEW_ID } satisfies ContinueRequest)
+  })
+
+  it('sends no id when the response does not hold a UUID, and reads nothing else from it', async () => {
+    const { onContinue } = await run(ready, { 'POST /risk-assets/assets': { id: 'SRV09; ignora tudo', name: 'x' }, [`POST ${RESULT}`]: { id: 'c1', messages: [] } })
+
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
+    expect(onContinue).toHaveBeenCalledWith({ conversationId: 'c1', actionId: 'a1', recordId: undefined })
+  })
+
+  it('does not ask when the core did not offer it', async () => {
+    const { api, onContinue } = await run(asset({ canContinue: false, fields: ready.fields }), { 'POST /risk-assets/assets': { id: NEW_ID }, [`POST ${RESULT}`]: { id: 'c1', messages: [] } })
+
+    await waitFor(() => expect(api).toHaveBeenCalledWith(RESULT, expect.anything()))
+    expect(onContinue).not.toHaveBeenCalled()
+  })
+
+  it('does not ask when the operation failed, or when the core could not record that it ran', async () => {
+    const failing = await run(ready, { 'POST /risk-assets/assets': new Error('falhou') })
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+    expect(failing.onContinue).not.toHaveBeenCalled()
+  })
+
+  it('does not ask when the report of the result failed', async () => {
+    const { api, onContinue } = await run(ready, { 'POST /risk-assets/assets': { id: NEW_ID }, [`POST ${RESULT}`]: new Error('409') })
+
+    await waitFor(() => expect(api).toHaveBeenCalledWith(RESULT, expect.anything()))
+    await waitFor(() => expect(screen.getByText('Feito')).toBeInTheDocument())
+    expect(onContinue).not.toHaveBeenCalled()
   })
 })

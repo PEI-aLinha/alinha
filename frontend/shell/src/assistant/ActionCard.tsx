@@ -5,6 +5,7 @@ import { errorMessage, useHost } from '@alinha/plugin-sdk'
 import { useActionResult, type ActionOutcome, type ProposedAction } from './api'
 import { ActionFields, FIELD_LABEL, fieldControl, fieldError, fieldValues } from './ActionFields'
 import { areaPath } from './area'
+import { createdRecordId, useContinuation } from './continuation'
 
 const STATE_LABEL: Readonly<Record<Exclude<ProposedAction['state'], 'pending'>, string>> = {
   executed: 'Feito',
@@ -47,6 +48,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const report = useActionResult()
+  const continueAfter = useContinuation()
   const [local, setLocal] = useState<ProposedAction['state'] | null>(null)
   const [values, setValues] = useState<Readonly<Record<string, string>>>({})
   const [edited, setEdited] = useState<Readonly<Record<string, string>>>({})
@@ -57,14 +59,18 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
 
   const state = local ?? action.state
   const form = action.fields ?? []
-  const finish = async (outcome: ActionOutcome) => {
+  /** Whether the core recorded the outcome: the assistant goes on only from a result it holds. */
+  const finish = async (outcome: ActionOutcome): Promise<boolean> => {
+    let recorded = true
     try {
       const params = outcome === 'executed' && form.length > 0 ? fieldValues(edited, form) : undefined
       await report.mutateAsync({ id: conversationId, actionId: action.id, outcome, params })
     } catch {
       // The operation itself is already done (or refused): the card still shows it.
+      recorded = false
     }
     setLocal(outcome)
+    return recorded
   }
 
   const fields = action.personalFields ?? []
@@ -78,6 +84,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
     setBusy(true)
     setError(null)
     try {
+      let created: unknown
       if (action.kind === 'navigate') {
         if (!organization || !action.route) throw new Error('Sem destino')
         navigate(areaPath(pathname, organization.slug, action.route))
@@ -85,7 +92,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
         const request = action.request
         if (!request) throw new Error('Sem pedido')
         const typed = Object.fromEntries(personal.map((p) => [p.name, values[p.name].trim()]))
-        await api(request.path, {
+        created = await api(request.path, {
           method: request.method,
           headers: { 'Content-Type': 'application/json' },
           // The form is the whole truth for its own fields: a cleared optional value must not come back from the body.
@@ -96,7 +103,9 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
           }),
         })
       }
-      await finish('executed')
+      const recorded = await finish('executed')
+      // Only the id of the record the endpoint created leaves the response: the core builds the rest itself.
+      if (recorded && action.canContinue) continueAfter?.({ conversationId, actionId: action.id, recordId: createdRecordId(created) })
     } catch (e) {
       // Not reported yet: the core's states are final (409), so reporting `failed` here would make a retry that
       // works impossible to record. The card stays open with the error; `failed` is reported if the person gives up.

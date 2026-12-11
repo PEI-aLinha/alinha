@@ -40,6 +40,9 @@ data class ConsultantReplyRequest(val text: String? = null)
 
 data class ActionResultRequest(val outcome: String? = null, val params: Map<String, Any?>? = null)
 
+/** `recordId`: the id of the record the confirmed operation created, as its endpoint returned it (a UUID; nothing else). */
+data class ContinueRequest(val recordId: String? = null)
+
 data class ReviewRequest(val editedText: String? = null, val message: String? = null)
 
 /**
@@ -112,6 +115,61 @@ class AssistantController(
         response: HttpServletResponse,
     ) {
         val (text, route) = validated(request)
+        streaming(response, servletRequest) { progress, consulting ->
+            conversations.send(caller(principal), id, text, route, progress, consulting)
+        }
+    }
+
+    /**
+     * What the person confirmed on a card is done, the shell reported it `executed`: the assistant goes on in the same
+     * conversation (ADR 0023, amendment), at most once per card. Answers with the conversation: unchanged when there is
+     * nothing to add (the tool loop is off, or a consultant is in the thread). `409` when the card was not executed or
+     * has continued already.
+     */
+    @RequiresPermission("conversation", "write")
+    @PostMapping("/{id}/actions/{actionId}/continue")
+    fun continueAction(
+        principal: Principal,
+        @PathVariable id: UUID,
+        @PathVariable actionId: UUID,
+        @RequestBody(required = false) request: ContinueRequest?,
+    ): ConversationView = conversations.continueAfter(caller(principal), id, actionId, recordIdOf(request))
+
+    /** [continueAction] as Server-Sent Events, with the events of [sendStream]. */
+    @RequiresPermission("conversation", "write")
+    @PostMapping(
+        "/{id}/actions/{actionId}/continue/stream",
+        produces = [MediaType.TEXT_EVENT_STREAM_VALUE, MediaType.APPLICATION_JSON_VALUE, "application/problem+json"],
+    )
+    fun continueActionStream(
+        principal: Principal,
+        @PathVariable id: UUID,
+        @PathVariable actionId: UUID,
+        @RequestBody(required = false) request: ContinueRequest?,
+        servletRequest: HttpServletRequest,
+        response: HttpServletResponse,
+    ) {
+        val recordId = recordIdOf(request)
+        streaming(response, servletRequest) { progress, consulting ->
+            conversations.continueAfter(caller(principal), id, actionId, recordId, progress, consulting)
+        }
+    }
+
+    private fun recordIdOf(request: ContinueRequest?): String? {
+        val recordId = request?.recordId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (!RECORD_ID.matches(recordId)) throw InvalidConversationInputException("recordId", "O registo indicado não é válido.")
+        return recordId
+    }
+
+    /**
+     * Runs [work] on the request thread, so the tenant, the security context and the transactions are the plain
+     * endpoint's, and writes its events: `status` as the core moves on, then ONE `message` or one `error`.
+     */
+    private fun streaming(
+        response: HttpServletResponse,
+        servletRequest: HttpServletRequest,
+        work: (progress: (SendStage) -> Unit, consulting: (String) -> Unit) -> ConversationView,
+    ) {
         val stream = EventStream(response, json)
         response.status = HttpStatus.OK.value()
         response.contentType = MediaType.TEXT_EVENT_STREAM_VALUE
@@ -120,11 +178,10 @@ class AssistantController(
         // Proxies (Nginx) must not buffer the events.
         response.setHeader("X-Accel-Buffering", "no")
         try {
-            val view = conversations.send(
-                caller(principal), id, text, route,
-                progress = { stream.send("status", mapOf("stage" to it.value)) },
+            val view = work(
+                { stream.send("status", mapOf("stage" to it.value)) },
                 // A stage of its own: a shell that does not know it keeps what it shows (ADR 0023).
-                consulting = { stream.send("status", mapOf("stage" to CONSULTING, "label" to "A consultar: $it")) },
+                { stream.send("status", mapOf("stage" to CONSULTING, "label" to "A consultar: $it")) },
             )
             stream.send("message", view)
         } catch (e: Exception) {
@@ -221,5 +278,6 @@ class AssistantController(
         const val MAX_EDITED = 20_000
         const val MAX_NOTE = 300
         val LETTER = Regex("\\p{L}")
+        val RECORD_ID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     }
 }

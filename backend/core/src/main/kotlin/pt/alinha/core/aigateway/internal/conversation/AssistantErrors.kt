@@ -35,3 +35,6 @@ class ActionResultFinalException : RuntimeException("proposed action already set
 
 /** Not a message of this conversation the owner can read: a plain 404. */
 class MessageNotFoundException : RuntimeException("message not found")
+
+/** The card was not executed, or the assistant has already gone on after it (ADR 0023, amendment): a 409. */
+class ActionNotContinuableException : RuntimeException("proposed action cannot continue")

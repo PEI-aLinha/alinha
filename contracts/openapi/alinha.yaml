@@ -4199,6 +4199,125 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /api/assistant/conversations/{id}/actions/{actionId}/continue:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: actionId
+        in: path
+        required: true
+        description: The `ProposedAction.id` of a card that was confirmed and reported `executed`.
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: continueConversationAction
+      summary: The assistant goes on after a confirmed card
+      description: |
+        After the person confirmed a card and the shell reported it `executed`, the assistant continues in the same
+        conversation (ADR 0023, amendment): one more turn of the tool loop, with a sentence written by the core (what was
+        confirmed and the name of its record) as the question. That sentence is not stored as a message of the person's;
+        only the assistant's reply is, with the cards it proposes (for example the next step of the person's earlier
+        request). The model may look data up and propose again within the same limits as any question, and the reply
+        passes the same checks.
+
+        `recordId` is the `id` of the record the confirmed operation created, as its endpoint returned it, and is read
+        only for an operation that creates one (`produces` in the action catalogue); it must be a UUID. Nothing else of
+        the browser's is used: the core builds the turn from the card it stored.
+
+        At most once per card: a card that was not executed, or has continued already, is a `409`. The response is the
+        conversation: unchanged when there is nothing to add (the tool loop is off, the AI Service has no tools, or a
+        consultant is in the thread), and then the card may still continue later. Only the owner. Permission
+        `conversation:write`; audited as `assistant.action-continued` with ids, counts and tool names, never text.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContinueActionRequest'
+      responses:
+        '200':
+          description: The conversation, with the continuation as its last message when there is one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          description: '`recordId` is not a UUID (`code` = `VALIDATION_FAILED`).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored and the card may continue again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /api/assistant/conversations/{id}/actions/{actionId}/continue/stream:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: actionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: streamContinueConversationAction
+      summary: The assistant goes on after a confirmed card, reporting progress as Server-Sent Events
+      description: |
+        The same as `continueConversationAction` (same body, permission, rules and audit) with the events of
+        `streamConversationMessage`: `status` events (`drafting`, `consulting` with its `label`, `verifying`; never `retrieving`), then ONE `message` (the `Conversation`) or one `error` (the `Problem`). A body that is not valid
+        (`422`) is refused before the stream starts.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContinueActionRequest'
+      responses:
+        '200':
+          description: The event stream (`status` events, then one `message` or one `error`).
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: '`recordId` is not a UUID (`code` = `VALIDATION_FAILED`), before the stream starts.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/users/names:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -7128,6 +7247,11 @@ components:
             - string
             - 'null'
           description: The page, relative to the area, where what the operation creates or changes is shown.
+        canContinue:
+          type: boolean
+          description: >
+            The assistant may go on by itself once this card is confirmed (`POST .../actions/{id}/continue`): only for a
+            `write` the tool loop proposed, and false again once it has continued. Absent from cards of older servers.
         route:
           type:
             - string
@@ -7354,6 +7478,14 @@ components:
           type: object
           additionalProperties: true
           description: With `executed`, the values of `fields` the person confirmed; the core keeps those that fit.
+
+    ContinueActionRequest:
+      type: object
+      properties:
+        recordId:
+          type: string
+          format: uuid
+          description: The `id` the confirmed operation's endpoint returned for the record it created. Read only for such an operation.
 
     NewConversationRequest:
       type: object

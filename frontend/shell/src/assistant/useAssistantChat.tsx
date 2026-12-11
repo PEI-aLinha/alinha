@@ -7,6 +7,7 @@ import {
   type PolicyDraftBody, type ReviewBody,
 } from './api'
 import type { ChatThreadProps } from './ChatThread'
+import type { ContinueRequest } from './continuation'
 import type { ConversationNavProps } from './ConversationNav'
 import { useStreamedSend } from './stream'
 import { suggestionsFor, type Suggestion } from './suggestions'
@@ -19,6 +20,7 @@ export const GONE = 'Esta conversa já não existe.'
 /** Draft key of the new, not yet saved conversation. */
 const NEW = 'new'
 
+const COULD_NOT_CONTINUE = 'O assistente não conseguiu continuar. Pode pedir-lhe o passo seguinte.'
 const UNAVAILABLE = 'O assistente não está disponível neste momento. A sua pergunta não foi enviada: tente de novo daqui a pouco.'
 
 function Failure({ error }: { error: unknown }) {
@@ -149,6 +151,23 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
     }
   }
 
+  /**
+   * The person confirmed a card and the core recorded it: the assistant goes on in the same conversation. It shows as a
+   * normal reply with the usual progress, and without a bubble of the person's, who wrote nothing. Skipped while another
+   * message is being sent; a failure leaves the card as it is and says so.
+   */
+  const continueAfter = async ({ conversationId, actionId, recordId }: ContinueRequest) => {
+    if (pending) return
+    setPending({ keys: [conversationId], text: '' })
+    try {
+      store(await sendMessage.continueAfter({ id: conversationId, actionId, recordId }))
+    } catch {
+      toast.show(COULD_NOT_CONTINUE, 'info')
+    } finally {
+      setPending(null)
+    }
+  }
+
   /** Opens a new guided policy draft conversation (RF23). */
   const startPolicy = async () => {
     if (pending || create.isPending) return
@@ -188,6 +207,7 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
     draft: drafts[key] ?? '',
     onDraftChange: (text) => setDraft(key, text),
     onSend: (text, s) => void send(text, s),
+    onContinue: (request) => void continueAfter(request),
     onPolicyDraft: submitPolicy,
     onStartPolicy: () => void startPolicy(),
     onApprove: approve,

@@ -1,6 +1,7 @@
 package pt.alinha.core.aigateway.internal.conversation
 
 import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedContinuation
 import java.time.Instant
 import java.util.UUID
 
@@ -61,6 +62,8 @@ data class ProposedActionView(
     val fields: List<ProposedFieldView>,
     /** Derived, never stored: older cards get it too. */
     val resultRoute: String?,
+    /** The assistant may go on by itself once this card is confirmed (`POST .../continue`): at most once. */
+    val canContinue: Boolean,
 ) {
     companion object {
         fun of(action: ProposedAction) = ProposedActionView(
@@ -78,6 +81,7 @@ data class ProposedActionView(
                 )
             },
             RESULT_ROUTES[action.actionId],
+            action.continuation == ProposedContinuation.AVAILABLE,
         )
     }
 }
