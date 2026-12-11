@@ -682,7 +682,14 @@ export interface paths {
         delete: operations["deleteCriticalService"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change some attributes of a critical service
+         * @description A partial update, used by the assistant's confirmation card (ADR 0023): only `criticality` and `description` can change, and what
+         *     is absent, null or blank stays as it is. Other properties are ignored. No `version` is sent: the change applies
+         *     to the current data. A body with nothing to change is `422`. An id of another organization is `404`
+         *     (`code` = `SERVICE_NOT_FOUND`). Permission `critical-service:edit` (Designated Officer).
+         */
+        patch: operations["patchCriticalService"];
         trace?: never;
     };
     "/api/risk-assets/assets": {
@@ -762,7 +769,14 @@ export interface paths {
         delete: operations["deleteAsset"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change some attributes of an asset
+         * @description A partial update, used by the assistant's confirmation card (ADR 0023): only `criticality`, `type` and `description` can change, and what
+         *     is absent, null or blank stays as it is. Other properties are ignored. No `version` is sent: the change applies
+         *     to the current data. A body with nothing to change is `422`. An id of another organization is `404`
+         *     (`code` = `ASSET_NOT_FOUND`). Permission `asset:edit` (Designated Officer, analyst).
+         */
+        patch: operations["patchAsset"];
         trace?: never;
     };
     "/api/assessment/assessments": {
@@ -3962,6 +3976,11 @@ export interface components {
              */
             version: number;
         };
+        /** @description At least one property with a value; the others stay as they are. */
+        CriticalServicePatch: {
+            criticality?: components["schemas"]["Criticality"];
+            description?: string | null;
+        };
         CriticalService: components["schemas"]["CriticalServiceInput"] & {
             /** Format: uuid */
             id: string;
@@ -4004,6 +4023,12 @@ export interface components {
              *     services the asset supports, `[]` to remove every link. Omitted is `422` (field `serviceIds`).
              */
             serviceIds: string[];
+        };
+        /** @description At least one property with a value; the others stay as they are. */
+        AssetPatch: {
+            criticality?: components["schemas"]["Criticality"];
+            type?: components["schemas"]["AssetType"];
+            description?: string | null;
         };
         Asset: components["schemas"]["AssetInput"] & {
             /** Format: uuid */
@@ -6127,6 +6152,53 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    patchCriticalService: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                serviceId: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CriticalServicePatch"];
+            };
+        };
+        responses: {
+            /** @description A critical service after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CriticalService"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Another write got in between (`code` = `VERSION_CONFLICT`): try again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     listAssets: {
         parameters: {
             query?: {
@@ -6312,6 +6384,53 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    patchAsset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assetId: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetPatch"];
+            };
+        };
+        responses: {
+            /** @description An asset after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Another write got in between (`code` = `VERSION_CONFLICT`): try again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     listAssessments: {

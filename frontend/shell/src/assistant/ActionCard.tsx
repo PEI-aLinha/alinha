@@ -149,8 +149,12 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
       </header>
       <div className="flex flex-col gap-3 px-4.5 pb-4 pt-3.5">
         {form.length > 0 && canAct ? (
-          <ActionFields fields={form} values={edited} showErrors={touched} disabled={busy}
-            onChange={(name, value) => setEdited((v) => ({ ...v, [name]: value }))} />
+          <>
+            {/* What the form does not hold: the record a change is about. */}
+            <Details details={(action.details ?? []).filter((d) => !form.some((field) => field.label === d.label))} />
+            <ActionFields fields={form} values={edited} showErrors={touched} disabled={busy}
+              onChange={(name, value) => setEdited((v) => ({ ...v, [name]: value }))} />
+          </>
         ) : (
           <>
             <p className="text-sm leading-normal">{action.summary}</p>

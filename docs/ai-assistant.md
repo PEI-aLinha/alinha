@@ -125,7 +125,8 @@ The chat can **propose** an operation (open a page, register an asset, start an 
    `contracts/ai`) lists the operations: id, kind (`navigate` or `write`), a Portuguese label, an English description for
    the model, the permission, the request the shell will call (`method`, `path` with optional `{param}` placeholders)
    and typed params (`string`, `integer`, `enum`, with limits). A plugin adds its own by contributing an
-   `AssistantActionProvider` bean (same spec shape, `core.aigateway`), with no core change. No MVP plugin needs to.
+   `AssistantActionProvider` bean (same spec shape, `core.aigateway`), with no core change. Risk & Assets does, for
+   `update-asset` and `update-service` (below).
 2. **What is offered.** `AssistantActions.contextActions()` lists the specs the **caller** may use (`Permissions.has`;
    `open-page` only for the pages the caller may open, from `pagePermissions`) as `context.assistant.actions`, with
    `canHandoff` and the page's `route` (a typed field validated against `^[A-Za-z0-9/_:.-]{0,200}$`). It sits beside
@@ -152,6 +153,13 @@ become one card. After it runs, the card keeps its details and links to the page
    plugin as the person's) and reports the outcome with `POST .../actions/{actionId}/result` (`executed`, `dismissed`,
    `failed`). The core stores the state, audits `assistant.action-<outcome>` with the action id and the conversation id
    only, and refuses a second report (`409`): a state is final.
+
+**Changing an existing record (ADR 0023, amendment).** A param may declare the kind of record it names
+(`AssistantParamSpec.entity`). The model never decides which: the value must be the id, or the unique exact label, of an
+`AssistantEntity` that a tool returned **in this question**; the core puts the id in the request and the label on the
+card, and drops anything else. Such actions are offered only when the tool loop runs, a `PATCH` with nothing to change
+is dropped, it sends only the values it has, and two proposals about one record are one card. Only descriptive
+attributes can change.
 
 What the AI never does: **validate** results or roadmaps (the consultant's explicit act, RNF12), **connect** external
 systems (credentials and OAuth stay in the plugin's page, RNF09), **authorise** a domain (ADR 0009), set a control status

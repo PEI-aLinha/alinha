@@ -7,6 +7,7 @@ import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.AssistantActionProvider
 import pt.alinha.core.aigateway.AssistantActionSpec
+import pt.alinha.core.aigateway.AssistantEntity
 import pt.alinha.core.aigateway.AssistantParamSpec
 import pt.alinha.core.aigateway.AssistantParamType
 import pt.alinha.core.aigateway.AssistantPermissionSpec
@@ -23,9 +24,15 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
-/** What a `write` is about (its first required value: the name, the threat), or null when it names nothing yet. */
+/**
+ * What a `write` is about, or null when it names nothing yet: the record a `PATCH` changes (its path), otherwise the
+ * first required value (the name, the threat).
+ */
 internal fun ProposedAction.subject(): String? =
-    fields.firstOrNull { it.required }?.value?.toString()?.trim()?.lowercase()
+    if (changesARecord()) request?.path else fields.firstOrNull { it.required }?.value?.toString()?.trim()?.lowercase()
+
+/** A partial change of one existing record. */
+internal fun ProposedAction.changesARecord(): Boolean = request?.method == "PATCH"
 
 /**
  * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v1.yaml` (shipped in
@@ -33,7 +40,8 @@ internal fun ProposedAction.subject(): String? =
  *
  * 1. [contextActions]: the specs the caller may use, as `context.assistant.actions` of the AI contract.
  * 2. [validate]: what the AI proposed, checked again: a known and offered id, a permitted caller, params that fit the
- *    spec (unknown ones dropped, `personal` ones removed), at most [MAX_PROPOSALS]; an invalid proposal is dropped.
+ *    spec (unknown ones dropped, `personal` ones removed), at most [MAX_PROPOSALS]; an invalid proposal is dropped. A
+ *    param that names a record must match an entity a tool returned in this question (ADR 0023).
  * 3. The [ProposedAction] the person confirms: a fresh id, the core's Portuguese summary, the page or the request.
  *
  * Nothing is executed here, and nothing logged but counts: params are what the person asked for.
@@ -52,29 +60,36 @@ class AssistantActions(
     /** The specs the caller of the current request may confirm: `navigate` keeps only the pages they may open. */
     fun allowed(): List<AssistantActionSpec> = specs.mapNotNull(::allowedVersion)
 
-    /** `context.assistant.actions`: the allowed specs shaped as the AI contract wants them. */
-    fun contextActions(): List<Map<String, Any?>> = allowed().take(MAX_CONTEXT_ACTIONS).map { spec ->
-        mapOf(
-            "id" to spec.id,
-            "label" to spec.label,
-            "description" to spec.description,
-            "params" to spec.params.map { paramOf(it, spec) },
-        )
-    }
+    /**
+     * `context.assistant.actions`: the allowed specs shaped as the AI contract wants them. [withReferences] is true only
+     * for the tool loop: without tools no record can be looked up, so an operation on one is not offered at all.
+     */
+    fun contextActions(withReferences: Boolean = false): List<Map<String, Any?>> = allowed()
+        .filter { spec -> withReferences || spec.params.none { it.entity != null } }
+        .take(MAX_CONTEXT_ACTIONS)
+        .map { spec ->
+            mapOf(
+                "id" to spec.id,
+                "label" to spec.label,
+                "description" to spec.description,
+                "params" to spec.params.map { paramOf(it, spec) },
+            )
+        }
 
     /**
      * Validates [raw] (`AiDraft.proposedActions`, already checked against the contract's shape) for the current caller.
      * [offered] are the ids that went out in `context.assistant.actions`: a proposal for another one is dropped, as is
-     * everything when null (the request offered no actions).
+     * everything when null (the request offered no actions). [entities] are the records the tools returned in this
+     * question.
      */
-    fun validate(raw: Any?, offered: Collection<String>?): List<ProposedAction> {
+    fun validate(raw: Any?, offered: Collection<String>?, entities: List<AssistantEntity> = emptyList()): List<ProposedAction> {
         val proposals = raw as? List<*> ?: return emptyList()
         if (proposals.isEmpty() || offered == null) return emptyList()
         val allowed = allowed().associateBy { it.id }
         val kept = LinkedHashMap<Pair<String, Any>, ProposedAction>()
         var dropped = 0
         for (proposal in proposals) {
-            val built = (proposal as? Map<*, *>)?.let { build(it, allowed, offered.toSet()) }
+            val built = (proposal as? Map<*, *>)?.let { build(it, allowed, offered.toSet(), entities) }
             if (built == null) {
                 dropped++
                 continue
@@ -90,15 +105,25 @@ class AssistantActions(
         proposal: Map<*, *>,
         allowed: Map<String, AssistantActionSpec>,
         offered: Set<String>,
+        entities: List<AssistantEntity>,
     ): ProposedAction? {
         val id = proposal["actionId"] as? String ?: return null
         if (id !in offered) return null
         val spec = allowed[id] ?: return null
         val given = proposal["params"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
         val params = LinkedHashMap<String, Any?>()
+        val labels = HashMap<String, String>()
         for (param in spec.params) {
             if (param.personal) continue // the AI never fills them in, whatever it sent
             val value = given[param.name]
+            if (param.entity != null) {
+                if (value == null && !param.required) continue
+                // Which record is never the model's to decide: one the person was not shown drops the proposal.
+                val record = referenced(param.entity, value, entities) ?: return null
+                params[param.name] = record.id
+                labels[param.name] = record.label
+                continue
+            }
             val valid = if (value == null) null else check(param, value, spec)
             when {
                 valid != null -> params[param.name] = valid
@@ -107,14 +132,14 @@ class AssistantActions(
             }
         }
         val personal = spec.params.filter { it.personal }.map { it.name }
-        val details = detailsOf(spec, params)
+        val details = detailsOf(spec, params, labels)
         val personalFields = spec.params.filter { it.personal }.map { ProposedPersonalField(it.name, it.label ?: it.name) }
         val fields = fieldsOf(spec, params)
         return when (spec.kind) {
             AssistantActionKind.NAVIGATE -> {
                 val page = params["page"] as? String ?: return null
                 ProposedAction(
-                    UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params), params, personal,
+                    UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params, labels), params, personal,
                     route = page, request = null, details = details, personalFields = personalFields,
                 )
             }
@@ -129,8 +154,10 @@ class AssistantActions(
                 val bodyParams = spec.params.filter { it.name !in placeholders }
                 val body = if (bodyParams.isEmpty() || request.method == "DELETE") null
                 else params.filterKeys { it !in placeholders }
+                // A change that changes nothing is no operation.
+                if (request.method == "PATCH" && params.keys.none { it !in placeholders && it !in labels }) return null
                 ProposedAction(
-                    UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params), params, personal,
+                    UUID.randomUUID(), spec.id, spec.kind, spec.label, summaryOf(spec, params, labels), params, personal,
                     route = null, request = ProposedRequest(request.method, path, body),
                     details = details, personalFields = personalFields, fields = fields,
                 )
@@ -148,7 +175,11 @@ class AssistantActions(
         if (editable.isEmpty() || action.fields.isEmpty()) return action
         val params = LinkedHashMap(action.params)
         for (param in editable) {
-            if (param.name !in values) continue
+            if (param.name !in values) {
+                // A partial change sends only what the card holds, so what is not reported was not changed.
+                if (action.changesARecord()) params.remove(param.name)
+                continue
+            }
             val valid = values[param.name]?.let { check(param, it, spec) }
             if (valid == null) params.remove(param.name) else params[param.name] = valid
         }
@@ -157,15 +188,19 @@ class AssistantActions(
             log.warn("assistant action {} reported without a valid required value; card left as proposed", action.actionId)
             return action
         }
+        // The record's name is only kept in the card's own lines.
+        val labels = spec.params.filter { it.entity != null }.mapNotNull { param ->
+            action.details.firstOrNull { it.label == (param.label ?: param.name) }?.let { param.name to it.value }
+        }.toMap()
         return action.copy(
-            params = params, summary = summaryOf(spec, params), details = detailsOf(spec, params),
+            params = params, summary = summaryOf(spec, params, labels), details = detailsOf(spec, params, labels),
             fields = fieldsOf(spec, params),
         )
     }
 
     /** Whether the person can type [param] in the card: a `write` param that is neither personal nor part of the path. */
     private fun fillable(param: AssistantParamSpec, spec: AssistantActionSpec): Boolean {
-        if (spec.kind != AssistantActionKind.WRITE || param.personal) return false
+        if (spec.kind != AssistantActionKind.WRITE || param.personal || param.entity != null) return false
         val request = spec.request ?: return false
         return request.method != "DELETE" && "{${param.name}}" !in request.path
     }
@@ -187,13 +222,25 @@ class AssistantActions(
 
     /**
      * One line per validated param, in the spec's order: the catalogue's label and, for an enum, the catalogue's label
-     * of the value. Built from the spec, never from AI text; a value without a label is shown as given.
+     * of the value; for a record, its name from [labels]. Built from the spec, never from AI text; a value without a
+     * label is shown as given.
      */
-    private fun detailsOf(spec: AssistantActionSpec, params: Map<String, Any?>): List<ProposedDetail> =
+    private fun detailsOf(
+        spec: AssistantActionSpec,
+        params: Map<String, Any?>,
+        labels: Map<String, String>,
+    ): List<ProposedDetail> =
         spec.params.filter { !it.personal && params[it.name] != null }.map { param ->
             val value = params.getValue(param.name).toString()
-            ProposedDetail(param.label ?: param.name, param.valueLabels[value] ?: value)
+            ProposedDetail(param.label ?: param.name, labels[param.name] ?: param.valueLabels[value] ?: value)
         }
+
+    /** The record of [type] that [value] names, by id or by a label only one of them has. */
+    private fun referenced(type: String, value: Any?, entities: List<AssistantEntity>): AssistantEntity? {
+        val named = (value as? String)?.trim() ?: return null
+        val ofType = entities.filter { it.type == type }.distinctBy { it.id }
+        return ofType.firstOrNull { it.id == named } ?: ofType.singleOrNull { it.label == named }
+    }
 
     private fun check(param: AssistantParamSpec, value: Any, spec: AssistantActionSpec): Any? =
         AssistantParams.check(param, value, enumValues(param, spec))
@@ -235,8 +282,9 @@ class AssistantActions(
     }
 
     /** The core's sentence for the card: the spec's template, or the label and the values. Never the AI's own text. */
-    private fun summaryOf(spec: AssistantActionSpec, params: Map<String, Any?>): String {
-        fun shown(name: String) = SummaryWords.show(params[name])
+    private fun summaryOf(spec: AssistantActionSpec, params: Map<String, Any?>, labels: Map<String, String>): String {
+        // A record's name is shown as it is, even when it reads like a catalogue value.
+        fun shown(name: String) = labels[name] ?: SummaryWords.show(params[name])
         if (spec.params.any { it.required && !it.personal && params[it.name] == null }) {
             return "${spec.label}. Preencha os campos em falta no cartão.".take(MAX_SUMMARY)
         }
@@ -244,7 +292,7 @@ class AssistantActions(
         val text = if (template != null) {
             PLACEHOLDER.replace(template) { shown(it.groupValues[1]) }
         } else {
-            val details = params.entries.joinToString(", ") { "${it.key}: ${SummaryWords.show(it.value)}" }
+            val details = params.keys.joinToString(", ") { "$it: ${shown(it)}" }
             if (details.isEmpty()) spec.label else "${spec.label} ($details)"
         }
         return text.take(MAX_SUMMARY)
@@ -280,6 +328,7 @@ class AssistantActions(
         if (spec.params.any { it.values.any { v -> v.length > 60 } }) return false
         if (spec.params.any { (it.label?.length ?: 0) > 80 || it.valueLabels.any { (v, l) -> v !in it.values || l.isBlank() || l.length > 120 } }) return false
         if (spec.params.any { it.type == AssistantParamType.ENUM && it.values.isEmpty() }) return false
+        if (spec.params.any { it.entity != null && !isReference(it, spec) }) return false
         return when (spec.kind) {
             AssistantActionKind.NAVIGATE ->
                 spec.request == null && spec.params.any { it.name == PAGE_PARAM && it.type == AssistantParamType.ENUM } &&
@@ -292,6 +341,10 @@ class AssistantActions(
             }
         }
     }
+
+    private fun isReference(param: AssistantParamSpec, spec: AssistantActionSpec) =
+        spec.kind == AssistantActionKind.WRITE && param.type == AssistantParamType.STRING && !param.personal &&
+            !param.entity.isNullOrBlank()
 
     companion object {
         const val MAX_PROPOSALS = 3

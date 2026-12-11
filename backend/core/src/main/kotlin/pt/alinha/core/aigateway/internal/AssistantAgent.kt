@@ -15,6 +15,7 @@ import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import pt.alinha.core.aigateway.AssistantCaller
 import pt.alinha.core.aigateway.AssistantContextSection
+import pt.alinha.core.aigateway.AssistantEntity
 import pt.alinha.core.aigateway.AssistantFact
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.pluginapi.TenantId
@@ -88,6 +89,9 @@ class AssistantAgent(
     /** One tool call's outcome, as it is sent back. */
     private data class CallResult(val sectionId: String, val label: String, val status: String, val facts: List<Map<String, String>>)
 
+    /** What a tool returned: the facts the model reads and the records behind them, which stay in the core. */
+    private data class Found(val facts: List<Map<String, String>>, val entities: List<AssistantEntity>)
+
     private data class Step(val calls: List<Map<*, *>>, val text: String?, val opaque: String?, val results: List<Map<String, Any?>>) {
         fun hasFacts() = results.any { (it["facts"] as List<*>).isNotEmpty() }
 
@@ -115,6 +119,7 @@ class AssistantAgent(
         private val takenSections = contextSections.keys.toMutableSet()
         private val cache = HashMap<Pair<String, Map<String, Any?>>, CallResult>()
         private val trace = mutableListOf<String>()
+        private val entities = LinkedHashSet<AssistantEntity>()
         private var past: List<Step> = emptyList()
         private var toolRuns = 0
         private var factBytes = 0
@@ -163,7 +168,7 @@ class AssistantAgent(
             @Suppress("UNCHECKED_CAST")
             val body = draft as Map<String, Any?>
             return try {
-                answered(gateway.checkAnswer(body, context, contextSections + toolSections), null, modelCalls)
+                answered(gateway.checkAnswer(body, context, contextSections + toolSections, entities.toList()), null, modelCalls)
             } catch (rejected: AiDraftRejectedException) {
                 answered(null, rejected, modelCalls)
             }
@@ -270,14 +275,17 @@ class AssistantAgent(
                 isReadOnly = true
                 timeout = TOOL_TIMEOUT_SECONDS
             }
-            val facts = try {
-                factsOf(readOnly.execute { tool.call(caller, args) }?.facts.orEmpty())
+            val found = try {
+                readOnly.execute { tool.call(caller, args) }
+                    .let { Found(factsOf(it?.facts.orEmpty()), it?.entities.orEmpty()) }
             } catch (error: Exception) {
                 // Only the type: the message may carry the plugin's data.
                 log.warn("Assistant tool {} failed ({})", tool.spec.name, error.javaClass.simpleName)
                 return refused(tool, ERROR)
             }
-            return refused(tool, if (facts.isEmpty()) NOT_FOUND else OK).copy(facts = facts)
+            if (found.facts.isEmpty()) return refused(tool, NOT_FOUND)
+            entities += found.entities.take(AssistantContextSection.MAX_FACTS).filter { it.id.isNotBlank() && it.label.isNotBlank() }
+            return refused(tool, OK).copy(facts = found.facts)
         }
 
         /** Cut, redacted like the context (RNF13), and cut again: a placeholder can be longer than what it replaces. */
