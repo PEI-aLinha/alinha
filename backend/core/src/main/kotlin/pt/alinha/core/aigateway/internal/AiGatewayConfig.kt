@@ -5,7 +5,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AiServiceProperties::class)
+@EnableConfigurationProperties(AiServiceProperties::class, AssistantAgentProperties::class)
 class AiGatewayConfig {
     @Bean
     fun knownSources(): KnownSources = KnownSources.fromClasspath()
