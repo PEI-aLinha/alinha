@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.web.client.ExpectedCount
 import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.ResponseCreator
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath
@@ -65,6 +66,68 @@ class HttpAiServiceClientTest {
 
         assertThat(assertThrows<AiServiceUnavailableException> { breaking.createDraft(request) }.code).isEqualTo("circuit_open")
         server.verify()
+    }
+
+    private fun timeout() = withStatus(HttpStatus.GATEWAY_TIMEOUT).contentType(MediaType.APPLICATION_JSON)
+        .body("""{"code":"provider_timeout","message":"x"}""")
+
+    private fun turn(timeoutSeconds: Int?) =
+        mapOf("task" to "question") + listOfNotNull(timeoutSeconds?.let { "timeoutSeconds" to it })
+
+    private fun breaking(threshold: Int) = HttpAiServiceClient(
+        AiServiceProperties(baseUrl = "http://ai.test", token = "t0k", failureThreshold = threshold), builder, MutableClock(),
+    )
+
+    @Test
+    fun `a timeout on a turn the deadline shortened neither counts nor starts the count over`() {
+        val client = breaking(threshold = 2)
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.BAD_GATEWAY))
+        repeat(3) { server.expect(requestTo("http://ai.test/v1/agent/turns")).andRespond(timeout()) }
+        server.expect(requestTo("http://ai.test/v1/drafts")).andRespond(withStatus(HttpStatus.BAD_GATEWAY))
+
+        assertThrows<AiServiceUnavailableException> { client.createDraft(request) }
+        repeat(3) {
+            val e = assertThrows<AiServiceUnavailableException> { client.createAgentTurn(turn(20)) }
+            assertThat(e.code).isEqualTo("provider_timeout")
+        }
+        // The second real outage, with the first one still counted.
+        assertThrows<AiServiceUnavailableException> { client.createDraft(request) }
+
+        assertThat(assertThrows<AiServiceUnavailableException> { client.createDraft(request) }.code).isEqualTo("circuit_open")
+        server.verify()
+    }
+
+    @Test
+    fun `a full-length timeout of a turn counts`() {
+        listOf(120, null).forEach { seconds ->
+            server.reset()
+            val client = breaking(threshold = 1)
+            server.expect(requestTo("http://ai.test/v1/agent/turns")).andRespond(timeout())
+
+            assertThrows<AiServiceUnavailableException> { client.createAgentTurn(turn(seconds)) }
+
+            assertThat(assertThrows<AiServiceUnavailableException> { client.createDraft(request) }.code).isEqualTo("circuit_open")
+            server.verify()
+        }
+    }
+
+    @Test
+    fun `other outages of a shortened turn still count`() {
+        listOf<ResponseCreator>(
+            withStatus(HttpStatus.GATEWAY_TIMEOUT), // a proxy's, not the AI Service's own deadline
+            withStatus(HttpStatus.BAD_GATEWAY),
+            withStatus(HttpStatus.SERVICE_UNAVAILABLE),
+            ResponseCreator { throw IOException("read timed out") },
+        ).forEach { answer ->
+            server.reset()
+            val client = breaking(threshold = 1)
+            server.expect(requestTo("http://ai.test/v1/agent/turns")).andRespond(answer)
+
+            assertThrows<AiServiceUnavailableException> { client.createAgentTurn(turn(20)) }
+
+            assertThat(assertThrows<AiServiceUnavailableException> { client.createDraft(request) }.code).isEqualTo("circuit_open")
+            server.verify()
+        }
     }
 
     @Test
