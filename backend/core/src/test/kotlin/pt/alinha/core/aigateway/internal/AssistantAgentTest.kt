@@ -128,7 +128,7 @@ class AssistantAgentTest {
             actions,
         )
         return AssistantAgent(
-            gateway, AssistantToolRegistry(tools.toList()), tenants, permissions, Redactor(), transactions, properties, clock,
+            gateway, AssistantToolRegistry(tools.toList()), actions, tenants, permissions, Redactor(), transactions, properties, clock,
         )
     }
 
@@ -150,6 +150,10 @@ class AssistantAgentTest {
 
     private fun results(body: Map<String, Any?>) =
         pastSteps(body).flatMap { step -> (step["results"] as List<*>).map { it as Map<*, *> } }
+
+    private fun tools(body: Map<String, Any?>) = (body["tools"] as List<*>).map { it as Map<*, *> }
+
+    private fun readTools(body: Map<String, Any?>) = tools(body).filter { !(it["name"] as String).startsWith("propose_") }
 
     private fun facts(result: Map<*, *>) = (result["facts"] as List<*>).map { it as Map<*, *> }
 
@@ -201,7 +205,7 @@ class AssistantAgentTest {
     fun `the tools offered are described with a JSON schema built from the params`() {
         agent().answered()
 
-        val tool = (stub.turns.single()["tools"] as List<*>).single() as Map<*, *>
+        val tool = readTools(stub.turns.single()).single()
         assertThat(tool["name"]).isEqualTo("list_assets")
         assertThat(tool["parameters"]).isEqualTo(
             mapOf(
@@ -223,7 +227,7 @@ class AssistantAgentTest {
 
         val answer = agent(assets, risks).answered()
 
-        assertThat((stub.turns.first()["tools"] as List<*>).map { (it as Map<*, *>)["name"] }).containsExactly("list_assets")
+        assertThat(readTools(stub.turns.first()).map { it["name"] }).containsExactly("list_assets")
         assertThat(risks.runs).isEmpty()
         assertThat(results(stub.turns[1]).single()["status"]).isEqualTo("denied")
         assertThat(facts(results(stub.turns[1]).single())).isEmpty()
@@ -252,20 +256,20 @@ class AssistantAgentTest {
         },
     )
 
-    private fun updating(step: Map<String, Any?>, assetId: String): Map<String, Any?> {
-        @Suppress("UNCHECKED_CAST")
-        val draft = step["draft"] as Map<String, Any?>
-        val proposal = mapOf("actionId" to "update-asset", "params" to mapOf("assetId" to assetId, "criticality" to "low"))
-        return step + ("draft" to draft + ("proposedActions" to listOf(proposal)))
-    }
+    private fun proposing(name: String, arguments: Map<String, Any?>, step: Int = 2) =
+        StubAiService.toolStep(name to arguments, step = step, text = null, opaque = null)
 
     private fun offeredActions(body: Map<String, Any?>) =
         (((body["context"] as Map<*, *>)["assistant"] as Map<*, *>)["actions"] as List<*>).map { (it as Map<*, *>)["id"] }
 
     @Test
-    fun `a proposal may change a record a tool returned in this turn`() {
+    fun `a proposal may change a record a tool returned in this turn, through its propose tool`() {
         granted += "asset:edit"
-        script(StubAiService.toolStep("list_assets" to emptyMap()), updating(final, "SRV01"))
+        script(
+            StubAiService.toolStep("list_assets" to emptyMap()),
+            proposing("propose_update_asset", mapOf("assetId" to "SRV01", "criticality" to "low")),
+            final,
+        )
 
         val answer = agent(inventory, providers = listOf(updates)).answered()
 
@@ -273,18 +277,136 @@ class AssistantAgentTest {
         val card = answer.draft!!.proposedActions.single()
         assertThat(card.request!!.path).isEqualTo("/risk-assets/assets/$SRV01_ID")
         assertThat(card.summary).isEqualTo("Alterar o ativo «SRV01».")
+        val note = results(stub.turns[2]).last()
+        assertThat(note["status"]).isEqualTo("ok")
+        assertThat(facts(note).single()["value"] as String).startsWith("proposal recorded; the person will confirm it on a card")
         // Nothing new reaches the AI Service: no entity travels in a step.
-        assertThat(json.writeValueAsString(stub.turns[1])).doesNotContain("entities").doesNotContain("\"entity\"")
+        assertThat(json.writeValueAsString(stub.turns[2])).doesNotContain("entities").doesNotContain("\"entity\"")
+        assertThat(answer.tools).containsExactly("list_assets:ok", "propose_update_asset:ok")
     }
 
     @Test
-    fun `a record the model names without having looked it up is not proposed`() {
+    fun `a record the model names without having looked it up is answered with the reason, and not proposed`() {
         granted += "asset:edit"
-        script(updating(StubAiService.finalStep("Posso propor.", kind = "guidance"), SRV01_ID))
+        script(
+            proposing("propose_update_asset", mapOf("assetId" to SRV01_ID, "criticality" to "low"), step = 1),
+            StubAiService.finalStep("Não consegui propor.", kind = "guidance"),
+        )
 
         val answer = agent(inventory, providers = listOf(updates)).answered()
 
         assertThat(answer.draft!!.proposedActions).isEmpty()
+        val note = results(stub.turns[1]).single()
+        assertThat(note["status"]).isEqualTo("invalid")
+        assertThat(facts(note).single()["value"] as String).contains("param 'assetId'").contains("look it up with a tool first")
+        assertThat(json.writeValueAsString(stub.turns[1]["steps"])).doesNotContain("Result\":\"$SRV01_ID")
+        assertThat(answer.tools).containsExactly("propose_update_asset:invalid")
+    }
+
+    @Test
+    fun `an invalid param is reported by name with what it accepts, never its value, and a corrected call is recorded`() {
+        granted += "asset:edit"
+        script(
+            StubAiService.toolStep("list_assets" to emptyMap()),
+            proposing("propose_update_asset", mapOf("assetId" to "SRV01", "criticality" to "enormous"), step = 2),
+            proposing("propose_update_asset", mapOf("assetId" to "SRV01", "criticality" to "high"), step = 3),
+            final,
+        )
+
+        val answer = agent(inventory, providers = listOf(updates)).answered()
+
+        val refusal = results(stub.turns[2]).last()
+        assertThat(refusal["status"]).isEqualTo("invalid")
+        assertThat(facts(refusal).single()["value"]).isEqualTo("param 'criticality' is not valid: expected one of: low, high")
+        assertThat(answer.draft!!.proposedActions.single().params["criticality"]).isEqualTo("high")
+        assertThat(answer.tools).containsExactly("list_assets:ok", "propose_update_asset:invalid", "propose_update_asset:ok")
+    }
+
+    @Test
+    fun `propose calls count towards the tool calls of the turn`() {
+        granted += "asset:edit"
+        script(
+            StubAiService.toolStep("list_assets" to emptyMap()),
+            proposing("propose_update_asset", mapOf("assetId" to "SRV01", "criticality" to "low")),
+            final,
+        )
+
+        val answer = agent(inventory, providers = listOf(updates), properties = AssistantAgentProperties(enabled = true, maxCallsPerTurn = 1)).answered()
+
+        assertThat(answer.tools).containsExactly("list_assets:ok", "propose_update_asset:limit")
+        assertThat(answer.draft!!.proposedActions).isEmpty()
+    }
+
+    @Test
+    fun `an operation the caller may not confirm has no propose tool, and calling it is denied`() {
+        script(proposing("propose_update_asset", mapOf("assetId" to "SRV01"), step = 1), StubAiService.finalStep("Não posso.", kind = "guidance"))
+
+        val answer = agent(inventory, providers = listOf(updates)).answered()
+
+        assertThat(tools(stub.turns.first()).map { it["name"] }).doesNotContain("propose_update_asset").contains("propose_create_asset")
+        assertThat(results(stub.turns[1]).single()["status"]).isEqualTo("denied")
+        assertThat(answer.tools).containsExactly("unknown:denied")
+    }
+
+    @Test
+    fun `the propose tool has the action's param schema, and what the card can fill in is not required`() {
+        granted += "asset:edit"
+
+        agent(inventory, providers = listOf(updates)).answered()
+
+        val tool = tools(stub.turns.single()).single { it["name"] == "propose_update_asset" }
+        val schema = tool["parameters"] as Map<*, *>
+        assertThat(schema["required"]).isEqualTo(listOf("assetId"))
+        assertThat((schema["properties"] as Map<*, *>).keys).containsExactly("assetId", "criticality", "description")
+        assertThat(((schema["properties"] as Map<*, *>)["criticality"] as Map<*, *>)["enum"]).isEqualTo(listOf("low", "high"))
+        assertThat(tool["description"] as String).hasSizeLessThanOrEqualTo(500).contains("Changes an asset.")
+    }
+
+    @Test
+    fun `tags in the final text are ignored once the model has propose tools`() {
+        granted += "asset:create"
+        val tagged = StubAiService.finalStep("Posso propor.", kind = "guidance").let { step ->
+            val draft = step["draft"] as Map<*, *>
+            step + ("draft" to draft + ("proposedActions" to listOf(
+                mapOf("actionId" to "create-asset", "params" to mapOf("name" to "SRV09", "type" to "server", "criticality" to "low")),
+            )))
+        }
+        script(tagged)
+
+        assertThat(agent().answered().draft!!.proposedActions).isEmpty()
+    }
+
+    @Test
+    fun `a second proposal of the same operation and subject replaces the first, and at most three are kept`() {
+        script(
+            proposing("propose_create_asset", mapOf("name" to "SRV01", "type" to "server", "criticality" to "low"), step = 1),
+            proposing("propose_create_asset", mapOf("name" to "srv01", "type" to "server", "criticality" to "high"), step = 2),
+            StubAiService.toolStep(
+                *listOf("A", "B", "C").map { "propose_create_asset" to mapOf<String, Any?>("name" to "Servidor $it") }.toTypedArray(),
+                step = 3, text = null, opaque = null,
+            ),
+            StubAiService.finalStep("Proponho dois ativos.", kind = "guidance"),
+        )
+
+        val answer = agent().answered()
+
+        assertThat(answer.draft!!.proposedActions.map { it.params["name"] to it.params["criticality"] })
+            .containsExactly("srv01" to "high", "Servidor A" to null, "Servidor B" to null)
+        assertThat(answer.tools.last()).isEqualTo("propose_create_asset:invalid")
+        assertThat(facts(results(stub.turns.last()).last()).single()["value"] as String).contains("at most 3 proposals")
+    }
+
+    @Test
+    fun `the result of a proposal is not a section the answer may cite`() {
+        script(
+            proposing("propose_create_asset", mapOf("name" to "SRV01"), step = 1),
+            StubAiService.finalStep("Proposto [org:proposal].", "org:proposal", kind = "organization"),
+        )
+
+        val answer = agent().run() as AgentResult.Answered
+
+        assertThat(answer.draft).isNull()
+        assertThat(answer.rejected).isNotNull()
     }
 
     @Test
@@ -519,6 +641,19 @@ class AssistantAgentTest {
             clock.advance(Duration.ofSeconds(101))
             StubAiService.toolStep("list_assets" to emptyMap())
         }
+
+        assertThrows<AiServiceUnavailableException> { agent().run() }
+        assertThat(stub.turns).hasSize(1)
+    }
+
+    @Test
+    fun `a tool that runs past the deadline ends the turn as the AI being unavailable, with no further model call`() {
+        // A tool runs on the request thread and cannot be interrupted: the turn notices when it comes back.
+        assets.answer = {
+            clock.advance(Duration.ofSeconds(101))
+            AssistantToolResult(listOf(AssistantFact("Total", "3")))
+        }
+        script(StubAiService.toolStep("list_assets" to emptyMap()), final)
 
         assertThrows<AiServiceUnavailableException> { agent().run() }
         assertThat(stub.turns).hasSize(1)

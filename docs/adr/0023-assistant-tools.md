@@ -86,3 +86,25 @@ or level" off the assistant's list (RNF05). This amendment narrows that line, an
 - **Partial by construction.** The endpoints are `PATCH`es of those attributes alone: what is absent or blank stays. A
   proposal with nothing to change is dropped. No `version` travels, so the change applies to the record as it is when the
   person confirms, even if it changed since the card was made.
+
+## Amendment: proposals are tools too
+
+With tools the model proposes an operation by calling `propose_<action-id>` (hyphens as underscores) instead of writing
+an `<action>` tag. A tag with a wrong param was dropped without the model learning why; a call gets an answer.
+
+- **The core handles the call, no plugin code runs.** There is one `propose_*` tool per operation the caller may confirm
+  (`AssistantActions.allowed()`), with the action's params as its schema; what the card lets the person fill in is not
+  `required`, so the model leaves a value out instead of inventing it. The call goes through the same checks as a tag
+  (ADR 0019): known operation, permission, params, personal params never, a record only if a tool returned it in this
+  turn, at most 3 proposals.
+- **Valid:** the result says the proposal is recorded and the person will confirm it on a card; the core keeps it. **Invalid:**
+  the result names the param and what it accepts, never the value the model sent, so it can correct the call within
+  the turn's limits. A propose call counts towards the 8 tool calls and the 4 model calls. The same operation on the same
+  subject again replaces the earlier proposal.
+- **The cards of the reply are the recorded proposals.** An `<action>` tag in the final text is ignored while propose
+  tools are offered. Without tools (flag off, fallback) the tag path is as before.
+- **No contract change.** To the AI Service these are ordinary tools; a result's `facts` carries the note. The result is
+  the core's own note, not a fact about the company: the answer may not cite it, and it is not stored. The audit keeps
+  `propose_<id>:ok|invalid|limit|denied`, as for any tool, never params.
+- A request carries at most 24 tools: the read tools come first, and an operation that does not fit has no propose tool
+  (logged).
