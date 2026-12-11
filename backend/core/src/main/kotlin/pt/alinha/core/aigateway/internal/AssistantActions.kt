@@ -23,6 +23,10 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 
+/** What a `write` is about (its first required value: the name, the threat), or null when it names nothing yet. */
+internal fun ProposedAction.subject(): String? =
+    fields.firstOrNull { it.required }?.value?.toString()?.trim()?.lowercase()
+
 /**
  * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v1.yaml` (shipped in
  * the jar) plus every [AssistantActionProvider] bean. It does three things, and never trusts the AI Service:
@@ -67,7 +71,7 @@ class AssistantActions(
         val proposals = raw as? List<*> ?: return emptyList()
         if (proposals.isEmpty() || offered == null) return emptyList()
         val allowed = allowed().associateBy { it.id }
-        val kept = LinkedHashMap<Pair<String, Map<String, Any?>>, ProposedAction>()
+        val kept = LinkedHashMap<Pair<String, Any>, ProposedAction>()
         var dropped = 0
         for (proposal in proposals) {
             val built = (proposal as? Map<*, *>)?.let { build(it, allowed, offered.toSet()) }
@@ -75,8 +79,8 @@ class AssistantActions(
                 dropped++
                 continue
             }
-            // The same operation twice is one card.
-            kept.putIfAbsent(built.actionId to built.params, built)
+            // The same operation twice, or twice about the same thing, is one card: confirming both would write twice.
+            kept.putIfAbsent(built.actionId to (built.subject() ?: built.params), built)
         }
         if (dropped > 0) log.info("Assistant proposals dropped by validation: {}", dropped)
         return kept.values.take(MAX_PROPOSALS)
@@ -149,7 +153,10 @@ class AssistantActions(
             if (valid == null) params.remove(param.name) else params[param.name] = valid
         }
         // A required value the report leaves out or garbles keeps what the card had: the report is only a record.
-        if (editable.any { it.required && params[it.name] == null }) return action
+        if (editable.any { it.required && params[it.name] == null }) {
+            log.warn("assistant action {} reported without a valid required value; card left as proposed", action.actionId)
+            return action
+        }
         return action.copy(
             params = params, summary = summaryOf(spec, params), details = detailsOf(spec, params),
             fields = fieldsOf(spec, params),

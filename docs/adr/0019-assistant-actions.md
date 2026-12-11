@@ -64,4 +64,5 @@ reference legislation. This is an extension, and this ADR says so.
 People rarely give every value in one sentence, and a proposal dropped for a missing one came out as "not covered by the
 legislation". The card now has an input for each param of a `write` that is neither personal nor part of the path: the
 person fills in or corrects values before confirming. The plugin's endpoint still validates them with the person's own
-session. A newer proposal of the same operation about the same thing replaces the pending card (`superseded`).
+session. A newer proposal of the same operation about the same thing replaces the pending card (`superseded`),
+and two such proposals in one reply become one card.

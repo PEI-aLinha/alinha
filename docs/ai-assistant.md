@@ -143,7 +143,8 @@ The chat can **propose** an operation (open a page, register an asset, start an 
 proposed values. A missing or invalid required value no longer drops the proposal: the field is empty and the person fills
 it in. The shell sends the values the person confirmed to the plugin's endpoint and reports them with `executed`; the core
 keeps those that fit the spec, for the card's record. A newer proposal of the same operation about the same thing marks the
-pending card `superseded`. After it runs, the card keeps its details and links to the page (`resultRoute`).
+pending card `superseded` (a card that names nothing yet counts as the same thing), and two such proposals in one reply
+become one card. After it runs, the card keeps its details and links to the page (`resultRoute`).
 
 5. **The click.** The shell shows the card; on confirmation it calls `request` with **the person's own session**
    (so the plugin's `@RequiresPermission`, tenant filter and audit apply as for any click; the write is audited by the

@@ -224,6 +224,22 @@ class AssistantActionsTest {
     }
 
     @Test
+    fun `two write proposals about the same thing are one card, about different things two`() {
+        val sut = actions(*everything)
+        fun asset(name: String, description: String) = proposal(
+            "create-asset",
+            mapOf("name" to name, "type" to "server", "criticality" to "high", "description" to description),
+        )
+
+        val cards = sut.validate(
+            listOf(asset("SRV01", "Servidor"), asset("srv01", "Servidor de ficheiros"), asset("SRV02", "Servidor")),
+            listOf("create-asset"),
+        )
+
+        assertThat(cards.map { it.params["name"] }).containsExactly("SRV01", "SRV02")
+    }
+
+    @Test
     fun `an operation without params has no body`() {
         val card = actions(*everything).validate(listOf(proposal("mark-notifications-read", emptyMap())), listOf("mark-notifications-read")).single()
 

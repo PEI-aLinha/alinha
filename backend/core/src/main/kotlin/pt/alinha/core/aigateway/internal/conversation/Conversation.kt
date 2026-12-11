@@ -13,6 +13,7 @@ import pt.alinha.core.aigateway.HandoffReason
 import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.internal.subject
 import pt.alinha.core.tenant.TenantOwnedEntity
 import java.time.Instant
 import java.util.UUID
@@ -203,7 +204,9 @@ class Message(
     ): Settled {
         val all = actions
         val found = all.firstOrNull { it.id == actionId } ?: return Settled.NOT_HERE
-        if (found.state != ProposedActionState.PENDING) return Settled.FINAL
+        // A card replaced while the person was confirming it: the write happened, so it is still recorded.
+        val lateWrite = found.state == ProposedActionState.SUPERSEDED && state == ProposedActionState.EXECUTED
+        if (found.state != ProposedActionState.PENDING && !lateWrite) return Settled.FINAL
         actionsJson = StoredActions.write(all.map { if (it.id == actionId) amend(it).copy(state = state) else it })
         return Settled.DONE
     }
@@ -217,14 +220,11 @@ class Message(
         if (updated != all) actionsJson = StoredActions.write(updated)
     }
 
-    /** The same `write` about the same thing (its first required value: the name, the threat), or one that names none. */
+    /** The same `write` about the same [subject], or [old] names none yet. */
     private fun ProposedAction.replaces(old: ProposedAction): Boolean {
         if (kind != AssistantActionKind.WRITE || actionId != old.actionId) return false
-        fun subject(action: ProposedAction) =
-            action.fields.firstOrNull { it.required }?.value?.toString()?.trim()?.lowercase()
-        val mine = subject(this)
-        val theirs = subject(old)
-        return mine == null || theirs == null || mine == theirs
+        val theirs = old.subject()
+        return theirs == null || theirs == subject()
     }
 
     enum class Settled { DONE, FINAL, NOT_HERE }

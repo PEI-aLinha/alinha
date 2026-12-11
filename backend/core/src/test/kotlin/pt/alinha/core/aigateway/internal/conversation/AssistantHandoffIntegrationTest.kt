@@ -302,7 +302,7 @@ class AssistantHandoffIntegrationTest {
         assertThat(details).contains(action.id.toString(), id).doesNotContain("Servidor").doesNotContain("risk-assets")
     }
 
-    private fun formAction(name: String) = assetAction().copy(
+    private fun formAction(name: String?) = assetAction().copy(
         fields = listOf(ProposedField("name", "Nome", "string", true, name, maxLength = 200)),
     )
 
@@ -322,6 +322,52 @@ class AssistantHandoffIntegrationTest {
         send(id, "Muda a criticidade do SRV01").andExpect { status { isOk() } }
 
         assertThat(statesOf(id)).containsExactly("superseded", "pending", "pending")
+    }
+
+    @Test
+    fun `a proposal with no subject keeps a filled card, and a named one replaces a blank card`() {
+        val id = create()
+        ai.next = draft(actions = listOf(formAction("SRV01")))
+        send(id, "Regista o SRV01").andExpect { status { isOk() } }
+        ai.next = draft(actions = listOf(formAction(null)))
+        send(id, "Regista outro servidor").andExpect { status { isOk() } }
+        assertThat(statesOf(id)).containsExactly("pending", "pending")
+
+        ai.next = draft(actions = listOf(formAction("SRV02")))
+        send(id, "Chama-se SRV02").andExpect { status { isOk() } }
+
+        assertThat(statesOf(id)).containsExactly("pending", "superseded", "pending")
+    }
+
+    @Test
+    fun `a held proposal replaces the pending card only when the consultant releases it`() {
+        val id = create()
+        ai.next = draft(actions = listOf(formAction("SRV01")))
+        send(id, "Regista o SRV01").andExpect { status { isOk() } }
+        ai.next = draft(actions = listOf(formAction("SRV01")))
+        send(id, "Escreve uma carta à CNPD sobre o SRV01").andExpect { status { isOk() } }
+        assertThat(statesOf(id)).containsExactly("pending")
+
+        review(id).andExpect { status { isOk() } }
+
+        assertThat(statesOf(id)).containsExactly("superseded", "pending")
+    }
+
+    @Test
+    fun `a write already made is recorded even when a newer card replaced it meanwhile`() {
+        val id = create()
+        val action = formAction("SRV01")
+        ai.next = draft(actions = listOf(action))
+        send(id, "Regista o SRV01").andExpect { status { isOk() } }
+        ai.next = draft(actions = listOf(formAction("SRV01")))
+        send(id, "Muda a criticidade").andExpect { status { isOk() } }
+
+        post("$id/actions/${action.id}/result", """{"outcome":"dismissed"}""", rui, "analyst")
+            .andExpect { status { isConflict() } }
+        post("$id/actions/${action.id}/result", """{"outcome":"executed"}""", rui, "analyst")
+            .andExpect { status { isOk() } }
+
+        assertThat(statesOf(id)).containsExactly("executed", "pending")
     }
 
     @Test

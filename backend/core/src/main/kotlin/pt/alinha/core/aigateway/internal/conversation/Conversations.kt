@@ -250,6 +250,7 @@ class Conversations(
         val held = all.filter { it.heldForReview }
         val latest = held.lastOrNull()
         held.forEach { it.release(if (it === latest) editedText else null) }
+        held.forEach { released -> supersedeEarlier(all.subList(0, all.indexOf(released)), released) }
         val now = clock.instant()
         message?.let {
             messages.save(Message(UUID.randomUUID(), id, MessageRole.CONSULTANT, caller.sub, it, createdAt = now, shared = true))
@@ -426,6 +427,11 @@ class Conversations(
         )
     }
 
+    /** Only the cards the person already sees: a held reply's cards are decided when it is released. */
+    private fun supersedeEarlier(earlier: List<Message>, newer: Message) {
+        earlier.filter { it.role == MessageRole.ASSISTANT && !it.heldForReview }.forEach { it.supersede(newer.actions) }
+    }
+
     private fun storeExchange(caller: Caller, id: UUID, text: String, prepared: Boolean, answer: Answer): ConversationView {
         val draft = answer.draft
         // Deleted meanwhile: a 404, and nothing to attach the exchange to.
@@ -477,7 +483,7 @@ class Conversations(
             ),
         )
         // A held reply is not shown yet: the card the person has must stay usable.
-        if (!held) before.filter { it.role == MessageRole.ASSISTANT }.forEach { it.supersede(reply.actions) }
+        if (!held) supersedeEarlier(before, reply)
         conversation.touch(now)
         // The provenance (RNF14) goes with this event: no separate `ai.draft.created` for the same reply.
         audit.record(
