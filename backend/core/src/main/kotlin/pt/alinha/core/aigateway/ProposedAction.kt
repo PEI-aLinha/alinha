@@ -13,6 +13,18 @@ enum class ProposedActionState(val wireName: String) {
     }
 }
 
+/**
+ * Whether the assistant may go on by itself once the person confirms a card (ADR 0023, amendment): [AVAILABLE] is set when
+ * the reply that proposed it came from the tool loop, [DONE] when that continuation has been stored. At most one per card.
+ */
+enum class ProposedContinuation(val wireName: String) {
+    NONE("none"), AVAILABLE("available"), DONE("done");
+
+    companion object {
+        fun of(wireName: String?): ProposedContinuation = entries.firstOrNull { it.wireName == wireName } ?: NONE
+    }
+}
+
 /** What the shell calls once the person confirms: [path] has its `{param}` placeholders filled in. */
 data class ProposedRequest(val method: String, val path: String, val body: Map<String, Any?>?)
 
@@ -62,6 +74,7 @@ data class ProposedAction(
     val details: List<ProposedDetail> = emptyList(),
     val personalFields: List<ProposedPersonalField> = emptyList(),
     val fields: List<ProposedField> = emptyList(),
+    val continuation: ProposedContinuation = ProposedContinuation.NONE,
 )
 
 /** What an answer is (RF21 as amended, ADR 0019): derived by the services from the sources it cites. */

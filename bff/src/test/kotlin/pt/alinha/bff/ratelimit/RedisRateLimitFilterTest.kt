@@ -87,7 +87,7 @@ class RedisRateLimitFilterTest {
     ) = MockServerWebExchange.builder(
         // The assistant routes only exist as a POST; every other test path is a plain GET.
         MockServerHttpRequest.method(
-            if (path.startsWith("/api/ai/assistant/") || path.endsWith("/messages")) HttpMethod.POST else HttpMethod.GET,
+            if (path.startsWith("/api/ai/assistant/") || path.endsWith("/messages") || path.contains("/messages/") || path.contains("/continue")) HttpMethod.POST else HttpMethod.GET,
             URI.create(path),
         ).apply { tenant?.let { header("X-Alinha-Tenant", it) } }.build(),
     )
@@ -221,7 +221,14 @@ class RedisRateLimitFilterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["/api/ai/assistant/ask", "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/messages"])
+    @ValueSource(
+        strings = [
+            "/api/ai/assistant/ask", "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/messages",
+            "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/messages/stream",
+            "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/actions/3f1c0e1a-0000-4000-8000-000000000002/continue",
+            "/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/actions/3f1c0e1a-0000-4000-8000-000000000002/continue/stream",
+        ],
+    )
     fun `an assistant route counts against its own, tighter per-user bucket`(path: String) {
         redisAnswers(0)
         signedInAs("org-1")

@@ -7,6 +7,7 @@ import pt.alinha.core.aigateway.ProposedOption
 import pt.alinha.core.aigateway.ProposedField
 import pt.alinha.core.aigateway.ProposedPersonalField
 import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.ProposedContinuation
 import pt.alinha.core.aigateway.ProposedRequest
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
@@ -33,6 +34,7 @@ internal object StoredActions {
                 "route" to action.route,
                 "request" to action.request?.let { mapOf("method" to it.method, "path" to it.path, "body" to it.body) },
                 "state" to action.state.wireName,
+                "continuation" to action.continuation.wireName,
                 "details" to action.details.map { mapOf("label" to it.label, "value" to it.value) },
                 "personalFields" to action.personalFields.map { mapOf("name" to it.name, "label" to it.label) },
                 "fields" to action.fields.map { field ->
@@ -69,6 +71,8 @@ internal object StoredActions {
             personalFields = node.get("personalFields").orEmptyList().map { ProposedPersonalField(it.get("name").asString(), it.get("label").asString()) },
             // Stored before the card was a form: no fields, and the card shows its details as before.
             fields = node.get("fields").orEmptyList().map(::fieldOf),
+            // Stored before the assistant could continue: it cannot.
+            continuation = ProposedContinuation.of(node.get("continuation")?.takeIf { it.isString }?.asString()),
         )
     }
 

@@ -286,6 +286,23 @@ class AssistantAgentTest {
     }
 
     @Test
+    fun `a record the core already knows may be proposed without a lookup, and only that one`() {
+        granted += "asset:edit"
+        script(
+            proposing("propose_update_asset", mapOf("assetId" to "SRV09", "criticality" to "low"), step = 1),
+            proposing("propose_update_asset", mapOf("assetId" to "SRV10", "criticality" to "low"), step = 2),
+            StubAiService.finalStep("Proponho a alteração.", kind = "guidance"),
+        )
+        val known = listOf(AssistantEntity("asset", SRV01_ID, "SRV09"))
+
+        val answer = agent(inventory, providers = listOf(updates)).answer(request(), known) { labels += it } as AgentResult.Answered
+
+        val card = answer.draft!!.proposedActions.single()
+        assertThat(card.request!!.path).isEqualTo("/risk-assets/assets/$SRV01_ID")
+        assertThat(answer.tools).containsExactly("propose_update_asset:ok", "propose_update_asset:invalid")
+    }
+
+    @Test
     fun `a record the model names without having looked it up is answered with the reason, and not proposed`() {
         granted += "asset:edit"
         script(

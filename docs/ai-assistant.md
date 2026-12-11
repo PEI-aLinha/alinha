@@ -313,6 +313,20 @@ model must answer).
 **Audit.** `assistant.message-answered` carries `mode` (`agent`, `text`, `text-fallback`), `steps` and `tools`
 (`name:status`), never arguments, results or text. Results are not stored.
 
+**Continuing after a card.** With the loop on, a `write` card the loop proposed may be followed up once, when the person
+confirms it: «registar o servidor SRV09 e depois um risco nele» is two cards, and the second is proposed after the first
+ran, when the new record exists. The shell reports the card `executed` as before and then calls
+`POST /api/assistant/conversations/{id}/actions/{actionId}/continue` (or `.../continue/stream`, the same events) with the
+`id` the endpoint returned for the record it created, if it is a UUID. The core builds the turn from its own data: a
+sentence naming the card's operation and the record's name (written by the platform, never stored as a message of the
+person's, no id in it), the conversation's history, and the record as a known entity, so the next `propose_*` may name it
+without a lookup. The model may read and propose again within the usual limits (4 model calls, 8 tools, 100 s) and is
+asked for one sentence. Rules: at most one continuation per card (a second request is `409`, as is a card that was not
+executed), the id is read only for an operation that declares `produces` in the catalogue and only as that entity
+type, a reply that fails the checks is dropped (the card is still spent), and with the loop off, the AI Service without
+tools or a consultant in the thread the conversation comes back unchanged. Audited as `assistant.action-continued`
+(ids, counts, tool names; no text). The same BFF and Nginx limits as a question apply.
+
 **Never links or images.** Tool results are untrusted data that reaches the model: assistant text must render no link
 and load no image.
 

@@ -77,6 +77,10 @@ class AssistantProblems {
     fun actionFinal(e: ActionResultFinalException) =
         problem(HttpStatus.CONFLICT, "ACTION_RESULT_FINAL", "O resultado desta ação já foi registado.")
 
+    @ExceptionHandler
+    fun actionNotContinuable(e: ActionNotContinuableException) =
+        problem(HttpStatus.CONFLICT, "ACTION_NOT_CONTINUABLE", "O assistente já não pode continuar a partir desta ação.")
+
     /** Nothing was stored: the page keeps the question in the input to send again, with the "AI unavailable" notice (#35). */
     @ExceptionHandler
     fun unavailable(e: AiServiceUnavailableException): ProblemDetail {

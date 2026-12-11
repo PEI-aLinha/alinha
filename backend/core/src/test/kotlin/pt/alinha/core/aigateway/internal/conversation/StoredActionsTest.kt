@@ -45,6 +45,21 @@ class StoredActionsTest {
     }
 
     @Test
+    fun `whether the assistant may continue after a card survives a round trip, and an old card cannot`() {
+        val available = action.copy(continuation = pt.alinha.core.aigateway.ProposedContinuation.AVAILABLE)
+
+        val back = StoredActions.read(StoredActions.write(listOf(available))).single()
+        val old = StoredActions.read(
+            """[{"id":"${action.id}","actionId":"x","kind":"navigate","title":"T","summary":"S","params":{},"personalParams":[],"route":"risks","request":null,"state":"executed"}]""",
+        ).single()
+
+        assertThat(back.continuation).isEqualTo(pt.alinha.core.aigateway.ProposedContinuation.AVAILABLE)
+        assertThat(ProposedActionView.of(back).canContinue).isTrue()
+        assertThat(old.continuation).isEqualTo(pt.alinha.core.aigateway.ProposedContinuation.NONE)
+        assertThat(ProposedActionView.of(old).canContinue).isFalse()
+    }
+
+    @Test
     fun `the view carries the details and personal fields to the card`() {
         val view = ProposedActionView.of(action)
 

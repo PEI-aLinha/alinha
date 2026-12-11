@@ -11,6 +11,7 @@ import pt.alinha.core.aigateway.AssistantEntity
 import pt.alinha.core.aigateway.AssistantParamSpec
 import pt.alinha.core.aigateway.AssistantParamType
 import pt.alinha.core.aigateway.AssistantPermissionSpec
+import pt.alinha.core.aigateway.AssistantProducedRecord
 import pt.alinha.core.aigateway.AssistantRequestSpec
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedDetail
@@ -269,6 +270,35 @@ class AssistantActions(
         )
     }
 
+    /**
+     * The records a confirmed [card] is about, for the turn that continues after it (ADR 0023, amendment): the ones its
+     * own record params name (the core resolved them to ids and labels when it built the card) and, for an operation that
+     * creates one, the record whose [createdId] the shell reported. [createdId] is accepted only as a UUID, only for an
+     * operation the catalogue says produces a record, and only as that type: the later write goes through the person's
+     * own session, where the plugin's tenant filter answers "not found" for anything that is not this organization's.
+     */
+    internal fun recordsOf(card: ProposedAction, createdId: String?): List<AssistantEntity> {
+        val spec = specs.firstOrNull { it.id == card.actionId } ?: return emptyList()
+        if (spec.kind != AssistantActionKind.WRITE) return emptyList()
+        val named = spec.params.mapNotNull { param ->
+            val type = param.entity ?: return@mapNotNull null
+            val id = card.params[param.name]?.toString() ?: return@mapNotNull null
+            val label = card.details.firstOrNull { it.label == (param.label ?: param.name) }?.value
+            entityOf(type, id, label)
+        }
+        val made = spec.produces?.let { produced ->
+            val id = createdId?.takeIf { UUID_FORM.matches(it) }?.lowercase() ?: return@let null
+            entityOf(produced.entity, id, card.params[produced.labelParam]?.toString())
+        }
+        return named + listOfNotNull(made)
+    }
+
+    private fun entityOf(type: String, id: String, label: String?): AssistantEntity? {
+        // The name is what the person typed: one line, none of the card's own quotes, and short.
+        val clean = label?.replace(CONTROL, " ")?.replace("«", "")?.replace("»", "")?.trim()?.take(MAX_ENTITY_LABEL)
+        return if (clean.isNullOrBlank()) null else AssistantEntity(type, id, clean)
+    }
+
     /** Whether the person can type [param] in the card: a `write` param that is neither personal nor part of the path. */
     private fun fillable(param: AssistantParamSpec, spec: AssistantActionSpec): Boolean {
         if (spec.kind != AssistantActionKind.WRITE || param.personal || param.entity != null) return false
@@ -400,6 +430,7 @@ class AssistantActions(
         if (spec.params.any { (it.label?.length ?: 0) > 80 || it.valueLabels.any { (v, l) -> v !in it.values || l.isBlank() || l.length > 120 } }) return false
         if (spec.params.any { it.type == AssistantParamType.ENUM && it.values.isEmpty() }) return false
         if (spec.params.any { it.entity != null && !isReference(it, spec) }) return false
+        if (spec.produces != null && !producesARecord(spec, spec.produces!!)) return false
         return when (spec.kind) {
             AssistantActionKind.NAVIGATE ->
                 spec.request == null && spec.params.any { it.name == PAGE_PARAM && it.type == AssistantParamType.ENUM } &&
@@ -412,6 +443,11 @@ class AssistantActions(
             }
         }
     }
+
+    /** A `POST` whose record is named by one of its own typed params: that is what the card shows afterwards. */
+    private fun producesARecord(spec: AssistantActionSpec, produced: AssistantProducedRecord) =
+        spec.kind == AssistantActionKind.WRITE && spec.request?.method == "POST" && ENTITY_TYPE.matches(produced.entity) &&
+            spec.params.any { it.name == produced.labelParam && it.type == AssistantParamType.STRING && !it.personal && it.entity == null }
 
     private fun isReference(param: AssistantParamSpec, spec: AssistantActionSpec) =
         spec.kind == AssistantActionKind.WRITE && param.type == AssistantParamType.STRING && !param.personal &&
@@ -427,7 +463,11 @@ class AssistantActions(
         /** The AI contract's `context.assistant.actions` maxItems. */
         const val MAX_CONTEXT_ACTIONS = 40
         private const val MAX_SUMMARY = 300
+        private const val MAX_ENTITY_LABEL = 120
+        private val CONTROL = Regex("\\s+|\\p{Cntrl}")
+        private val UUID_FORM = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
         private const val PAGE_PARAM = "page"
+        private val ENTITY_TYPE = Regex("^[a-z][a-z0-9_]{0,63}$")
         private val ID = Regex("^[a-z][a-z0-9-]{0,63}$")
         private val PLACEHOLDER = Regex("\\{([A-Za-z][A-Za-z0-9]*)}")
         private val METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
@@ -455,6 +495,7 @@ internal object ActionCatalogue {
         params = node.get("params").orEmpty().map(::paramOf),
         pagePermissions = node.get("pagePermissions")?.properties().orEmpty().associate { (page, permission) -> page to permissionOf(permission) },
         summary = node.get("summary")?.asString(),
+        produces = node.get("produces")?.let { AssistantProducedRecord(it.get("entity").asString(), it.get("label").asString()) },
     )
 
     private fun permissionOf(node: JsonNode) = AssistantPermissionSpec(node.get("resource").asString(), node.get("action").asString())

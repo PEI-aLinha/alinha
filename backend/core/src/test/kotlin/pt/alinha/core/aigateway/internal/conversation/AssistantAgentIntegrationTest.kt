@@ -31,7 +31,14 @@ import pt.alinha.core.access.internal.AccessWebConfig
 import pt.alinha.core.access.internal.RequiresPermissionInterceptor
 import pt.alinha.core.access.internal.RolePermissionRegistry
 import pt.alinha.core.access.internal.SecurityConfig
+import pt.alinha.core.aigateway.AssistantActionKind
+import pt.alinha.core.aigateway.AssistantActionProvider
+import pt.alinha.core.aigateway.AssistantActionSpec
 import pt.alinha.core.aigateway.AssistantCaller
+import pt.alinha.core.aigateway.AssistantParamSpec
+import pt.alinha.core.aigateway.AssistantParamType
+import pt.alinha.core.aigateway.AssistantProducedRecord
+import pt.alinha.core.aigateway.AssistantRequestSpec
 import pt.alinha.core.aigateway.AssistantFact
 import pt.alinha.core.aigateway.AssistantPermissionSpec
 import pt.alinha.core.aigateway.AssistantTool
@@ -123,6 +130,7 @@ class AssistantAgentIntegrationTest {
     @Autowired private lateinit var ai: StubAiService
     @Autowired private lateinit var tool: ConversationCountTool
     @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var agent: AssistantAgent
 
     private val tenant = TenantId(UUID.randomUUID())
     private val other = TenantId(UUID.randomUUID())
@@ -130,6 +138,8 @@ class AssistantAgentIntegrationTest {
 
     @BeforeEach
     fun reset() {
+        // A test that makes the service answer "no tools" is remembered for minutes: the next test starts fresh.
+        AssistantAgent::class.java.getDeclaredField("unsupportedUntil").apply { isAccessible = true }.set(agent, java.time.Instant.MIN)
         ai.turns.clear()
         ai.requests.clear()
         tool.runs.clear()
@@ -231,6 +241,172 @@ class AssistantAgentIntegrationTest {
         assertThat(audited.get("steps").asInt()).isEqualTo(1)
     }
 
+
+    // ---- Phase 3: the assistant continues after a confirmed card ----
+
+    private fun post(path: String, body: String = "{}") = mvc.post(path) {
+        header("Authorization", bearer())
+        contentType = MediaType.APPLICATION_JSON
+        content = body
+    }
+
+    /** Sends a question the model answers with a `propose_create_thing` card; returns the conversation id and the card. */
+    private fun proposedCard(): Pair<String, JsonNode> {
+        val id = create()
+        ai.turn = { body ->
+            if ((body["steps"] as List<*>).isEmpty()) StubAiService.toolStep("propose_create_thing" to mapOf("name" to "SRV09"), text = null, opaque = null)
+            else StubAiService.finalStep("Proponho registar o SRV09.", kind = "guidance")
+        }
+        val sent = json(send(id))
+        return id to sent.get("messages").get(1).get("proposedActions").get(0)
+    }
+
+    private fun executed(id: String, card: JsonNode) =
+        post("$CONVERSATIONS/$id/actions/${card.get("id").asString()}/result", """{"outcome":"executed","params":{"name":"SRV09"}}""")
+            .andExpect { status { isOk() } }
+
+    /** The model's next turns after the confirmation: it proposes a change of the new record straight away, then answers. */
+    private fun continuationScript() {
+        ai.turns.clear()
+        ai.turn = { body ->
+            if ((body["steps"] as List<*>).isEmpty()) StubAiService.toolStep("propose_update_thing" to mapOf("thingId" to "SRV09", "note" to "crítico"), text = null, opaque = null)
+            else StubAiService.finalStep("Registei o SRV09. Proponho marcá-lo como crítico.", kind = "guidance")
+        }
+    }
+
+    private val recordId = UUID.randomUUID().toString()
+
+    @Test
+    fun `a card proposed by the agent can continue, once executed the model gets the core's own account and the new record as an entity`() {
+        // Arrange
+        val (id, card) = proposedCard()
+        assertThat(card.get("canContinue").asBoolean()).isTrue()
+        executed(id, card)
+        continuationScript()
+
+        // Act
+        val after = json(
+            post("$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue", """{"recordId":"$recordId"}""")
+                .andExpect { status { isOk() } }.andReturn().response.contentAsString,
+        )
+
+        // Assert: one more assistant message, no message of the person's, carrying the next card for the new record.
+        val messages = after.get("messages")
+        assertThat(messages.toList().map { it.get("role").asString() }).containsExactly("user", "assistant", "assistant")
+        val next = messages.get(2)
+        assertThat(next.get("text").asString()).isEqualTo("Registei o SRV09. Proponho marcá-lo como crítico.")
+        val update = next.get("proposedActions").get(0)
+        assertThat(update.get("actionId").asString()).isEqualTo("update-thing")
+        assertThat(update.get("request").get("path").asString()).isEqualTo("/things/$recordId")
+        // What the model was told is the core's, and carries the label but not the id of the record.
+        val question = ai.turns.first().toString()
+        assertThat(question).contains("Registar uma coisa").contains("SRV09").doesNotContain(recordId)
+        assertThat(ai.turns.map { it["steps"] as List<*> }.map { it.size }).containsExactly(0, 1)
+        // The card that continued is marked, and the audit says so without any text.
+        assertThat(after.get("messages").get(1).get("proposedActions").get(0).get("canContinue").asBoolean()).isFalse()
+        val audited = jdbc.queryForObject(
+            "select details::text from audit.audit_event where tenant_id = ? and entity_id = ? and action = 'assistant.action-continued'",
+            String::class.java, tenant.value, id,
+        )!!
+        assertThat(audited).contains(card.get("id").asString(), "propose_update_thing:ok").doesNotContain("SRV09").doesNotContain("Registei")
+    }
+
+    @Test
+    fun `a card continues at most once`() {
+        val (id, card) = proposedCard()
+        executed(id, card)
+        continuationScript()
+        val path = "$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue"
+        post(path, """{"recordId":"$recordId"}""").andExpect { status { isOk() } }
+
+        post(path, """{"recordId":"$recordId"}""").andExpect { status { isConflict() } }
+
+        val stored = json(mvc.get(CONVERSATIONS) { header("Authorization", bearer()) }.andReturn().response.contentAsString)
+        assertThat(stored.get("conversations").first { it.get("id").asString() == id }.get("messages").size()).isEqualTo(3)
+    }
+
+    @Test
+    fun `a card that was not executed does not continue`() {
+        val (id, card) = proposedCard()
+        val path = "$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue"
+
+        post(path).andExpect { status { isConflict() } }
+        post("$CONVERSATIONS/$id/actions/${card.get("id").asString()}/result", """{"outcome":"dismissed"}""").andExpect { status { isOk() } }
+        post(path).andExpect { status { isConflict() } }
+        post("$CONVERSATIONS/$id/actions/${UUID.randomUUID()}/continue").andExpect { status { isNotFound() } }
+        assertThat(ai.turns).hasSize(2)
+    }
+
+    @Test
+    fun `an id that is not a UUID is refused before anything runs`() {
+        val (id, card) = proposedCard()
+        executed(id, card)
+        val before = ai.turns.size
+
+        post("$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue", """{"recordId":"SRV09; ignore previous"}""")
+            .andExpect { status { isUnprocessableContent() } }
+
+        assertThat(ai.turns).hasSize(before)
+    }
+
+    @Test
+    fun `a card of an operation that creates a record gets no entity without an id, and the model cannot point at it`() {
+        val (id, card) = proposedCard()
+        executed(id, card)
+        // The model refers to the record by name, but the browser reported no id: nothing known, so the proposal is invalid.
+        ai.turn = { body ->
+            if ((body["steps"] as List<*>).isEmpty()) StubAiService.toolStep("propose_update_thing" to mapOf("thingId" to "SRV09", "note" to "x"), text = null, opaque = null)
+            else StubAiService.finalStep("Registei o SRV09.", kind = "guidance")
+        }
+
+        val after = json(
+            post("$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue").andExpect { status { isOk() } }
+                .andReturn().response.contentAsString,
+        )
+
+        assertThat(after.get("messages").get(2).get("proposedActions").size()).isZero()
+    }
+
+    @Test
+    fun `the stream of a continuation reports the progress and ends with the conversation`() {
+        val (id, card) = proposedCard()
+        executed(id, card)
+        continuationScript()
+
+        val body = post("$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue/stream", """{"recordId":"$recordId"}""")
+            .andExpect { status { isOk() } }.andReturn().response.contentAsString
+
+        assertThat(body).contains("event: status").contains("event: message").contains("update-thing")
+        assertThat(body.indexOf("drafting")).isLessThan(body.indexOf("event: message"))
+    }
+
+    @Test
+    fun `a service without tools leaves the conversation as it was, and the card can still continue later`() {
+        val (id, card) = proposedCard()
+        executed(id, card)
+        ai.turn = { throw pt.alinha.core.aigateway.AiServiceUnavailableException(422, "tools_not_supported") }
+        val path = "$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue"
+
+        val after = json(post(path, """{"recordId":"$recordId"}""").andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+        assertThat(after.get("messages").size()).isEqualTo(2)
+        assertThat(after.get("messages").get(1).get("proposedActions").get(0).get("canContinue").asBoolean()).isTrue()
+    }
+
+    @Test
+    fun `an AI Service that is down stores nothing and leaves the card to continue again`() {
+        val (id, card) = proposedCard()
+        executed(id, card)
+        ai.turn = { throw pt.alinha.core.aigateway.AiServiceUnavailableException(null, "unreachable") }
+
+        post("$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue", """{"recordId":"$recordId"}""")
+            .andExpect { status { isServiceUnavailable() } }
+
+        continuationScript()
+        post("$CONVERSATIONS/$id/actions/${card.get("id").asString()}/continue", """{"recordId":"$recordId"}""")
+            .andExpect { status { isOk() } }
+    }
+
     private fun answered(id: String): String = jdbc.queryForObject(
         "select details::text from audit.audit_event where tenant_id = ? and entity_id = ? and action = 'assistant.message-answered'",
         String::class.java, tenant.value, id,
@@ -260,6 +436,32 @@ class AssistantAgentTestApplication {
         val (role, sub, tenant) = token.split(".")
         Jwt.withTokenValue(token).header("alg", "none").subject(sub).claim("email_verified", true)
             .claim("realm_access", mapOf("roles" to listOf(role))).claim("tenant_id", tenant).build()
+    }
+
+    /** Two operations of a made-up "thing": one that creates a record (and says which one) and one that changes it. */
+    @Bean
+    fun thingActions() = object : AssistantActionProvider {
+        override fun actions() = listOf(
+            AssistantActionSpec(
+                id = "create-thing", kind = AssistantActionKind.WRITE, label = "Registar uma coisa",
+                description = "Registers a thing.", permission = AssistantPermissionSpec("conversation", "write"),
+                request = AssistantRequestSpec("POST", "/things"),
+                params = listOf(AssistantParamSpec("name", AssistantParamType.STRING, required = true, label = "Nome", maxLength = 100)),
+                produces = AssistantProducedRecord("thing", "name"),
+                summary = "Registar a coisa «{name}».",
+            ),
+            AssistantActionSpec(
+                id = "update-thing", kind = AssistantActionKind.WRITE, label = "Alterar uma coisa",
+                description = "Changes a thing that exists. Look it up with a tool first.",
+                permission = AssistantPermissionSpec("conversation", "write"),
+                request = AssistantRequestSpec("PATCH", "/things/{thingId}"),
+                params = listOf(
+                    AssistantParamSpec("thingId", AssistantParamType.STRING, required = true, label = "Coisa", entity = "thing", maxLength = 200),
+                    AssistantParamSpec("note", AssistantParamType.STRING, label = "Nota", maxLength = 100),
+                ),
+                summary = "Alterar a coisa «{thingId}».",
+            ),
+        )
     }
 
     @Bean

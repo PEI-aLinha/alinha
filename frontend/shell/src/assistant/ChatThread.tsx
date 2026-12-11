@@ -29,7 +29,7 @@ export interface ChatThreadProps {
   /** A consultant writes in a handed off conversation / gives it back to the assistant. */
   onReply: (text: string) => Promise<unknown>
   onHandback: () => Promise<unknown>
-  /** The question being sent, shown before the server answers. */
+  /** The question being sent, shown before the server answers; empty while the assistant goes on by itself (no bubble). */
   pendingText: string | null
   /** Where the core is with the pending question (ADR 0020), or null when there is no progress to show. */
   stage?: Stage | null
@@ -106,7 +106,7 @@ export function ChatThread(props: ChatThreadProps) {
           {conversation && messages.map((m) => <MessageItem key={m.id} message={m} conversation={conversation} />)}
           {drafting && <PolicyDraftForm key={conversation.id} onSubmit={onPolicyDraft} />}
           {policyHeld && <PolicyPending />}
-          {pendingText !== null && <UserBubble text={pendingText} />}
+          {pendingText && <UserBubble text={pendingText} />}
           {busy && !withTeam && <Typing />}
           {busy && !withTeam && stage && <StatusLine stage={stage} />}
           {isEmpty && !reviewing && !policy && (

@@ -2990,6 +2990,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/conversations/{id}/actions/{actionId}/continue": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+                /** @description The `ProposedAction.id` of a card that was confirmed and reported `executed`. */
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The assistant goes on after a confirmed card
+         * @description After the person confirmed a card and the shell reported it `executed`, the assistant continues in the same
+         *     conversation (ADR 0023, amendment): one more turn of the tool loop, with a sentence written by the core (what was
+         *     confirmed and the name of its record) as the question. That sentence is not stored as a message of the person's;
+         *     only the assistant's reply is, with the cards it proposes (for example the next step of the person's earlier
+         *     request). The model may look data up and propose again within the same limits as any question, and the reply
+         *     passes the same checks.
+         *
+         *     `recordId` is the `id` of the record the confirmed operation created, as its endpoint returned it, and is read
+         *     only for an operation that creates one (`produces` in the action catalogue); it must be a UUID. Nothing else of
+         *     the browser's is used: the core builds the turn from the card it stored.
+         *
+         *     At most once per card: a card that was not executed, or has continued already, is a `409`. The response is the
+         *     conversation: unchanged when there is nothing to add (the tool loop is off, the AI Service has no tools, or a
+         *     consultant is in the thread), and then the card may still continue later. Only the owner. Permission
+         *     `conversation:write`; audited as `assistant.action-continued` with ids, counts and tool names, never text.
+         */
+        post: operations["continueConversationAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/conversations/{id}/actions/{actionId}/continue/stream": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The assistant goes on after a confirmed card, reporting progress as Server-Sent Events
+         * @description The same as `continueConversationAction` (same body, permission, rules and audit) with the events of
+         *     `streamConversationMessage`: `status` events (`drafting`, `consulting` with its `label`, `verifying`; never `retrieving`), then ONE `message` (the `Conversation`) or one `error` (the `Problem`). A body that is not valid
+         *     (`422`) is refused before the stream starts.
+         */
+        post: operations["streamContinueConversationAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/names": {
         parameters: {
             query?: never;
@@ -4649,6 +4726,8 @@ export interface components {
             }[];
             /** @description The page, relative to the area, where what the operation creates or changes is shown. */
             resultRoute?: string | null;
+            /** @description The assistant may go on by itself once this card is confirmed (`POST .../actions/{id}/continue`): only for a `write` the tool loop proposed, and false again once it has continued. Absent from cards of older servers. */
+            canContinue?: boolean;
             /** @description For `navigate`, the page relative to the area (`assets`, `assessment/results`). */
             route?: string | null;
             /** @description For `write`, what the shell calls after the click, relative to `/api`. */
@@ -4769,6 +4848,13 @@ export interface components {
             params?: {
                 [key: string]: unknown;
             };
+        };
+        ContinueActionRequest: {
+            /**
+             * Format: uuid
+             * @description The `id` the confirmed operation's endpoint returned for the record it created. Read only for such an operation.
+             */
+            recordId?: string;
         };
         NewConversationRequest: {
             /**
@@ -9417,6 +9503,109 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    continueConversationAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+                /** @description The `ProposedAction.id` of a card that was confirmed and reported `executed`. */
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ContinueActionRequest"];
+            };
+        };
+        responses: {
+            /** @description The conversation, with the continuation as its last message when there is one. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description `recordId` is not a UUID (`code` = `VALIDATION_FAILED`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored and the card may continue again. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamContinueConversationAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ContinueActionRequest"];
+            };
+        };
+        responses: {
+            /** @description The event stream (`status` events, then one `message` or one `error`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description `recordId` is not a UUID (`code` = `VALIDATION_FAILED`), before the stream starts. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     resolveUserNames: {

@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { ApiError } from '@alinha/plugin-sdk'
 import type { Conversation } from './api'
 import { ChatWidget } from './ChatWidget'
-import { parseEvents, streamMessage, StreamUnavailableError, type Stage } from './stream'
+import { parseEvents, streamContinue, streamMessage, StreamUnavailableError, type Stage } from './stream'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 
 const BASE = '/assistant/conversations'
@@ -194,5 +194,96 @@ describe('ChatWidget with the message stream', () => {
     expect(await screen.findByText(/O assistente não está disponível neste momento/)).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'A sua pergunta' })).toHaveValue('O que é a NIS2?')
     expect(api).not.toHaveBeenCalledWith(`${BASE}/c9/messages`, expect.anything())
+  })
+})
+
+describe('streamContinue', () => {
+  it('posts to the card\'s continue stream with the id of the record and nothing else, and reads the same events', async () => {
+    const stages: Stage[] = []
+    const fetchFn = vi.fn(async () => textStream(
+      sse('status', { stage: 'drafting' }) + sse('status', { stage: 'consulting', label: 'A consultar: Ativos' }) + sse('message', answered('c1')),
+    ))
+
+    const result = await streamContinue({
+      tenantId: 't1', conversationId: 'c1', actionId: 'a1', recordId: 'r1', onStage: (s) => stages.push(s), fetchFn: fetchFn as unknown as typeof fetch,
+    })
+
+    expect(result).toEqual(answered('c1'))
+    expect(stages).toEqual(['drafting', { consulting: 'A consultar: Ativos' }])
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/assistant/conversations/c1/actions/a1/continue/stream')
+    expect(JSON.parse(init.body as string)).toEqual({ recordId: 'r1' })
+    expect((init.headers as Headers).get('X-Alinha-Tenant')).toBe('t1')
+  })
+})
+
+describe('ChatWidget after a confirmed card', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const NEW_ID = '7d1c0c8e-1111-4a43-9f55-0d4f6f1b2c11'
+  const card = {
+    id: 'a1', actionId: 'create-asset', kind: 'write' as const, title: 'Registar um ativo', summary: 'Registar o ativo «SRV09».',
+    params: { name: 'SRV09' }, personalParams: [], route: null, resultRoute: 'assets', details: [{ label: 'Nome', value: 'SRV09' }],
+    personalFields: [], fields: [], canContinue: true, state: 'pending' as const,
+    request: { method: 'POST' as const, path: '/risk-assets/assets', body: { name: 'SRV09' } },
+  }
+  const withCard = (): Conversation => {
+    const base = answered('c9')
+    return { ...base, messages: [base.messages[0], { ...base.messages[1], text: 'Proponho registar o SRV09.', sources: [], proposedActions: [card] }] }
+  }
+  const continued = (): Conversation => {
+    const base = withCard()
+    return {
+      ...base,
+      messages: [
+        base.messages[0],
+        { ...base.messages[1], proposedActions: [{ ...card, state: 'executed' as const, canContinue: false }] },
+        { ...base.messages[1], id: 'a2', text: 'Registei o SRV09.', sources: [], proposedActions: [] },
+      ],
+    }
+  }
+
+  it('shows the assistant going on as a normal reply, with its progress, in the same thread', async () => {
+    const stream = controlledStream()
+    const fetchFn = vi.fn(async () => stream.response())
+    vi.stubGlobal('fetch', fetchFn)
+    const api = fakeApi({
+      [`GET ${BASE}`]: { consultantEmail: null, conversations: [withCard()] },
+      'POST /risk-assets/assets': { id: NEW_ID },
+      [`POST ${BASE}/c9/actions/a1/result`]: { ...withCard(), messages: continued().messages.slice(0, 2) },
+    })
+    renderWithHost(<Harness />, { host: { api } })
+
+    fireEvent.click(await screen.findByRole('button', { name: /Confirmar: Registar um ativo/ }))
+
+    await waitFor(() => expect(fetchFn).toHaveBeenCalled())
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe(`/api${BASE}/c9/actions/a1/continue/stream`)
+    expect(JSON.parse(init.body as string)).toEqual({ recordId: NEW_ID })
+    stream.push(sse('status', { stage: 'consulting', label: 'A consultar: Ativos' }))
+    expect(await screen.findByText('A consultar: Ativos')).toHaveAttribute('aria-live', 'polite')
+    // No bubble of the person's: nothing of theirs was sent.
+    expect(screen.queryByText('Confirmei')).not.toBeInTheDocument()
+
+    stream.push(sse('message', continued()))
+    stream.close()
+
+    expect(await screen.findByText('Registei o SRV09.')).toBeInTheDocument()
+    expect(screen.queryByText('A consultar: Ativos')).not.toBeInTheDocument()
+  })
+
+  it('says so plainly when it cannot go on, and leaves the done card as it is', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => textStream(sse('error', { status: 503, code: 'AI_UNAVAILABLE' }))))
+    const api = fakeApi({
+      [`GET ${BASE}`]: { consultantEmail: null, conversations: [withCard()] },
+      'POST /risk-assets/assets': { id: NEW_ID },
+      [`POST ${BASE}/c9/actions/a1/result`]: { ...withCard() },
+    })
+    renderWithHost(<Harness />, { host: { api } })
+
+    fireEvent.click(await screen.findByRole('button', { name: /Confirmar: Registar um ativo/ }))
+
+    expect(await screen.findByText(/não conseguiu continuar/)).toBeInTheDocument()
+    expect(screen.getByText('Feito')).toBeInTheDocument()
   })
 })

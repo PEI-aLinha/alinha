@@ -63,16 +63,20 @@ class AssistantAgent(
     private val log = LoggerFactory.getLogger(javaClass)
     private val json = JsonMapper.builder().build()
 
+    /** Whether the tool loop is switched on: without it nothing continues after a card. */
+    val enabled: Boolean get() = properties.enabled
+
     /** Until then the AI Service is taken to have no tools, so no turn is spent finding out again. */
     @Volatile
     private var unsupportedUntil: Instant = Instant.MIN
 
     /**
      * Answers [request] with tools. Call it outside a transaction. [consulting] hears the label of each tool before it
-     * runs.
+     * runs. [known] are records the core itself vouches for (the one the person has just confirmed a card about, ADR 0023
+     * amendment): a proposal may name them without a lookup, like the records a tool returned.
      * @throws AiServiceUnavailableException as [pt.alinha.core.aigateway.AiGateway.ask].
      */
-    fun answer(request: AiQuestionRequest, consulting: (String) -> Unit): AgentResult {
+    fun answer(request: AiQuestionRequest, known: List<AssistantEntity> = emptyList(), consulting: (String) -> Unit): AgentResult {
         if (!properties.enabled) return AgentResult.NotUsed(fallback = false)
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
             "call AssistantAgent.answer() outside a transaction: it holds the database connection while the LLM runs"
@@ -84,7 +88,7 @@ class AssistantAgent(
         if (offered.isEmpty()) return AgentResult.NotUsed(fallback = false)
         if (clock.instant().isBefore(unsupportedUntil)) return AgentResult.NotUsed(fallback = true)
 
-        val turn = Turn(request, caller, tenant, offered, proposalToolsFor(offered), gateway.questionContext(request), consulting)
+        val turn = Turn(request, caller, tenant, offered, proposalToolsFor(offered), gateway.questionContext(request), consulting, known)
         return turn.run(deadline)
     }
 
@@ -127,6 +131,7 @@ class AssistantAgent(
         private val proposers: List<ProposalTool>,
         private val context: Map<String, Any?>,
         private val consulting: (String) -> Unit,
+        known: List<AssistantEntity>,
     ) {
         private val definitions = offered.map { it.definition() } + proposers.map { it.definition }
         private val proposerByName = proposers.associateBy { it.name }
@@ -137,7 +142,7 @@ class AssistantAgent(
         private val takenSections = contextSections.keys.toMutableSet()
         private val cache = HashMap<Pair<String, Map<String, Any?>>, CallResult>()
         private val trace = mutableListOf<String>()
-        private val entities = LinkedHashSet<AssistantEntity>()
+        private val entities = LinkedHashSet<AssistantEntity>(known)
         private var past: List<Step> = emptyList()
         private var toolRuns = 0
         private var factBytes = 0

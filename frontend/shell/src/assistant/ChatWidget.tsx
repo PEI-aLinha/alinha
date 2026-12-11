@@ -9,6 +9,7 @@ import {
   type PolicyDraftBody, type ReviewBody,
 } from './api'
 import { pageRoute } from './area'
+import { ContinuationProvider, type ContinueRequest } from './continuation'
 import { ChatThread } from './ChatThread'
 import { ConversationSidebar, ConversationTabs, type ConversationNavProps } from './ConversationNav'
 import { useStreamedSend } from './stream'
@@ -20,6 +21,7 @@ const NEW = 'new'
 /** `?chat=<id>` (links in notifications) opens the assistant on that conversation. */
 export const CHAT_PARAM = 'chat'
 
+const COULD_NOT_CONTINUE = 'O assistente não conseguiu continuar. Pode pedir-lhe o passo seguinte.'
 const UNAVAILABLE = 'O assistente não está disponível neste momento. A sua pergunta não foi enviada: tente de novo daqui a pouco.'
 
 function Failure({ error }: { error: unknown }) {
@@ -160,6 +162,23 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
     }
   }
 
+  /**
+   * The person confirmed a card and the core recorded it: the assistant goes on in the same conversation. It shows as a
+   * normal reply with the usual progress, and without a bubble of the person's, who wrote nothing. Skipped while another
+   * message is being sent; a failure leaves the card as it is and says so.
+   */
+  const continueAfter = async ({ conversationId, actionId, recordId }: ContinueRequest) => {
+    if (pending) return
+    setPending({ keys: [conversationId], text: '' })
+    try {
+      store(await sendMessage.continueAfter({ id: conversationId, actionId, recordId }))
+    } catch {
+      toast.show(COULD_NOT_CONTINUE, 'info')
+    } finally {
+      setPending(null)
+    }
+  }
+
   /** Opens a new guided policy draft conversation (RF23). */
   const startPolicy = async () => {
     if (pending || create.isPending) return
@@ -215,9 +234,13 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
         failure={failure?.key === key ? <Failure error={failure.error} /> : null}
       />
     )
-    body = expanded
-      ? <div className="flex min-h-0 flex-1"><ConversationSidebar {...nav} />{thread}</div>
-      : <><ConversationTabs {...nav} /><div className="flex min-h-0 flex-1">{thread}</div></>
+    body = (
+      <ContinuationProvider value={(request) => void continueAfter(request)}>
+        {expanded
+          ? <div className="flex min-h-0 flex-1"><ConversationSidebar {...nav} />{thread}</div>
+          : <><ConversationTabs {...nav} /><div className="flex min-h-0 flex-1">{thread}</div></>}
+      </ContinuationProvider>
+    )
   }
 
   const headerBtn = 'flex size-11 items-center justify-center rounded-[10px] text-white/80 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white'

@@ -108,3 +108,33 @@ an `<action>` tag. A tag with a wrong param was dropped without the model learni
   `propose_<id>:ok|invalid|limit|denied`, as for any tool, never params.
 - A request carries at most 24 tools: the read tools come first, and an operation that does not fit has no propose tool
   (logged).
+
+## Amendment: the assistant continues after a confirmed card
+
+«Regista o servidor SRV09 e depois um risco nele» cannot be one turn: the risk needs the asset that does not exist yet.
+Once a card the loop proposed is confirmed and reported `executed`, the assistant goes on by itself in the same
+conversation, once.
+
+- **Trigger.** The shell, after the core recorded the result, calls `POST .../actions/{actionId}/continue` (and
+  `/continue/stream`, same events as a message). `ProposedAction.canContinue` tells it whether to: true for a `write`
+  proposed by a reply that came from the tool loop, false again when it has continued. With the loop off nothing is
+  offered, and the endpoint answers the conversation unchanged.
+- **The core's turn, not the browser's.** The question is a sentence the core writes («Confirmei a operação «Registar um
+  ativo» («SRV09») e já está feita…»), not stored as a message of the person's. The earlier request stays in the history
+  already sent. The only thing taken from the browser is `recordId`, the `id` the operation's endpoint returned: a UUID,
+  read only for an operation that declares `produces` (catalogue/provider: entity type and the param that names the
+  record), and used only as an entity of that type, named by the card's own typed name. The records the card was about
+  (its entity params) are known from the stored card. These entities let the next `propose_*` name the record without a
+  lookup; the write still runs with the person's session and the plugin's tenant filter, so a foreign id is «not found».
+  The id is not re-read by the core in this MVP (no tool-like lookup by id).
+- **Limits and safety.** The same loop and limits; the reply passes the same checks; one sentence is asked for. At most one
+  continuation per card, persisted on the card in the same transaction as the reply (`409` on a second request or on a
+  card not `executed`). A rejected, empty or document-shaped reply is dropped and the card is spent anyway. An AI outage
+  is a `503` and stores nothing, so the card may continue again. A consultant in the thread, the loop off, or an AI Service
+  without tools leave the conversation as it is.
+- **Audit.** `assistant.action-continued`: action id, message id, counts, `name:status` of tools, provenance; no text.
+- **Prompt.** `question.v8` (not yet published) gets one rule: a message that says «Confirmei a operação…» is the
+  platform's, the operation is done, say so in one sentence (the only place the model may say an operation was done),
+  and propose a next step only if the person's earlier request asked for one.
+- **Chains.** A continuation's own cards may continue in turn, each after a person's click: no loop without a person.
+

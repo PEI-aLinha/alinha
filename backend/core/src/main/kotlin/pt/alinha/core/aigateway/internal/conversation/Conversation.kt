@@ -13,6 +13,7 @@ import pt.alinha.core.aigateway.HandoffReason
 import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.ProposedContinuation
 import pt.alinha.core.aigateway.internal.changesARecord
 import pt.alinha.core.aigateway.internal.subject
 import pt.alinha.core.tenant.TenantOwnedEntity
@@ -210,6 +211,15 @@ class Message(
         if (found.state != ProposedActionState.PENDING && !lateWrite) return Settled.FINAL
         actionsJson = StoredActions.write(all.map { if (it.id == actionId) amend(it).copy(state = state) else it })
         return Settled.DONE
+    }
+
+    /** The card [actionId] of this reply, or null. */
+    fun card(actionId: java.util.UUID): ProposedAction? = actions.firstOrNull { it.id == actionId }
+
+    /** Records that the assistant has gone on after the card [actionId]: it never does again. */
+    fun markContinued(actionId: java.util.UUID) {
+        val all = actions
+        actionsJson = StoredActions.write(all.map { if (it.id == actionId) it.copy(continuation = ProposedContinuation.DONE) else it })
     }
 
     /** Replaces the pending operations [newer] proposes again, so only the latest card can be confirmed. */
