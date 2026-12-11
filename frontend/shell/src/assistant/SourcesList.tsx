@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { BookOpen } from 'lucide-react'
 import { ApiError, errorMessage } from '@alinha/plugin-sdk'
 import type { OrganizationSource } from './api'
@@ -25,16 +25,24 @@ function Excerpt({ reference, id }: { reference: string; id: string }) {
 }
 
 /**
- * The sources of a reply (RNF14): each legislation reference opens its text below, from the knowledge base; the
- * organization's own data is shown apart so nobody takes a fact about the company for the law.
+ * The sources of a reply (RNF14), folded into one «N fontes» chip. Open, each legislation reference shows its text
+ * below, from the knowledge base; the organization's own data is shown apart so nobody takes a fact about the company
+ * for the law.
  */
 export function SourcesList({ sources, organizationSources }: { sources: readonly string[]; organizationSources: readonly OrganizationSource[] }) {
   const [open, setOpen] = useState<string | null>(null)
-  if (sources.length === 0 && organizationSources.length === 0) return null
+  const [listed, setListed] = useState(false)
+  const listId = useId()
+  const count = sources.length + organizationSources.length
+  if (count === 0) return null
   return (
-    <div className="flex flex-col gap-1">
-      <p className="text-[0.8125rem] font-semibold text-ink-soft">Fontes</p>
-      <ul aria-label="Fontes da resposta" className="flex flex-col gap-1 text-[0.8125rem] text-ink-soft">
+    <div className="mt-2 flex flex-col items-start gap-1.5">
+      <button type="button" aria-expanded={listed} aria-controls={listed ? listId : undefined} onClick={() => setListed((v) => !v)}
+        className="inline-flex min-h-[26px] items-center gap-1.5 rounded-full border border-brand-soft bg-paper px-2.5 text-[0.75rem] font-bold text-brand hover:bg-paper-soft focus-visible:outline-2 focus-visible:outline-signal">
+        <BookOpen className="size-[13px]" aria-hidden />{count === 1 ? '1 fonte' : `${count} fontes`}
+      </button>
+      {listed && (
+      <ul id={listId} aria-label="Fontes da resposta" className="flex flex-col gap-1 text-[0.8125rem] text-ink-soft">
         {sources.map((source, i) => {
           const id = `source-${i}-${source.replace(/[^A-Za-z0-9]/g, '')}`
           const expanded = open === source
@@ -55,6 +63,7 @@ export function SourcesList({ sources, organizationSources }: { sources: readonl
           </li>
         ))}
       </ul>
+      )}
     </div>
   )
 }

@@ -187,7 +187,7 @@ describe('AppFrame AI assistant (#350)', () => {
     expect(screen.queryByRole('button', { name: 'Assistente IA' })).not.toBeInTheDocument()
   })
 
-  it('lists the conversations waiting for the consultant on the portfolio, linking to the client with ?chat=', async () => {
+  it('lists the conversations waiting for the consultant on the portfolio, linking to the client', async () => {
     renderApp({
       url: '/portfolio',
       plugins: [bellPlugin(() => ({}))],
