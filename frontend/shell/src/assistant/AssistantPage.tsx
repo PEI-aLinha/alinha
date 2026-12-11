@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { useHost } from '@alinha/plugin-sdk'
 import { History, SquarePen } from 'lucide-react'
 import { useToast } from '@alinha/ui'
 import { ASSISTANT_PATH } from '../routing/plugins'
@@ -18,12 +17,12 @@ const topBtn = 'flex min-h-9 items-center gap-2 rounded-[10px] px-3 text-[0.8125
  * conversation is open; without an id it is a new one.
  */
 export function AssistantPage() {
-  const { conversationId } = useParams()
-  const { organization } = useHost()
+  // The slug comes from the address: it is there even before the host knows the organization.
+  const { org = '', conversationId } = useParams()
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const toast = useToast()
-  const base = `${areaBase(pathname)}/${organization?.slug ?? ''}/${ASSISTANT_PATH}`
+  const base = `${areaBase(pathname)}/${encodeURIComponent(org)}/${ASSISTANT_PATH}`
   const current = conversationId ?? null
 
   // Answers arrive after an await: they must see the address of now, and never pull someone back to a page they left.
@@ -36,6 +35,10 @@ export function AssistantPage() {
   }, [])
   // The conversation created here is not asked for again: the server just returned it.
   const createdId = useRef<string | null>(null)
+  useEffect(() => {
+    // Left behind: opened by its address later, it is looked for like any other.
+    if (createdId.current !== current) createdId.current = null
+  }, [current])
 
   const setChoice = (next: Choice | ((c: Choice) => Choice), created = false) => {
     if (!mounted.current) return

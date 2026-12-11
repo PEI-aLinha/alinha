@@ -41,6 +41,9 @@ interface Options {
 
 function render({ url, role = 'responsible', permissions = PERMISSIONS, conversations = [conversation(), roadmap] }: Options) {
   let stored = conversations
+  // Resolved once the fake server has answered a question: a test waits for that, not for a guess of how long it takes.
+  let markAnswered = () => {}
+  const answeredByServer = new Promise<void>((resolve) => { markAnswered = resolve })
   const view = renderApp({
     url,
     plugins: [tasksPlugin],
@@ -59,16 +62,17 @@ function render({ url, role = 'responsible', permissions = PERMISSIONS, conversa
           messages: [message({ text: 'Olá' }), message({ id: 'a', role: 'assistant', text: 'Bom dia.', aiGenerated: true })],
         })
         stored = stored.map((c) => (c.id === 'c9' ? answered : c))
+        markAnswered()
         return json(answered)
       }
-      if (path === `${BASE}/c1` && method === 'DELETE') {
-        stored = stored.filter((c) => c.id !== 'c1')
+      if ([`${BASE}/c1`, `${BASE}/c9`].includes(path) && method === 'DELETE') {
+        stored = stored.filter((c) => `${BASE}/${c.id}` !== path)
         return new Response(null, { status: 204 })
       }
       return json({}, 404)
     },
   })
-  return view
+  return { ...view, answeredByServer }
 }
 
 const title = () => screen.findByRole('heading', { level: 1, name: 'Assistente' })
@@ -136,10 +140,11 @@ describe('AssistantPage', () => {
   })
 
   it('creates the conversation on the first question, replaces the address and sends no page route', async () => {
-    const { router, calls } = render({ url: '/org/acme/assistant' })
+    const { router, calls, answeredByServer } = render({ url: '/org/acme/assistant' })
     await title()
     fireEvent.change(await screen.findByRole('textbox', { name: 'A sua pergunta' }), { target: { value: 'Olá' } })
     fireEvent.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+    await act(() => answeredByServer)
 
     expect(await screen.findByText('Bom dia.')).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/org/acme/assistant/c9')
@@ -168,6 +173,36 @@ describe('AssistantPage', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assistant'))
     expect(screen.queryByText('Esta conversa já não existe.')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['deleted after being opened by its address', '/org/acme/assistant/c1'],
+    ['deleted after being created here', '/org/acme/assistant'],
+  ])('says a conversation %s no longer exists when its address is opened again', async (_, url) => {
+    const { router, answeredByServer } = render({ url })
+    await title()
+    let id = 'c1'
+    let topic = 'Sobre a NIS2'
+    if (!url.endsWith('c1')) {
+      fireEvent.change(await screen.findByRole('textbox', { name: 'A sua pergunta' }), { target: { value: 'Olá' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
+      await act(() => answeredByServer)
+      await screen.findByText('Bom dia.')
+      id = 'c9'
+      topic = 'Nova pergunta'
+    }
+    const history = await openHistory()
+    fireEvent.click(await within(history).findByRole('button', { name: `Apagar a conversa ${topic}` }))
+    fireEvent.click(within(history).getByRole('button', { name: 'Confirmar apagar' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assistant'))
+    // The router's location changes before React renders it, and nothing on screen tells the two apart: going there
+    // inside act() makes sure the new conversation was rendered before leaving it again.
+    await act(() => router.navigate('/org/acme/assistant'))
+
+    await act(() => router.navigate(`/org/acme/assistant/${id}`))
+
+    expect(await screen.findByText('Esta conversa já não existe.')).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assistant'))
   })
 
   it('moves focus to the title, not to the composer, when reached from another page', async () => {

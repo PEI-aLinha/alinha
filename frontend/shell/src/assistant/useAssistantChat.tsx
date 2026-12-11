@@ -62,7 +62,13 @@ export function useDeepLink(
   const requested = useRef<{ id: string; at: number } | null>(null)
   const { refetch, isFetching, dataUpdatedAt, errorUpdatedAt, data } = list
   useEffect(() => {
-    if (!wanted || handled.current === wanted || requested.current?.id === wanted) return
+    // The link was left: following the same one again asks again (the conversation may be gone by then).
+    if (!wanted) {
+      handled.current = null
+      requested.current = null
+      return
+    }
+    if (handled.current === wanted || requested.current?.id === wanted) return
     requested.current = { id: wanted, at: Date.now() }
     void refetch()
   }, [wanted, refetch])

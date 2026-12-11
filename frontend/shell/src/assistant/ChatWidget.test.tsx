@@ -293,7 +293,7 @@ describe('ChatWidget', () => {
   it('?chat=<id> refetches a stale list and opens a conversation it did not have yet', async () => {
     let calls = 0
     const api = fakeApi({
-      [`GET ${BASE}`]: () => (++calls === 1 ? listOf(conversation()) : listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap' }))),
+      [`GET ${BASE}`]: () => (++calls === 1 ? listOf(conversation()) : listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap', messages: [message({ text: 'E o roadmap?' })] }))),
     })
     const { router } = renderWithHost(<Harness />, { host: { api } })
     await screen.findByRole('textbox', { name: 'A sua pergunta' })
@@ -301,7 +301,8 @@ describe('ChatWidget', () => {
     await router.navigate('/org/acme/dashboard?chat=c2')
 
     await screen.findByRole('dialog', { name: 'Assistente da aLinha' })
-    await waitFor(async () => expect(screen.queryByRole('status', { name: 'A carregar as conversas…' })).not.toBeInTheDocument())
+    // The panel was already open on the cached list: wait for the linked conversation itself, which comes with the refetch.
+    expect(await screen.findByText('E o roadmap?')).toBeInTheDocument()
     expect(entry(await openHistory(), /^Roadmap/)).toHaveAttribute('aria-current', 'true')
   })
 
