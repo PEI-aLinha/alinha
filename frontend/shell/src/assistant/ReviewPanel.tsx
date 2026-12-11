@@ -3,6 +3,7 @@ import { Check, CornerUpLeft, Send, UserCheck } from 'lucide-react'
 import { errorMessage } from '@alinha/plugin-sdk'
 import { Button, TextArea, TextInput } from '@alinha/ui'
 import { MAX_EDITED_LENGTH, MAX_MESSAGE_LENGTH, type Conversation, type ReviewBody } from './api'
+import { SuggestReply } from './suggestReply'
 
 interface ReviewPanelProps {
   conversation: Conversation
@@ -42,6 +43,7 @@ export function ReviewPanel({ conversation, onApprove }: ReviewPanelProps) {
         <>
           <label htmlFor={textId} className="text-[0.75rem] font-bold text-ink-soft">Resposta a enviar ao cliente</label>
           <TextArea id={textId} value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={MAX_EDITED_LENGTH} />
+          <SuggestReply conversationId={conversation.id} onDraft={setText} />
         </>
       )}
       <label htmlFor={messageId} className="text-[0.75rem] font-bold text-ink-soft">Mensagem para o cliente <span className="font-normal text-muted">(opcional)</span></label>
@@ -55,7 +57,7 @@ export function ReviewPanel({ conversation, onApprove }: ReviewPanelProps) {
 }
 
 /** A consultant in a handed off conversation: writes to the client, or gives the conversation back to the assistant. */
-export function HandoffPanel({ onReply, onHandback }: { onReply: (text: string) => Promise<unknown>; onHandback: () => Promise<unknown> }) {
+export function HandoffPanel({ conversationId, onReply, onHandback }: { conversationId: string; onReply: (text: string) => Promise<unknown>; onHandback: () => Promise<unknown> }) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -79,6 +81,7 @@ export function HandoffPanel({ onReply, onHandback }: { onReply: (text: string) 
       onSubmit={(e) => { e.preventDefault(); if (text.trim()) void run(() => onReply(text.trim()), () => setText('')) }}>
       <label htmlFor={textId} className="text-[0.75rem] font-bold text-ink-soft">Resposta ao cliente</label>
       <TextArea id={textId} value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={MAX_MESSAGE_LENGTH} />
+      <SuggestReply conversationId={conversationId} onDraft={setText} />
       {error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void run(onHandback)}

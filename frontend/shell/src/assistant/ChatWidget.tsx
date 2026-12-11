@@ -10,6 +10,7 @@ import {
 } from './api'
 import { pageRoute } from './area'
 import { ContinuationProvider, type ContinueRequest } from './continuation'
+import { BriefingLayout } from './BriefingLayout'
 import { ChatThread } from './ChatThread'
 import { ConversationSidebar, ConversationTabs, type ConversationNavProps } from './ConversationNav'
 import { useStreamedSend } from './stream'
@@ -209,6 +210,13 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
   const submitPolicy = (draft: PolicyDraftBody) => draftPolicy.mutateAsync({ id: (active as Conversation).id, draft })
   const approve = (body: ReviewBody) => review.mutateAsync({ id: (active as Conversation).id, review: body })
 
+  // A briefing question goes to the composer, after what is already typed; it is never sent by itself.
+  const composerOpen = !(canReview && active && !active.mine) && active?.kind !== 'policy_draft'
+  const askAbout = composerOpen ? (text: string) => {
+    setDraft(key, drafts[key] ? `${drafts[key]}\n${text}` : text)
+    document.querySelector<HTMLTextAreaElement>('textarea[aria-label="A sua pergunta"]')?.focus()
+  } : undefined
+
   let body: ReactNode
   if (list.isPending) body = <div className="p-6"><SkeletonRows rows={3} label="A carregar as conversas…" /></div>
   else if (list.isError) body = <div className="flex flex-1 items-center justify-center p-6"><ErrorState error={list.error} onRetry={() => void list.refetch()} /></div>
@@ -237,8 +245,8 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
     body = (
       <ContinuationProvider value={(request) => void continueAfter(request)}>
         {expanded
-          ? <div className="flex min-h-0 flex-1"><ConversationSidebar {...nav} />{thread}</div>
-          : <><ConversationTabs {...nav} /><div className="flex min-h-0 flex-1">{thread}</div></>}
+          ? <div className="flex min-h-0 flex-1"><ConversationSidebar {...nav} /><BriefingLayout expanded onAsk={askAbout}>{thread}</BriefingLayout></div>
+          : <><ConversationTabs {...nav} /><div className="flex min-h-0 flex-1"><BriefingLayout expanded={false} onAsk={askAbout}>{thread}</BriefingLayout></div></>}
       </ContinuationProvider>
     )
   }
