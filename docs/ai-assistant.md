@@ -88,6 +88,13 @@ and on replies shaped like a document (headings, letter lines, blanks to fill in
 `ai.assistant-rejected`, like the page assistant's. The question and its reply are stored
 together after the AI answers: when the AI is unavailable nothing is stored. The audit trail never holds the text.
 
+## Where the chat is (ADR 0022)
+
+The shell shows the same chat in two places. «Conversas» (`/org/<org>/assistant/<conversation>`, and the same under
+`/portfolio/<org>`) is a full page in the menu; the floating panel is on every other page. Both need
+`conversation:read`. Links with `?chat=<id>` to an area's index open the page. A question asked on the page carries no
+`page.route`.
+
 ## Progress while the assistant works (ADR 0020)
 
 `POST /api/assistant/conversations/{id}/messages/stream` takes the same body as `.../messages` and runs the same

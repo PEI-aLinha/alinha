@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { UserCheck } from 'lucide-react'
 import { useHost } from '@alinha/plugin-sdk'
-import { CHAT_PARAM } from './ChatWidget'
+import { ASSISTANT_PATH } from '../routing/plugins'
 import { useHandoffInbox, type HandoffInboxItem } from './api'
 
 const REASON: Readonly<Record<HandoffInboxItem['reason'], string>> = {
@@ -17,7 +17,7 @@ const since = (iso: string) => {
 
 /**
  * The consultant's inbox of the assistant: the conversations that wait for a person, in every client organization.
- * Each opens that client's area with the chat on the conversation (`?chat=`). Nothing for anyone who cannot review,
+ * Each opens the conversation on that client's «Conversas» page. Nothing for anyone who cannot review,
  * and silent while it is empty or unavailable (the sidebar is not the place for an error).
  */
 export function HandoffInbox() {
@@ -45,7 +45,7 @@ export function HandoffInbox() {
           return (
             <li key={item.conversationId}>
               {slug
-                ? <Link to={`/portfolio/${encodeURIComponent(slug)}?${CHAT_PARAM}=${item.conversationId}`} className="block rounded-[8px] px-1.5 py-1 hover:bg-paper focus-visible:outline-2 focus-visible:outline-brand">{body}</Link>
+                ? <Link to={`/portfolio/${encodeURIComponent(slug)}/${ASSISTANT_PATH}/${item.conversationId}`} className="block rounded-[8px] px-1.5 py-1 hover:bg-paper focus-visible:outline-2 focus-visible:outline-brand">{body}</Link>
                 : <div className="px-1.5 py-1">{body}</div>}
             </li>
           )

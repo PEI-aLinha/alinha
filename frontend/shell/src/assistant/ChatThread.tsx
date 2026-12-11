@@ -12,7 +12,8 @@ import { STAGE_LABEL, type Stage } from './stream'
 export interface ChatThreadProps {
   /** undefined: a new conversation, not saved yet. */
   conversation?: Conversation
-  expanded: boolean
+  /** `compact`: the floating panel; `expanded`: the same, full screen; `page`: «Conversas». */
+  layout: 'compact' | 'expanded' | 'page'
   consultantEmail: string | null
   canReview: boolean
   suggestions: readonly Suggestion[]
@@ -63,7 +64,7 @@ function Typing() {
 }
 
 export function ChatThread(props: ChatThreadProps) {
-  const { conversation, expanded, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure } = props
+  const { conversation, layout, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure } = props
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
@@ -87,9 +88,12 @@ export function ChatThread(props: ChatThreadProps) {
     if (el) el.scrollTop = el.scrollHeight
   }, [messages.length, pendingText])
 
+  // On the page, arriving leaves the focus on the title (RouteAnnouncer): only changing conversation moves it here.
+  const shownId = useRef(conversation?.id)
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [conversation?.id])
+    if (layout !== 'page' || shownId.current !== conversation?.id) inputRef.current?.focus()
+    shownId.current = conversation?.id
+  }, [conversation?.id, layout])
 
   const submit = () => {
     if (draft.trim() && !busy) onSend(draft)
@@ -100,7 +104,7 @@ export function ChatThread(props: ChatThreadProps) {
       {reviewing && <ReviewBanner awaiting={awaiting} handedOff={handedOff} />}
       {!reviewing && withTeam && <HandoffBanner />}
       <div ref={listRef} role="log" aria-live="polite" aria-label="Mensagens"
-        className={cn('min-h-0 flex-1 overflow-y-auto bg-paper-soft', expanded ? 'p-6 md:px-8' : 'p-[18px]')}>
+        className={cn('min-h-0 flex-1 overflow-y-auto bg-paper-soft', layout === 'compact' ? 'p-[18px]' : 'p-6 md:px-8')}>
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-3.5">
           {!reviewing && <Greeting />}
           {conversation && messages.map((m) => <MessageItem key={m.id} message={m} conversation={conversation} />)}
@@ -123,7 +127,7 @@ export function ChatThread(props: ChatThreadProps) {
         </div>
       </div>
 
-      <footer className={cn('border-t border-brand-soft bg-paper', expanded ? 'px-6 pb-3 pt-4' : 'px-3.5 pb-2.5 pt-3')}>
+      <footer className={cn('border-t border-brand-soft bg-paper', layout === 'compact' ? 'px-3.5 pb-2.5 pt-3' : 'px-6 pb-3 pt-4')}>
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-2">
           {failure}
           {reviewing ? (

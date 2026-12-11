@@ -1,35 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 import { Maximize2, Minimize2, Minus, Sparkles } from 'lucide-react'
-import { ApiError, errorMessage, isAiUnavailable, useHost } from '@alinha/plugin-sdk'
-import { ErrorState, SkeletonRows, cn, useToast } from '@alinha/ui'
-import {
-  activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback,
-  useDraftPolicy, useRenameConversation, useReviewConversation, useStoreConversation, type Conversation,
-  type PolicyDraftBody, type ReviewBody,
-} from './api'
+import { useHost } from '@alinha/plugin-sdk'
+import { cn, useToast } from '@alinha/ui'
 import { pageRoute } from './area'
 import { ChatThread } from './ChatThread'
-import { ConversationSidebar, ConversationTabs, type ConversationNavProps } from './ConversationNav'
-import { useStreamedSend } from './stream'
-import { suggestionsFor, type Suggestion } from './suggestions'
+import { ConversationSidebar, ConversationTabs } from './ConversationNav'
+import { CHAT_PARAM, ConversationsError, ConversationsLoading, GONE, useAssistantChat, useDeepLink, type Choice } from './useAssistantChat'
 
 const TITLE = 'Assistente da aLinha'
-/** Draft key of the new, not yet saved conversation. */
-const NEW = 'new'
-/** `?chat=<id>` (links in notifications) opens the assistant on that conversation. */
-export const CHAT_PARAM = 'chat'
-
-const UNAVAILABLE = 'O assistente não está disponível neste momento. A sua pergunta não foi enviada: tente de novo daqui a pouco.'
-
-function Failure({ error }: { error: unknown }) {
-  const unavailable = isAiUnavailable(error) || (error instanceof ApiError && error.status === 503)
-  return (
-    <p role="alert" className="rounded-[10px] border border-line bg-paper-soft px-3 py-2 text-[0.8125rem] font-semibold text-ink-soft">
-      {unavailable ? UNAVAILABLE : errorMessage(error)}
-    </p>
-  )
-}
 
 /** Returns focus to where it was before the panel opened, and closes on Esc. */
 function usePanelFocus(open: boolean, onClose: () => void) {
@@ -48,42 +27,6 @@ function usePanelFocus(open: boolean, onClose: () => void) {
   }, [open])
 }
 
-const GONE = 'Esta conversa já não existe.'
-
-interface DeepLinkList {
-  data?: { conversations: readonly Conversation[] }
-  dataUpdatedAt: number
-  errorUpdatedAt: number
-  isFetching: boolean
-  refetch: () => Promise<unknown>
-}
-
-/**
- * Opens the conversation named in `?chat=`. The cached list may be stale (a notification about a conversation created
- * or reviewed since), so the list is fetched again first and only a list fetched after the link was followed decides.
- */
-function useDeepLink(list: DeepLinkList, select: (id: string) => void, open: () => void, onGone: () => void) {
-  const [params] = useSearchParams()
-  const wanted = params.get(CHAT_PARAM)
-  const handled = useRef<string | null>(null)
-  const requested = useRef<{ id: string; at: number } | null>(null)
-  const { refetch, isFetching, dataUpdatedAt, errorUpdatedAt, data } = list
-  useEffect(() => {
-    if (!wanted || handled.current === wanted || requested.current?.id === wanted) return
-    requested.current = { id: wanted, at: Date.now() }
-    void refetch()
-  }, [wanted, refetch])
-  useEffect(() => {
-    const request = requested.current
-    if (!wanted || handled.current === wanted || request?.id !== wanted || isFetching) return
-    if (Math.max(dataUpdatedAt, errorUpdatedAt) < request.at) return
-    handled.current = wanted
-    if (data?.conversations.some((c) => c.id === wanted)) select(wanted)
-    else if (dataUpdatedAt >= request.at) onGone()
-    open()
-  }, [wanted, isFetching, dataUpdatedAt, errorUpdatedAt, data, select, open, onGone])
-}
-
 /** Whether the panel is open lives in the frame (AppFrame), which also draws the «Assistente IA» header button. */
 export interface ChatWidgetProps {
   open: boolean
@@ -92,132 +35,36 @@ export interface ChatWidgetProps {
 
 /**
  * The global AI chat (#350): a floating panel (or full screen, with the conversations on the left) on every page of
- * the client and consultant areas, part of the shell (AI is the core's, ADR 0016). Conversations live on the server
- * (the core's `/api/assistant/conversations`) only.
+ * the client and consultant areas but «Conversas» ([AssistantPage]), part of the shell (AI is the core's, ADR 0016).
+ * Conversations live on the server (the core's `/api/assistant/conversations`) only.
  */
 export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
-  const { can, organization } = useHost()
+  const { organization } = useHost()
   const { pathname } = useLocation()
+  const [params] = useSearchParams()
   const toast = useToast()
-  const canReview = can('conversation', 'review')
-  /** undefined: none chosen yet (the newest); null: a new conversation. */
-  const [choice, setChoice] = useState<string | null | undefined>(undefined)
-  const list = useConversations(open, choice)
-  const store = useStoreConversation()
-  const create = useCreateConversation()
-  const sendMessage = useStreamedSend()
-  const rename = useRenameConversation()
-  const remove = useDeleteConversation()
-  const review = useReviewConversation()
-  const consultantReply = useConsultantReply()
-  const handback = useHandback()
-  const draftPolicy = useDraftPolicy()
-
+  const [choice, setChoice] = useState<Choice>(undefined)
   const [expanded, setExpanded] = useState(false)
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
-  const [pending, setPending] = useState<{ keys: readonly string[]; text: string } | null>(null)
-  const [failure, setFailure] = useState<{ key: string; error: unknown } | null>(null)
+  const route = pageRoute(pathname, organization?.slug)
+  const { list, nav, thread } = useAssistantChat({ enabled: open, choice, setChoice, route })
 
-  const conversations = list.data?.conversations
   const [select] = useState(() => (id: string) => setChoice(id))
   const [openPanel] = useState(() => () => onOpenChange(true))
   const [onGone] = useState(() => () => toast.show(GONE, 'info'))
-  useDeepLink(list, select, openPanel, onGone)
+  // Not on the area's index: AreaHome sends that link to «Conversas», and the panel must not open on the way.
+  useDeepLink(list, route ? params.get(CHAT_PARAM) : null, select, openPanel, onGone)
   usePanelFocus(open, () => onOpenChange(false))
 
   if (!open) return null
 
-  const all = conversations ?? []
-  const active = activeConversation(all, choice)
-  const key = active?.id ?? NEW
-  const setDraft = (k: string, text: string) => setDrafts((d) => ({ ...d, [k]: text }))
-
-  const send = async (raw: string, suggestion?: Suggestion) => {
-    const text = raw.trim()
-    if (!text || pending) return
-    let target = key
-    setPending({ keys: [key], text })
-    setFailure(null)
-    setDraft(target, '')
-    try {
-      let id = active?.id
-      if (!active) {
-        const created = await create.mutateAsync({ kind: 'question' })
-        // Shown under both keys, so the question never blinks while the new conversation takes over.
-        setPending({ keys: [key, created.id], text })
-        setChoice(created.id)
-        store(created)
-        id = created.id
-        target = created.id
-      }
-      store(await sendMessage.send({ id: id as string, text, route: pageRoute(pathname, organization?.slug) }))
-    } catch (error) {
-      // Never lose what the person typed.
-      if (!suggestion) setDraft(target, text)
-      setFailure({ key: target, error })
-    } finally {
-      setPending(null)
-    }
-  }
-
-  /** Opens a new guided policy draft conversation (RF23). */
-  const startPolicy = async () => {
-    if (pending || create.isPending) return
-    setFailure(null)
-    try {
-      const created = await create.mutateAsync({ kind: 'policy_draft' })
-      store(created)
-      setChoice(created.id)
-    } catch (error) {
-      setFailure({ key, error })
-    }
-  }
-
-  const nav: ConversationNavProps = {
-    conversations: all,
-    activeId: active?.id ?? null,
-    onSelect: (id) => { setChoice(id); setFailure(null) },
-    onAdd: () => { setChoice(null); setFailure(null) },
-    onRename: (id, topic) => rename.mutate({ id, topic }, { onError: (e) => toast.show(errorMessage(e), 'error') }),
-    onDelete: (id) => remove.mutate({ id }, {
-      onSuccess: () => setChoice((c) => (c === id ? undefined : c)),
-      onError: (e) => toast.show(errorMessage(e), 'error'),
-    }),
-  }
-
-  const reply = (text: string) => consultantReply.mutateAsync({ id: (active as Conversation).id, text })
-  const giveBack = () => handback.mutateAsync({ id: (active as Conversation).id })
-  const submitPolicy = (draft: PolicyDraftBody) => draftPolicy.mutateAsync({ id: (active as Conversation).id, draft })
-  const approve = (body: ReviewBody) => review.mutateAsync({ id: (active as Conversation).id, review: body })
-
   let body: ReactNode
-  if (list.isPending) body = <div className="p-6"><SkeletonRows rows={3} label="A carregar as conversas…" /></div>
-  else if (list.isError) body = <div className="flex flex-1 items-center justify-center p-6"><ErrorState error={list.error} onRetry={() => void list.refetch()} /></div>
+  if (list.isPending) body = <ConversationsLoading />
+  else if (list.isError) body = <ConversationsError error={list.error} onRetry={() => void list.refetch()} />
   else {
-    const thread = (
-      <ChatThread
-        conversation={active}
-        expanded={expanded}
-        consultantEmail={list.data.consultantEmail}
-        canReview={canReview}
-        suggestions={suggestionsFor(canReview)}
-        draft={drafts[key] ?? ''}
-        onDraftChange={(text) => setDraft(key, text)}
-        onSend={(text, s) => void send(text, s)}
-        onPolicyDraft={submitPolicy}
-        onStartPolicy={() => void startPolicy()}
-        onApprove={approve}
-        startingPolicy={create.isPending}
-        onReply={reply}
-        onHandback={giveBack}
-        pendingText={pending?.keys.includes(key) ? pending.text : null}
-        stage={pending?.keys.includes(key) ? sendMessage.stage : null}
-        failure={failure?.key === key ? <Failure error={failure.error} /> : null}
-      />
-    )
+    const messages = <ChatThread {...thread} layout={expanded ? 'expanded' : 'compact'} />
     body = expanded
-      ? <div className="flex min-h-0 flex-1"><ConversationSidebar {...nav} />{thread}</div>
-      : <><ConversationTabs {...nav} /><div className="flex min-h-0 flex-1">{thread}</div></>
+      ? <div className="flex min-h-0 flex-1"><ConversationSidebar {...nav} />{messages}</div>
+      : <><ConversationTabs {...nav} /><div className="flex min-h-0 flex-1">{messages}</div></>
   }
 
   const headerBtn = 'flex size-11 items-center justify-center rounded-[10px] text-white/80 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white'
