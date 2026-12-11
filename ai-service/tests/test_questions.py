@@ -108,7 +108,7 @@ QUESTION_V5_SHA256 = "4bad7ed8430df12bf818448a9014c9f3596b92859d9d26c062de975096
 QUESTION_V6_SHA256 = "b8e91c11c9da8ad74c1647e22f2737642eae30065b7cec283961f6d202fc1fb8"
 
 QUESTION_V7_SHA256 = "dd560c3868abf7ee8d5bc2af8e2969e35524cd18579f602976e1e8ac3efeb075"
-QUESTION_V8_SHA256 = "65addbdbe524e8d156267bc0196492525cd7afdb143d14a130c96f4dbcf0f241"
+QUESTION_V8_SHA256 = "2d7d0172253988436c54409b39ea29ea00afd2dea932e2579523588dfdfe4d9a"
 
 def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
@@ -135,6 +135,10 @@ def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
     assert "this is the only case where you may say an operation was done" in v8.system
     assert "Confirmei" not in QUESTION_V7.system
     assert TEMPLATES["question"].version == "question.v7"
+    # Nothing found is not a lack of access: tools are offered only to people who may use them.
+    assert '"not_found" means the tool found no such records' in v8.system
+    assert "never that you cannot see them" in v8.system
+    assert 'If a result\'s status is "denied" or "not_found"' not in v8.system
     assert hashlib.sha256(v8.system.encode()).hexdigest() == QUESTION_V8_SHA256
 
 

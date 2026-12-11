@@ -7,6 +7,7 @@ Tool arguments, tool results and the model's output are all untrusted.
 """
 
 import json
+import logging
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
@@ -20,7 +21,9 @@ from ai_service.deps import get_knowledge, get_provider
 from ai_service.drafts import (
     MAX_CONTEXT_DEPTH,
     AiDraft,
-    finalize_question,
+    REJECTED_EMPTY,
+    REJECTED_UNCITED_LEGAL_CLAIM,
+    finalize_question_with_reason,
     nesting_depth,
     search_excerpts,
     user_message,
@@ -28,10 +31,15 @@ from ai_service.drafts import (
 from ai_service.errors import ToolsNotSupported
 from ai_service.knowledge.index import Hit, KnowledgeBase
 from ai_service.prompts import AGENT_TEMPLATES
-from ai_service.providers.base import LlmProvider, StepResult, ToolCall, ToolSpec, Turn, supports_tools
+from ai_service.providers.base import LlmProvider, ProviderError, StepResult, ToolCall, ToolSpec, Turn, supports_tools
 from ai_service.question_context import MAX_FACTS, MAX_LABEL_CHARS, MAX_VALUE_CHARS, check_question_context
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
+log = logging.getLogger(__name__)
+
+# The rules a repair may fix by citing: the model wrote nothing usable, or stated a legal-sounding fact with no
+# citation. An invented citation or a copied example is never retried.
+REPAIRABLE = {REJECTED_EMPTY, REJECTED_UNCITED_LEGAL_CLAIM}
 
 # The contract's limits.
 MAX_TOOLS = 24
@@ -159,6 +167,27 @@ def _with_results(context: dict[str, Any], steps: list[AgentPastStep]) -> dict[s
     return {**context, "untrusted": {**untrusted, "organization": [*untrusted.get("organization", []), *sections]}}
 
 
+def _citable_sections(steps: list[AgentPastStep]) -> list[str]:
+    """The ids of the tool results that carry facts, each once: what a repaired answer may cite."""
+    return list(dict.fromkeys(r.section_id for step in steps for r in step.results if r.facts))
+
+
+def _repair_turns(turns: list[Turn], refused: str, section_ids: list[str]) -> list[Turn]:
+    """``turns`` plus the refused answer and a notice from the service (data, never model text) naming the sections."""
+    notice = {
+        "service_notice": {
+            "citableSections": section_ids,
+            "instruction": (
+                "Your answer cited none of the data it is based on. Answer again, with the same content and in the same "
+                "language, citing each section you use as [org:<id>] with an id from citableSections, copied exactly. "
+                "Add nothing that the data does not say, and cite no other source."
+            ),
+        }
+    }
+    kept = [Turn("assistant", refused)] if refused.strip() else []
+    return [*turns, *kept, Turn("user", json.dumps(notice, ensure_ascii=False, sort_keys=True))]
+
+
 def _offered_calls(calls: tuple[ToolCall, ...], offered: list[ToolSpec], steps: list[AgentPastStep]) -> list[ToolCall]:
     """The calls to offered tools, at most MAX_CALLS, each with an id the contract accepts and no other call has."""
     names = {t.name for t in offered}
@@ -220,7 +249,23 @@ async def create_agent_turn(
         return JSONResponse(_tool_calls_body(result, calls, template.version))
     # Told to answer and asked for a tool instead: what it wrote beside the call is not an answer.
     answer = "" if body.final_only and result.tool_calls else result.text
-    draft = finalize_question(
-        _with_results(body.context, body.steps), template.version, result.model, answer, hits, settings
-    )
+    context = _with_results(body.context, body.steps)
+    draft, rejected = finalize_question_with_reason(context, template.version, result.model, answer, hits, settings)
+    section_ids = _citable_sections(body.steps)
+    if rejected in REPAIRABLE and section_ids:
+        # One more model call, only here and never again: the draft rests on tool results but cites none of them.
+        try:
+            repaired = await provider.step(
+                system=template.system,
+                turns=_repair_turns(_turns(body, hits), answer, section_ids),
+                tools=declared,
+                timeout=_timeout(body, settings),
+                answer_only=True,
+            )
+        except ProviderError as error:
+            log.warning("repair of an uncited answer failed: %s", type(error).__name__)
+        else:
+            draft, _ = finalize_question_with_reason(
+                context, template.version, repaired.model, repaired.text, hits, settings
+            )
     return JSONResponse({"kind": "final", "draft": draft.model_dump(mode="json", by_alias=True, exclude_none=True)})

@@ -114,8 +114,9 @@ paths:
       summary: One model step of a chat question that may call tools
       description: >
         The core runs the loop; the AI Service is stateless and never reaches platform data (RNF11). Each call runs the
-        same retrieval as the question task of /v1/drafts (the same context gives the same excerpts) and one model call,
-        and answers with either the tool calls the model asks for or the final draft. The core runs the tools and calls
+        same retrieval as the question task of /v1/drafts (the same context gives the same excerpts) and one model call
+        (one more, only when the final answer rests on tool results but cites none of them: the service asks once to
+        answer again citing them), and answers with either the tool calls the model asks for or the final draft. The core runs the tools and calls
         again with the same context and tools and with every earlier step.
       operationId: createAgentTurn
       requestBody:

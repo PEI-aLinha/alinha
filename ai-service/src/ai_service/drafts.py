@@ -544,6 +544,18 @@ def finalize_question(
 
     The organization sections the answer may cite are the ones in ``context``.
     """
+    return finalize_question_with_reason(context, prompt_version, model, answer, hits, settings)[0]
+
+
+def finalize_question_with_reason(
+    context: dict[str, Any],
+    prompt_version: str,
+    model: str,
+    answer: str,
+    hits: list[Hit],
+    settings: Settings,
+) -> tuple[AiDraft, str | None]:
+    """finalize_question and the rule that refused the answer (one of the REJECTED_* names), None when it stands."""
     # The assistant's tags are not part of the answer: out before the citation checks and before the text is returned.
     parsed = parse_answer(answer)
     sources, organization, unsupported = _checked_citations(parsed.text, hits, organization_sections(context))
@@ -611,9 +623,29 @@ def _copies_the_example(text: str, context: dict[str, Any]) -> bool:
     return EXAMPLE_PLACEHOLDER in text and EXAMPLE_PLACEHOLDER not in str(context.get("untrusted"))
 
 
+# Why a question's answer was replaced by the "not answered" text. Only the last one is the model's to fix by citing.
+REJECTED_EMPTY = "empty"
+REJECTED_EXAMPLE = "example_placeholder"
+REJECTED_INVENTED_CITATION = "invented_citation"
+REJECTED_UNCITED_LEGAL_CLAIM = "uncited_legal_claim"
+
+
+def _rejection(text: str, context: dict[str, Any], sources: list[str], unsupported: bool) -> str | None:
+    """The first rule that refuses ``text`` as an answer, or None. Same order of precedence as the checks always had."""
+    if not text:
+        return REJECTED_EMPTY
+    if _copies_the_example(text, context):
+        return REJECTED_EXAMPLE
+    if sources:
+        return None
+    if unsupported:
+        return REJECTED_INVENTED_CITATION
+    return REJECTED_UNCITED_LEGAL_CLAIM if makes_uncited_legal_claim(text) else None
+
+
 def _question_draft(
     context, prompt_version, model, parsed, text, sources, organization, hits, settings, unsupported
-) -> AiDraft:
+) -> tuple[AiDraft, str | None]:
     """The question task's draft: the answer, its kind, the proposed operations and the handoff signal."""
     question = question_text(context)
     asked_for_a_person = parsed.handoff_requested or asks_for_a_person(question)
@@ -627,13 +659,16 @@ def _question_draft(
     # not a guess). A made-up citation beside a real source is the core's to refuse (CITATION_NOT_A_SOURCE, audited), and an
     # uncited legal sentence beside a cited one is judged on no sentence: a good answer often cites once and elaborates in the
     # next. Text that cites nothing and claims nothing about the law is guidance or conversation, and is kept (RF21 as amended).
-    not_answered = (
-        not text or _copies_the_example(text, context) or (not sources and (unsupported or makes_uncited_legal_claim(text)))
-    )
+    rejected = _rejection(text, context, sources, unsupported)
+    not_answered = rejected is not None
     proposed = validate_proposals(parsed.proposals, catalogue_of(context))
     # A card is safe to show (the person confirms it): only the model's text is replaced.
     if not_answered and proposed:
         text, sources, organization, not_answered = REFUSED_WITH_CARD_TEXT if text else CARD_TEXT, [], [], False
+        rejected = None
+    if rejected:
+        # Which rule only: the text may echo the client's data.
+        log.warning("question answer refused by rule %s", rejected)
     kind = None if not_answered else answer_kind_of(question, sources, organization)
     cited_scores = [h.score for h in hits if h.reference in sources]
     reason = handoff_reason(
@@ -645,7 +680,7 @@ def _question_draft(
         not_answered=not_answered,
         suggestions=can_handoff(context),
     )
-    return AiDraft(
+    draft = AiDraft(
         text=NOT_ANSWERED_TEXT if not_answered else text,
         model=model,
         prompt_version=prompt_version,
@@ -657,3 +692,4 @@ def _question_draft(
         proposed_actions=[ProposedAction(action_id=p["actionId"], params=p["params"]) for p in proposed] or None,
         handoff=Handoff(suggested=True, reason=reason) if reason else None,
     )
+    return draft, rejected
