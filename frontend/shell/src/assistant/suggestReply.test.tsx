@@ -44,13 +44,13 @@ describe('SuggestReply', () => {
 })
 
 describe('review flow', () => {
-  it('ReviewPanel: the suggestion replaces the held reply in the textarea but does not approve', async () => {
+  it('ReviewPanel: the suggestion is added after what is already written and does not approve', async () => {
     const api = fakeApi({ [`POST ${PATH}`]: { text: 'Rascunho novo', aiGenerated: true } })
     renderWithHost(<ReviewPanel conversation={held} onApprove={() => Promise.reject(new Error('must not send'))} />, { host: { api } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Sugerir resposta' }))
 
-    await waitFor(() => expect(screen.getByLabelText('Resposta a enviar ao cliente')).toHaveValue('Rascunho novo'))
+    await waitFor(() => expect(screen.getByLabelText('Resposta a enviar ao cliente')).toHaveValue('Resposta retida\n\nRascunho novo'))
     expect(api).toHaveBeenCalledTimes(1)
   })
 
