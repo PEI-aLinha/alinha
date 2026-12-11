@@ -593,7 +593,7 @@ def _main(args: argparse.Namespace, out: TextIO, env: dict[str, str]) -> int:
     finally:
         asyncio.run(provider.aclose())
     data = report.build_report(summary, budget, {"provider": name, "model": label, "repeat": args.repeat})
-    args.out_dir.mkdir(parents=True, exist_ok=True)
+    args.out_dir.mkdir(parents=True, exist_ok=True)  # NOSONAR
     # A developer's own command-line path in a local script: no untrusted input reaches it.
     (args.out_dir / f"{REPORT_NAME}.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")  # NOSONAR
     (args.out_dir / f"{REPORT_NAME}.md").write_text(report.render_markdown(data), encoding="utf-8")  # NOSONAR
