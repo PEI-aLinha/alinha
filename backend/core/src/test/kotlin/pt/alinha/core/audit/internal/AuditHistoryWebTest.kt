@@ -1,6 +1,8 @@
 package pt.alinha.core.audit.internal
 
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
@@ -23,6 +25,7 @@ import pt.alinha.core.access.internal.SecurityConfig
 import pt.alinha.core.audit.AuditEntry
 import pt.alinha.core.audit.AuditFilter
 import pt.alinha.core.audit.AuditHistory
+import pt.alinha.core.audit.AuditVisibility
 import pt.alinha.core.registry.PluginRegistry
 import pt.alinha.core.tenant.TenantContext
 import pt.alinha.core.tenant.internal.ASSIGNED_TENANTS_CLAIM
@@ -64,6 +67,35 @@ class AuditHistoryWebTest {
             jsonPath("$.items[0].entityId") { value(ORG.toString()) } // fake echoes the tenant it ran as
             jsonPath("$.total") { value(1) }
         }
+    }
+
+    @Test
+    fun `responsible cannot read the history of a record its plugin does not show them (#319)`() {
+        mockMvc.get(PATH) {
+            header("Authorization", "Bearer responsible")
+            param("entityType", "asset")
+            param("entityId", "asset-2")
+        }.andExpect { status { isForbidden() } }
+    }
+
+    /** Core records and any type no plugin declares: deny by default (#319). */
+    @ParameterizedTest
+    @ValueSource(strings = ["tenant", "member", "invitation", "provider_credential", "email", "notification", "job", "unknown"])
+    fun `responsible cannot read the history of a type no plugin declares visible`(entityType: String) {
+        mockMvc.get(PATH) {
+            header("Authorization", "Bearer responsible")
+            param("entityType", entityType)
+            param("entityId", "asset-1")
+        }.andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `consultant reads the history of any record, declared or not`() {
+        mockMvc.get(PATH) {
+            asConsultant()
+            param("entityType", "provider_credential")
+            param("entityId", "code-repository")
+        }.andExpect { status { isOk() } }
     }
 
     @Test
@@ -208,6 +240,13 @@ class AuditWebTestApplication {
             builder.claim(TENANT_CLAIM, ORG.toString())
         }
         builder.build()
+    }
+
+    /** risk-assets' role in the real app: shows `asset-1` to the client, nothing else. */
+    @Bean
+    fun assetVisibility(): AuditVisibility = object : AuditVisibility {
+        override val entityTypes = setOf("asset")
+        override fun canReadHistory(entityType: String, entityId: String) = entityId == "asset-1"
     }
 
     /**

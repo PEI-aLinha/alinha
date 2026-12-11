@@ -57,9 +57,12 @@ The model, prompt version, sources and generation date are stored in their own c
   alone (Designated Officer) both `entityType` and `entityId` are required: the history of one record whose id the
   caller knows. The whole trail, or every record of a type, also needs `audit:read-all` (consultant only).
   Without it, a request missing either parameter is a 403 (#222).
-  **Known gap:** the endpoint does not ask the owning plugin whether the caller may see that record. A Designated
-  Officer who knows or guesses an id can read its history, such as a risk before the roadmap is validated, or
-  entries with predictable ids (`provider_credential` uses the provider id), even without the plugin permission (#319).
+  Without `audit:read-all`, the plugin that owns the record also decides whether the caller may see it
+  (`pt.alinha.core.audit.AuditVisibility`, #319). Each plugin declares its own entity types in one bean and answers
+  for one record at a time, e.g. risk-assets shows a risk's history only once the register is released. A type no
+  bean declares is a 403: deny by default, which covers the core's own records (tenant, members, invitations,
+  provider credentials, jobs) and every type nobody has thought about yet. Two beans declaring the same type fail the
+  startup.
   `from`/`to` are
   ISO-8601 instants (`from` inclusive, `to` exclusive), `from` after `to` is a 400. Newest first, `pageSize`
   20 by default and at most 100, like every list in the contract.
@@ -78,8 +81,8 @@ The model, prompt version, sources and generation date are stored in their own c
 - **The full "Histórico" page** (every change in the organization, filters by person and date; US09) is
   **consultant-only**: a consultant menu entry, never in the client area.
 - The backend enforces the split between the two: listing needs `audit:read-all` (consultant only), and `audit:read`
-  alone must name one record. It does not check that the caller may see that record, so the visibility rule above is
-  the UI's only: a Designated Officer who knows or guesses an id can still read its history (known gap, #319).
+  alone must name one record that its plugin's `AuditVisibility` lets the caller see (#319). Knowing or guessing an
+  id is not enough.
 
 ## Append-only guarantees
 
