@@ -1,8 +1,13 @@
-import { Field, Select, TextInput } from '@alinha/ui'
+import { useId } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { cn } from '@alinha/ui'
 import type { ProposedAction } from './api'
 
 export type ActionField = NonNullable<ProposedAction['fields']>[number]
 export type FieldValues = Readonly<Record<string, string>>
+
+/** Texts longer than this take the whole row of the card. */
+const WIDE_FIELD_LENGTH = 300
 
 const text = (values: FieldValues, field: ActionField) => (values[field.name] ?? String(field.value ?? '')).trim()
 
@@ -27,6 +32,16 @@ export function fieldValues(values: FieldValues, fields: readonly ActionField[])
   )
 }
 
+export const FIELD_LABEL = 'text-[0.6875rem] font-extrabold uppercase tracking-[0.08em] text-muted'
+
+/** One underlined input of a card: the line turns to the brand colour while a required value is still missing. */
+export const fieldControl = (invalid: boolean, missing: boolean) =>
+  cn(
+    'w-full min-w-0 border-0 border-b-[1.5px] bg-transparent py-1 text-[0.9375rem] font-semibold text-ink outline-none',
+    'placeholder:font-normal placeholder:text-muted focus:border-brand disabled:opacity-60',
+    invalid ? 'border-danger' : missing ? 'border-brand' : 'border-line-soft',
+  )
+
 interface ActionFieldsProps {
   fields: readonly ActionField[]
   values: FieldValues
@@ -37,23 +52,40 @@ interface ActionFieldsProps {
 
 /** The card as a form: the proposed values, which the person may correct, and the empty ones they fill in. */
 export function ActionFields({ fields, values, onChange, showErrors, disabled }: ActionFieldsProps) {
+  const baseId = useId()
   return (
-    <div className="flex w-full min-w-[min(22rem,70vw)] flex-col gap-2.5">
+    <div className="grid grid-cols-2 gap-x-5 gap-y-3">
       {fields.map((field) => {
+        const id = `${baseId}-${field.name}`
         const value = values[field.name] ?? String(field.value ?? '')
+        const error = showErrors ? fieldError(values, field) : undefined
+        const shared = {
+          id,
+          value,
+          disabled,
+          'aria-invalid': !!error || undefined,
+          'aria-required': field.required || undefined,
+          'aria-describedby': error ? `${id}-error` : undefined,
+          className: fieldControl(!!error, field.required && !value.trim()),
+        }
         return (
-          <Field key={field.name} label={field.label} optional={!field.required} error={showErrors ? fieldError(values, field) : undefined}>
-            {({ id, describedBy, invalid, required }) =>
-              field.type === 'enum' ? (
-                <Select id={id} size="sm" value={value} onChange={(v) => onChange(field.name, v)} options={[...field.options]}
-                  invalid={invalid} describedBy={describedBy} required={required} disabled={disabled} />
-              ) : (
-                <TextInput id={id} inputMode={field.type === 'integer' ? 'numeric' : undefined} value={value}
-                  maxLength={field.maxLength ?? undefined} onChange={(e) => onChange(field.name, e.target.value)}
-                  invalid={invalid} aria-describedby={describedBy} aria-required={required || undefined} disabled={disabled} />
-              )
-            }
-          </Field>
+          <div key={field.name} className={cn('flex min-w-0 flex-col', (field.maxLength ?? 0) > WIDE_FIELD_LENGTH && 'col-span-2')}>
+            <label htmlFor={id} className={FIELD_LABEL}>{field.label}</label>
+            {field.type === 'enum' ? (
+              <span className="relative">
+                <select {...shared} onChange={(e) => onChange(field.name, e.target.value)} className={cn(shared.className, 'appearance-none pr-6')}>
+                  {!value && <option value="">Escolher…</option>}
+                  {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-0 top-2 size-4 text-muted" aria-hidden />
+              </span>
+            ) : (
+              <input {...shared} type="text" inputMode={field.type === 'integer' ? 'numeric' : undefined}
+                placeholder={field.required ? 'Por preencher' : 'Opcional'} maxLength={field.maxLength ?? undefined}
+                onChange={(e) => onChange(field.name, e.target.value)} />
+            )}
+            {error && <p id={`${id}-error`} role="alert" className="mt-1 text-[0.75rem] font-semibold text-danger">{error}</p>}
+          </div>
         )
       })}
     </div>
