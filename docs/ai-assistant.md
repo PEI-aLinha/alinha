@@ -258,6 +258,14 @@ under `context.untrusted.organization`, capped and redacted like the rest. Promp
 `[org:<id>]`; the gateway accepts only sections it sent, and the chat lists them under «Fontes» as «Dados da
 organização: <label>», apart from the legislation. Compliance status still comes only from the Compliance Engine.
 
+## Tool calling (AI Service side)
+
+The contract has `POST /v1/agent/turns` for a question that may read the company's data through tools before it is
+answered. The core runs the loop and the tools, with the caller's permissions; the AI Service only does one retrieval and
+one model call per step and never reaches platform data (RNF11). Tool results are untrusted data, cited as `[org:<id>]`
+like the organization's own sections, and the final answer passes the same checks as any other. Details in
+`ai-service/README.md`, "Tool calling".
+
 ## Permission
 
 `assistant:ask`, owned by the core (`CorePermissions`), granted to `consultant`, `responsible` and `analyst` — see

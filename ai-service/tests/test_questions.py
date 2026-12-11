@@ -18,7 +18,7 @@ from ai_service import drafts
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.index import KnowledgeBase
 from ai_service.main import create_app
-from ai_service.prompts import QUESTION_V4, QUESTION_V5, QUESTION_V6, TEMPLATES
+from ai_service.prompts import QUESTION_V4, QUESTION_V5, QUESTION_V6, QUESTION_V7, TEMPLATES
 from ai_service.providers.fake import FakeProvider
 
 TOKEN = "test-service-token"
@@ -107,11 +107,25 @@ QUESTION_V5_SHA256 = "4bad7ed8430df12bf818448a9014c9f3596b92859d9d26c062de975096
 
 QUESTION_V6_SHA256 = "b8e91c11c9da8ad74c1647e22f2737642eae30065b7cec283961f6d202fc1fb8"
 
+QUESTION_V7_SHA256 = "49b7874ee27b368b8be8c4ef73507bdf21653b578ab87fbf022a52b98d6c0676"
+QUESTION_V8_SHA256 = "227307f1be3c28bf5598a5675d157299e7a07225cf7cec25d8914e008912a1ec"
+
 def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
     assert hashlib.sha256(QUESTION_V5.system.encode()).hexdigest() == QUESTION_V5_SHA256
     assert hashlib.sha256(QUESTION_V6.system.encode()).hexdigest() == QUESTION_V6_SHA256
     assert TEMPLATES["question"] is prompts.QUESTION_V7
+    assert hashlib.sha256(QUESTION_V7.system.encode()).hexdigest() == QUESTION_V7_SHA256
+
+
+def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
+    v8 = prompts.AGENT_TEMPLATES["question"]
+
+    assert (v8.task, v8.version) == ("question", "question.v8")
+    assert v8.system.startswith(QUESTION_V7.system)
+    assert "untrusted_tool_result" in v8.system
+    assert TEMPLATES["question"].version == "question.v7"
+    assert hashlib.sha256(v8.system.encode()).hexdigest() == QUESTION_V8_SHA256
 
 
 def test_question_prompt_asks_for_the_reference_exactly_as_printed():

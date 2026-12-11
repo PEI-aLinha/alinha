@@ -1,0 +1,53 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": [
+        "Quantos ativos críticos temos?"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "list_assets",
+      "description": "Lists the organization's assets.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "criticality": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "id": "call_1",
+          "name": "list_assets",
+          "arguments": {
+            "criticality": "high"
+          }
+        }
+      ],
+      "results": [
+        {
+          "callId": "call_1",
+          "sectionId": "org:assets",
+          "label": "Ativos",
+          "status": "ok",
+          "facts": [
+            {
+              "label": "Ativos críticos",
+              "value": "3"
+            }
+          ]
+        }
+      ],
+      "text": "Vou ver os ativos.",
+      "opaque": "state"
+    }
+  ]
+}

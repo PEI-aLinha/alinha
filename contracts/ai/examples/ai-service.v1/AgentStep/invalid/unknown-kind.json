@@ -1,0 +1,14 @@
+{
+  "kind": "thinking",
+  "toolCalls": [
+    {
+      "id": "call_1",
+      "name": "list_assets",
+      "arguments": {
+        "criticality": "high"
+      }
+    }
+  ],
+  "model": "fake-model",
+  "promptVersion": "question.v8"
+}

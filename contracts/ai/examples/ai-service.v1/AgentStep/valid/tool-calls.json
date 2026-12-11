@@ -1,0 +1,16 @@
+{
+  "kind": "tool_calls",
+  "toolCalls": [
+    {
+      "id": "call_1",
+      "name": "list_assets",
+      "arguments": {
+        "criticality": "high"
+      }
+    }
+  ],
+  "model": "fake-model",
+  "promptVersion": "question.v8",
+  "text": "Vou ver os ativos.",
+  "opaque": "state"
+}

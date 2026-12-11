@@ -1,0 +1,20 @@
+{
+  "kind": "final",
+  "draft": {
+    "text": "A empresa tem 3 ativos críticos [org:assets].",
+    "model": "fake-model",
+    "promptVersion": "question.v8",
+    "sources": [],
+    "generatedAt": "2026-12-11T10:00:00Z",
+    "aiGenerated": true,
+    "requiresHumanReview": true,
+    "organizationSources": [
+      {
+        "kind": "organization",
+        "id": "org:assets",
+        "label": "Ativos"
+      }
+    ],
+    "answerKind": "organization"
+  }
+}

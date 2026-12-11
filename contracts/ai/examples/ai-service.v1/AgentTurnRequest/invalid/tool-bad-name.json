@@ -1,0 +1,24 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": [
+        "Quantos ativos críticos temos?"
+      ]
+    }
+  },
+  "tools": [
+    {
+      "name": "List-Assets",
+      "description": "Lists the organization's assets.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "criticality": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}
