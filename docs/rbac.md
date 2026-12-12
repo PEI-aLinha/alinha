@@ -168,8 +168,8 @@ Served by the BFF or public, so not in the generated table:
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
 | `external-surface:read` | yes | yes | no | no | 2 | none |
 | `invitation:accept` | no | no | no | yes | 2 | 2 |
-| `member:manage` | no | yes | no | no | 3 | none |
-| `member:read` | no | yes | no | no | 2 | none |
+| `member:manage` | no | yes | no | no | 4 | none |
+| `member:read` | no | yes | no | no | 3 | none |
 | `notification:edit` | yes | yes | yes | no | 2 | none |
 | `notification:read` | yes | yes | yes | no | 4 | 2 |
 | `organization-summary:read` | yes | yes | yes | no | 2 | none |
@@ -276,6 +276,8 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/notifications/read-all` | `notification:edit` | yes | yes | yes | no |
 | `GET /api/notifications/unread-count` | `notification:read` | yes | yes | yes | no |
 | `POST /api/notifications/{id}/read` | `notification:edit` | yes | yes | yes | no |
+| `GET /api/organization/access-review` | `member:read` | no | yes | no | no |
+| `POST /api/organization/access-review` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/consultants` | `organization-summary:read` | yes | yes | yes | no |
 | `GET /api/organization/invitations` | `member:read` | no | yes | no | no |
 | `POST /api/organization/invitations` | `member:manage` | no | yes | no | no |

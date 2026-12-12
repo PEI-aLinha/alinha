@@ -132,6 +132,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/organization/access-review": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The latest review of who has access to the organization
+         * @description When the Designated Officer last confirmed that the people on the team page are the right ones, and when the
+         *     next review is due (three months later). `due` is true without any review and once `nextDueOn` has come;
+         *     `lastReviewedAt`, `nextDueOn` and `members` are null without one. Permission `member:read` (Designated Officer).
+         */
+        get: operations["getAccessReview"];
+        put?: never;
+        /**
+         * Confirm that the people with access are the right ones
+         * @description Records a review now: who confirmed (the caller) and how many people had access. Nothing is removed or
+         *     changed; people leave the team through `DELETE /api/organization/members/{memberId}`. Audited in the same
+         *     transaction (`organization.access-reviewed`, with the count, never names). Permission `member:manage`
+         *     (Designated Officer).
+         */
+        post: operations["confirmAccessReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organization/members": {
         parameters: {
             query?: never;
@@ -3983,6 +4019,16 @@ export interface components {
              */
             consultant: components["schemas"]["ClientDashboardConsultant"] | null;
         };
+        AccessReview: {
+            /** Format: date-time */
+            lastReviewedAt: string | null;
+            /** Format: date */
+            nextDueOn: string | null;
+            /** @description True without any review, and once `nextDueOn` has come. */
+            due: boolean;
+            /** @description How many people had access when the latest review was confirmed. */
+            members: number | null;
+        };
         AuditReadiness: {
             frameworks: components["schemas"]["ReadinessFramework"][];
             /** @description What the platform checks by itself, summed over the providers' latest collection. */
@@ -6210,6 +6256,86 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getAccessReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The review. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmAccessReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The review that was recorded. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listMembers: {

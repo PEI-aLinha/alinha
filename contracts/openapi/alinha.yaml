@@ -253,6 +253,71 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/organization/access-review:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [organization]
+      operationId: getAccessReview
+      summary: The latest review of who has access to the organization
+      description: |
+        When the Designated Officer last confirmed that the people on the team page are the right ones, and when the
+        next review is due (three months later). `due` is true without any review and once `nextDueOn` has come;
+        `lastReviewedAt`, `nextDueOn` and `members` are null without one. Permission `member:read` (Designated Officer).
+      responses:
+        '200':
+          description: The review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags: [organization]
+      operationId: confirmAccessReview
+      summary: Confirm that the people with access are the right ones
+      description: |
+        Records a review now: who confirmed (the caller) and how many people had access. Nothing is removed or
+        changed; people leave the team through `DELETE /api/organization/members/{memberId}`. Audited in the same
+        transaction (`organization.access-reviewed`, with the count, never names). Permission `member:manage`
+        (Designated Officer).
+      responses:
+        '201':
+          description: The review that was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/organization/members:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -5653,6 +5718,23 @@ components:
             - $ref: '#/components/schemas/ClientDashboardConsultant'
             - type: 'null'
 
+    AccessReview:
+      type: object
+      required: [lastReviewedAt, nextDueOn, due, members]
+      properties:
+        lastReviewedAt:
+          type: [string, 'null']
+          format: date-time
+        nextDueOn:
+          type: [string, 'null']
+          format: date
+        due:
+          type: boolean
+          description: True without any review, and once `nextDueOn` has come.
+        members:
+          type: [integer, 'null']
+          minimum: 0
+          description: How many people had access when the latest review was confirmed.
     AuditReadiness:
       type: object
       required: [frameworks, system, team, steps]
