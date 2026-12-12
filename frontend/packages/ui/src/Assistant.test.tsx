@@ -1,7 +1,7 @@
 import type { components } from '@alinha/api-client'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { LegalAssistant, type AssistantAnswer } from './Assistant'
+import { AskConsultant, LegalAssistant, type AssistantAnswer } from './Assistant'
 import { ToastProvider } from './Toast'
 
 const SOURCE = 'Decreto-Lei n.º 125/2025, artigo 27.º'
@@ -129,5 +129,15 @@ describe('LegalAssistant', () => {
     const fromContract: components['schemas']['AssistantAnswer'] = ANSWER
     const fromPanel: AssistantAnswer = fromContract
     expect(fromPanel).toBe(ANSWER)
+  })
+})
+
+describe('AskConsultant as a line of text', () => {
+  it.each([
+    ['a link, with an address', 'ana@consultora.pt', 'link'],
+    ['a button that copies the question, without one', null, 'button'],
+  ] as const)('is %s that looks like a link', (_, email, role) => {
+    render(<ToastProvider><AskConsultant email={email} question="Olá" variant="link" /></ToastProvider>)
+    expect(screen.getByRole(role, { name: 'Falar com a equipa de consultoria' })).toHaveClass('text-brand', 'hover:underline')
   })
 })

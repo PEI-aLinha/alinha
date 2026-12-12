@@ -118,7 +118,9 @@ The OpenBao **root token is not a secret here**: it stays with the operator (see
 Variables: `ALINHA_PUBLIC_URL=https://pei-alinha.duckdns.org`, `PROXY_NETWORK` (the reverse proxy's Docker network),
 `TRUSTED_PROXY_CIDR` (that network's subnet, or the proxy's own `/32`), and the SMTP relay: `SMTP_HOST`, `SMTP_PORT`
 (587, STARTTLS) and `SMTP_FROM` (the sender address, e.g. `no-reply@<domain>`). Keycloak and the app always
-authenticate and require STARTTLS.
+authenticate and require STARTTLS. The one exception is the variable `SMTP_STARTTLS=false`, which turns it off for both
+when `SMTP_HOST` is a mail catcher without TLS on the same Docker network (a demo): no mail then reaches real people.
+Keycloak reads it only when it first imports the realm; on an existing realm, change Realm settings → Email.
 
 Compose refuses to start when any of them is missing (`${VAR:?}`), so an empty secret can never become a
 placeholder in the imported realm. The GitHub App ones are the exception: optional, see below.

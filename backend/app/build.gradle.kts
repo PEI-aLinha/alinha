@@ -43,7 +43,9 @@ dependencies {
 
 // Tests (ModularityTest, CI) run without OpenBao: no secrets are needed to verify the modules.
 tasks.test {
-    // ModularityTest (ArchUnit) plus the full-context integration tests need more than the default heap in CI.
+    // ModularityTest (ArchUnit) plus the full-context integration tests need more than the default heap in CI: every
+    // distinct Spring context stays cached in the one test JVM, and the plugins' assistant tools grew them (the 512 MB
+    // default ran out: "Could not complete execution for Gradle Test Executor").
     maxHeapSize = "1536m"
     // DemoSeedIntegrationTest reads these outside the module: a change to them alone must run the tests again.
     inputs.file(rootProject.file("deploy/keycloak/alinha-realm.json"))

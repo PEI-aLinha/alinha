@@ -118,6 +118,9 @@ def with_assistant(assistant):
         pytest.param({"actions": [action(params=[{"name": "p", "type": "integer", "minimum": "1"}])]}, id="minimum-not-integer"),
         pytest.param({"actions": [action(params=[{"name": "p", "type": "string", "description": "d" * 201}])]}, id="param-description-too-long"),
         pytest.param({"canHandoff": "yes"}, id="can-handoff-not-bool"),
+        pytest.param({"role": "admin"}, id="unknown-role"),
+        pytest.param({"role": ["consultant"]}, id="role-not-a-text"),
+        pytest.param({"area": "everywhere"}, id="unknown-area"),
         pytest.param({"page": {"route": "/" + "a" * qc.MAX_ROUTE_CHARS}}, id="route-too-long"),
         pytest.param({"page": "/org/x"}, id="page-not-an-object"),
     ],
@@ -144,6 +147,18 @@ def test_an_assistant_context_at_the_limits_is_accepted():
         "page": {"route": "/" * qc.MAX_ROUTE_CHARS},
     }))
     check_question_context(with_assistant({}))
+
+
+@pytest.mark.parametrize("role", ["client", "technical", "consultant"])
+def test_a_known_role_and_area_are_accepted(role):
+    check_question_context(with_assistant({"role": role, "area": "portfolio" if role == "consultant" else "client"}))
+
+
+def test_the_role_and_area_are_the_contracts():
+    schema = assistant_schema()
+
+    assert tuple(schema["role"]["enum"]) == qc.ASSISTANT_ROLES
+    assert tuple(schema["area"]["enum"]) == qc.ASSISTANT_AREAS
 
 
 def test_a_request_with_a_bad_assistant_context_is_422_before_the_model_is_called():

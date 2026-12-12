@@ -9,7 +9,7 @@ import anthropic
 import httpx2
 from pydantic import SecretStr
 
-from ai_service.providers.anthropic_tools import claude_step
+from ai_service.providers.anthropic_tools import claude_step, usage_of
 from ai_service.providers.base import (
     LlmResult,
     ProviderError,
@@ -39,11 +39,13 @@ class AnthropicApiProvider:
         api_key: SecretStr,
         timeout_seconds: float,
         max_output_tokens: int = 4096,
+        prompt_cache: bool = True,
         http_client: httpx2.AsyncClient | None = None,
     ) -> None:
         self._model = model
         self._timeout_seconds = timeout_seconds
         self._max_output_tokens = max_output_tokens
+        self._prompt_cache = prompt_cache
         # No SDK retries: the core's AI Gateway owns retries and the circuit breaker.
         self._client = anthropic.AsyncAnthropic(
             api_key=api_key.get_secret_value(),
@@ -81,7 +83,7 @@ class AnthropicApiProvider:
             raise ProviderError("completion longer than the output limit allows")
 
         model = message.model if isinstance(message.model, str) and message.model.strip() else self._model
-        return LlmResult(text=text, model=model)
+        return LlmResult(text=text, model=model, usage=usage_of(message))
 
     async def step(
         self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float, answer_only: bool = False
@@ -96,6 +98,7 @@ class AnthropicApiProvider:
             max_output_tokens=self._max_output_tokens,
             timeout=timeout,
             answer_only=answer_only,
+            prompt_cache=self._prompt_cache,
         )
 
     async def aclose(self) -> None:

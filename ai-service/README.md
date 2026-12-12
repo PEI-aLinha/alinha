@@ -301,6 +301,36 @@ for a request that has none (the API refuses `tool_use` blocks without tools). A
 16,384 characters is rebuilt without its thinking blocks. Prompt `question.v8` is `question.v7` plus the tool rules; it lives in
 `prompts.AGENT_TEMPLATES`, so `/v1/drafts` keeps v7.
 
+### Usage and prompt caching
+
+**Response.** `/v1/agent/turns` (both kinds of step) carries a top-level `usage`, and `/v1/drafts` an `AiDraft.usage`
+when the provider reports tokens: `inputTokens` (not cached), `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` and
+`modelCalls` (1, or 2 when an uncited answer was repaired). A counter the provider did not report is absent, never 0.
+The whole prompt is `input + cacheRead + cacheWrite`. `openai_compat` takes its cached tokens out of `prompt_tokens`
+so the meaning is the same; `gemini_vertex` reports none.
+
+**Caching (Claude only).** With `LLM_PROMPT_CACHE=true` (default) the Claude adapters put `cache_control: ephemeral`
+(5 minute TTL) on at most 3 places, in render order: the last tool definition, the system block, and the first user turn
+(the question's context and excerpts, identical on every step). Tool results and later turns are never marked. A marker
+is set only when the prefix up to it is large enough (512 tokens on `claude-sonnet-5-5`, `claude-haiku-5-5` and the
+other current models, 4096 for any other model; estimated at 4 characters per token, so it can only undercount) and
+silently skipped otherwise. The `finalOnly` step changes `tool_choice`, which keeps tools and system cached but not the
+context block.
+
+**Log line.** One INFO line per request, logger `ai_service.usage`, `key=value`, counts only (never a prompt, answer,
+tool argument or any client data):
+
+```
+ai_usage endpoint=agent_turn model=claude-sonnet-5-5 calls=2 input=640 output=210 cache_read=5120 cache_write=0 cache_hit_ratio=0.89 tools=12 latency_ms=4120
+```
+
+`endpoint` is `agent_turn` or `draft`; `calls` the model calls summed; `input` is uncached input; `cache_hit_ratio` is
+`cache_read / (input + cache_read + cache_write)`; `tools` the number of tools offered; `n/a` means not reported.
+Reading it: the first step of a question should show a large `cache_write`; the next steps of the same question (and
+other questions of the same organization within 5 minutes) a large `cache_read` and a ratio near 1, which bills at
+about a tenth of the input price (a write costs 1.25x). `cache_write` on every line with `cache_read=0` means the
+prefix is not stable.
+
 #### Live checks with a light model (Ollama)
 
 `tests/test_live_ollama.py` runs the real prompt against a model on your machine. Skipped unless `OLLAMA_MODEL` is set:
@@ -397,6 +427,14 @@ CI never calls a model: `tests/test_eval_rui.py` tests the fixture and the check
 reference answer (`eval/rui-roadmap.reference.json`) through the real endpoint. Do not loosen an expectation
 to make a model pass: change the prompt (a new version) instead, and read the drafts, not only the checks.
 
+### Evaluating the assistant's tool loop
+
+`eval/eval_agent.py` runs the 49 scenarios of `eval/agent_scenarios.yaml` through `POST /v1/agent/turns` (the harness plays the
+core's loop, with canned tool results) and reports passes per role and check, calls, tokens, latency and, only with the prices you
+give, cost. `uv run python eval/eval_agent.py` is offline (a scripted fake model; `tests/test_eval_agent.py` runs it in CI);
+`LLM_API_KEY=... uv run python eval/eval_agent.py --provider anthropic` measures a real model, with a hard budget guard
+(`--max-calls`, `--max-cost`). It is not a CI gate. See `eval/README.md`.
+
 ## Configuration (env)
 
 | Variable | Required | Default |
@@ -409,6 +447,7 @@ to make a model pass: change the prompt (a new version) instead, and read the dr
 | `ALLOW_NON_EU_LLM` | with `anthropic` (demo data only) | `false`; without it `LLM_PROVIDER=anthropic` stops startup |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
 | `LLM_MAX_OUTPUT_TOKENS` | no | `24576` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
+| `LLM_PROMPT_CACHE` | no | `true`: Claude (`anthropic`, `anthropic_vertex`) caches the tools, system prompt and question context across the model calls of one question; `false` sends no `cache_control` (see "Usage and prompt caching") |
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |
 | `KNOWLEDGE_DIR` | no | `knowledge/index` next to `src/` (`/app/knowledge/index` in the image) |
 | `KNOWLEDGE_TOP_K` | no | `8` (max `50`): least legislation excerpts sent to the LLM per draft (2 per gap, up to 24, when there are more gaps) |
