@@ -27,6 +27,9 @@ const FAILED = 'Não foi possível obter uma resposta agora. Tente de novo dentr
  * The legal assistant (FR21): a free-form question answered from the platform's reference legislation, in plain
  * European Portuguese, labelled AI-generated and listing its sources. Presentational: the host page passes `onAsk`
  * and the panel makes no request of its own.
+ *
+ * @deprecated Unused: the shell's chat widget and Assistente page replace it. It will be removed once no plugin
+ * imports it.
  */
 export function LegalAssistant({ onAsk }: LegalAssistantProps) {
   const [open, setOpen] = useState(false)

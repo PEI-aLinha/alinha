@@ -12,6 +12,8 @@ export interface FrameLink {
   end?: boolean
   /** Position in the mobile tab bar (lower first); entries without one follow in menu order. */
   mobileOrder?: number
+  /** Draws attention to this entry (the shell's own «Assistente»): aurora fill, glow and sparkle. Data, not a label check. */
+  emphasis?: 'assistant'
   /** Header buttons only: the plugin's count hook (`NavItem.useBadge`), e.g. unread notifications. */
   useBadge?: () => HeaderBadge
 }

@@ -402,6 +402,52 @@
     from { background-position: 100% 0 }
     to { background-position: 0% 0 }
   }
+  /*
+   * Emphasised menu entry (the «Assistente»): aurora tint, a ring and a soft halo, with a slow shimmer sweeping across.
+   * Same box as any other entry (the ring is a box-shadow, not a border), so nothing shifts. Text stays brand on a pale
+   * mint tint (AA). Reduced motion keeps the glow but stops the sweep; forced colors drop it (aria-current takes over).
+   */
+  .nav-glow {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    background: linear-gradient(120deg,
+      color-mix(in srgb, var(--color-aurora-mint) 26%, var(--color-paper)),
+      color-mix(in srgb, var(--color-aurora-aqua) 22%, var(--color-paper)));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--color-aurora-teal) 55%, transparent),
+      0 0 14px color-mix(in srgb, var(--color-aurora-mint) 55%, transparent);
+  }
+  .nav-glow::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--color-white) 55%, transparent) 50%, transparent 70%);
+    background-size: 250% 100%;
+    animation: nav-shimmer 5s ease-in-out infinite;
+  }
+  .nav-glow:hover, .nav-glow[aria-current='page'] {
+    box-shadow:
+      inset 0 0 0 1.5px var(--color-aurora-teal),
+      0 0 20px color-mix(in srgb, var(--color-aurora-mint) 75%, transparent);
+  }
+  :root[data-theme='dark'] .nav-glow::after {
+    background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--color-aurora-mint) 28%, transparent) 50%, transparent 70%);
+  }
+  @keyframes nav-shimmer {
+    from { background-position: 100% 0 }
+    to { background-position: 0% 0 }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nav-glow::after { animation: none; display: none }
+  }
+  @media (forced-colors: active) {
+    .nav-glow { background: none; box-shadow: none; border: 1px solid CanvasText }
+    .nav-glow::after { display: none }
+  }
+
   /* The thinking orb: a conic gradient spinning inside, a soft pulsing glow outside, the sparkle on top. */
   .ai-orb {
     position: relative;

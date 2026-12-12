@@ -23,4 +23,10 @@ describe('areaLinks, portfolio assistant (ADR 0028)', () => {
     expect(areaLinks([], 'consultant', can, '/portfolio/acme')).toEqual([])
     expect(areaLinks([], 'client', (r) => r === 'conversation', '/org/acme').map((l) => l.to)).toEqual(['/org/acme/assistant'])
   })
+
+  it('flags «Assistente» with emphasis (data, not a label check) and no other entry', () => {
+    const links = areaLinks([], 'client', () => true, '/org/acme')
+    expect(links.filter((l) => l.emphasis === 'assistant').map((l) => l.to)).toEqual(['/org/acme/assistant'])
+    expect(links.filter((l) => l.emphasis === undefined && l.to.endsWith('/assistant'))).toEqual([])
+  })
 })

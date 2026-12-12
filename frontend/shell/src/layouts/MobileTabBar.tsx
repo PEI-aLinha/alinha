@@ -10,10 +10,10 @@ const MAX_TABS = 5
 const tabClass = (active: boolean) =>
   cn('flex flex-1 flex-col items-center gap-0.5 py-1 text-[0.6875rem]', active ? 'font-bold text-brand' : 'font-semibold text-ink-soft')
 
-function TabFace({ icon: Icon = Circle, label, active }: { icon?: FrameLink['icon']; label: string; active: boolean }) {
+function TabFace({ icon: Icon = Circle, label, active, glow = false }: { icon?: FrameLink['icon']; label: string; active: boolean; glow?: boolean }) {
   return (
     <>
-      <span className={cn('grid h-7 w-12 place-items-center rounded-full transition-colors', active && 'bg-brand-soft')}>
+      <span className={cn('grid h-7 w-12 place-items-center rounded-full transition-colors', active && 'bg-brand-soft', glow && 'nav-glow')}>
         <Icon className="size-[18px]" strokeWidth={active ? 2.25 : 1.75} aria-hidden />
       </span>
       {label}
@@ -43,7 +43,7 @@ export function MobileTabBar({ links: menu }: { links: FrameLink[] }) {
         const active = isLinkActive(link, pathname)
         return (
           <Link key={link.to} to={link.to} aria-current={active ? 'page' : undefined} className={tabClass(active)}>
-            <TabFace icon={link.icon} label={link.shortLabel ?? link.label} active={active} />
+            <TabFace icon={link.icon} label={link.shortLabel ?? link.label} active={active} glow={link.emphasis === 'assistant'} />
           </Link>
         )
       })}

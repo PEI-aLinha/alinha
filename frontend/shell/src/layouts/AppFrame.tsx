@@ -258,8 +258,11 @@ function SideLink({ link, active }: { link: FrameLink; active: boolean }) {
       className={cn(
         'flex h-10 items-center gap-2.5 rounded-[10px] px-3 text-[0.9375rem] transition-colors duration-150',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-        active ? 'bg-brand-soft font-bold text-brand' : 'font-semibold text-ink-soft hover:bg-paper-deep/60 hover:text-ink',
+        link.emphasis === 'assistant'
+          ? 'nav-glow font-bold text-brand'
+          : active ? 'bg-brand-soft font-bold text-brand' : 'font-semibold text-ink-soft hover:bg-paper-deep/60 hover:text-ink',
       )}
+      data-emphasis={link.emphasis}
     >
       {Icon && <Icon className="size-[18px] shrink-0" aria-hidden />}
       <span className="truncate">{link.label}</span>
