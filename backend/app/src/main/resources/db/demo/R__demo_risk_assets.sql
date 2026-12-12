@@ -87,6 +87,16 @@ from (values
 ) as r (id, tenant, asset, threat, vulnerability, likelihood, impact, treatment, status, justification, plain, ago)
 on conflict do nothing;
 
+-- The company's own estimates of the financial exposure, in euros (three of the six risks have one).
+update riskassets.risk r
+set exposure_min_eur = e.min_eur, exposure_max_eur = e.max_eur
+from (values
+    ('de390000-0000-4000-8000-000000000001', 20000, 80000),
+    ('de390000-0000-4000-8000-000000000003', 5000, 25000),
+    ('de390000-0000-4000-8000-000000000005', 10000, 40000)
+) as e (id, min_eur, max_eur)
+where r.id = e.id::uuid and r.exposure_min_eur is null;
+
 -- The risks each roadmap action of Águeda's validated plan helps with (the register ranks the plan by them).
 insert into riskassets.risk_action (risk_id, action_id, control_id)
 select r.id, a.id, a.control_id

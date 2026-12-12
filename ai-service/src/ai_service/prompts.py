@@ -547,7 +547,20 @@ def _technical_base(text: str) -> str:
     return _replaced(text, _CLIENT_STYLE, _TECHNICAL_STYLE)
 
 
+# v9: when the answer depends on how the company works and neither the organization data nor the tools say it, ask
+# before advising. The reply is a plain conversation answer (no citation), so nothing else in the pipeline changes.
+CLARIFY_RULES = """\
+J. When the question depends on how the company works (its size, people, systems, what it already does) and neither \
+"context.untrusted.organization" nor the results of the tools you may use say it, for example "how do we protect our \
+infrastructure?" or "what should I do first?", first call the tools that could say it. If it is still ambiguous, ask ONE \
+short clarifying question, in Portuguese, and give no advice in that turn: the question is the whole answer, without \
+citations. Never ask when the tools or the organization data already answer, and never ask about the law, which the \
+excerpts answer. Never ask for personal data (names, e-mails, phone numbers, identification or credentials): ask about the \
+company's situation only. Ask at most one question per turn, and never ask again what the history already answers: use \
+the answer the person gave."""
+
 _AGENT_TAIL = f"{_AGENT_RULES}\n{_NEXT_STEP_RULES}"
+_AGENT_TAIL_V9 = f"{_AGENT_TAIL}\n{CLARIFY_RULES}"
 
 QUESTION_V8 = PromptTemplate(
     task="question",
@@ -558,20 +571,40 @@ QUESTION_V8 = PromptTemplate(
 {_AGENT_TAIL}""",
 )
 
-# The system prompt of POST /v1/agent/turns by context.assistant.role. The client's is QUESTION_V8's own.
-_AGENT_SYSTEM_BY_ROLE: dict[str, str] = {
-    "client": QUESTION_V8.system,
-    "technical": f"{_technical_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_TECHNICAL_RULES}",
-    "consultant": f"{_consultant_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_CONSULTANT_RULES}",
+QUESTION_V9 = PromptTemplate(
+    task="question",
+    version="question.v9",
+    system=f"""\
+{QUESTION_V7.system}
+
+{_AGENT_TAIL_V9}""",
+)
+
+
+def _systems_by_role(tail: str, client: str) -> dict[str, str]:
+    return {
+        "client": client,
+        "technical": f"{_technical_base(QUESTION_V7.system)}\n\n{tail}\n\n{_TECHNICAL_RULES}",
+        "consultant": f"{_consultant_base(QUESTION_V7.system)}\n\n{tail}\n\n{_CONSULTANT_RULES}",
+    }
+
+
+# The system prompt of POST /v1/agent/turns by context.assistant.role. The client's is the template's own.
+_AGENT_SYSTEM_BY_ROLE: dict[str, dict[str, str]] = {
+    template.version: _systems_by_role(tail, template.system)
+    for template, tail in ((QUESTION_V8, _AGENT_TAIL), (QUESTION_V9, _AGENT_TAIL_V9))
 }
+# Like _replaced: a role prompt that lost the clarifying rule must break the import, not ship without it.
+assert all(CLARIFY_RULES in system for system in _AGENT_SYSTEM_BY_ROLE[QUESTION_V9.version].values())
 
 
 def agent_system(template: PromptTemplate, context: dict) -> str:
     """The template's system prompt for the role the core put in `context.assistant.role`; absent or unknown: the client's."""
     assistant = context.get("assistant")
     role = assistant.get("role") if isinstance(assistant, dict) else None
-    if template is QUESTION_V8 and isinstance(role, str):
-        return _AGENT_SYSTEM_BY_ROLE.get(role, template.system)
+    by_role = _AGENT_SYSTEM_BY_ROLE.get(template.version)
+    if by_role is not None and isinstance(role, str):
+        return by_role.get(role, template.system)
     return template.system
 
 # RF23 / US18: a guided policy draft. The catalogue entry (context.policy) is trusted: it comes from the platform. The
@@ -618,7 +651,7 @@ TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANAT
 
 
 # The prompts of POST /v1/agent/turns, apart so that /v1/drafts (a provider without tools) keeps its own.
-AGENT_TEMPLATES: dict[str, PromptTemplate] = {QUESTION_V8.task: QUESTION_V8}
+AGENT_TEMPLATES: dict[str, PromptTemplate] = {QUESTION_V9.task: QUESTION_V9}
 
 
 def get_template(task: str) -> PromptTemplate | None:

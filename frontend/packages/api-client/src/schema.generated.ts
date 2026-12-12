@@ -2130,11 +2130,42 @@ export interface paths {
          *     `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
          *     values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
          *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
-         *     `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths` or `residualLikelihood`). The new
+         *     `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths`, `residualLikelihood`,
+         *     `exposureMinEur` or `exposureMaxEur`). The new
          *     risk's `status` follows its `treatment`. Audited and published as
          *     `RiskRegistered`. Permission `risk:edit` (consultant).
          */
         post: operations["registerRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risks/exposure-summary": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The total of the risks' own exposure estimates
+         * @description Adds the estimates (`Risk.exposureMinEur` and `exposureMaxEur`) of the organization's open risks, that is,
+         *     those that are neither `treated` nor `archived`, and counts how many of them have one. The estimates are the
+         *     organization's own, never calculated. Permission `risk:read`; the Designated Officer reads it once the
+         *     roadmap is validated, as the register.
+         */
+        get: operations["getRiskExposureSummary"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4930,6 +4961,35 @@ export interface components {
             residualLikelihood?: number | null;
             /** @description Impact expected after the treatment; see `residualLikelihood`. */
             residualImpact?: number | null;
+            /**
+             * Format: int32
+             * @description The organization's own estimate of the financial exposure of the risk, in whole euros: the lower end of
+             *     a range. Optional and never calculated. Sent together with `exposureMaxEur`, or both null. Only one of
+             *     them, a value outside 0 to 1 000 000 000 or a minimum above the maximum is a `422` field
+             *     `exposureMinEur` or `exposureMaxEur`. Changing it is audited as `exposure`, without the amounts.
+             */
+            exposureMinEur?: number | null;
+            /**
+             * Format: int32
+             * @description The upper end of the estimated exposure, in whole euros; see `exposureMinEur`.
+             */
+            exposureMaxEur?: number | null;
+        };
+        RiskExposureSummary: {
+            /**
+             * Format: int64
+             * @description Sum of `exposureMinEur` over the open risks that have an estimate.
+             */
+            minTotalEur: number;
+            /**
+             * Format: int64
+             * @description Sum of `exposureMaxEur` over the open risks that have an estimate.
+             */
+            maxTotalEur: number;
+            /** @description How many open risks have an estimate. */
+            withEstimate: number;
+            /** @description How many risks are open (neither `treated` nor `archived`), with or without an estimate. */
+            openRisks: number;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -4977,6 +5037,16 @@ export interface components {
             residualScore: number | null;
             /** @description The matrix's level of `residualScore`. */
             residualLevel: components["schemas"]["RiskLevel"] | null;
+            /**
+             * Format: int32
+             * @description Lower end of the organization's own estimate of the financial exposure, in euros; null without one.
+             */
+            exposureMinEur: number | null;
+            /**
+             * Format: int32
+             * @description Upper end of the estimate; null without one.
+             */
+            exposureMaxEur: number | null;
             status: components["schemas"]["RiskStatus"];
             /** @description Why the risk was archived; set only when `status` is `archived`. */
             archivedReason: string | null;
@@ -8868,6 +8938,47 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getRiskExposureSummary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskExposureSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description Not readable before the consultant validates the roadmap (`code` = `ROADMAP_NOT_VALIDATED`).
+             *     Whoever has `risk:read-draft` is never refused.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RoadmapNotValidatedProblem"];
                 };
             };
         };

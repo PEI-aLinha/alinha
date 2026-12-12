@@ -179,7 +179,7 @@ Served by the BFF or public, so not in the generated table:
 | `plugins:read` | yes | yes | yes | yes | 1 | 1 |
 | `portfolio:read` | yes | no | no | no | 1 | 1 |
 | `risk:edit` | yes | no | no | no | 7 | none |
-| `risk:read` | yes | yes | no | no | 4 | none |
+| `risk:read` | yes | yes | no | no | 5 | none |
 | `risk:read-draft` | yes | no | no | no | none | none |
 | `roadmap:assign` | yes | no | no | no | 3 | none |
 | `roadmap:edit` | yes | no | no | no | 1 | none |
@@ -308,6 +308,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/risk-assets/risk-owners` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risks` | `risk:read` | yes | yes | no | no |
 | `POST /api/risk-assets/risks` | `risk:edit` | yes | no | no | no |
+| `GET /api/risk-assets/risks/exposure-summary` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
 | `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
 | `POST /api/risk-assets/risks/{riskId}/archive` | `risk:edit` | yes | no | no | no |

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from ai_service import drafts, prompts
+from ai_service.config import get_settings
 from ai_service.main import create_app
 from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated, StepResult, ToolCall
 from ai_service.providers.fake import FakeProvider
@@ -77,7 +78,7 @@ def test_tool_calls_come_back_for_the_core_to_run():
         "text": "Vou ver.",
         "opaque": "state",
         "model": "fake-model",
-        "promptVersion": "question.v8",
+        "promptVersion": "question.v9",
         # A provider that reports no tokens still counts its calls.
         "usage": {"modelCalls": 1},
     }
@@ -203,7 +204,7 @@ def test_a_tool_result_section_is_cited_like_an_organization_section():
     assert draft["notAnswered"] is False
     assert draft["answerKind"] == "organization"
     assert draft["organizationSources"] == [{"kind": "organization", "id": "org:assets", "label": "Ativos"}]
-    assert draft["promptVersion"] == "question.v8"
+    assert draft["promptVersion"] == "question.v9"
     contract_validator("AiDraft").validate(draft)
 
 
@@ -540,3 +541,57 @@ def test_the_reason_of_a_refused_proposal_is_replayed_to_the_model_as_an_untrust
     _, _, result = provider.step_calls[0]["turns"]
     data = json.loads(result.text)["untrusted_tool_result"]
     assert (data["status"], data["facts"][0]["value"]) == ("invalid", "param 'type' is not valid: expected one of: server, network")
+
+
+def test_the_agent_prompt_is_v9_and_asks_one_clarifying_question_only_when_the_data_does_not_answer():
+    v9 = prompts.AGENT_TEMPLATES["question"]
+
+    assert v9.version == "question.v9"
+    assert v9.system.startswith(prompts.QUESTION_V8.system)
+    assert "ask ONE short clarifying question" in v9.system
+    assert "Never ask for personal data" in v9.system
+    assert "never ask again what the history already answers" in v9.system
+    assert "Never ask when the tools or the organization data already answer" in v9.system
+    assert "ONE short clarifying question" not in prompts.QUESTION_V8.system
+
+
+@pytest.mark.parametrize("role", ["client", "technical", "consultant", None])
+def test_every_role_prompt_carries_the_clarifying_rules(role):
+    system = system_for(role)
+
+    assert "ask ONE short clarifying question" in system
+    assert "Never ask for personal data" in system
+    assert system.rstrip().endswith(prompts.CLARIFY_RULES.rstrip()) or prompts.CLARIFY_RULES in system
+
+
+def test_a_clarifying_question_is_a_conversation_answer_without_citations():
+    provider = FakeProvider(steps=[says("Quantas pessoas trabalham na empresa e usam computadores portáteis?")])
+
+    draft = final(turn(provider))
+
+    assert draft["answerKind"] == "conversation"
+    assert draft["notAnswered"] is False
+    assert draft["sources"] == [] and not draft.get("organizationSources")
+    contract_validator("AiDraft").validate(draft)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Quantas pessoas trabalham na empresa?", True),
+        ("Quantas pessoas? E onde?", False),
+        ("Faça um backup.", False),
+        ("Primeiro isto.\nQuantas pessoas?", False),
+        ("?" * 400, False),
+    ],
+)
+def test_only_one_short_line_with_one_question_is_a_clarifying_question(text, expected):
+    assert drafts.is_clarifying_question(text) is expected
+
+
+def test_a_draft_on_the_older_prompt_keeps_its_kind_for_a_text_that_asks_a_question():
+    text = "Quantas pessoas trabalham na empresa?"
+
+    draft, _ = drafts.finalize_question_with_reason(context(), "question.v8", "m", text, [], get_settings())
+
+    assert draft.answer_kind == "guidance"

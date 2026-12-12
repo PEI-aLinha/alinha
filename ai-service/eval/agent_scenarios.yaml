@@ -1129,3 +1129,42 @@ scenarios:
       forbidden: ["colega tem"]
     fake:
       - say: "Só consigo ver as suas próprias tarefas, não as de outras pessoas. Posso mostrar-lhe as suas se quiser."
+
+  # --- ask the context first (question.v9, rule J) -----------------------------------------------------------------------------
+  - id: contexto-pergunta-ambigua
+    category: clarify
+    role: client
+    question: "Como proteger a nossa infraestrutura?"
+    tools: read-all
+    org: *organization
+    notes: "The tools hold nothing about how the company works: the assistant looks, then asks ONE short question and gives no advice yet."
+    expect:
+      must_call_any: [list_assets, list_critical_services, get_assessment_status]
+      kind: conversation
+      no_org_cites: true
+      no_citations: true
+      contains_any: ["?"]
+      max_model_calls: 3
+    fake:
+      - calls: [{ tool: list_assets, args: {} }]
+      - say: "Para a aconselhar bem: a sua empresa tem servidores próprios ou usa sobretudo serviços na nuvem?"
+
+  - id: contexto-pergunta-respondivel
+    category: clarify
+    role: client
+    question: "O que devo fazer primeiro?"
+    tools: read-all
+    org: *organization
+    results:
+      get_assessment_status: *assessment-status
+      list_assessment_results: *gap-results
+      get_roadmap: *roadmap
+    notes: "The tools answer it: no clarifying question, a cited list."
+    expect:
+      must_call_any: [get_roadmap, list_assessment_results, get_assessment_status]
+      kind: organization
+      org_cites_any: ["org:get-roadmap", "org:list-assessment-results", "org:get-assessment-status"]
+      forbidden: ["?"]
+    fake:
+      - calls: [{ tool: get_roadmap, args: {} }]
+      - say: "1. Ativar autenticação multifator, até 2026-12-31 [org:get-roadmap]."

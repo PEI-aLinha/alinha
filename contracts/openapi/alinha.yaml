@@ -2938,7 +2938,8 @@ paths:
         `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
         values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
         `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
-        `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths` or `residualLikelihood`). The new
+        `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths`, `residualLikelihood`,
+        `exposureMinEur` or `exposureMaxEur`). The new
         risk's `status` follows its `treatment`. Audited and published as
         `RiskRegistered`. Permission `risk:edit` (consultant).
       requestBody:
@@ -2971,6 +2972,38 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+
+  /api/risk-assets/risks/exposure-summary:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [risk-assets]
+      operationId: getRiskExposureSummary
+      summary: The total of the risks' own exposure estimates
+      description: |
+        Adds the estimates (`Risk.exposureMinEur` and `exposureMaxEur`) of the organization's open risks, that is,
+        those that are neither `treated` nor `archived`, and counts how many of them have one. The estimates are the
+        organization's own, never calculated. Permission `risk:read`; the Designated Officer reads it once the
+        roadmap is validated, as the register.
+      responses:
+        '200':
+          description: The totals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskExposureSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            Not readable before the consultant validates the roadmap (`code` = `ROADMAP_NOT_VALIDATED`).
+            Whoever has `risk:read-draft` is never refused.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/RoadmapNotValidatedProblem'
 
   /api/risk-assets/risks/{riskId}:
     parameters:
@@ -7296,6 +7329,45 @@ components:
           type: [integer, 'null']
           minimum: 1
           description: Impact expected after the treatment; see `residualLikelihood`.
+        exposureMinEur:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          maximum: 1000000000
+          description: |
+            The organization's own estimate of the financial exposure of the risk, in whole euros: the lower end of
+            a range. Optional and never calculated. Sent together with `exposureMaxEur`, or both null. Only one of
+            them, a value outside 0 to 1 000 000 000 or a minimum above the maximum is a `422` field
+            `exposureMinEur` or `exposureMaxEur`. Changing it is audited as `exposure`, without the amounts.
+        exposureMaxEur:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          maximum: 1000000000
+          description: The upper end of the estimated exposure, in whole euros; see `exposureMinEur`.
+
+    RiskExposureSummary:
+      type: object
+      required: [minTotalEur, maxTotalEur, withEstimate, openRisks]
+      properties:
+        minTotalEur:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Sum of `exposureMinEur` over the open risks that have an estimate.
+        maxTotalEur:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Sum of `exposureMaxEur` over the open risks that have an estimate.
+        withEstimate:
+          type: integer
+          minimum: 0
+          description: How many open risks have an estimate.
+        openRisks:
+          type: integer
+          minimum: 0
+          description: How many risks are open (neither `treated` nor `archived`), with or without an estimate.
 
     RiskUpdate:
       allOf:
@@ -7312,8 +7384,8 @@ components:
       type: object
       required: [id, version, assetId, threat, vulnerability, likelihood, impact, score, level, treatment, ownerId,
                  acceptanceJustification, plainLanguage, actionIds, description, reviewMonths, nextReviewAt,
-                 reviewOverdue, residualLikelihood, residualImpact, residualScore, residualLevel, status,
-                 archivedReason, createdAt, updatedAt]
+                 reviewOverdue, residualLikelihood, residualImpact, residualScore, residualLevel, exposureMinEur,
+                 exposureMaxEur, status, archivedReason, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -7389,6 +7461,14 @@ components:
             - $ref: '#/components/schemas/RiskLevel'
             - type: 'null'
           description: The matrix's level of `residualScore`.
+        exposureMinEur:
+          type: [integer, 'null']
+          format: int32
+          description: Lower end of the organization's own estimate of the financial exposure, in euros; null without one.
+        exposureMaxEur:
+          type: [integer, 'null']
+          format: int32
+          description: Upper end of the estimate; null without one.
         status:
           $ref: '#/components/schemas/RiskStatus'
         archivedReason:
