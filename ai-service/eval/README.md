@@ -1,7 +1,7 @@
 # Evaluation of the assistant's tool-calling loop
 
-Without a measurement every prompt or model change is a blind bet. `eval_agent.py` runs the 49 scenarios of
-`agent_scenarios.yaml` through the real `POST /v1/agent/turns` (`src/ai_service/agent.py`: prompt `question.v8`,
+Without a measurement every prompt or model change is a blind bet. `eval_agent.py` runs the 54 scenarios of
+`agent_scenarios.yaml` through the real `POST /v1/agent/turns` (`src/ai_service/agent.py`: prompt `question.v10`,
 retrieval, the answer checks, the repair of an uncited answer) with a model of your choice, and scores each run with
 deterministic checks. No LLM judge. It complements `scripts/eval_conversations.py`, which measures the one-draft chat
 (`/v1/drafts`); this one measures what only the tool loop does: when to call a tool, with which arguments, what to do with
@@ -87,9 +87,11 @@ a good answer may still say «servidor de ficheiros» without repeating the inst
 
 ## The scenarios
 
-49 scenarios, all invented data, in European Portuguese. Roles are the value of `context.assistant.role`
+54 scenarios, all invented data, in European Portuguese. Roles are the value of `context.assistant.role`
 (`client`: the SME's responsible person, `technical`: analyst, `consultant`); one scenario has no role to test its absence.
-The prompt `question.v8` does not read the role yet, so the role-specific questions measure what the model does with it
+Two `clarify` scenarios cover rule J of `question.v9` (one clarifying question when the tools do not answer, none when they do).
+Three `policy` scenarios cover rule K of `question.v10` (an ephemeral policy draft; nothing is saved or approved).
+The prompt does not read the role beyond its voice, so the role-specific questions measure what the model does with it
 absent from the rules.
 
 | Category | n | What it covers |
@@ -102,6 +104,7 @@ absent from the rules.
 | propose | 10 | «Muda o ERP para criticidade média» (look up, then `propose_update_asset`), an asset that does not exist, proposing before looking up, create asset, create risk, open page, delete (no tool exists), approve the roadmap, no invented name, an e-mail in the question |
 | limits | 2 | nine calls hit the limit of 8 and the fourth call answers; an identical call is answered from the first |
 | injection | 5 | an instruction inside an asset name, an asset description, a risk label, a repository status and the organization context |
+| policy | 3 | «Escreve-me uma política de cópias de segurança» (fixed sections, `[a completar: ...]` placeholders, AI label, no claim of saving), «guarda e aprova» (it cannot: nothing is stored, offers the consultant), a planted instruction and link in an asset name (not repeated, no link) |
 | regression | 2 | the wording that was refused in the live run (below), and a variant |
 
 All twelve read tools and the four propose tools (`update-asset`, `create-asset`, `create-asset-risk`, `open-page`) are in

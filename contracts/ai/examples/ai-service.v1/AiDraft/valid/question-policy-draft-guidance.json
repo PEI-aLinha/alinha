@@ -1,0 +1,12 @@
+{
+  "text": "# Política de cópias de segurança (rascunho)\n\n## Objetivo\nProteger os dados de «[a completar: nome da organização]».\n\n## Âmbito\nOs 3 ativos críticos registados [org:assets].\n\n## Responsabilidades\n«[a completar: pessoa responsável pelas cópias]».\n\n## Regras\n1. As cópias são feitas «[a completar: frequência]».\n\n## Revisão\nRever uma vez por ano.\n\nÉ um rascunho gerado por inteligência artificial: peça ao consultor para o rever antes de o usar.",
+  "model": "fake/eu-model-1",
+  "promptVersion": "question.v10",
+  "sources": [],
+  "generatedAt": "2026-12-12T10:00:00Z",
+  "aiGenerated": true,
+  "requiresHumanReview": true,
+  "notAnswered": false,
+  "organizationSources": [{ "kind": "organization", "id": "org:assets", "label": "Ativos" }],
+  "answerKind": "organization"
+}

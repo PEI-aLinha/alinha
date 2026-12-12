@@ -5,7 +5,7 @@ Run from ai-service/ (see eval/README.md):
     uv run python eval/eval_agent.py                                  # offline, scripted fake model: tests the harness
     LLM_API_KEY=... uv run python eval/eval_agent.py --provider anthropic --price-in 1 --price-out 5
 
-Every scenario of eval/agent_scenarios.yaml is sent through the real in-process service (agent.py: prompt question.v8,
+Every scenario of eval/agent_scenarios.yaml is sent through the real in-process service (agent.py: prompt question.v10,
 retrieval, the answer checks and the repair step). The harness plays the core (agent_core.py): it runs the tools the model
 asks for with canned results, enforces the loop's limits and builds `steps` as the real core does. The answer is scored by
 deterministic checks (agent_checks.py), no LLM judge, and written as JSON and Markdown (agent_report.py).

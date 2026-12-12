@@ -2,5 +2,5 @@
   "kind": "tool_calls",
   "toolCalls": [],
   "model": "fake-model",
-  "promptVersion": "question.v8"
+  "promptVersion": "question.v10"
 }

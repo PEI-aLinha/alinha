@@ -119,7 +119,7 @@ def test_published_question_prompts_are_unchanged():
 
 
 def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
-    v8 = prompts.AGENT_TEMPLATES["question"]
+    v8 = prompts.QUESTION_V8
 
     assert (v8.task, v8.version) == ("question", "question.v8")
     assert v8.system.startswith(QUESTION_V7.system)

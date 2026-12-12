@@ -1,22 +1,39 @@
 package pt.alinha
 
+import com.jayway.jsonpath.JsonPath
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.annotation.DirtiesContext
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.postgresql.PostgreSQLContainer
+import pt.alinha.core.compliance.Answer
 import pt.alinha.core.compliance.CatalogueRegistry
+import pt.alinha.core.compliance.ComplianceEngine
+import pt.alinha.core.compliance.Evaluation
+import pt.alinha.core.compliance.Evidence
+import pt.alinha.core.compliance.EvidenceStrength
+import pt.alinha.core.identity.UserDirectory
+import pt.alinha.core.tenant.ConsultantContacts
+import pt.alinha.core.tenant.TenantContext
+import pt.alinha.core.tenant.TenantMembership
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import kotlin.io.path.exists
 
 /**
@@ -27,6 +44,7 @@ import kotlin.io.path.exists
 @ActiveProfiles("demo")
 // Its own context (demo profile): close it while its container still runs, instead of at JVM shutdown.
 @DirtiesContext
+@AutoConfigureMockMvc
 @SpringBootTest(classes = [AlinhaApplication::class])
 class DemoSeedIntegrationTest {
     companion object {
@@ -50,6 +68,8 @@ class DemoSeedIntegrationTest {
         const val COMPONENTES_AGUEDA = "11111111-1111-4111-8111-111111111111"
         const val METALURGICA_AVEIRO = "22222222-2222-4222-8222-222222222222"
         const val DEMO_ASSESSMENT = "de330000-0000-4000-8000-000000000001"
+        const val VALIDATED_ASSESSMENT = "de330000-0000-4000-8000-000000000002"
+        const val AWAITING_ASSESSMENT = "de330000-0000-4000-8000-000000000003"
     }
 
     @Autowired
@@ -57,6 +77,17 @@ class DemoSeedIntegrationTest {
 
     @Autowired
     lateinit var catalogues: CatalogueRegistry
+
+    @Autowired lateinit var engine: ComplianceEngine
+    @Autowired lateinit var mvc: MockMvc
+    @Autowired lateinit var tenants: TenantContext
+
+    @MockitoBean lateinit var jwtDecoder: JwtDecoder
+    @MockitoSpyBean lateinit var membership: TenantMembership
+    @MockitoSpyBean lateinit var contacts: ConsultantContacts
+    @MockitoSpyBean lateinit var directory: UserDirectory
+
+    private val personas = DemoPersonas.read(repoRoot())
 
     @Test
     fun `seeds both persona organizations into the migrated schema`() {
@@ -139,6 +170,31 @@ class DemoSeedIntegrationTest {
     }
 
     @Test
+    fun `the factory's draft was returned by the consultant, with the reason and a comment on two questions`() {
+        val status = jdbc.queryForObject(
+            "select status from assessment.assessment where id = ?::uuid and tenant_id = ?::uuid",
+            String::class.java, DEMO_ASSESSMENT, COMPONENTES_AGUEDA,
+        )
+        assertThat(status).isEqualTo("DRAFT")
+
+        val kinds = jdbc.queryForList(
+            "select kind from assessment.review_comment where assessment_id = ?::uuid and tenant_id = ?::uuid",
+            String::class.java, DEMO_ASSESSMENT, COMPONENTES_AGUEDA,
+        )
+        assertThat(kinds).containsOnlyOnce("RETURNED").hasSize(3)
+
+        // A comment points at a control and a question of the assessment's catalogue.
+        val catalogue = catalogues.get("nis2-qnrcs", 1)!!
+        val questions = catalogue.controls.flatMap { c -> c.questions.map { c.id to it.id } }
+        val pointed = jdbc.queryForList(
+            "select control_id, question_id from assessment.review_comment " +
+                "where assessment_id = ?::uuid and question_id is not null",
+            DEMO_ASSESSMENT,
+        ).map { it["control_id"] as String to it["question_id"] as String }
+        assertThat(pointed).isNotEmpty.isSubsetOf(questions)
+    }
+
+    @Test
     fun `the factory's applicability answers match the scope its assessment was started with`() {
         val classification = jdbc.queryForObject(
             "select classification from organization.cncs_qualification where tenant_id = ?::uuid",
@@ -166,6 +222,159 @@ class DemoSeedIntegrationTest {
         assertThat(scope["public_body"]).isEqualTo(answers["public_body"].toString())
         assertThat(scope["entity_types"]).isEqualTo(answers["entity_types"])
         assertThat(scope["employees"]).isEqualTo(employees)
+    }
+
+    private fun answers(assessment: String): Map<String, Answer> =
+        jdbc.queryForList("select question_id, value from assessment.answer where assessment_id = ?::uuid", assessment)
+            .associate { it["question_id"] as String to Answer.valueOf(it["value"] as String) }
+
+    private fun evaluate(assessment: String, evidence: List<Evidence>): Evaluation {
+        val row = jdbc.queryForMap(
+            "select framework, catalogue_version, max_level from assessment.assessment where id = ?::uuid", assessment,
+        )
+        val catalogue = catalogues.get(row["framework"] as String, row["catalogue_version"] as Int)!!
+        return engine.evaluate(catalogue, row["max_level"] as String, answers(assessment), evidence)
+    }
+
+    private fun evidence(controlId: String, strength: String, outcome: String) =
+        Evidence(controlId, EvidenceStrength.valueOf(strength), outcome == "SATISFIED", "demo")
+
+    /** The evidence the stored result was computed with. */
+    private fun storedEvidence(assessment: String): List<Evidence> {
+        val json = jdbc.queryForObject(
+            "select evidence::text from assessment.result where assessment_id = ?::uuid", String::class.java, assessment,
+        )!!
+        val rows = JsonMapper().readTree(json)
+        return (0 until rows.size()).map { rows[it] }
+            .map { evidence(it["controlId"].asString(), it["strength"].asString(), it["outcome"].asString()) }
+    }
+
+    private fun currentEvidence(tenant: UUID): List<Evidence> =
+        jdbc.queryForList("select control_id, strength, outcome from assessment.evidence where tenant_id = ?", tenant)
+            .map { evidence(it["control_id"] as String, it["strength"] as String, it["outcome"] as String) }
+
+    private fun Evaluation.statuses() = controls.associate { it.controlId to it.status.name }
+
+    @Test
+    fun `every seeded result and roadmap is what the engine computes from the seeded answers and evidence`() {
+        listOf(VALIDATED_ASSESSMENT, AWAITING_ASSESSMENT).forEach { assessment ->
+            val computed = evaluate(assessment, storedEvidence(assessment))
+            val stored = jdbc.queryForMap(
+                "select current_level, coverage, controls::text as controls from assessment.result " +
+                    "where assessment_id = ?::uuid",
+                assessment,
+            )
+            val controls = JsonMapper().readTree(stored["controls"] as String)
+            assertThat((0 until controls.size()).associate {
+                controls[it]["controlId"].asString() to controls[it]["status"].asString()
+            }).describedAs(assessment).isEqualTo(computed.statuses())
+            assertThat(stored["coverage"] as Double).isEqualTo(computed.coverage)
+            assertThat(stored["current_level"]).isEqualTo(computed.currentLevel)
+
+            val planned = jdbc.queryForList(
+                "select a.control_id from assessment.roadmap_action a join assessment.roadmap r on r.id = a.roadmap_id " +
+                    "where r.assessment_id = ?::uuid and not a.proposed",
+                String::class.java, assessment,
+            )
+            assertThat(planned).containsExactlyInAnyOrderElementsOf(computed.gaps.map { it.controlId })
+
+            val summary = jdbc.queryForMap(
+                "select coverage, open_gaps, validated_at from dashboardreports.assessment_summary " +
+                    "where assessment_id = ?::uuid",
+                assessment,
+            )
+            assertThat(summary["coverage"] as Double).isEqualTo(computed.coverage)
+            assertThat(summary["open_gaps"]).isEqualTo(computed.gaps.size)
+            assertThat(summary["validated_at"] != null).isEqualTo(assessment == VALIDATED_ASSESSMENT)
+        }
+    }
+
+    @Test
+    fun `the factory's current state is what the engine computes from the newest evidence, and it differs`() {
+        val stored = evaluate(VALIDATED_ASSESSMENT, storedEvidence(VALIDATED_ASSESSMENT)).statuses()
+        val now = evaluate(VALIDATED_ASSESSMENT, currentEvidence(DemoPersonas.FACTORY)).statuses()
+        val state = jdbc.queryForList(
+            "select control_id, status from assessment.control_state where assessment_id = ?::uuid",
+            VALIDATED_ASSESSMENT,
+        ).associate { it["control_id"] as String to it["status"] as String }
+
+        assertThat(state).allSatisfy { control, status -> assertThat(status).describedAs(control).isEqualTo(now[control]) }
+        val changed = now.filter { (control, status) -> stored[control] != status }
+        assertThat(state.keys).containsAll(changed.keys)
+        // Newly failing and recovered controls both, so the page has something to show either way.
+        assertThat(changed.values).contains("GAP").anyMatch { it != "GAP" }
+    }
+
+    @Test
+    fun `Componentes Agueda has a weekly score history that ends at its dashboard figure and dips once`() {
+        val points = jdbc.queryForList(
+            "select snapshot_date, coverage from dashboardreports.score_snapshot " +
+                "where tenant_id = ?::uuid and framework = 'nis2-qnrcs' order by snapshot_date",
+            DemoPersonas.FACTORY.toString(),
+        )
+        assertThat(points).hasSizeBetween(8, 12)
+        val coverage = points.map { it["coverage"] as Double }
+        val current = jdbc.queryForObject(
+            "select coverage from dashboardreports.assessment_summary where tenant_id = ?::uuid and validated_at is not null",
+            Double::class.java, DemoPersonas.FACTORY.toString(),
+        )
+        assertThat(coverage.last()).isEqualTo(current)
+        assertThat(coverage.last()).isGreaterThan(coverage.first())
+        assertThat(coverage.zipWithNext().count { (a, b) -> b < a }).describedAs("one dip").isEqualTo(1)
+        // The organization that is not validated yet has no history: nothing is invented for it.
+        assertThat(
+            jdbc.queryForObject(
+                "select count(*) from dashboardreports.score_snapshot where tenant_id <> ?::uuid", Long::class.java, DemoPersonas.FACTORY.toString(),
+            ),
+        ).isZero()
+    }
+
+    @Test
+    fun `the plan, tasks and notices belong to the demo personas, in mixed states and with overdue work`() {
+        val statuses = jdbc.queryForList(
+            "select distinct status from assessment.roadmap_action where tenant_id = ?",
+            String::class.java, DemoPersonas.FACTORY,
+        )
+        assertThat(statuses).containsExactlyInAnyOrder("TODO", "IN_PROGRESS", "DONE")
+        val people = jdbc.queryForList(
+            "select assignee from organization.task union select recipient from notifications.notification " +
+                "union select assignee_id from assessment.roadmap_action where assignee_id is not null",
+            String::class.java,
+        )
+        assertThat(personas.subjects).containsAll(people)
+        val overdue = jdbc.queryForObject(
+            "select count(*) from organization.task where status = 'OPEN' and due_date < current_date",
+            Long::class.java,
+        )
+        assertThat(overdue).isPositive()
+    }
+
+    @Test
+    fun `the personas' pages answer with the seeded data`() {
+        personas.signIn(jwtDecoder, membership, contacts, directory, tenants)
+        val factory = DemoPersonas.FACTORY.toString()
+        fun read(token: String, path: String, tenant: String? = null): String =
+            mvc.get(path) {
+                header("Authorization", "Bearer $token")
+                tenant?.let { header("X-Alinha-Tenant", it) }
+            }.andExpect { status { isOk() } }.andReturn().response.contentAsString
+        fun count(body: String, path: String) = JsonPath.read<List<Any>>(body, path).size
+
+        val results = read("officer", "/api/assessment/assessments/$VALIDATED_ASSESSMENT/results")
+        assertThat(count(results, "$.liveState.controls")).isPositive()
+        assertThat(count(read("officer", "/api/assessment/roadmap"), "$.actions[*]")).isGreaterThan(7)
+        assertThat(count(read("officer", "/api/risk-assets/risks"), "$.items")).isEqualTo(4)
+        assertThat(count(read("officer", "/api/risk-assets/assets"), "$.items")).isEqualTo(6)
+        assertThat(count(read("officer", "/api/organization/tasks"), "$[*]")).isPositive()
+        assertThat(count(read("analyst", "/api/organization/tasks/mine"), "$[*]")).isPositive()
+        assertThat(count(read("officer", "/api/notifications"), "$.items")).isPositive()
+        assertThat(count(read("officer", "/api/external-surface/evidence"), "$[*]")).isPositive()
+        assertThat(count(read("officer", "/api/code-repository/evidence"), "$[*]")).isPositive()
+        read("officer", "/api/dashboard-reports/summary")
+
+        assertThat(count(read("consultant", "/api/dashboard-reports/portfolio"), "$.items")).isEqualTo(2)
+        read("consultant", "/api/assessment/assessments/$AWAITING_ASSESSMENT/results", DemoPersonas.METAL.toString())
+        read("consultant", "/api/assessment/roadmap", factory)
     }
 
     private fun realmUser(username: String): JsonNode = realm()["users"].first { it["username"].asString() == username }

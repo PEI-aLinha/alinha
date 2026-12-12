@@ -7,6 +7,7 @@ and announces with `CatalogueVersionPublished`.
 |---|---|
 | `nis2-qnrcs/` (NIS2 · RJC / QNRCS) | MVP |
 | `soc-cmm/` (SOC-CMM v3, our wording, unreviewed: not in `RELEASES`) | MVP |
+| `essential-practices/` (21 plain-language good practices for organisations outside NIS2, our wording) | MVP |
 | `gdpr/` | post-MVP |
 | `ai-act/` | post-MVP |
 
@@ -23,8 +24,9 @@ released version is immutable (RNF18), the map is not. Every change must raise i
 (code-repository: `mapping_version`), so older evidence keeps the mapping it was read with. Each control must be in
 `vN/catalogue.yaml` and `technical: true`: `scripts/validate-frameworks.sh` checks the schema, the Compliance Engine
 checks the controls at start-up (`EvidenceMapLoader`) and serves the map with `CatalogueRegistry.evidenceMap(framework,
-version)`, where providers read it (code-repository still has its own copy, `ControlMapping`, until it moves to the
-map). A version without a map takes no provider evidence. A pass supports the controls; a failure is a gap, never
+version)`; providers read it at runtime with `CatalogueRegistry.evidenceControlsFor(provider, check)` (the union over
+every offered version) and store `evidenceMappingVersion()` (the sum of the maps' `mappingVersion`) with each piece of
+evidence. A version without a map takes no provider evidence. A pass supports the controls; a failure is a gap, never
 compliance.
 
 **Level scale (ADR 0015).** A catalogue in the v2 format (`contracts/frameworks/catalogue.v2.schema.json`) declares

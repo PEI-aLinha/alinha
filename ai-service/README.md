@@ -270,7 +270,7 @@ handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the a
   case); an article the question names ("artigo 27", "art. 27.º", at most 3) is looked up directly in every document and goes first.
   The `assistant` key of the context is not part of the search query.
 
-### Tool calling (`POST /v1/agent/turns`, `question.v8`)
+### Tool calling (`POST /v1/agent/turns`, `question.v10`)
 
 The core runs the loop: it offers read tools, runs the ones the model asks for and calls again with the results. This
 service stays stateless and never reaches platform data (RNF11). Each call is the same retrieval as `/v1/drafts` (from
@@ -298,7 +298,8 @@ draft. `timeoutSeconds` (5..120) is the deadline of the model call, never longer
 Forced to answer, Claude still gets the tools, with `tool_choice: none`: its thinking blocks are only valid with the same
 tools and earlier turns. `openai_compat` sends no tools and replays the results as plain text, as the Claude adapters do
 for a request that has none (the API refuses `tool_use` blocks without tools). A step whose `opaque` is missing or over
-16,384 characters is rebuilt without its thinking blocks. Prompt `question.v8` is `question.v7` plus the tool rules; it lives in
+16,384 characters is rebuilt without its thinking blocks. Prompt `question.v10` is `question.v7` plus the tool rules, rule J (ask ONE short clarifying question when the data
+and the tools do not say how the company works; `answerKind` `conversation`) and rule K (draft a security policy or procedure as an ephemeral, labelled chat answer, with `«[a completar: ...]»` placeholders; nothing is stored); `question.v8` and `question.v9` stay as published. It lives in
 `prompts.AGENT_TEMPLATES`, so `/v1/drafts` keeps v7.
 
 ### Usage and prompt caching

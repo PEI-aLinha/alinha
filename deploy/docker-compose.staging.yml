@@ -61,14 +61,16 @@ services:
       mailpit:
         condition: service_started
 
-  # Staging never calls a real LLM: the fake provider serves placeholder drafts (ALLOW_FAKE_LLM is a dev and staging opt-in).
+  # By default the fake provider serves placeholder drafts (ALLOW_FAKE_LLM is a dev and staging opt-in). To use a real
+  # LLM, which staging and demo may only do with demo data, set ALINHA_LLM_PROVIDER, ALINHA_LLM_MODEL and
+  # ALINHA_LLM_API_KEY (and ALINHA_ALLOW_NON_EU_LLM) in the env file (DEPLOYMENT.md, "Demo").
   ai-service:
     build:
       context: ../ai-service
     environment:
-      LLM_PROVIDER: fake
+      LLM_PROVIDER: ${ALINHA_LLM_PROVIDER:-fake}
+      LLM_MODEL: ${ALINHA_LLM_MODEL:-fake}
       ALLOW_FAKE_LLM: "true"
-      LLM_MODEL: fake
 
   job-consumer:
     build:

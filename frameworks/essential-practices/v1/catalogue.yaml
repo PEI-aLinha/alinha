@@ -1,0 +1,321 @@
+# Essential practices catalogue v1 (item 19). Field names and values in English; user-facing text in Portuguese.
+#
+# For organisations OUTSIDE the scope of NIS2 (DL 125/2025): they are not obliged to follow the regime, but a few basic
+# habits protect any company. A short, plain-language checklist of 21 practices in two levels: "Base" (what every
+# company should have) and "Recomendado" (the next step). The controls, titles, questions and evidence are OUR OWN
+# wording for small companies, drawn from public good-practice guidance (CNCS and the NIST Cybersecurity Framework),
+# not the text of any regulation: there is no legal obligation behind them. Released with the wording of the first version; a correction is a new version (RNF18).
+#
+# No catalogue is cut by scope: an organisation answers every level. Provider evidence (frameworks/essential-practices/
+# evidence-v1.yaml) supports a few technical controls; a failed check is a gap, never compliance.
+framework: essential-practices
+version: 1
+title: "Boas práticas essenciais de cibersegurança"
+sources:
+  - "Boas práticas de cibersegurança para pequenas empresas (orientações públicas do CNCS e NIST CSF 2.0, redação própria)"
+
+levels:
+  - { id: "base", label: "Base" }
+  - { id: "recommended", label: "Recomendado" }
+
+requirements:
+  - id: EP-ORG
+    reference: "Boas práticas essenciais, área Organização"
+    text: "Há alguém responsável pela cibersegurança e regras simples que toda a gente conhece."
+    controls: [EP.GOV-1, EP.GOV-2, EP.LEG-1, EP.SUP-1]
+  - id: EP-ACC
+    reference: "Boas práticas essenciais, área Acessos"
+    text: "Cada pessoa entra só com a sua conta, bem protegida, e a conta fecha-se quando a pessoa sai."
+    controls: [EP.ACC-1, EP.ACC-2, EP.ACC-3]
+  - id: EP-DEV
+    reference: "Boas práticas essenciais, área Equipamentos e programas"
+    text: "Os equipamentos e programas estão atualizados, protegidos e conhecidos."
+    controls: [EP.DEV-1, EP.DEV-2, EP.DEV-3, EP.DEV-4, EP.NET-1]
+  - id: EP-DAT
+    reference: "Boas práticas essenciais, área Dados"
+    text: "Os dados da empresa têm cópias de segurança que funcionam."
+    controls: [EP.DAT-1, EP.DAT-2]
+  - id: EP-ONL
+    reference: "Boas práticas essenciais, área Site e email"
+    text: "O site e o email da empresa não são fáceis de falsificar nem de intercetar."
+    controls: [EP.WEB-1, EP.WEB-2, EP.EML-1]
+  - id: EP-PEO
+    reference: "Boas práticas essenciais, área Pessoas e incidentes"
+    text: "As pessoas reconhecem uma fraude e sabem o que fazer quando algo corre mal."
+    controls: [EP.PEO-1, EP.PEO-2, EP.INC-1, EP.INC-2]
+
+controls:
+  # --- Base ---
+  - id: EP.GOV-1
+    title: "Alguém responsável pela cibersegurança"
+    level: "base"
+    technical: false
+    evidence:
+      - "Nome de quem trata da cibersegurança na empresa (pode ser uma empresa externa) e como o contactar."
+    questions:
+      - id: EP.GOV-1-Q1
+        text: "Há uma pessoa, ou uma empresa externa, responsável por tratar da segurança informática?"
+        explanation: "Quando ninguém é responsável, os problemas ficam à espera. Basta um nome e um contacto."
+        example: "O gerente trata do assunto, ou a empresa que presta apoio informático tem essa função por contrato."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.ACC-1
+    title: "Palavra-passe própria e forte em cada conta"
+    level: "base"
+    technical: false
+    evidence:
+      - "Regra escrita sobre palavras-passe, ou gestor de palavras-passe em uso."
+    questions:
+      - id: EP.ACC-1-Q1
+        text: "Cada pessoa usa uma palavra-passe só sua, longa e diferente em cada serviço?"
+        explanation: "Uma palavra-passe repetida abre todas as portas se uma só for descoberta. Um gestor de palavras-passe ajuda."
+        example: "Cada pessoa usa um gestor de palavras-passe e nunca partilha a sua conta de email com colegas."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.ACC-2
+    title: "Segundo passo de entrada nas contas importantes"
+    level: "base"
+    technical: true
+    evidence:
+      - "Captura de ecrã das definições de segurança do email e do banco com o segundo passo ativo."
+    questions:
+      - id: EP.ACC-2-Q1
+        text: "O email e as contas mais importantes (banco, administração, serviços online) pedem um segundo passo para entrar, como um código no telemóvel?"
+        explanation: "Mesmo que roubem a palavra-passe, sem o segundo passo não conseguem entrar. É das medidas mais eficazes."
+        example: "Ao entrar no email da empresa, depois da palavra-passe, a aplicação do telemóvel pede um código."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.ACC-3
+    title: "Contas de quem sai da empresa fechadas"
+    level: "base"
+    technical: false
+    evidence:
+      - "Lista de contas de quem saiu, com a data em que foram fechadas."
+    questions:
+      - id: EP.ACC-3-Q1
+        text: "Quando alguém sai da empresa, as suas contas e acessos são fechados no próprio dia?"
+        explanation: "Contas esquecidas são uma porta aberta, e ninguém repara."
+        example: "Existe uma lista de verificação para quem sai: email, programas e chaves."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.DEV-1
+    title: "Equipamentos e programas atualizados"
+    level: "base"
+    technical: true
+    evidence:
+      - "Atualizações automáticas ativas nos computadores, telemóveis e equipamentos de rede."
+    questions:
+      - id: EP.DEV-1-Q1
+        text: "Os computadores, telemóveis e programas da empresa instalam as atualizações de segurança com regularidade?"
+        explanation: "A maioria dos ataques usa falhas que já têm correção. Atualizar fecha essas falhas."
+        example: "As atualizações automáticas estão ligadas, e o router é atualizado de vez em quando."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.DEV-2
+    title: "Antivírus ativo em todos os computadores"
+    level: "base"
+    technical: true
+    evidence:
+      - "Lista dos computadores com o antivírus instalado e atualizado."
+    questions:
+      - id: EP.DEV-2-Q1
+        text: "Todos os computadores têm um antivírus ativo e atualizado?"
+        explanation: "O antivírus apanha muitos programas maliciosos antes de fazerem estragos."
+        example: "Todos os portáteis usam o antivírus do sistema ou um pago, sempre ligado."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.DAT-1
+    title: "Cópias de segurança regulares"
+    level: "base"
+    technical: true
+    evidence:
+      - "Registo das cópias de segurança feitas nas últimas semanas."
+    questions:
+      - id: EP.DAT-1-Q1
+        text: "Os ficheiros importantes da empresa têm uma cópia de segurança feita com regularidade?"
+        explanation: "Sem cópia, um vírus que cifra os ficheiros, um roubo ou um erro podem parar a empresa."
+        example: "Todas as noites os ficheiros partilhados são copiados para um serviço externo."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.WEB-1
+    title: "Site e serviços online com ligação segura"
+    level: "base"
+    technical: true
+    evidence:
+      - "Resultado da verificação do site: ligação segura (HTTPS) com certificado válido."
+    questions:
+      - id: EP.WEB-1-Q1
+        text: "O site e os serviços online da empresa abrem sempre com ligação segura (HTTPS)?"
+        explanation: "A ligação segura impede que alguém veja ou altere o que os visitantes enviam. Se a empresa não tem site, responda 'sim'."
+        example: "O endereço do site começa por https:// e o navegador não mostra avisos."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.EML-1
+    title: "Email protegido contra falsificação"
+    level: "base"
+    technical: true
+    evidence:
+      - "Resultado da verificação do domínio: registos SPF, DKIM e DMARC definidos."
+    questions:
+      - id: EP.EML-1-Q1
+        text: "O email da empresa está protegido para que outros não se façam passar por ela (SPF, DKIM e DMARC)?"
+        explanation: "São três registos no domínio que dizem aos outros servidores quais emails são mesmo da empresa. Se não souber, peça a quem trata do site ou do email."
+        example: "Quem tenta enviar um email falso em nome da empresa vê o email recusado ou posto no lixo."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.PEO-1
+    title: "Pessoas que reconhecem emails falsos"
+    level: "base"
+    technical: false
+    evidence:
+      - "Registo de que as pessoas foram avisadas sobre fraudes por email e mensagens."
+    questions:
+      - id: EP.PEO-1-Q1
+        text: "As pessoas da empresa sabem reconhecer um email falso (phishing) e a quem o comunicar?"
+        explanation: "A maior parte dos ataques começa com uma mensagem que parece verdadeira. Pessoas atentas travam muitos."
+        example: "Já foi explicado à equipa que não se abrem anexos nem links inesperados e que se pergunta a alguém primeiro."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.INC-1
+    title: "Saber o que fazer num incidente"
+    level: "base"
+    technical: false
+    evidence:
+      - "Passos escritos para quando algo corre mal, com os contactos a chamar."
+    questions:
+      - id: EP.INC-1-Q1
+        text: "Se a empresa for atacada ou perder dados, sabe-se o que fazer primeiro e a quem ligar?"
+        explanation: "Num incidente cada minuto conta. Ter os passos e os contactos à mão evita decisões à pressa."
+        example: "Há uma folha com: desligar o computador da rede, ligar a quem presta apoio informático e avisar o gerente."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  # --- Recomendado ---
+  - id: EP.GOV-2
+    title: "Regras simples de uso dos equipamentos e da internet"
+    level: "recommended"
+    technical: false
+    evidence:
+      - "Documento curto de regras de utilização, dado a conhecer à equipa."
+    questions:
+      - id: EP.GOV-2-Q1
+        text: "A empresa tem regras escritas e simples sobre o uso dos equipamentos, do email e da internet?"
+        explanation: "Regras escritas evitam dúvidas e dão base para pedir que sejam cumpridas."
+        example: "Uma página com o que se pode instalar, o que fazer com um telemóvel pessoal e como guardar ficheiros."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.DAT-2
+    title: "Cópias de segurança testadas e guardadas fora do local"
+    level: "recommended"
+    technical: true
+    evidence:
+      - "Registo de um teste de recuperação feito, e local onde está a cópia."
+    questions:
+      - id: EP.DAT-2-Q1
+        text: "Já foi testado recuperar uma cópia de segurança, e há uma cópia guardada fora do computador e do escritório?"
+        explanation: "Uma cópia que nunca foi testada pode não funcionar quando for precisa. Uma cópia no mesmo local perde-se com o resto."
+        example: "Uma vez por ano recupera-se um ficheiro de teste, e a cópia está num serviço externo."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.INC-2
+    title: "Incidentes registados e aprendidos"
+    level: "recommended"
+    technical: false
+    evidence:
+      - "Registo dos incidentes ocorridos, com o que foi feito e o que mudou."
+    questions:
+      - id: EP.INC-2-Q1
+        text: "Os problemas de segurança que acontecem ficam registados, com o que se aprendeu?"
+        explanation: "Registar ajuda a não repetir o erro e mostra, se for preciso, que a empresa agiu."
+        example: "Uma folha de cálculo com a data, o que aconteceu e o que foi mudado depois."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.DEV-3
+    title: "Lista dos equipamentos e programas em uso"
+    level: "recommended"
+    technical: false
+    evidence:
+      - "Lista atualizada de computadores, telemóveis, servidores e programas, com o responsável de cada um."
+    questions:
+      - id: EP.DEV-3-Q1
+        text: "A empresa tem uma lista atualizada dos equipamentos e programas que usa?"
+        explanation: "Não se protege o que não se conhece. A lista mostra o que falta atualizar ou proteger."
+        example: "Uma folha de cálculo com cada computador, quem o usa e que programas importantes tem."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.NET-1
+    title: "Rede Wi-Fi protegida e separada para visitantes"
+    level: "recommended"
+    technical: true
+    evidence:
+      - "Definições do router: palavra-passe forte e rede de visitantes separada."
+    questions:
+      - id: EP.NET-1-Q1
+        text: "A rede Wi-Fi da empresa tem palavra-passe forte e há uma rede à parte para visitantes?"
+        explanation: "Quem entra na rede interna pode ver ou atacar os computadores da empresa."
+        example: "Os visitantes usam a rede «Visitas», que não chega aos computadores nem às impressoras."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.SUP-1
+    title: "Fornecedores com acesso aos dados conhecidos"
+    level: "recommended"
+    technical: false
+    evidence:
+      - "Lista dos fornecedores que acedem a dados ou sistemas, com o que podem ver."
+    questions:
+      - id: EP.SUP-1-Q1
+        text: "A empresa sabe que fornecedores (contabilidade, informática, software) têm acesso aos seus dados, e o que podem ver?"
+        explanation: "Uma falha de um fornecedor pode chegar à empresa. Saber quem tem acesso permite pedir cuidados."
+        example: "Uma lista com o contabilista, a empresa de apoio informático e o programa de faturação, e o que cada um acede."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.DEV-4
+    title: "Alterações ao código revistas antes de seguirem"
+    level: "recommended"
+    technical: true
+    evidence:
+      - "Resultado da verificação do repositório: ramo principal protegido, revisão obrigatória e deteção de segredos."
+    questions:
+      - id: EP.DEV-4-Q1
+        text: "Quando a empresa desenvolve software, as alterações ao código são revistas por outra pessoa antes de seguirem?"
+        explanation: "Uma segunda pessoa a ver o código apanha erros e falhas de segurança. Se a empresa não desenvolve software, responda 'sim'."
+        example: "Ninguém publica uma alteração no site sem que um colega a aprove no repositório."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.WEB-2
+    title: "Forma de comunicar falhas de segurança"
+    level: "recommended"
+    technical: true
+    evidence:
+      - "Resultado da verificação do site: página security.txt com um contacto para quem descobre uma falha."
+    questions:
+      - id: EP.WEB-2-Q1
+        text: "Quem descobre uma falha de segurança no site da empresa sabe a quem a comunicar?"
+        explanation: "Quando há um contacto claro, a falha chega à empresa em vez de ficar guardada ou ser usada por outros."
+        example: "O site tem uma página de segurança com um email para onde enviar o aviso."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.LEG-1
+    title: "Obrigações de proteção de dados pessoais conhecidas"
+    level: "recommended"
+    technical: false
+    evidence:
+      - "Nota do que a empresa faz para cumprir o RGPD e a quem os clientes podem pedir os seus dados."
+    questions:
+      - id: EP.LEG-1-Q1
+        text: "A empresa sabe que dados pessoais guarda (clientes, trabalhadores) e o que tem de fazer para os proteger?"
+        explanation: "Quem guarda dados pessoais tem deveres próprios, mesmo fora do regime de cibersegurança."
+        example: "Há uma lista dos dados que se guardam, para quê e por quanto tempo."
+        answers: ["yes", "partial", "no", "unknown"]
+
+  - id: EP.PEO-2
+    title: "Formação de cibersegurança para toda a equipa"
+    level: "recommended"
+    technical: false
+    evidence:
+      - "Registo da formação ou sessão de sensibilização feita nos últimos 12 meses."
+    questions:
+      - id: EP.PEO-2-Q1
+        text: "Toda a equipa recebeu, no último ano, uma formação ou sessão sobre cibersegurança?"
+        explanation: "Uma conversa de meia hora por ano já muda hábitos e reduz erros."
+        example: "Uma sessão curta, com exemplos reais de fraudes, dada a todos os trabalhadores."
+        answers: ["yes", "partial", "no", "unknown"]

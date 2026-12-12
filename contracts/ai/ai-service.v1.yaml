@@ -303,6 +303,24 @@ components:
                 history and organization. Both sides test their constants against maxItems and maxLength here.
               additionalProperties: true
               properties:
+                profile:
+                  type: array
+                  description: >
+                    "roadmap" task, optional: one entry about the organization, codes only (sector, subsector,
+                    sizeClass micro|small|medium|large, nis2Classification). No names.
+                  items: { type: object, additionalProperties: true }
+                evidence:
+                  type: array
+                  description: >
+                    "roadmap" task, optional: one entry per control whose automatic checks fail
+                    ({controlId, failedCheckProviders}).
+                  items: { type: object, additionalProperties: true }
+                riskSummary:
+                  type: array
+                  description: >
+                    "roadmap" task, optional: levels and counts of the risk register
+                    ({assetsByRiskLevel, riskLevelByControl}). No asset names.
+                  items: { type: object, additionalProperties: true }
                 history:
                   type: array
                   description: >

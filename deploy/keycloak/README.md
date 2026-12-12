@@ -50,8 +50,8 @@ Dev tenant UUIDs, reused by the persona seed data (#42):
 
 | Organisation | UUID | Seed data |
 |---|---|---|
-| Componentes Águeda (Rui's factory) | `11111111-1111-4111-8111-111111111111` | profile, applicability answers, CNCS qualification (important), NIS2 assessment ready to submit |
-| Metalúrgica de Aveiro | `22222222-2222-4222-8222-222222222222` | profile |
+| Componentes Águeda (Rui's factory) | `11111111-1111-4111-8111-111111111111` | profile, applicability answers, CNCS qualification (important); a validated NIS2 assessment with its plan under way (some actions done, some overdue); code repository and external surface evidence with failures; assets, critical services, risks, tasks and notifications; a second NIS2 assessment ready to submit |
+| Metalúrgica de Aveiro | `22222222-2222-4222-8222-222222222222` | profile, applicability answers, CNCS qualification; NIS2 assessment waiting for the consultant's validation; external surface evidence, assets, risks and notifications |
 | Ten more clients (Cerâmica do Vouga … Moldes Marinha) | `33333333-…` to `99999999-…`, `aaaaaaaa-…` to `cccccccc-…` (same pattern) | profile |
 
 The seed data is in `backend/app/src/main/resources/db/demo/` (Flyway repeatable scripts, a `core.tenant` row for
@@ -59,9 +59,18 @@ each organisation), loaded only when the app runs with the `demo` Spring profile
 tenant UUID instead of the organization name. `DemoSeedIntegrationTest` checks that Marta's `tenants` and the seed
 stay the same list.
 
-The NIS2 assessment of Componentes Águeda is a draft with every basic and substantial question answered. Rui presses
-"Submeter avaliação" in the demo, and the engine computes the results and the roadmap; nobody fills in the questionnaire. Assets and
-risks are not seeded yet (alinha#245).
+Componentes Águeda has two NIS2 assessments. The newest is a draft with every basic and substantial question
+answered, which «Avaliação» shows: Rui can press "Submeter avaliação" in the demo and the engine computes the results
+and the roadmap. Until then «Resultados», «Roadmap» and the dashboard show the validated one. Submitting the draft
+starts a new plan, which the consultant has to validate, and cancels the open tasks of the old one.
+
+`R__demo_assessment_story.sql` holds what the product derives from the answers and the provider evidence (results,
+roadmaps, current state, tasks, notifications, dashboard read models). It is generated, never edited by hand: after
+changing the demo answers or evidence, run
+`DEMO_SEED_WRITE=true ./gradlew :app:test --tests '*DemoStoryGeneratorTest*'`.
+
+The persona accounts have fixed user ids in the realm, which the seed uses as assignees and recipients. A realm
+imported before that has other ids: re-import it with `./scripts/reset-demo.sh --keycloak`.
 
 To put the demo organisations back to the seed state, run `./scripts/reset-demo.sh` and restart the app (add
 `--keycloak` to re-import the realm too; on the demo stack: `make demo-reset RESET_ARGS=--keycloak`). Data of

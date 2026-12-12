@@ -449,7 +449,25 @@ class AiDraft(BaseModel):
     usage: UsageReport | None = None
 
 
-def answer_kind_of(question: str, sources: list[str], organization: list[OrganizationSource]) -> AnswerKind:
+# question.v9 and later may answer with one short clarifying question (rule J); older prompts never do, so they keep their kinds.
+CLARIFYING_PROMPT_VERSIONS = frozenset({"question.v9", "question.v10"})
+MAX_CLARIFYING_QUESTION_CHARS = 300
+
+
+def is_clarifying_question(text: str) -> bool:
+    """One short line that is a single question: what rule J of question.v9 asks for when the data does not say enough."""
+    stripped = text.strip()
+    return (
+        0 < len(stripped) <= MAX_CLARIFYING_QUESTION_CHARS
+        and stripped.endswith("?")
+        and stripped.count("?") == 1
+        and "\n" not in stripped
+    )
+
+
+def answer_kind_of(
+    question: str, sources: list[str], organization: list[OrganizationSource], *, clarifying: bool = False
+) -> AnswerKind:
     """`legal` when the text cites legislation, `organization` when only the organization's data, else `guidance`.
 
     A text that cites nothing is a `conversation` when the question is chit-chat (a greeting, thanks, "explica melhor"),
@@ -459,7 +477,7 @@ def answer_kind_of(question: str, sources: list[str], organization: list[Organiz
         return "legal"
     if organization:
         return "organization"
-    return "conversation" if is_chitchat(question) else "guidance"
+    return "conversation" if clarifying or is_chitchat(question) else "guidance"
 
 
 def prepare_excerpts(task: str, context: dict[str, Any], hits: list[Hit], knowledge: KnowledgeBase, budget: int) -> list[Hit]:
@@ -678,7 +696,8 @@ def _question_draft(
     if rejected:
         # Which rule only: the text may echo the client's data.
         log.warning("question answer refused by rule %s", rejected)
-    kind = None if not_answered else answer_kind_of(question, sources, organization)
+    clarifying = prompt_version in CLARIFYING_PROMPT_VERSIONS and is_clarifying_question(text)
+    kind = None if not_answered else answer_kind_of(question, sources, organization, clarifying=clarifying)
     cited_scores = [h.score for h in hits if h.reference in sources]
     reason = handoff_reason(
         question=question,
