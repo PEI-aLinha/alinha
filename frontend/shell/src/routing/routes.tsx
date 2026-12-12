@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useLocation, useParams, type RouteObject } from 'react-router'
+import { Navigate, useLocation, useParams, useSearchParams, type RouteObject } from 'react-router'
 import { forgetReturnPath, peekReturnPath, type FrontendPlugin, type NavArea } from '@alinha/plugin-sdk'
+import { AssistantPage } from '../assistant/AssistantPage'
+import { CHAT_PARAM } from '../assistant/useAssistantChat'
 import { ClientLayout } from '../layouts/ClientLayout'
 import { ConsultantLayout, PortfolioPage } from '../layouts/ConsultantLayout'
 import { OnboardingLayout } from '../layouts/OnboardingLayout'
@@ -9,7 +11,9 @@ import { ForbiddenPage, NotFoundPage, RouteErrorPage, StatusPage } from '../page
 import { SessionGate, useSession } from '../session/SessionGate'
 import { isClientUser, needsOnboarding } from '../session/permissions'
 import { AREA_BASE } from './areaBase'
-import { INTEGRATIONS_PATH, checkReservedPaths, integrationNav, pluginNav, pluginRoutes } from './plugins'
+import {
+  ASSISTANT_PATH, INTEGRATIONS_PATH, RequirePermission, checkReservedPaths, integrationNav, pluginNav, pluginRoutes,
+} from './plugins'
 
 export { AREA_BASE }
 
@@ -110,13 +114,17 @@ export function ResumeRedirect() {
 }
 
 /**
- * Landing page of an organization: the first menu entry, else the Integrações page when the user only sees evidence
+ * Landing page of an organization: the conversation a `?chat=` link names, else the first menu entry, else the Integrações page when the user only sees evidence
  * providers (they are not in pluginNav), else a short note.
  */
 function AreaHome({ plugins, area }: { plugins: readonly FrontendPlugin[]; area: NavArea }) {
   const { can } = useSession()
   const { org = '' } = useParams()
   const base = `${AREA_BASE[area]}/${encodeURIComponent(org)}`
+  const [params] = useSearchParams()
+  const chat = params.get(CHAT_PARAM)
+  // Notifications link to the area with `?chat=<id>`: the conversation opens on «Assistente».
+  if (chat && can('conversation', 'read')) return <Navigate to={`${base}/${ASSISTANT_PATH}/${encodeURIComponent(chat)}`} replace />
   const [first] = pluginNav(plugins, area, can)
   if (first) return <Navigate to={`${base}/${first.path}`} replace />
   if (integrationNav(plugins, area, can).length > 0) return <Navigate to={`${base}/${INTEGRATIONS_PATH}`} replace />
@@ -126,13 +134,19 @@ function AreaHome({ plugins, area }: { plugins: readonly FrontendPlugin[]; area:
 const areaChildren = (plugins: readonly FrontendPlugin[], area: NavArea): RouteObject[] => [
   { index: true, element: <AreaHome plugins={plugins} area={area} /> },
   { path: INTEGRATIONS_PATH, element: <IntegrationsPage plugins={plugins} area={area} /> },
+  {
+    // One route for both addresses, so the page stays mounted while the conversation changes.
+    path: `${ASSISTANT_PATH}/:conversationId?`,
+    element: <RequirePermission resource="conversation" action="read"><AssistantPage /></RequirePermission>,
+    handle: { title: 'Assistente' },
+  },
   ...pluginRoutes(plugins, area),
   { path: '*', element: <NotFoundPage /> },
 ]
 
 /**
  * The whole route tree. Routes come from the plugins: no plugin is referenced by hand here.
- *   /org/:org/<path>        client area (plugins' `client` routes)
+ *   /org/:org/<path>        client area (plugins' `client` routes, and the shell's `assistant/:conversationId?`)
  *   /portfolio              consultant portfolio (client list)
  *   /portfolio/<path>       consultant pages across all clients (plugins' `portfolio` routes; fixed first segment)
  *   /portfolio/:org/<path>  consultant area for one client (plugins' `consultant` routes)

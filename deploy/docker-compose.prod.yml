@@ -92,7 +92,8 @@ services:
       SMTP_PORT: ${SMTP_PORT:?}
       SMTP_USERNAME: ${SMTP_USERNAME:?}
       SMTP_AUTH: "true"
-      SMTP_STARTTLS: "true"
+      # Only "false" for a relay without TLS inside the same host (a demo Mailpit): the app refuses to send otherwise.
+      SMTP_STARTTLS: "${SMTP_STARTTLS:-true}"
       # Links in emails (e.g. the code-repository invite).
       ALINHA_PUBLIC_URL: ${ALINHA_PUBLIC_URL:?}
       # The aLinha GitHub App (code-repository), optional: DEPLOYMENT.md, "GitHub App". Its client secret is in OpenBao.
@@ -189,6 +190,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:?}
       SMTP_USERNAME: ${SMTP_USERNAME:?}
       SMTP_PASSWORD: ${SMTP_PASSWORD:?}
+      SMTP_STARTTLS: "${SMTP_STARTTLS:-true}"
     healthcheck:
       # The image has no curl; the management port follows the /kc relative path.
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /kc/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q ^HTTP/1.1.200 <&3"]

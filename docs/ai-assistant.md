@@ -89,6 +89,13 @@ and on replies shaped like a document (headings, letter lines, blanks to fill in
 `ai.assistant-rejected`, like the page assistant's. The question and its reply are stored
 together after the AI answers: when the AI is unavailable nothing is stored. The audit trail never holds the text.
 
+## Where the chat is (ADR 0022)
+
+The shell shows the same chat in two places. «Assistente» (`/org/<org>/assistant/<conversation>`, and the same under
+`/portfolio/<org>`) is a full page in the menu; the floating panel is on every other page. Both need
+`conversation:read`. Links with `?chat=<id>` to an area's index open the page. A question asked on the page carries no
+`page.route`. One line under the composer says the replies are AI-generated; replies carry no badge of their own.
+
 ## Progress while the assistant works (ADR 0020)
 
 `POST /api/assistant/conversations/{id}/messages/stream` takes the same body as `.../messages` and runs the same
@@ -109,7 +116,7 @@ model. The AI Service derives it and `AiOutputChecks` derives it again:
 |---|---|---|
 | `legal` | says something about the law | legislation excerpts (`[<reference>]`), checked as always |
 | `organization` | says something about the company | only `[org:<id>]` sections the request sent (ADR 0017) |
-| `guidance` | general good practice, labelled "orientação geral, não é aconselhamento legal" | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
+| `guidance` | general good practice; the shell draws a fixed «Orientação geral — não é aconselhamento legal» line, no sources shown (ADR 0022) | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
 | `conversation` | a greeting, thanks or a clarifying question | nothing |
 
 A `not answered` reply has no kind and keeps the platform's own sentence. RF21 said "apenas na legislação de
@@ -126,7 +133,7 @@ The chat can **propose** an operation (open a page, register an asset, start an 
    the model, the permission, the request the shell will call (`method`, `path` with optional `{param}` placeholders)
    and typed params (`string`, `integer`, `enum`, with limits). A plugin adds its own by contributing an
    `AssistantActionProvider` bean (same spec shape, `core.aigateway`), with no core change. Risk & Assets does, for
-   `update-asset` and `update-service` (below).
+   `update-asset` and `update-service` (below); Organization, for `complete-task` and `remind-task`.
 2. **What is offered.** `AssistantActions.contextActions()` lists the specs the **caller** may use (`Permissions.has`;
    `open-page` only for the pages the caller may open, from `pagePermissions`) as `context.assistant.actions`, with
    `canHandoff` and the page's `route` (a typed field validated against `^[A-Za-z0-9/_:.-]{0,200}$`). It sits beside
@@ -260,6 +267,19 @@ under `context.untrusted.organization`, capped and redacted like the rest. Promp
 `[org:<id>]`; the gateway accepts only sections it sent, and the chat lists them under «Fontes» as «Dados da
 organização: <label>», apart from the legislation. Compliance status still comes only from the Compliance Engine.
 
+## The consultant's client briefing (ADR 0024)
+
+`GET /api/assistant/briefing` (`conversation:review`, tenant from the token and `X-Alinha-Tenant`) returns a facts-only
+dossier of the client: a section per plugin that has something for the caller (`organization`, `assessment`,
+`risk-assets`, `code-repository`, `external-surface`), the core's `conversations` waiting for a consultant and the
+`changes` of the last 7 days, and rule-ordered `nextActions`, each with a reason. A plugin adds a section with a bean of
+`core.aigateway.AssistantBriefingProvider`, reading its own data with its endpoints' permissions; it returns null for a
+caller who may not and never people, contacts or NIF. For a reviewer the briefing is also one context section
+(`org:briefing`, one fact per section) and the tool `get_client_briefing` (`section` for one section's items).
+`POST /api/assistant/conversations/{id}/suggest-reply` asks the question path for a draft reply to the client's last
+question; the consultant edits it and sends it with `/reply`. Nothing is stored; `assistant.reply-suggested` records ids
+and provenance only.
+
 ## Tools (ADR 0023)
 
 With `alinha.assistant.agent.enabled=true`, a chat question may look the company's data up before it is answered.
@@ -292,11 +312,18 @@ endpoint, facts and no people. The model's arguments reach `call` already checke
 
 The plugins' tools of the MVP (`list_assets`, `get_asset`, `list_critical_services`, `list_risks`, `get_assessment_status`,
 `list_assessment_results`, `get_roadmap`, `get_regulatory_scope`, `list_my_tasks`, `list_my_notifications`,
-`get_code_repository_status`, `get_external_surface_status`) are listed in ADR 0023 ("more read
-tools"). A tool that shows only the caller's own data (`list_my_tasks`, `list_my_notifications`) reads `AssistantCaller.subject`, the token's `sub`.
+`get_code_repository_status`, `get_external_surface_status`) and the ones for the IT team, controls and tasks
+(`list_assigned_questions`, `explain_assigned_question`, `get_control`, `get_task`, `list_team_tasks`) are listed in
+ADR 0023 ("more read tools"). A tool that shows only the caller's own data (`list_my_tasks`, `list_my_notifications`,
+`list_assigned_questions`, `explain_assigned_question`, and `get_task` for who does not manage tasks) reads
+`AssistantCaller.subject`, the token's `sub`.
+
+The analyst is the IT team's role: it holds only `assessment:answer-assigned` and `task:read`, so the tools show it just
+its delegated questions (with the catalogue's explanation of each) and its own tasks, never results, the roadmap, risks
+or the profile. The assistant does not suggest or save an answer for it: that is a product decision (ADR 0023).
 
 **One turn.** The context is the one a question sends (redacted), the same on every step. Only the tools the caller has
-the permission for are offered (at most 24). Each call runs in a read-only transaction (5 s) and comes back as a result
+the permission for are offered (at most 40). Each call runs in a read-only transaction (5 s) and comes back as a result
 with a status: `ok`, `denied`, `not_found` (nothing), `invalid` (an argument does not fit), `error` (the tool threw) or
 `limit`. Its facts are cut (30; label 120, value 300 characters) and redacted. The final draft is checked as any answer,
 and may cite `[org:<tool-name>]`.
@@ -334,6 +361,21 @@ tools or a consultant in the thread the conversation comes back unchanged. Audit
 
 **Never links or images.** Tool results are untrusted data that reaches the model: assistant text must render no link
 and load no image.
+
+## Who is asking (role and area)
+
+The assistant speaks to three kinds of person, and the core tells the AI Service which in `context.assistant.role`
+(`client`, `technical`, `consultant`) and `context.assistant.area` (`client`, `portfolio`). Both are derived in
+`AssistantAudience` from the caller's permissions, which come from the token, never from the question or a request
+field: `conversation:review` is the consultant (area `portfolio`), `audit:read` the Designated Officer (`client`), any
+other caller the IT team's analyst (`technical`, the narrowest voice). Absent, the AI Service uses the client voice.
+
+The agent prompt (`question.v8`) keeps one text per role (`prompts.agent_system`): the client's is the manager voice of
+v7; the analyst's is precise, about their own work, and says it cannot see risks, results, profile or roadmap; the
+consultant's is a colleague's, cites the evidence for each statement, drafts the texts they ask for directly in the
+answer (labelled AI-generated; nothing is sent) and is never sent to "the consulting team", which they are. Every role
+answers "what do I do next" from the tools it may use, with a short prioritised list. The shell shows a greeting and
+suggested questions by the same audience (`frontend/shell/src/assistant/suggestions.ts`).
 
 ## Permission
 

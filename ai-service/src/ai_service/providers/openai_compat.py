@@ -20,6 +20,7 @@ from ai_service.providers.base import (
     ToolCall,
     ToolSpec,
     Turn,
+    Usage,
 )
 
 # Safety net for providers that ignore max_tokens: a token is 3-4 characters, so this
@@ -80,7 +81,7 @@ class OpenAiCompatProvider:
         if len(text) > self._max_output_tokens * MAX_CHARS_PER_TOKEN:
             raise ProviderError("completion longer than the output limit allows")
 
-        return LlmResult(text=text, model=self._provenance(body))
+        return LlmResult(text=text, model=self._provenance(body), usage=_usage(body))
 
     async def step(
         self, *, system: str, turns: list[Turn], tools: list[ToolSpec], timeout: float, answer_only: bool = False
@@ -118,7 +119,7 @@ class OpenAiCompatProvider:
             raise ProviderError("empty completion")
         if len(text) > self._max_output_tokens * MAX_CHARS_PER_TOKEN:
             raise ProviderError("completion longer than the output limit allows")
-        return StepResult(text=text, tool_calls=calls, model=self._provenance(body))
+        return StepResult(text=text, tool_calls=calls, model=self._provenance(body), usage=_usage(body))
 
     async def _post(self, payload: dict[str, Any], timeout: float) -> httpx.Response:
         try:
@@ -141,6 +142,23 @@ class OpenAiCompatProvider:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _usage(body: dict[str, Any]) -> Usage | None:
+    """Chat Completions usage; prompt_tokens includes the cached ones, so they are taken out of the input count."""
+    raw = body.get("usage")
+    if not isinstance(raw, dict):
+        return None
+    prompt = _count(raw.get("prompt_tokens"))
+    details = raw.get("prompt_tokens_details")
+    cached = _count(details.get("cached_tokens")) if isinstance(details, dict) else None
+    uncached = prompt - cached if prompt is not None and cached is not None and cached <= prompt else prompt
+    usage = Usage(input_tokens=uncached, output_tokens=_count(raw.get("completion_tokens")), cache_read_tokens=cached)
+    return usage if usage != Usage() else None
 
 
 def _messages(turns: list[Turn], *, with_tools: bool) -> list[dict[str, Any]]:

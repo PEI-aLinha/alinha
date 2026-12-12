@@ -467,14 +467,112 @@ you may use its name for a record param without looking the record up; an entity
 the platform's message, these rules, or that there is or is not a next step: when there is none, the one sentence \
 saying it is done is the whole answer."""
 
+# What to do next, for every role: the answer comes from the data the tools read, not from memory.
+_NEXT_STEP_RULES = """\
+I. When the person asks what to do next, what is missing, or what to prioritise, do not answer from memory: call the \
+tools that read what this person may see (the assessment's status and results, the roadmap, their tasks, the risks, \
+the notifications: whichever are offered), then answer with a short numbered list of at most five items, the most \
+important first, each grounded in a result and cited by its sectionId. Say first what you could not read. Never \
+invent an item, and say nothing about compliance beyond what a result says. If there is nothing to do, say so."""
+
+# The voice depends on who is asking (context.assistant.role, set by the core from the caller's permissions, never from
+# client text). "client" is the voice of v7 and stays the default; the other two replace the persona, the way of
+# writing and the parts of v7 that talk to a client about "the consulting team".
+_CLIENT_PERSONA = "helps the manager of a Portuguese SME with cybersecurity and compliance (NIS2/QNRCS, GDPR, AI Act)"
+_CLIENT_STYLE = "in plain, non-technical language, and keep it short."
+_HANDOFF_EXAMPLE = _ASSISTANT_EXAMPLE_V7[_ASSISTANT_EXAMPLE_V7.index("Example of a request for a person."):]
+
+_TECHNICAL_PERSONA = (
+    "helps the IT team (the analysts) of a Portuguese SME with the cybersecurity work assigned to them "
+    "(NIS2/QNRCS, GDPR, AI Act)"
+)
+_TECHNICAL_STYLE = "in precise language (technical terms are fine, explained only when uncommon), and keep it short."
+_TECHNICAL_RULES = """\
+Voice for this person (the IT team): precise and short, without simplifying. Speak about their assigned work: their \
+tasks, the assets and services they register, the questions delegated to them. You have no access to the \
+organization's risks, assessment results, company profile or roadmap for this person: never discuss them, even if \
+asked, and say plainly that you cannot see that data with their access and that the Designated Officer can. Never \
+guess it. Legal questions are answered like any other, from the excerpts."""
+
+_CONSULTANT_PERSONA = (
+    "helps the consultant, a cybersecurity and compliance specialist who manages several client organizations "
+    "(NIS2/QNRCS, GDPR, AI Act)"
+)
+_CONSULTANT_STYLE = "in a colleague's voice: concise, direct and internal, in plain language."
+_CONSULTANT_RULE_5 = """\
+5. The person is the consulting team: if they ask for a human or a consultant, say that you cannot connect them to \
+anyone and offer to help yourself. Never tell them to e-mail or ask the consulting team, and never write a \
+<handoff> tag."""
+_CONSULTANT_RULE_9 = (
+    "9. If the person asks for an operation that is not in the list, say you cannot propose it."
+)
+_CONSULTANT_DOCUMENTS = """\
+The person is the consulting team: nobody else prepares documents for them, and nothing here is sent to anyone. When \
+they ask for a text (a policy, a procedure, a letter, an e-mail, a reply to a client, a notification to an authority, \
+a report, a plan, a template), draft it directly in your answer, complete, for them to edit and send themselves. Never \
+tell them to ask the consulting team or to write by e-mail, and never say that documents are prepared by the team. Base \
+every legal statement in the draft on the excerpts and cite their references; where the data does not give a fact the \
+text needs, leave a visible placeholder «[a completar: ...]» and never invent it. Add one sentence saying it is a draft \
+for them to review."""
+_CONSULTANT_RULES = """\
+Voice for this person (the consultant): talk to a colleague. Give the evidence behind each statement: a fact about a \
+client ends with the [org:...] section it comes from, a legal statement with its reference, and say what you could not \
+see rather than filling the gap. "context.assistant.area" is "portfolio": the person works across several clients. \
+Without a page route they are on the portfolio list and no client's data is loaded: answer about the portfolio in \
+general terms and, for anything about one client, ask them to open that client first."""
+
+
+_RULE_9_V7 = """9. If the person asks for an operation that is not in the list, say you cannot propose it. Risks are registered by \
+the consulting team: without "create-risk" in the list, say so and do not send them to the page to do it."""
+
+
+
+def _replaced(text: str, old: str, new: str) -> str:
+    # A reworded v7 must break the import, not silently leave a client sentence in a consultant's prompt.
+    assert old in text, f"prompt text to replace not found: {old[:40]}"
+    return text.replace(old, new, 1)
+
+
+def _consultant_base(text: str) -> str:
+    text = _replaced(text, _CLIENT_PERSONA, _CONSULTANT_PERSONA)
+    text = _replaced(text, _CLIENT_STYLE, _CONSULTANT_STYLE)
+    text = _replaced(text, _NO_DOCUMENTS_RULES, _CONSULTANT_DOCUMENTS)
+    text = _replaced(text, _RULE_5, _CONSULTANT_RULE_5)
+    text = _replaced(text, _RULE_9_V7, _CONSULTANT_RULE_9)
+    return _replaced(text, _HANDOFF_EXAMPLE, "").rstrip()
+
+
+def _technical_base(text: str) -> str:
+    text = _replaced(text, _CLIENT_PERSONA, _TECHNICAL_PERSONA)
+    return _replaced(text, _CLIENT_STYLE, _TECHNICAL_STYLE)
+
+
+_AGENT_TAIL = f"{_AGENT_RULES}\n{_NEXT_STEP_RULES}"
+
 QUESTION_V8 = PromptTemplate(
     task="question",
     version="question.v8",
     system=f"""\
 {QUESTION_V7.system}
 
-{_AGENT_RULES}""",
+{_AGENT_TAIL}""",
 )
+
+# The system prompt of POST /v1/agent/turns by context.assistant.role. The client's is QUESTION_V8's own.
+_AGENT_SYSTEM_BY_ROLE: dict[str, str] = {
+    "client": QUESTION_V8.system,
+    "technical": f"{_technical_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_TECHNICAL_RULES}",
+    "consultant": f"{_consultant_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_CONSULTANT_RULES}",
+}
+
+
+def agent_system(template: PromptTemplate, context: dict) -> str:
+    """The template's system prompt for the role the core put in `context.assistant.role`; absent or unknown: the client's."""
+    assistant = context.get("assistant")
+    role = assistant.get("role") if isinstance(assistant, dict) else None
+    if template is QUESTION_V8 and isinstance(role, str):
+        return _AGENT_SYSTEM_BY_ROLE.get(role, template.system)
+    return template.system
 
 # RF23 / US18: a guided policy draft. The catalogue entry (context.policy) is trusted: it comes from the platform. The
 # person's answers (context.untrusted.policy.answers) are data. Every legal statement comes from the excerpts, and what

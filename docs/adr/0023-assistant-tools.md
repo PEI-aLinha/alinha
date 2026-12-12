@@ -106,7 +106,7 @@ an `<action>` tag. A tag with a wrong param was dropped without the model learni
 - **No contract change.** To the AI Service these are ordinary tools; a result's `facts` carries the note. The result is
   the core's own note, not a fact about the company: the answer may not cite it, and it is not stored. The audit keeps
   `propose_<id>:ok|invalid|limit|denied`, as for any tool, never params.
-- A request carries at most 24 tools: the read tools come first, and an operation that does not fit has no propose tool
+- A request carries at most 40 tools: the read tools come first, and an operation that does not fit has no propose tool
   (logged).
 
 ## Amendment: the assistant continues after a confirmed card
@@ -156,7 +156,12 @@ and release rules, the current tenant, no people). The tools of the MVP:
 | assessment | `list_assessment_results` | `assessment:read` | the engine's counts, current and target level, coverage and each control's status; filters by status and control id prefix. The client's people only once validated, before that only «em validação pelo consultor» (as `/results`) |
 | assessment | `get_roadmap` | `roadmap:read` | validated or not, and the actions in order with title, priority and due date; the client's people only once validated (as `/roadmap`), before that «em preparação» |
 | organization | `get_regulatory_scope` | `organization:read` | NIS2 classification (official or indicative), size, sector, entity types and what applies, as `/scope` |
-| organization | `list_my_tasks` | `task:read` | only the caller's own tasks (as `/tasks/mine`), never the team's |
+| organization | `list_my_tasks` | `task:read` | only the caller's own tasks (as `/tasks/mine`), never the team's; the open ones are named as `task` records for `complete-task` |
+| organization | `get_task` | `task:read` | one task: title, kind, state and due date, never who it is assigned to nor its link. Your own task; who also holds `task:manage` (the Designated Officer) any task of the organization, as `team-task` |
+| organization | `list_team_tasks` | `task:manage` | the organization's open tasks (as the team page, `GET /tasks`): title, kind and due date, never the assignee; named as `team-task` records for `remind-task` |
+| assessment | `list_assigned_questions` | `assessment:answer-assigned` | the analyst's own delegated questions (open task assigned to their `sub`, as `/assigned-questions/{id}`): question id, control id and title, domain (the control id before its first hyphen) and whether answered. Filters by state and domain, at most 20. Another analyst's or another organization's question never shows |
+| assessment | `explain_assigned_question` | `assessment:answer-assigned` | one of those questions: the question, why it matters, the example, the control and the evidence it normally needs, from the catalogue the assessment is pinned to. No results, status or level, and nothing for a question that is not the caller's (not found, as the endpoint) |
+| assessment | `get_control` | `assessment:read` | a control from the immutable catalogue: id, title, level, the requirement of the law it answers (the catalogue's reference and text), evidence and guidance; plus the Compliance Engine's stored status only when the caller may see the results (the consultant once evaluated, the client's people once validated, as `list_assessment_results`). Cite it as `[org:get-control]` |
 | notifications | `list_my_notifications` | `notification:read` | only the caller's own notices (as `/api/notifications`), unread first: kind, date and whether read; never the title, body or link |
 | code-repository | `get_code_repository_status` | `code-repository:read` | connected or not, host kind and how, state and date of the last collection, per check the repositories that pass, fail or could not be seen; no account or repository names, people or evidence details |
 | external-surface | `get_external_surface_status` | `external-surface:read` | active or not, the profile's domain and the extra hosts, state and date of the last check, per check the hosts that pass, fail or gave no result; no evidence details |
@@ -168,3 +173,24 @@ and release rules, the current tenant, no people). The tools of the MVP:
   control id (`domain`), and `get_assessment_status` names the controls still to answer. A roadmap action has no state of
   its own: the tool gives its priority and due date, and whether the roadmap is validated. Owners are left out.
 
+### Amendment: tools for the IT team, controls and tasks
+
+- **The analyst.** `assessment:answer-assigned` is the only assessment permission of the analyst (docs/rbac.md): the two
+  assigned-question tools use it and give nothing for a question that has no open task assigned to the caller, so
+  another analyst's question and another organization's are indistinguishable from an unknown one. They state no result,
+  status or level: the analyst has no `assessment:read`, and `/results`, `/roadmap` and the profile answer 403 for them.
+- **`get_control` and the analyst.** A tool's spec carries one permission, so `get_control` (`assessment:read`) is not
+  offered to the analyst, who explains their own questions (and their control) with `explain_assigned_question`. The
+  control's status is never the tool's own: it is the stored engine result, shown by the release rule of the results
+  endpoint.
+- **Actions** (Organization's `AssistantActionProvider`, as `update-asset`): `complete-task` (`task:read`,
+  `POST /organization/tasks/{taskId}/complete`, the assignee's own open task: a `task` record from `list_my_tasks` or
+  `get_task`) and `remind-task` (`task:manage`, `POST /organization/tasks/{taskId}/remind`, an open `team-task` record
+  from `list_team_tasks` or `get_task`; the endpoint sends at most one reminder a day). The card names the task by the
+  title the core took from the tool's record, not from the model. Two record types keep the model from proposing the
+  completion of a team task it only listed: `complete` answers 404 for anyone but the assignee.
+- **Not built: an AI-suggested answer for the analyst. Decision for the product owner.** The `ai-suggestions` endpoint is
+  `assessment:review` (the consultant) and an action that saves an answer is barred by RNF05, so no action was added. If
+  the product wants a suggestion for an analyst's question, it needs its own endpoint and rules: a draft shown in the
+  question page (editable, `aiGenerated`, with its sources), never saved by the assistant, and a decision on whether a
+  suggestion may use other answers of the assessment, which the analyst may not see.

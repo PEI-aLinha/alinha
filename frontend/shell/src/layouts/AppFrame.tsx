@@ -1,10 +1,11 @@
-import { Suspense, useState, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
-import { LogOut, Search, Sparkles } from 'lucide-react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
+import { Link, matchPath, useLocation } from 'react-router'
+import { LogOut, MessageCircle, Search, Sparkles } from 'lucide-react'
 import { useHost, type HeaderBadge } from '@alinha/plugin-sdk'
 import { Avatar, Kbd, Logo, cn, initialsOf } from '@alinha/ui'
 import { AppearanceMenu } from '../appearance/AppearanceMenu'
 import { ChatWidget } from '../assistant/ChatWidget'
+import { ASSISTANT_PATH } from '../routing/plugins'
 import { LoadingPage } from '../pages/StatusPages'
 import { useSession } from '../session/SessionGate'
 import { isLinkActive, type FrameLink, type FrameSection } from './frameLinks'
@@ -39,6 +40,8 @@ export function AppFrame({ actions = [], ...props }: AppFrameProps) {
 
 const NO_BADGE: HeaderBadge = {}
 
+const ASSISTANT_ROUTES = ['/org', '/portfolio'].map((area) => `${area}/:org/${ASSISTANT_PATH}/*`)
+
 /**
  * Reads each header button's badge once per page and hands the values to `children`: the header is drawn twice
  * (desktop side bar, mobile top bar), and both copies show the same values (`NavItem.useBadge` contract).
@@ -71,6 +74,12 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
   const hasAssistant = organization !== null && can('conversation', 'read')
   const [chatOpen, setChatOpen] = useState(false)
   const toggleChat = () => setChatOpen((v) => !v)
+  // «Assistente» is the chat itself: it takes the whole window, and there is no floating one beside it.
+  const onAssistantPage = hasAssistant && ASSISTANT_ROUTES.some((path) => matchPath(path, pathname) !== null)
+  const hasWidget = hasAssistant && !onAssistantPage
+  useEffect(() => {
+    if (onAssistantPage) setChatOpen(false)
+  }, [onAssistantPage])
   const headerLinks = (
     <>
       {actions.map((link, i) => (
@@ -80,7 +89,7 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
   )
 
   return (
-    <div className="min-h-dvh bg-paper md:flex">
+    <div className={cn('bg-paper md:flex', onAssistantPage ? 'flex h-dvh flex-col overflow-hidden md:flex-row' : 'min-h-dvh')}>
       <RouteAnnouncer scope={scope} />
       {/* Says a new count out loud once, whichever copy of the header is on screen (the badges are aria-hidden). */}
       <p role="status" aria-live="polite" className="sr-only">
@@ -102,11 +111,10 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           </div>
         </div>
         {tools && <div className="mt-6">{tools}</div>}
-        {hasAssistant && <AssistantButton open={chatOpen} onToggle={toggleChat} />}
         <button
           type="button"
           onClick={() => search.setOpen(true)}
-          className={cn(hasAssistant ? 'mt-3' : 'mt-6', 'flex h-10 items-center gap-2.5 rounded-[10px] border border-line-soft bg-paper px-3 text-[0.9375rem] font-semibold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand')}
+          className={cn('mt-6 flex h-10 items-center gap-2.5 rounded-[10px] border border-line-soft bg-paper px-3 text-[0.9375rem] font-semibold text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand')}
         >
           <Search className="size-4" aria-hidden />
           <span className="flex-1 text-left">Procurar</span>
@@ -141,21 +149,26 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           <button type="button" aria-label="Procurar" onClick={() => search.setOpen(true)} className="grid size-11 place-items-center rounded-full text-ink-soft hover:text-ink">
             <Search className="size-5" aria-hidden />
           </button>
-          {hasAssistant && <AssistantButton compact open={chatOpen} onToggle={toggleChat} />}
+          {hasWidget && <AssistantButton open={chatOpen} onToggle={toggleChat} />}
           {headerLinks}
           <HelpMenu compact />
           <AppearanceMenu account={{ initials, name: me.user.name, subtitle }} onSignOut={() => signOut(plugins)} />
         </div>
       </header>
 
-      <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 px-14 pb-16 pt-11 outline-none max-lg:px-8 max-md:px-5 max-md:pb-28 max-md:pt-6">
-        <div className="mx-auto flex max-w-[1152px] flex-col gap-7">
+      {/* Filling, only the page's own lists scroll; on mobile it stops above the fixed tab bar. */}
+      <main id="conteudo" tabIndex={-1} className={cn('min-w-0 flex-1 outline-none', onAssistantPage
+        ? 'flex min-h-0 flex-col max-md:pb-[calc(3.8125rem+max(env(safe-area-inset-bottom),6px))]'
+        : 'px-14 pb-16 pt-11 max-lg:px-8 max-md:px-5 max-md:pb-28 max-md:pt-6')}>
+        <div className={onAssistantPage ? 'flex min-h-0 flex-1 flex-col' : 'mx-auto flex max-w-[1152px] flex-col gap-7'}>
           <Suspense fallback={<LoadingPage />}>{children}</Suspense>
         </div>
       </main>
 
       <MobileTabBar links={sections.flatMap((s) => s.links)} />
-      {hasAssistant && <ChatWidget open={chatOpen} onOpenChange={setChatOpen} />}
+      {/* Desktop has no button in the side bar: this one, under the panel's corner, opens it from any page. */}
+      {hasWidget && <AssistantButton floating open={chatOpen} onToggle={toggleChat} />}
+      {hasWidget && <ChatWidget open={chatOpen} onOpenChange={setChatOpen} />}
       <CommandMenu open={search.open} onOpenChange={search.setOpen} sections={sections} plugins={plugins} />
     </div>
   )
@@ -179,25 +192,25 @@ function countLabel(link: FrameLink, badge: HeaderBadge): string {
 const ASSISTANT_LABEL = 'Assistente IA'
 
 /**
- * Opens and closes the AI assistant's chat (#350). The panel itself is [ChatWidget]. Filled with the brand colour so it
- * stands out: a labelled button at the top of the side bar, an icon (`compact`) in the mobile top bar.
+ * Opens and closes the AI assistant's chat (#350). The panel itself is [ChatWidget]. Round and filled with the brand
+ * colour: in the mobile top bar, and on desktop (`floating`) in the bottom right corner.
  */
-function AssistantButton({ open, onToggle, compact = false }: { open: boolean; onToggle: () => void; compact?: boolean }) {
+function AssistantButton({ open, onToggle, floating = false }: { open: boolean; onToggle: () => void; floating?: boolean }) {
+  const Icon = floating ? MessageCircle : Sparkles
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-label={ASSISTANT_LABEL}
-      title={compact ? ASSISTANT_LABEL : undefined}
+      title={ASSISTANT_LABEL}
       aria-expanded={open}
       className={cn(
-        'bg-brand text-white transition-opacity duration-150 hover:opacity-90',
+        'grid place-items-center rounded-full bg-brand text-white transition-opacity duration-150 hover:opacity-90',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-        compact ? 'grid size-10 place-items-center rounded-full' : 'mt-6 flex h-11 shrink-0 items-center justify-center gap-2.5 rounded-[10px] px-3 text-[0.9375rem] font-bold',
+        floating ? 'fixed bottom-6 right-6 z-[80] size-12 shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.22)] max-md:hidden' : 'size-10',
       )}
     >
-      <Sparkles className="size-5 shrink-0" aria-hidden />
-      {!compact && <span>{ASSISTANT_LABEL}</span>}
+      <Icon className="size-5 shrink-0" aria-hidden />
     </button>
   )
 }

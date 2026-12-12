@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { ChatThreadProps } from './ChatThread'
 import { ClientBriefingPanel, useBriefingClient, useWideScreen } from './ClientBriefingPanel'
 
 interface BriefingLayoutProps {
@@ -28,4 +29,17 @@ export function BriefingLayout({ expanded, onAsk, children }: BriefingLayoutProp
       {column && <ClientBriefingPanel variant="column" onAsk={onAsk} />}
     </>
   )
+}
+
+/**
+ * A briefing question goes to the composer, after what is already typed; it is never sent by itself. Undefined when
+ * there is no composer to fill: a conversation under review, or a guided policy draft.
+ */
+export function askAboutFor({ conversation, canReview, draft, onDraftChange }: Omit<ChatThreadProps, 'layout'>): ((text: string) => void) | undefined {
+  const composerOpen = !(canReview && conversation && !conversation.mine) && conversation?.kind !== 'policy_draft'
+  if (!composerOpen) return undefined
+  return (text) => {
+    onDraftChange(draft ? `${draft}\n${text}` : text)
+    document.querySelector<HTMLTextAreaElement>('textarea[aria-label="A sua pergunta"]')?.focus()
+  }
 }

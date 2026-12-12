@@ -669,7 +669,7 @@ class AssistantControllerIntegrationTest {
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @EntityScan(basePackages = ["pt.alinha.core.aigateway.internal.conversation", "pt.alinha.core.audit"])
-@EnableJpaRepositories(basePackageClasses = [ConversationRepository::class])
+@EnableJpaRepositories(basePackageClasses = [ConversationRepository::class, pt.alinha.core.audit.internal.AuditEventRepository::class])
 @Import(
     SecurityConfig::class, AccessWebConfig::class, RequiresPermissionInterceptor::class,
     RolePermissionRegistry::class, PluginRegistry::class,
@@ -678,6 +678,10 @@ class AssistantControllerIntegrationTest {
     TenantJobRunner::class,
     Conversations::class, ConversationRetention::class, AssistantController::class, AssistantProblems::class,
     AssistantInsightsController::class, HandoffInbox::class, OrganizationNames::class, PolicyCatalogue::class,
+    ReplySuggester::class, ReplySuggestionController::class, ConversationBriefingProvider::class,
+    pt.alinha.core.audit.internal.JpaAuditHistory::class, pt.alinha.core.aigateway.internal.briefing.ChangesBriefingProvider::class,
+    pt.alinha.core.aigateway.internal.briefing.BriefingService::class, pt.alinha.core.aigateway.internal.briefing.BriefingController::class,
+    pt.alinha.core.aigateway.internal.briefing.BriefingContextProvider::class,
 )
 class AssistantWebTestApplication {
     /** `role.sub.tenant`: a consultant gets the `tenants` claim, anyone else `tenant_id`. */
@@ -710,6 +714,21 @@ class AssistantWebTestApplication {
         override val label = "Organização"
         override fun contextFor(caller: AssistantCaller) =
             AssistantContextSection(listOf(AssistantFact("Nome", "Empresa " + caller.tenant.value.toString().take(8))))
+    }
+
+    /** A plugin's briefing section, as far as the endpoint needs one. */
+    @Bean
+    fun riskAssetsBriefing(): pt.alinha.core.aigateway.AssistantBriefingProvider = object : pt.alinha.core.aigateway.AssistantBriefingProvider {
+        override val id = "risk-assets"
+        override val order = 30
+        override fun briefingFor(caller: AssistantCaller) = pt.alinha.core.aigateway.BriefingSection(
+            "risk-assets", "Riscos e ativos", pt.alinha.core.aigateway.BriefingStatus.ATTENTION,
+            listOf(
+                pt.alinha.core.aigateway.BriefingItem("Riscos altos", "3", "risks"),
+                pt.alinha.core.aigateway.BriefingItem("Ativos", "12"),
+            ),
+            listOf(pt.alinha.core.aigateway.BriefingAction("Rever os riscos altos", "3 riscos altos", "risks", 30)),
+        )
     }
 
     @Bean

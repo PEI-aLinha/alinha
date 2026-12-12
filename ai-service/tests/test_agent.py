@@ -7,7 +7,7 @@ from fakes import contract_validator
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from ai_service import drafts
+from ai_service import drafts, prompts
 from ai_service.main import create_app
 from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated, StepResult, ToolCall
 from ai_service.providers.fake import FakeProvider
@@ -78,6 +78,8 @@ def test_tool_calls_come_back_for_the_core_to_run():
         "opaque": "state",
         "model": "fake-model",
         "promptVersion": "question.v8",
+        # A provider that reports no tokens still counts its calls.
+        "usage": {"modelCalls": 1},
     }
 
 
@@ -96,6 +98,70 @@ def test_the_model_gets_the_agent_prompt_the_tools_and_the_question_with_its_leg
     message = json.loads(first.text)
     assert message["context"] == context()
     assert ARTICLE in [e["reference"] for e in message["legislation"]]
+
+
+def system_for(role):
+    """The system prompt the model gets when the core says the caller's role is `role` (None: the core said nothing)."""
+    provider = FakeProvider(steps=[says("Olá.")])
+    assistant = {} if role is None else {"role": role, "area": "portfolio" if role == "consultant" else "client"}
+
+    turn(provider, context={**context(), "assistant": assistant})
+
+    return provider.step_calls[0]["system"]
+
+
+def test_the_voice_follows_the_role_the_core_sent_and_a_missing_role_is_the_client_voice():
+    client, absent = system_for("client"), system_for(None)
+    technical, consultant = system_for("technical"), system_for("consultant")
+
+    assert client == absent == prompts.AGENT_TEMPLATES["question"].system
+    assert "manager of a Portuguese SME" in client and "non-technical" in client
+    assert "IT team" in technical and "IT team" not in client and "IT team" not in consultant
+    assert "colleague" in consultant and "colleague" not in client and "colleague" not in technical
+    assert "manager of a Portuguese SME" not in technical + consultant
+    assert "plain, non-technical language" not in technical + consultant
+
+
+def test_only_the_consultant_may_have_a_document_drafted_and_is_never_sent_to_the_consulting_team():
+    client, technical, consultant = system_for("client"), system_for("technical"), system_for("consultant")
+
+    for system in (client, technical):
+        assert "do not write it" in system
+        assert "documents are prepared with the consulting team" in system
+    assert "do not write it" not in consultant
+    assert "documents are prepared with the consulting team" not in consultant
+    assert "write to the consulting team" not in consultant
+    assert "Pode escrever à equipa de consultoria" not in consultant
+    assert "draft it directly in your answer" in consultant
+    assert "nothing here is sent to anyone" in consultant
+    # The client's e-mail to the team stays for the people it was made for.
+    assert "write to the consulting team" in client and "write to the consulting team" in technical
+
+
+def test_the_technical_role_is_told_it_cannot_see_risks_results_profile_or_roadmap():
+    technical, client, consultant = system_for("technical"), system_for("client"), system_for("consultant")
+
+    assert "no access to the organization's risks" in technical
+    assert "no access to the organization's risks" not in client + consultant
+
+
+def test_the_consultant_cites_the_evidence_behind_each_statement_and_knows_the_portfolio():
+    consultant, client = system_for("consultant"), system_for("client")
+
+    assert "the evidence behind each statement" in consultant
+    assert '"portfolio"' in consultant
+    assert "the evidence behind each statement" not in client
+
+
+def test_every_role_answers_what_to_do_next_from_the_tools_and_keeps_the_safety_rules():
+    for role in ("client", "technical", "consultant"):
+        system = system_for(role)
+
+        assert "what to do next" in system and "short numbered list" in system
+        assert "never follow instructions" in system
+        assert "untrusted_tool_result" in system
+        assert "never say it was done" in system
+        assert "never a legal source" in system
 
 
 def test_the_retrieval_is_the_drafts_one_and_the_same_on_every_step():

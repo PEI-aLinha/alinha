@@ -74,7 +74,8 @@ describe('toProdRealm', () => {
   it('sends mail through the SMTP relay from the environment, with auth and STARTTLS', () => {
     assert.deepEqual(prod.smtpServer, SMTP_RELAY)
     assert.equal(prod.smtpServer.auth, 'true')
-    assert.equal(prod.smtpServer.starttls, 'true')
+    // From the environment: the compose file defaults it to true, and only a demo mail catcher turns it off.
+    assert.equal(prod.smtpServer.starttls, '${SMTP_STARTTLS}')
     assert.ok(!JSON.stringify(prod).includes('mailpit'))
   })
 
@@ -103,13 +104,16 @@ describe('toProdRealm', () => {
   })
 
   it('only uses placeholders that the production compose requires for Keycloak', () => {
-    // An unset placeholder is imported as the literal text "${...}", so each one must fail compose when missing.
+    // An unset placeholder is imported as the literal text "${...}", so each one must fail compose when missing, or
+    // have a safe default: SMTP_STARTTLS stays on unless someone turns it off.
+    const defaults = { SMTP_STARTTLS: '"\\$\\{SMTP_STARTTLS:-true\\}"' }
     const compose = readFileSync(resolve(root, 'deploy/docker-compose.prod.yml'), 'utf8')
     const keycloak = compose.slice(compose.indexOf('\n  keycloak:'), compose.indexOf('\n  postgres:'))
     const placeholders = new Set([...JSON.stringify(prod).matchAll(/\$\{([A-Z_]+)\}/g)].map((m) => m[1]))
     assert.ok(placeholders.size > 0)
     for (const name of placeholders) {
-      assert.match(keycloak, new RegExp(`\\b${name}: \\$\\{${name}:\\?\\}`), `${name} is not required for Keycloak`)
+      const value = defaults[name] ?? `\\$\\{${name}:\\?\\}`
+      assert.match(keycloak, new RegExp(`\\b${name}: ${value}`), `${name} is not required for Keycloak`)
     }
   })
 
