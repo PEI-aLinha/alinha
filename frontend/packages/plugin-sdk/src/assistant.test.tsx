@@ -166,8 +166,9 @@ describe('a portfolio reply', () => {
   it('is read although its messages have no organization sources and list sources as objects', async () => {
     const api = vi.fn(async (path: string, init?: RequestInit) => {
       if (init?.method === 'POST' && path.endsWith('/conversations')) return { id: CONVERSATION }
-      const { organizationSources: _omit, ...bare } = message('assistant', { text: 'Acme primeiro. [Acme, Lda.]' })
-      return { id: CONVERSATION, messages: [{ ...bare, sources: [{ id: 'c1', kind: 'client', label: 'Acme, Lda.' }] }] }
+      const portfolioMessage: Record<string, unknown> = { ...message('assistant', { text: 'Acme primeiro. [Acme, Lda.]' }), sources: [{ id: 'c1', kind: 'client', label: 'Acme, Lda.' }] }
+      delete portfolioMessage.organizationSources
+      return { id: CONVERSATION, messages: [portfolioMessage] }
     }) as unknown as PluginHost['api']
     const host = { tenantId: null, organization: null, user: null, can: () => true, api, reauthenticate: async () => {} } as unknown as PluginHost
     const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter><PluginHostContext.Provider value={host}>{children}</PluginHostContext.Provider></MemoryRouter>
