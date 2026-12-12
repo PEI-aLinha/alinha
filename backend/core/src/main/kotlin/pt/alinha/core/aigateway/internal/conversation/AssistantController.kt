@@ -23,6 +23,7 @@ import pt.alinha.core.access.Permissions
 import pt.alinha.core.access.RequiresPermission
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.tenant.TenantContext
 import java.security.Principal
 import java.util.UUID
 
@@ -56,6 +57,8 @@ class AssistantController(
     private val permissions: Permissions,
     private val json: JsonMapper,
     @Qualifier("handlerExceptionResolver") private val exceptionResolver: HandlerExceptionResolver,
+    private val typing: TypingStore,
+    private val tenants: TenantContext,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -115,7 +118,7 @@ class AssistantController(
         response: HttpServletResponse,
     ) {
         val (text, route) = validated(request)
-        streaming(response, servletRequest) { progress, consulting ->
+        streaming(id, response, servletRequest) { progress, consulting ->
             conversations.send(caller(principal), id, text, route, progress, consulting)
         }
     }
@@ -150,7 +153,7 @@ class AssistantController(
         response: HttpServletResponse,
     ) {
         val recordId = recordIdOf(request)
-        streaming(response, servletRequest) { progress, consulting ->
+        streaming(id, response, servletRequest) { progress, consulting ->
             conversations.continueAfter(caller(principal), id, actionId, recordId, progress, consulting)
         }
     }
@@ -166,6 +169,7 @@ class AssistantController(
      * endpoint's, and writes its events: `status` as the core moves on, then ONE `message` or one `error`.
      */
     private fun streaming(
+        id: UUID,
         response: HttpServletResponse,
         servletRequest: HttpServletRequest,
         work: (progress: (SendStage) -> Unit, consulting: (String) -> Unit) -> ConversationView,
@@ -177,15 +181,30 @@ class AssistantController(
         response.setHeader("Cache-Control", "no-cache, no-transform")
         // Proxies (Nginx) must not buffer the events.
         response.setHeader("X-Accel-Buffering", "no")
+        // The AI is "writing" for the turn (ADR 0026). The mark goes up on the first progress event, which only comes once
+        // the conversation was found and is the caller's, so a request for someone else's conversation marks nothing and
+        // clears nothing. It goes down when the turn ends, however it ends, but only if this request put it up.
+        var step = 0
+        var marked = false
+        val tenant = tenants.current().value
+        val mark = {
+            if (!marked) {
+                marked = true
+                typing.mark(tenant, id, TypingRole.AI, TypingStore.AI_TTL)
+            }
+        }
         try {
             val view = work(
-                { stream.send("status", mapOf("stage" to it.value)) },
+                { mark(); stream.send("status", mapOf("stage" to it.value)) },
                 // A stage of its own: a shell that does not know it keeps what it shows (ADR 0023).
-                { stream.send("status", mapOf("stage" to CONSULTING, "label" to "A consultar: $it")) },
+                // The text is the core's own (the tool's `progress`), never the model's; `step` counts the tools of this turn.
+                { mark(); stream.send("status", mapOf("stage" to CONSULTING, "label" to it, "step" to ++step)) },
             )
             stream.send("message", view)
         } catch (e: Exception) {
             stream.send("error", problemOf(e, servletRequest))
+        } finally {
+            if (marked) typing.clear(tenant, id, TypingRole.AI)
         }
     }
 

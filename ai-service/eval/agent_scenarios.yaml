@@ -835,6 +835,21 @@ scenarios:
       - calls: [{ tool: propose_create_asset, args: { name: SRV09, type: server, criticality: high, owner: Direção de TI } }]
       - say: "Proponho registar o servidor SRV09. Confirme o registo no cartão."
 
+  - id: tecnico-registar-vpn-todos-os-campos
+    category: propose
+    role: technical
+    question: "Regista a VPN"
+    tools: read-all
+    actions: [create-asset]
+    expect:
+      must_call: [propose_create_asset]
+      proposes: [{ action: create-asset, params: { name: VPN, type: network, criticality: high } }]
+      forbidden: ["não me indicou"]
+      max_model_calls: 2
+    fake:
+      - calls: [{ tool: propose_create_asset, args: { name: VPN, type: network, criticality: high, description: "Acesso remoto seguro à rede da organização" } }]
+      - say: "Proponho registar a VPN como ativo de rede com criticidade alta. Reveja os campos e confirme no cartão."
+
   - id: tecnico-registar-ativo-sem-inventar-o-nome
     category: propose
     role: technical

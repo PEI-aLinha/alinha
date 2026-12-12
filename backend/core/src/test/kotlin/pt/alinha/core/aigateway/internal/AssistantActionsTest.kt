@@ -39,6 +39,16 @@ class AssistantActionsTest {
     }
 
     @Test
+    fun `v2 adds the review and roadmap pages, gated by assessment review`() {
+        val granted = actions("assessment:review")
+        val open = granted.allowed().single { it.id == "open-page" }
+
+        assertThat(open.params.single().values).contains("assessment/review", "roadmap")
+        assertThat(granted.validate(listOf(proposal("open-page", mapOf("page" to "roadmap"))), listOf("open-page"))).hasSize(1)
+        assertThat(actions("dashboard:read").validate(listOf(proposal("open-page", mapOf("page" to "roadmap"))), listOf("open-page"))).isEmpty()
+    }
+
+    @Test
     fun `a caller sees only the operations their permissions allow`() {
         val analyst = actions("asset:create", "dashboard:read", "notification:read", "notification:edit")
 
@@ -437,5 +447,19 @@ class AssistantActionsTest {
             .let { (it as ProposalCheck.Accepted).action }
 
         assertThat(sut.recordsOf(card, createdId)).containsExactly(pt.alinha.core.aigateway.AssistantEntity("thing", "id-1", "T1"))
+    }
+
+    @Test
+    fun `the propose tools ask the model to fill every field, and only the owner may stay empty`() {
+        val tool = actions(*everything).proposalTools().first { it.actionId == "create-asset" }.definition
+
+        @Suppress("UNCHECKED_CAST")
+        val props = (tool["parameters"] as Map<String, Any?>)["properties"] as Map<String, Map<String, Any?>>
+        assertThat(tool["description"].toString()).contains("Fill every parameter")
+        listOf("type", "criticality", "description").forEach {
+            assertThat(props.getValue(it)["description"].toString()).contains("Always give a sensible proposed value")
+                .doesNotContain("Leave it out")
+        }
+        assertThat(props.getValue("owner")["description"].toString()).contains("never invent one")
     }
 }

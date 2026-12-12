@@ -1,7 +1,6 @@
 package pt.alinha.core.aigateway.internal
 
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
 import org.springframework.transaction.support.TransactionOperations
@@ -16,7 +15,6 @@ import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import pt.alinha.core.aigateway.UnknownControlException
 import pt.alinha.core.audit.AuditTrail
-import pt.alinha.core.tenant.ConsultantContacts
 import java.time.Instant
 import java.util.UUID
 
@@ -36,28 +34,23 @@ data class AssistantAnswer(
     val notAnswered: Boolean,
     val aiGenerated: Boolean = true,
     val generatedAt: Instant,
-    /** The organization's own consultant, and the platform address when it has none. */
-    val consultantEmail: String?,
 )
 
 /**
  * `POST /api/ai/assistant/ask` (FR21): a legal question answered from the platform's reference legislation, in plain
  * Portuguese, labelled AI-generated and with the excerpts it used. An answer the legislation does not cover carries
- * the platform's own text, no sources, and how to ask the consultant.
+ * the platform's own text, no sources, and a pointer to the team in the chat (there is no e-mail to the consultant).
  *
  * Nothing is stored: one audit event records the provenance (RNF14) — model, prompt version, sources — never the
  * question, which may hold personal data the user typed. An answer the checks reject is treated as "not covered" by
- * the legislation: the platform's own text and the organization's consultant, not an outage.
+ * the legislation: the platform's own text, not an outage.
  */
 @RestController
 class AiAssistantController(
     private val gateway: AiGateway,
     private val audit: AuditTrail,
     private val transactions: TransactionOperations,
-    private val contacts: ConsultantContacts,
-    @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
 ) {
-    private val platformConsultant = consultantEmail.ifBlank { null }
     private val log = LoggerFactory.getLogger(javaClass)
 
     @RequiresPermission("assistant", "ask")
@@ -75,7 +68,7 @@ class AiAssistantController(
             )
         } catch (rejected: AiDraftRejectedException) {
             // An answer refused for being uncited or unsourced is FR21's "not in the reference legislation", not an
-            // outage: it gets the platform's own answer and the consultant, never a "try again" that cannot work.
+            // outage: it gets the platform's own answer, never a "try again" that cannot work.
             // The refusal is still recorded — a stream of them is a prompt-injection attempt — never the question.
             recordRejection(rejected)
             return notAnswered()
@@ -109,7 +102,6 @@ class AiAssistantController(
             sources = if (draft.notAnswered) emptyList() else draft.sources,
             notAnswered = draft.notAnswered,
             generatedAt = draft.generatedAt,
-            consultantEmail = consultantEmail(),
         )
     }
 
@@ -118,7 +110,6 @@ class AiAssistantController(
         sources = emptyList(),
         notAnswered = true,
         generatedAt = Instant.now(),
-        consultantEmail = consultantEmail(),
     )
 
     /** No provenance: nothing AI-generated reached the client. The model and prompt version are what the service said. */
@@ -133,22 +124,6 @@ class AiAssistantController(
             )
         }
         audit.record(AiRejections.ASSISTANT_REJECTED, "assistant", UUID.randomUUID().toString(), details, null)
-    }
-
-    /**
-     * The current tenant's consultant: the first address when the organization has several. Falls back to the
-     * platform-wide address for an organization that has none yet, and when the identity provider cannot be read:
-     * the address is a hint, and an answer must not fail because of it.
-     */
-    private fun consultantEmail(): String? = try {
-        contacts.consultantEmails().values.sorted().firstOrNull() ?: platformConsultant
-    } catch (error: RuntimeException) {
-        // The address is a hint: the answer still goes out. Only the failure's type is logged, never an address.
-        log.warn(
-            "Cannot read the organization's consultant email, using the platform address ({})",
-            error.javaClass.simpleName,
-        )
-        platformConsultant
     }
 
     @ExceptionHandler(InvalidQuestionException::class)
@@ -188,7 +163,7 @@ class AiAssistantController(
 
         /** What the user reads when the legislation does not cover the question (FR21). Never the AI Service's text. */
         const val NOT_ANSWERED_TEXT =
-            "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
+            "Não tenho essa informação na legislação de referência da plataforma. Pode falar com a equipa de consultoria aqui no chat."
         val LETTER = Regex("\\p{L}")
     }
 }

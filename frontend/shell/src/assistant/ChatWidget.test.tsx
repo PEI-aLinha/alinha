@@ -23,7 +23,7 @@ function conversation(overrides: Partial<Conversation> = {}): Conversation {
   }
 }
 
-const listOf = (...conversations: Conversation[]) => ({ consultantEmail: 'ana@consultora.pt', conversations })
+const listOf = (...conversations: Conversation[]) => ({ conversations })
 
 const reply = (id: string, question: string, overrides: Partial<Message> = {}) => conversation({
   id,
@@ -167,16 +167,12 @@ describe('ChatWidget', () => {
     expect(article).not.toHaveTextContent('[Dados da organização')
   })
 
-  it('puts the question of the open conversation in the e-mail to the consultant', async () => {
-    const api = fakeApi({ [`GET ${BASE}`]: listOf(reply('c1', 'Pergunta difícil', { notAnswered: true }), reply('c2', 'Outra')) })
+  it('offers the team as a button, never as an e-mail link', async () => {
+    const api = fakeApi({ [`GET ${BASE}`]: listOf(reply('c1', 'Pergunta difícil', { notAnswered: true })) })
     renderWithHost(<Harness />, { host: { api, can: (_r: string, action?: string) => action !== 'review' } })
-    const href = () => screen.getByRole('link', { name: 'Falar com a equipa de consultoria' }).getAttribute('href')
 
-    await screen.findByRole('link', { name: 'Falar com a equipa de consultoria' })
-    expect(href()).toContain(encodeURIComponent('Pergunta difícil'))
-
-    fireEvent.click(within(await openHistory()).getAllByRole('button', { name: /^Sobre a NIS2/ })[1])
-    expect(href()).toContain(encodeURIComponent('Outra'))
+    expect(await screen.findByRole('button', { name: 'Falar com a equipa de consultoria' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Falar com a equipa de consultoria' })).not.toBeInTheDocument()
   })
 
   it('a reply held for review shows the notice, not the AI text', async () => {

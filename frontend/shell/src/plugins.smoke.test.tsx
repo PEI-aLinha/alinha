@@ -51,6 +51,6 @@ describe('the 7 plugins in the shell', () => {
     const { router } = renderApp({ url: '/portfolio/acme', plugins, me, api: async () => json({ status: 'UP' }) })
     await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/dashboard'))
     // external-surface has a consultant page, so the consultant gets the "Integrações" entry too.
-    expect(await navLabels()).toEqual(['Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Riscos', 'Integrações'])
+    expect(await navLabels()).toEqual(['Carteira de clientes', 'Painel da carteira', 'Assistente', 'Visão geral', 'Riscos', 'Integrações'])
   })
 })

@@ -59,9 +59,11 @@ describe('suggestionsFor', () => {
 })
 
 describe('greetingFor', () => {
-  it('points the client to the consulting team by e-mail, and nobody else', () => {
-    expect(greetingFor('client')).toMatch(/e-mail da equipa de consultoria/)
-    expect(greetingFor('technical')).toMatch(/e-mail da equipa de consultoria/)
+  it('points the client to the consulting team in the chat, never to an e-mail, and nobody else', () => {
+    expect(greetingFor('client')).toMatch(/falar com a equipa de consultoria aqui no chat/)
+    expect(greetingFor('technical')).toMatch(/falar com a equipa de consultoria aqui no chat/)
+    expect(greetingFor('client')).not.toMatch(/e-mail/)
+    expect(greetingFor('technical')).not.toMatch(/e-mail/)
     expect(greetingFor('consultant')).not.toMatch(/equipa de consultoria/)
     expect(greetingFor('portfolio')).not.toMatch(/equipa de consultoria/)
   })
@@ -81,7 +83,7 @@ describe('the chat uses them', () => {
     const [open, setOpen] = useState(true)
     return <ChatWidget open={open} onOpenChange={setOpen} />
   }
-  const api = () => fakeApi({ 'GET /assistant/conversations': { consultantEmail: 'ana@consultora.pt', conversations: [] } })
+  const api = () => fakeApi({ 'GET /assistant/conversations': { conversations: [] } })
   const analyst = { user: { id: 'u', name: 'Rui', roles: ['analyst'] }, can: (_r: string, a?: string) => a !== 'review' }
 
   it('an analyst sees the technical greeting and suggestions', async () => {

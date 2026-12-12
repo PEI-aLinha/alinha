@@ -16,10 +16,16 @@ class AssignedTenantReader(
     private val readOnly = TransactionTemplate(transactions).apply { isReadOnly = true }
 
     override fun <T> readEach(block: () -> T): Map<TenantId, T> =
-        tenants.assignedTenants().associateWith { tenant ->
-            tenants.runAsAssignedTenant(tenant) {
-                @Suppress("UNCHECKED_CAST") // execute returns null only when block does, and T allows it then
-                readOnly.execute { block() } as T
-            }
+        tenants.assignedTenants().associateWith { tenant -> readAs(tenant, block) }
+
+    override fun <T> readOne(tenant: TenantId, block: () -> T): T {
+        require(tenant in tenants.assignedTenants()) { "Organization not assigned to this consultant" }
+        return readAs(tenant, block)
+    }
+
+    private fun <T> readAs(tenant: TenantId, block: () -> T): T =
+        tenants.runAsAssignedTenant(tenant) {
+            @Suppress("UNCHECKED_CAST") // execute returns null only when block does, and T allows it then
+            readOnly.execute { block() } as T
         }
 }

@@ -121,7 +121,11 @@ def tool_definitions(scenario: dict[str, Any], suite: Any) -> list[dict[str, Any
     for action_id in action_ids(scenario):
         action = suite.actions[action_id]
         required = [p["name"] for p in action["params"] if p.get("required") and not _fillable(action, p)]
-        intro = "Propose this operation for the person to confirm in a card; nothing runs until they do. "
+        intro = (
+            "Propose this operation in a card; nothing runs until the person confirms. "
+            "Fill every parameter with a sensible value inferred from their words and the tool results; "
+            "they can edit it in the card. "
+        )
         definitions.append(
             {
                 "name": propose_name(action_id),

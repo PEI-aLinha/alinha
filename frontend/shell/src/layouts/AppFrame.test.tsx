@@ -134,7 +134,7 @@ describe('AppFrame header badge', () => {
 
 describe('AppFrame AI assistant (#350)', () => {
   const ASSISTANT = ['plugins:read', 'session:read', 'conversation:read', 'conversation:write']
-  const EMPTY_LIST = { consultantEmail: null, conversations: [] }
+  const EMPTY_LIST = { conversations: [] }
 
   function renderWithAssistant(url: string, role: 'responsible' | 'consultant', permissions: string[]) {
     return renderApp({

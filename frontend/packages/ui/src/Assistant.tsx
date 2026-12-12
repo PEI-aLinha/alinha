@@ -2,11 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { AIBadge } from './Badge'
 import { Markdown } from './Markdown'
 import { Button } from './Button'
-import { buttonClass } from './buttonClass'
-import { cn } from './cn'
 import { Drawer } from './Dialogs'
 import { TextArea } from './Field'
-import { useToast } from './Toast'
 
 /** What `POST /api/ai/assistant/ask` answers (contracts/openapi/alinha.yaml, `AssistantAnswer`). */
 export type AssistantAnswer = {
@@ -16,8 +13,6 @@ export type AssistantAnswer = {
   notAnswered: boolean
   aiGenerated: true
   generatedAt: string
-  /** Who to ask when the person wants more; null when neither the organization nor the platform has an address. */
-  consultantEmail: string | null
 }
 
 export type LegalAssistantProps = {
@@ -37,8 +32,6 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null)
-  // The question the answer belongs to: the box may change (or be emptied) before the person asks the consultant.
-  const [asked, setAsked] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const text = question.trim()
@@ -51,7 +44,6 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
     setAnswer(null)
     try {
       setAnswer(await onAsk(text))
-      setAsked(text)
     } catch (failure) {
       // The host page maps the API's problem detail to a Portuguese message; anything else gets the generic one.
       setError(failure instanceof Error && failure.message ? failure.message : FAILED)
@@ -100,7 +92,6 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
               <AIBadge kind="info" />
               <div className="text-[0.9375rem] leading-relaxed"><Markdown text={answer.text} /></div>
               <AnswerSources sources={answer.sources} />
-              <AskConsultant email={answer.consultantEmail} question={asked} />
             </>
           )}
         </section>
@@ -108,10 +99,6 @@ export function LegalAssistant({ onAsk }: LegalAssistantProps) {
     </>
   )
 }
-
-/** The person's own email client: the question goes in the body, as they wrote it. */
-const mailto = (email: string, question: string) =>
-  `mailto:${email}?subject=${encodeURIComponent('Questão para a equipa de consultoria')}&body=${encodeURIComponent(question)}`
 
 /** A section of the organization's own data an answer used (ADR 0017). */
 export interface AnswerOrganizationSource {
@@ -145,32 +132,3 @@ export function AnswerSources({
     </div>
   )
 }
-
-/**
- * The one way to the consultant (FR21, ADR 0021): an email with the question, or, without an address, the question
- * copied for the person to send. Nothing when there is neither.
- */
-export function AskConsultant({ email, question, variant = 'secondary' }: {
-  email: string | null
-  question: string
-  /** `link`: inside a line of text. */
-  variant?: 'secondary' | 'link'
-}) {
-  const toast = useToast()
-  // Without a consultant address there is nothing to address the email to: hand the question over instead.
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(question)
-      toast.show('Pergunta copiada. Envie-a à equipa de consultoria.', 'info')
-    } catch {
-      toast.show('Não foi possível copiar a pergunta. Copie-a à mão.', 'error')
-    }
-  }
-  if (!email && !question) return null
-  const look = variant === 'link' ? 'self-center text-[0.75rem] whitespace-normal' : 'self-start'
-  return email
-    ? <a className={cn(buttonClass({ variant, size: 'sm' }), look)} href={mailto(email, question)}>{CONSULTANT_LABEL}</a>
-    : <Button variant={variant} size="sm" className={look} onClick={copy}>{CONSULTANT_LABEL}</Button>
-}
-
-const CONSULTANT_LABEL = 'Falar com a equipa de consultoria'

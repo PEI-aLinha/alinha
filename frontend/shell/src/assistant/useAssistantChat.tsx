@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, errorMessage, isAiUnavailable, useHost } from '@alinha/plugin-sdk'
 import { ErrorState, SkeletonRows, useToast } from '@alinha/ui'
 import {
-  activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback,
+  activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback, useHandoff,
   useDraftPolicy, useRenameConversation, useReviewConversation, useStoreConversation, type Conversation,
   type PolicyDraftBody, type ReviewBody,
 } from './api'
@@ -113,6 +113,7 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
   const review = useReviewConversation()
   const consultantReply = useConsultantReply()
   const handback = useHandback()
+  const handoff = useHandoff()
   const draftPolicy = useDraftPolicy()
 
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
@@ -195,6 +196,7 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
   }
 
   const reply = (text: string) => consultantReply.mutateAsync({ id: (active as Conversation).id, text })
+  const askForTeam = () => handoff.mutateAsync({ id: (active as Conversation).id })
   const giveBack = () => handback.mutateAsync({ id: (active as Conversation).id })
   const submitPolicy = (draft: PolicyDraftBody) => draftPolicy.mutateAsync({ id: (active as Conversation).id, draft })
   const approve = (body: ReviewBody) => review.mutateAsync({ id: (active as Conversation).id, review: body })
@@ -202,7 +204,6 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
   /** Everything the thread needs but its layout. */
   const thread: Omit<ChatThreadProps, 'layout'> = {
     conversation: active,
-    consultantEmail: list.data?.consultantEmail ?? null,
     canReview,
     suggestions: suggestionsFor(audience),
     greeting: greetingFor(audience),
@@ -216,8 +217,10 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
     startingPolicy: create.isPending,
     onReply: reply,
     onHandback: giveBack,
+    onHandoff: askForTeam,
     pendingText: pending?.keys.includes(key) ? pending.text : null,
     stage: pending?.keys.includes(key) ? sendMessage.stage : null,
+    done: pending?.keys.includes(key) ? sendMessage.done : [],
     failure: failure?.key === key ? <Failure error={failure.error} /> : null,
   }
 

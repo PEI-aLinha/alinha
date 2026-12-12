@@ -70,6 +70,10 @@ describe('checkPortfolioRoutes', () => {
     expect(() => checkPortfolioRoutes([definePlugin({ id: 'q', name: 'Q', routes: {} })])).not.toThrow()
   })
 
+  it('reserves the shell\'s own assistant page, so no plugin takes it (ADR 0028)', () => {
+    expect(() => checkPortfolioRoutes(withPortfolio([{ path: 'assistant/x', Component: Page }]))).toThrow(/reserved.*ADR 0028/)
+  })
+
   it.each([
     ['an index route, which would replace the client list', { index: true, Component: Page }],
     ['a dynamic first segment, which would swallow every client', { path: ':id', Component: Page }],

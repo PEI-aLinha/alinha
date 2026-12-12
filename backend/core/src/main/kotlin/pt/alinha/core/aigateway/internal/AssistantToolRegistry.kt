@@ -77,6 +77,7 @@ class AssistantToolRegistry(private val tools: List<AssistantTool>) {
     private fun valid(spec: AssistantToolSpec): Boolean =
         NAME.matches(spec.name) &&
             spec.label.isNotBlank() && spec.label.length <= MAX_LABEL &&
+            (spec.progress == null || (spec.progress.isNotBlank() && spec.progress.length <= MAX_LABEL)) &&
             spec.description.isNotBlank() && spec.description.length <= MAX_DESCRIPTION &&
             spec.permission.resource.isNotBlank() && spec.permission.action.isNotBlank() &&
             spec.params.size <= MAX_PARAMS && spec.params.map { it.name }.toSet().size == spec.params.size &&

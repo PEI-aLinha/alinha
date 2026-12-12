@@ -3496,7 +3496,8 @@ paths:
         Answers a legal question about the page the person is on, in European Portuguese, using only the
         platform's reference legislation (FR21). The answer is labelled AI-generated and lists the excerpts it
         cites. When the reference legislation does not cover the question, `notAnswered` is `true`, `sources`
-        is empty and `text` is the platform's own answer: ask the consultant with `consultantEmail`.
+        is empty and `text` is the platform's own answer, which points to the consulting team in the assistant chat
+        (there is no e-mail to the consultant).
 
         The question is at most 1000 characters. It is searched on its own, ahead of the page's text: only its
         first 400 characters reach the retrieval model (its limit), while the model that answers reads it in full.
@@ -3742,8 +3743,10 @@ paths:
           moves on (no text). A conversation handed off to a consultant has no AI step, so it may have only
           `retrieving`.
         * while the assistant looks data up with tools (ADR 0023), `event: status`, `data` =
-          `{"stage":"consulting","label":"A consultar: Ativos"}`, once per tool run, between `drafting` and
-          `verifying`. A client must ignore a `stage` it does not know.
+          `{"stage":"consulting","label":"A ver os seus riscos mais altos…","step":1}`, once per tool run, between
+          `drafting` and `verifying`. `label` is the core's own text (the tool's progress text, or «A consultar:
+          <tool>»; never the model's); `step` counts the tools of this turn from 1 (ADR 0027). A client must ignore a
+          `stage` it does not know, and a field it does not know.
         * then exactly ONE of `event: message`, `data` = the `Conversation` JSON `sendConversationMessage` returns, or
           `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with (its `status` is the
           HTTP status it would have had; the HTTP status of the stream itself is already `200`).
@@ -3766,7 +3769,7 @@ paths:
                 type: string
                 description: |
                   Server-Sent Events. `event: message` carries a `Conversation`, `event: error` a `Problem`,
-                  `event: status` an object with `stage` (and `label` when `stage` is `consulting`).
+                  `event: status` an object with `stage` (and `label` and `step` when `stage` is `consulting`).
               example: |
                 event: status
                 data: {"stage":"retrieving"}
@@ -3977,6 +3980,57 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
+  /api/assistant/conversations/{id}/typing:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: pingConversationTyping
+      summary: Say the caller is writing in this conversation
+      description: |
+        "Is writing..." (ADR 0026). Sets a short-lived marker (about 6 seconds, renewed by each call; a client pings at
+        most every 3 seconds) for the caller's role: `client`, or `consultant` for a caller with `conversation:review`.
+        Never an id or a name. Ephemeral by design: nothing is stored in PostgreSQL or audited, and a Redis outage is
+        silent (still `204`). Permission `conversation:write`, same visibility as the conversation itself (a `404` for
+        one the caller cannot see). Not counted in the AI assistant's rate buckets.
+      responses:
+        '204':
+          description: Noted (or ignored when Redis is unavailable).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags: [ai]
+      operationId: getConversationTyping
+      summary: Who else is writing in this conversation
+      description: |
+        The roles writing now, leaving out the caller's own: `ai` while the assistant answers (set by the server for
+        the length of a turn), `client`, `consultant`. Empty when nobody is, or when Redis is unavailable. Polled every
+        2 seconds by a client with the conversation open and the tab visible. Permission `conversation:write`, same
+        visibility as the conversation.
+      responses:
+        '200':
+          description: The roles writing now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationTyping'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/assistant/conversations/{id}/handback:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -4139,6 +4193,31 @@ paths:
         '502':
           description: The AI Service failed or is unavailable (code `AI_UNAVAILABLE`).
 
+  /api/assistant/conversations/active-handoff:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [ai]
+      operationId: getActiveAssistantHandoff
+      summary: The conversation of this organization that is waiting for the consultant
+      description: |
+        The most recent conversation of the organization (token tenant, or `X-Alinha-Tenant` for a consultant) that is
+        `handed_off` with the handoff still active. Ids and reason only, never any text. A read, not audited.
+        Permission `conversation:review`.
+      responses:
+        '200':
+          description: The active handoff.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveHandoff'
+        '204':
+          description: No conversation of this organization is waiting for the consultant.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/assistant/handoffs:
     get:
       tags: [ai]
@@ -4161,6 +4240,120 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /api/assistant/portfolio/conversations:
+    get:
+      tags: [ai]
+      operationId: listPortfolioConversations
+      summary: The consultant's own conversations with the portfolio assistant
+      description: |
+        Tenant-agnostic (ADR 0028): the portfolio assistant is read-only and spans the organizations of the token's
+        `tenants` claim. Permission `portfolio:read`. Only the caller's own conversations.
+      responses:
+        '200':
+          description: The caller's conversations, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioConversationList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [ai]
+      operationId: createPortfolioConversation
+      summary: Starts a conversation with the portfolio assistant
+      responses:
+        '201':
+          description: The new, empty conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioConversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/assistant/portfolio/conversations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [ai]
+      operationId: getPortfolioConversation
+      summary: One of the caller's portfolio conversations
+      responses:
+        '200':
+          description: The conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioConversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [ai]
+      operationId: deletePortfolioConversation
+      summary: Deletes one of the caller's portfolio conversations
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/assistant/portfolio/conversations/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: sendPortfolioMessage
+      summary: Asks the portfolio assistant a question
+      description: |
+        Read-only: the assistant looks up the consultant's clients one at a time (each tool names its organization, checked
+        against the token's `tenants` claim) and never proposes an action. Answers with the conversation. `503` when the AI
+        Service is unavailable (nothing is stored).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortfolioSendRequest'
+      responses:
+        '200':
+          description: The conversation with the question and the answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioConversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '503':
+          description: The assistant is unavailable.
 
   /api/assistant/policies:
     parameters:
@@ -7120,7 +7313,7 @@ components:
       type: object
       description: |
         An ephemeral answer (FR21): labelled AI-generated and never stored. Consumers must ignore unknown fields.
-      required: [text, sources, notAnswered, aiGenerated, generatedAt, consultantEmail]
+      required: [text, sources, notAnswered, aiGenerated, generatedAt]
       properties:
         text:
           type: string
@@ -7142,13 +7335,6 @@ components:
         generatedAt:
           type: string
           format: date-time
-        consultantEmail:
-          type: [string, 'null']
-          format: email
-          description: |
-            Who to ask when the person wants to go further: the organization's own consultant, read per tenant
-            (`ConsultantContacts`, #275). `alinha.assistant.consultant-email` is the fallback for an organization
-            without one, and null when neither exists.
 
     ConversationMessage:
       type: object
@@ -7223,7 +7409,7 @@ components:
     ProposedAction:
       type: object
       description: >
-        An operation proposed by the AI and validated by the core against contracts/assistant/actions.v1.yaml and the
+        An operation proposed by the AI and validated by the core against contracts/assistant/actions.v2.yaml and the
         caller's permissions. The person confirms it; the shell then calls `request` with the person's own session
         and reports the outcome (`POST .../actions/{id}/result`). Nothing runs without that click.
       required: [id, actionId, kind, title, summary, params, personalParams, details, personalFields, state]
@@ -7233,7 +7419,7 @@ components:
           format: uuid
         actionId:
           type: string
-          description: Id in actions.v1.yaml, e.g. `create-asset`.
+          description: Id in actions.v2.yaml, e.g. `create-asset`.
         kind:
           type: string
           enum: [navigate, write]
@@ -7390,6 +7576,14 @@ components:
           type: string
           description: The excerpt as it is in the knowledge base (legislation, public text).
 
+    ActiveHandoff:
+      type: object
+      required: [conversationId, reason, handedOffAt]
+      properties:
+        conversationId: { type: string, format: uuid }
+        reason: { type: string, enum: [requested, low_confidence, out_of_scope] }
+        handedOffAt: { type: string, format: date-time }
+
     HandoffInboxItem:
       type: object
       required: [conversationId, organizationId, organizationName, reason, handedOffAt]
@@ -7408,6 +7602,79 @@ components:
         handedOffAt:
           type: string
           format: date-time
+
+    PortfolioSendRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+
+    PortfolioSource:
+      type: object
+      required: [id, kind]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [legislation, organization]
+        label:
+          type: string
+          nullable: true
+
+    PortfolioMessage:
+      type: object
+      required: [id, role, text, sources, notAnswered, aiGenerated, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [user, assistant]
+        text:
+          type: string
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortfolioSource'
+        notAnswered:
+          type: boolean
+        aiGenerated:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    PortfolioConversation:
+      type: object
+      required: [id, updatedAt, messages]
+      properties:
+        id:
+          type: string
+          format: uuid
+        topic:
+          type: string
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortfolioMessage'
+
+    PortfolioConversationList:
+      type: object
+      required: [conversations]
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortfolioConversation'
 
     PolicyType:
       type: object
@@ -7600,14 +7867,20 @@ components:
           items:
             $ref: '#/components/schemas/ConversationMessage'
 
+    ConversationTyping:
+      type: object
+      required: [typing]
+      properties:
+        typing:
+          type: array
+          items:
+            type: string
+            enum: [client, consultant, ai]
+          description: The roles writing now, other than the caller's own.
     ConversationList:
       type: object
-      required: [consultantEmail, conversations]
+      required: [conversations]
       properties:
-        consultantEmail:
-          type: [string, 'null']
-          format: email
-          description: The organization's consultant, as in `AssistantAnswer`.
         conversations:
           type: array
           items:

@@ -48,7 +48,6 @@ class AssistantInsightsIntegrationTest {
             registry.add("spring.jpa.open-in-view") { "false" }
             registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri") { "https://keycloak.test/realms/alinha" }
             registry.add("spring.security.oauth2.resourceserver.jwt.audiences") { "alinha-api" }
-            registry.add("alinha.assistant.consultant-email") { "consultoria@alinha.pt" }
         }
     }
 
@@ -305,6 +304,46 @@ class AssistantInsightsIntegrationTest {
     fun `the inbox is for consultants only, and a consultant with no organizations has an empty one`() {
         mvc.get("$BASE/handoffs") { header("Authorization", bearer("analyst", rui)) }.andExpect { status { isForbidden() } }
         mvc.get("$BASE/handoffs") { header("Authorization", bearer("responsible", rui)) }.andExpect { status { isForbidden() } }
+    }
+
+    // ---- active handoff of one organization ----
+
+    private fun activeHandoff(tenantId: TenantId = tenant, role: String = "consultant", tokenTenants: String = tenantId.value.toString()) =
+        mvc.get("$CONVERSATIONS/active-handoff") {
+            header("Authorization", bearer(role, marta, tokenTenants))
+            header("X-Alinha-Tenant", tenantId.value.toString())
+        }
+
+    @Test
+    fun `the active handoff is the latest waiting conversation of the organization, with ids and reason only`() {
+        val organization = TenantId(UUID.randomUUID())
+        val older = createIn(organization, rui)
+        val newer = createIn(organization, ana)
+        createIn(organization, "joao-" + UUID.randomUUID())
+        handoff(older, rui, organization)
+        handoff(newer, ana, organization)
+
+        val result = body(activeHandoff(organization).andExpect { status { isOk() } })
+
+        assertThat(result.get("conversationId").asString()).isEqualTo(newer)
+        assertThat(result.get("reason").asString()).isEqualTo("requested")
+        assertThat(result.propertyNames().toList()).containsExactlyInAnyOrder("conversationId", "reason", "handedOffAt")
+    }
+
+    @Test
+    fun `no active handoff is a 204, and another organization's handoff is never shown`() {
+        val organization = TenantId(UUID.randomUUID())
+        val elsewhere = TenantId(UUID.randomUUID())
+        createIn(organization, rui)
+        handoff(createIn(elsewhere, ana), ana, elsewhere)
+
+        activeHandoff(organization).andExpect { status { isNoContent() } }
+    }
+
+    @Test
+    fun `the active handoff needs the consultant permission and an organization of the token`() {
+        activeHandoff(role = "analyst").andExpect { status { isForbidden() } }
+        activeHandoff(tenant, tokenTenants = other.value.toString()).andExpect { status { isForbidden() } }
     }
 
     // ---- policy drafts ----

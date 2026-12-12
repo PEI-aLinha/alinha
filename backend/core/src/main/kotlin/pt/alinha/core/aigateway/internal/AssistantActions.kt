@@ -45,7 +45,7 @@ internal sealed interface ProposalCheck {
 internal data class ProposalTool(val name: String, val actionId: String, val label: String, val definition: Map<String, Any?>)
 
 /**
- * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v1.yaml` (shipped in
+ * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v2.yaml` (shipped in
  * the jar) plus every [AssistantActionProvider] bean. It does three things, and never trusts the AI Service:
  *
  * 1. [contextActions]: the specs the caller may use, as `context.assistant.actions` of the AI contract.
@@ -151,7 +151,7 @@ class AssistantActions(
     private fun proposalSchema(param: AssistantParamSpec, spec: AssistantActionSpec): Map<String, Any?> {
         val schema = AssistantParams.schema(param, enumValues(param, spec))
         if (!fillable(param, spec)) return schema
-        val note = "Leave it out when the person did not say it: they fill it in the card."
+        val note = if (isPersonName(param)) PERSON_NOTE else FILL_NOTE
         return schema + ("description" to listOf(param.description, note).filter { it.isNotBlank() }.joinToString(" "))
     }
 
@@ -306,6 +306,9 @@ class AssistantActions(
         return request.method != "DELETE" && "{${param.name}}" !in request.path
     }
 
+    /** The one kind of value the model cannot infer: a name or role of a person it was never told. */
+    private fun isPersonName(param: AssistantParamSpec): Boolean = param.name == "owner"
+
     private fun fieldsOf(spec: AssistantActionSpec, params: Map<String, Any?>): List<ProposedField> =
         spec.params.filter { fillable(it, spec) }.map { param ->
             ProposedField(
@@ -458,7 +461,11 @@ class AssistantActions(
         const val PROPOSAL_PREFIX = "propose_"
         private const val MAX_TOOL_NAME = 64
         private const val UNAVAILABLE = "this operation is not available"
-        private const val PROPOSAL_INTRO = "Propose this operation for the person to confirm in a card; nothing runs until they do. "
+        private const val PROPOSAL_INTRO = "Propose this operation in a card; nothing runs until the person confirms. " +
+            "Fill every parameter with a sensible value inferred from their words and the tool results; " +
+            "they can edit it in the card. "
+        private const val FILL_NOTE = "Always give a sensible proposed value; the person can edit it in the card."
+        private const val PERSON_NOTE = "Only when the person or a tool result named who; never invent one. They choose it in the card."
         private val DOT_SEGMENTS = setOf(".", "..")
         /** The AI contract's `context.assistant.actions` maxItems. */
         const val MAX_CONTEXT_ACTIONS = 40
@@ -474,9 +481,9 @@ class AssistantActions(
     }
 }
 
-/** Reads `contracts/assistant/actions.v1.yaml` from the jar (RNF18: data, not code). */
+/** Reads `contracts/assistant/actions.v2.yaml` (v1 stays published, unchanged, for reference) from the jar (RNF18: data, not code). */
 internal object ActionCatalogue {
-    private const val RESOURCE = "contracts/assistant/actions.v1.yaml"
+    private const val RESOURCE = "contracts/assistant/actions.v2.yaml"
 
     fun load(): List<AssistantActionSpec> {
         val resource = ClassPathResource(RESOURCE)
@@ -529,6 +536,7 @@ internal object SummaryWords {
         "assessment/results" to "Resultados da avaliação", "tasks" to "Tarefas", "team" to "Equipa",
         "organization" to "Organização", "organization/scope" to "Âmbito regulatório", "notifications" to "Notificações",
         "traceability" to "Rastreabilidade", "history" to "Histórico",
+        "assessment/review" to "Validação da avaliação", "roadmap" to "Plano de ação",
     )
 
     private val TEMPLATES = mapOf(

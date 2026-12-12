@@ -41,7 +41,6 @@ import pt.alinha.core.aigateway.UnknownControlException
 import pt.alinha.core.audit.AiProvenance
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.registry.PluginRegistry
-import pt.alinha.core.tenant.ConsultantContacts
 import pt.alinha.core.tenant.internal.ASSIGNED_TENANTS_CLAIM
 import pt.alinha.core.tenant.internal.JwtTenantContext
 import pt.alinha.core.tenant.internal.TENANT_CLAIM
@@ -52,21 +51,19 @@ import java.time.Instant
 import java.util.UUID
 
 private const val PATH = "/api/ai/assistant/ask"
-private const val CONSULTANT = "consultor@exemplo.pt"
 private const val SOURCE = "Decreto-Lei n.º 125/2025, artigo 27.º"
 private const val ANSWER = "Adote as medidas técnicas e organizativas [$SOURCE]."
 private val ORG = UUID.fromString("00000000-0000-0000-0000-00000000000a")
 
 /**
  * `POST /api/ai/assistant/ask` (FR21): permission `assistant:ask`, a bounded question, a labelled answer with its
- * sources, "ask the consultant" when the legislation does not cover it, and one audit event with the provenance only.
+ * sources, a pointer to the chat team when the legislation does not cover it, and one audit event with the provenance only.
  */
 @SpringBootTest(
     classes = [AssistantWebTestApplication::class],
     properties = [
         "spring.security.oauth2.resourceserver.jwt.issuer-uri=https://keycloak.test/realms/alinha",
         "spring.security.oauth2.resourceserver.jwt.audiences=alinha-api",
-        "alinha.assistant.consultant-email=$CONSULTANT",
         "spring.autoconfigure.exclude=" +
             "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration," +
             "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
@@ -77,7 +74,6 @@ class AiAssistantControllerTest {
     @Autowired private lateinit var mockMvc: MockMvc
     @Autowired private lateinit var gateway: RecordingAiGateway
     @Autowired private lateinit var audit: RecordingAudit
-    @Autowired private lateinit var contacts: FakeConsultantContacts
 
     @BeforeEach
     fun reset() {
@@ -85,8 +81,6 @@ class AiAssistantControllerTest {
         gateway.answer = { RecordingAiGateway.answered() }
         audit.records.clear()
         audit.failure = null
-        contacts.emails = emptyMap()
-        contacts.failure = null
     }
 
     private fun questionJson(
@@ -125,14 +119,13 @@ class AiAssistantControllerTest {
     }
 
     @Test
-    fun `a not answered question returns the consultant email`() {
+    fun `a not answered question carries no sources`() {
         gateway.answer = { notAnswered() }
 
         ask("Qual é o prazo de notificação de incidentes?").andExpect {
             status { isOk() }
             jsonPath("$.notAnswered") { value(true) }
             jsonPath("$.sources") { isEmpty() }
-            jsonPath("$.consultantEmail") { value(CONSULTANT) }
         }
     }
 
@@ -149,29 +142,6 @@ class AiAssistantControllerTest {
     }
 
     @Test
-    fun `the organization's own consultant is offered, not the platform address`() {
-        // Multi-tenant: "your consultant" is a different person per organization; #275 reads them per tenant.
-        contacts.emails = mapOf("sub-1" to "ana@consultoria.pt", "sub-2" to "rui@consultoria.pt")
-        gateway.answer = { notAnswered() }
-
-        ask("Qual é o prazo de notificação de incidentes?").andExpect {
-            status { isOk() }
-            jsonPath("$.consultantEmail") { value("ana@consultoria.pt") }
-        }
-    }
-
-    @Test
-    fun `the platform address is the fallback when the identity provider cannot be read`() {
-        // The address is a hint: an answer must not fail because the directory is down.
-        contacts.failure = IllegalStateException("keycloak down")
-
-        ask("Que medidas técnicas tenho de tomar?").andExpect {
-            status { isOk() }
-            jsonPath("$.consultantEmail") { value(CONSULTANT) }
-        }
-    }
-
-    @Test
     fun `the platform's own text is sent when the service says it does not know`() {
         // The service is a separate process: its text is not trusted, only its flag and the absence of sources.
         gateway.answer = { notAnswered().copy(text = "Uma resposta que o serviço inventou.") }
@@ -180,7 +150,7 @@ class AiAssistantControllerTest {
             status { isOk() }
             jsonPath("$.notAnswered") { value(true) }
             jsonPath("$.text") {
-                value("Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria.")
+                value("Não tenho essa informação na legislação de referência da plataforma. Pode falar com a equipa de consultoria aqui no chat.")
             }
         }
     }
@@ -291,9 +261,8 @@ class AiAssistantControllerTest {
             jsonPath("$.notAnswered") { value(true) }
             jsonPath("$.sources") { isEmpty() }
             jsonPath("$.text") {
-                value("Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria.")
+                value("Não tenho essa informação na legislação de referência da plataforma. Pode falar com a equipa de consultoria aqui no chat.")
             }
-            jsonPath("$.consultantEmail") { value(CONSULTANT) }
         }
         // Nothing AI-generated reached the client, so there is no provenance; the refusal is still on record.
         val record = audit.records.single()
@@ -373,7 +342,7 @@ class AiAssistantControllerTest {
     }
 
     private fun notAnswered() = AiDraft(
-        text = "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria.",
+        text = "Não tenho essa informação na legislação de referência da plataforma. Pode falar com a equipa de consultoria aqui no chat.",
         model = "fake/eu-model-1",
         promptVersion = "question.v1",
         sources = emptyList(),
@@ -434,17 +403,6 @@ class RecordingAudit : AuditTrail {
     }
 }
 
-/** The tenant's consultants, as the identity provider would give them; a failure to read it is a test too. */
-class FakeConsultantContacts : ConsultantContacts {
-    var emails: Map<String, String> = emptyMap()
-    var failure: RuntimeException? = null
-
-    override fun consultantEmails(): Map<String, String> {
-        failure?.let { throw it }
-        return emails
-    }
-}
-
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import(
@@ -480,9 +438,6 @@ class AssistantWebTestApplication {
 
     @Bean
     fun auditTrail(): RecordingAudit = RecordingAudit()
-
-    @Bean
-    fun consultantContacts(): FakeConsultantContacts = FakeConsultantContacts()
 
     /** Real begin/commit life cycle, without a database: the controller must record its audit event inside one. */
     @Bean

@@ -1,6 +1,6 @@
 # ADR 0018 — A consultant can take over the assistant's conversation
 
-- **Status:** accepted; the client side and the automatic handoff are superseded by ADR 0021
+- **Status:** accepted; the client side and the automatic handoff are superseded by ADR 0021, and in turn amended by ADR 0025
 - **Date:** 2026-12-10
 - **Supersedes:** none (extends ADR 0016)
 - **Refs:** technical report RF21, RNF05, RNF12–RNF15, US03; ADR 0011, 0016, 0017; `docs/ai-assistant.md`,

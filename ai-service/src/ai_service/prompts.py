@@ -558,11 +558,40 @@ QUESTION_V8 = PromptTemplate(
 {_AGENT_TAIL}""",
 )
 
-# The system prompt of POST /v1/agent/turns by context.assistant.role. The client's is QUESTION_V8's own.
+# v9 (ADR 0025): the consultant is reached in the chat, never by e-mail: the core hands the conversation off and the
+# consultant answers in the thread. Rule 5 no longer mentions an e-mail or a button, and the model never appends a note
+# correcting its own answer (an answer once showed "Nota: onde o texto acima cita ID.AR-5 ..., deve ler-se ID.AR-6").
+_RULE_5_V9 = """\
+5. If the person asks for a human or a consultant, answer in one sentence that the conversation is being passed to the \
+consulting team, who will reply here in the chat, and end with <handoff reason="requested"/>. Never mention an e-mail \
+or a button."""
+_NO_NOTES_RULE = """\
+Never add a note, a correction or a remark about your own answer: no paragraph that starts with "Nota", and no \
+"onde o texto acima cita ..., deve ler-se ...". Check each citation before you write it and copy it exactly; if you \
+are unsure of one, leave it out."""
+_V9_SYSTEM = (
+    _replaced(
+        _replaced(
+            QUESTION_V7.system,
+            _RULE_5,
+            _RULE_5_V9,
+        ),
+        "Pode escrever à equipa de consultoria por e-mail, com o botão no fundo desta janela.",
+        "Vou passar a conversa à equipa de consultoria; vão responder-lhe aqui no chat.",
+    )
+    + "\n\n"
+    + _NO_NOTES_RULE
+)
+
+# The text-only drafts (a provider without tools) and the tool loop share the version; the loop adds the tool rules.
+QUESTION_V9 = PromptTemplate(task="question", version="question.v9", system=_V9_SYSTEM)
+QUESTION_V9_AGENT = PromptTemplate(task="question", version="question.v9", system=f"{_V9_SYSTEM}\n\n{_AGENT_TAIL}")
+
+# The system prompt of POST /v1/agent/turns by context.assistant.role. The client's is QUESTION_V9_AGENT's own.
 _AGENT_SYSTEM_BY_ROLE: dict[str, str] = {
-    "client": QUESTION_V8.system,
-    "technical": f"{_technical_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_TECHNICAL_RULES}",
-    "consultant": f"{_consultant_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_CONSULTANT_RULES}",
+    "client": QUESTION_V9_AGENT.system,
+    "technical": f"{_technical_base(_V9_SYSTEM)}\n\n{_AGENT_TAIL}\n\n{_TECHNICAL_RULES}",
+    "consultant": f"{_consultant_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_NO_NOTES_RULE}\n\n{_CONSULTANT_RULES}",
 }
 
 
@@ -570,7 +599,7 @@ def agent_system(template: PromptTemplate, context: dict) -> str:
     """The template's system prompt for the role the core put in `context.assistant.role`; absent or unknown: the client's."""
     assistant = context.get("assistant")
     role = assistant.get("role") if isinstance(assistant, dict) else None
-    if template is QUESTION_V8 and isinstance(role, str):
+    if template is QUESTION_V9_AGENT and isinstance(role, str):
         return _AGENT_SYSTEM_BY_ROLE.get(role, template.system)
     return template.system
 
@@ -614,11 +643,11 @@ This is a draft: a consultant will review and approve it before the client sees 
 )
 
 # The current version of each task. Older versions stay defined above so their text is kept.
-TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V7, POLICY_V1)}
+TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V9, POLICY_V1)}
 
 
 # The prompts of POST /v1/agent/turns, apart so that /v1/drafts (a provider without tools) keeps its own.
-AGENT_TEMPLATES: dict[str, PromptTemplate] = {QUESTION_V8.task: QUESTION_V8}
+AGENT_TEMPLATES: dict[str, PromptTemplate] = {QUESTION_V9_AGENT.task: QUESTION_V9_AGENT}
 
 
 def get_template(task: str) -> PromptTemplate | None:

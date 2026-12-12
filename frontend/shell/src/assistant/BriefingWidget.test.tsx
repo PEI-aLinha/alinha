@@ -12,7 +12,7 @@ const BRIEFING: ClientBriefing = {
   sections: [{ id: 'assessment', title: 'Avaliação', status: 'attention', items: [{ label: 'Lacunas', value: '4', route: 'assessment' }] }],
   nextActions: [],
 }
-const routes = { [`GET ${LIST}`]: { consultantEmail: null, conversations: [] }, [`GET ${BRIEFING_PATH}`]: BRIEFING }
+const routes = { [`GET ${LIST}`]: { conversations: [] }, [`GET ${BRIEFING_PATH}`]: BRIEFING }
 const reviewer = (resource: string, action?: string) => resource === 'conversation' && action === 'review'
 
 function renderWidget(url: string, can: (r: string, a?: string) => boolean = reviewer) {

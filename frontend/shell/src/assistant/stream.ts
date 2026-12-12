@@ -10,8 +10,11 @@ import { useContinueAction, useSendMessage, type Conversation } from './api'
  */
 type FixedStage = 'retrieving' | 'drafting' | 'verifying'
 
-/** `consulting` is a tool running (ADR 0023): the core writes its text, «A consultar: <tool>». */
-export type Stage = FixedStage | { readonly consulting: string }
+/**
+ * `consulting` is a tool running (ADR 0023, 0027): the core writes its text (the tool's own progress text, or «A consultar:
+ * <tool>»), never the model. `step` counts the tools of the turn from 1.
+ */
+export type Stage = FixedStage | { readonly consulting: string; readonly step?: number }
 
 /** What the person reads while they wait (European Portuguese, plain). */
 const STAGE_LABEL: Readonly<Record<FixedStage, string>> = {
@@ -23,9 +26,10 @@ const STAGE_LABEL: Readonly<Record<FixedStage, string>> = {
 export const stageLabel = (stage: Stage): string => (typeof stage === 'string' ? STAGE_LABEL[stage] : stage.consulting)
 
 /** The stage of a `status` event, or null for one this shell does not know. */
-function toStage({ stage, label }: Record<string, unknown>): Stage | null {
+function toStage({ stage, label, step }: Record<string, unknown>): Stage | null {
   if (stage === 'retrieving' || stage === 'drafting' || stage === 'verifying') return stage
-  return stage === 'consulting' && typeof label === 'string' && label ? { consulting: label } : null
+  if (stage !== 'consulting' || typeof label !== 'string' || !label) return null
+  return typeof step === 'number' && Number.isInteger(step) && step > 0 ? { consulting: label, step } : { consulting: label }
 }
 
 /** The stream could not be used before any event arrived: the plain endpoint answers instead. */
@@ -183,6 +187,9 @@ export function useStreamedSend() {
   const plain = useSendMessage()
   const plainContinue = useContinueAction()
   const [stage, setStage] = useState<Stage | null>(null)
+  /** The texts of the tools already finished in this turn, in order: the progress shows them ticked. */
+  const [done, setDone] = useState<readonly string[]>([])
+  const active = useRef<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -191,12 +198,23 @@ export function useStreamedSend() {
 
   const run = useCallback(async (stream: (onStage: (s: Stage) => void) => Promise<Conversation>, fallback: () => Promise<Conversation>) => {
     try {
-      return await stream((s) => { if (mounted.current) setStage(s) })
+      return await stream((s) => {
+        if (!mounted.current) return
+        // The tool that was running is finished as soon as the core reports anything else.
+        const finished = active.current
+        active.current = typeof s === 'string' ? null : s.consulting
+        if (finished !== null) setDone((d) => [...d, finished])
+        setStage(s)
+      })
     } catch (error) {
       if (!(error instanceof StreamUnavailableError)) throw error
       return await fallback()
     } finally {
-      if (mounted.current) setStage(null)
+      active.current = null
+      if (mounted.current) {
+        setStage(null)
+        setDone([])
+      }
     }
   }, [])
 
@@ -215,5 +233,5 @@ export function useStreamedSend() {
     () => plainContinue.mutateAsync(vars),
   ), [tenantId, plainContinue, run])
 
-  return { send, continueAfter, stage }
+  return { send, continueAfter, stage, done }
 }

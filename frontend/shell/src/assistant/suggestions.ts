@@ -34,9 +34,9 @@ export function audienceOf({ roles, canReview, hasOrganization }: AudienceInput)
 
 const GREETINGS: Record<Audience, string> = {
   client:
-    'Olá! Sou o assistente da aLinha. Posso responder a perguntas sobre a NIS2, orientá-lo na plataforma, dizer-lhe o que falta fazer, preparar operações para si confirmar (como registar um ativo) e indicar-lhe o e-mail da equipa de consultoria quando precisar de uma pessoa.',
+    'Olá! Sou o assistente da aLinha. Posso responder a perguntas sobre a NIS2, orientá-lo na plataforma, dizer-lhe o que falta fazer, preparar operações para si confirmar (como registar um ativo) e passar a conversa à equipa de consultoria quando precisar de uma pessoa: pode falar com a equipa de consultoria aqui no chat.',
   technical:
-    'Olá! Sou o assistente da aLinha. Posso ajudar com as suas tarefas, registar ativos e serviços, explicar como classificar a criticidade e responder a perguntas técnicas sobre a NIS2. Não tenho acesso aos riscos, aos resultados da avaliação nem ao roteiro: para isso, fale com o Responsável. Quando precisar de uma pessoa, use o e-mail da equipa de consultoria.',
+    'Olá! Sou o assistente da aLinha. Posso ajudar com as suas tarefas, registar ativos e serviços, explicar como classificar a criticidade e responder a perguntas técnicas sobre a NIS2. Não tenho acesso aos riscos, aos resultados da avaliação nem ao roteiro: para isso, fale com o Responsável. Quando precisar de uma pessoa, pode falar com a equipa de consultoria aqui no chat.',
   consultant:
     'Olá! Sou o assistente da aLinha. Posso resumir a situação deste cliente, indicar as lacunas prioritárias e as próximas ações, e escrever rascunhos de textos para editar e enviar. Cito sempre de onde vem cada dado. Nada é enviado nem aprovado por mim.',
   portfolio:

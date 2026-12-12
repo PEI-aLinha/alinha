@@ -197,9 +197,11 @@ class DefaultAiGateway(
         sections: Map<String, String>,
         entities: List<AssistantEntity>,
         recorded: List<ProposedAction>? = null,
+        /** False for the portfolio assistant (ADR 0028): it has no tenant, and its answers have no provenance to record. */
+        issueToTenant: Boolean = true,
     ): AiDraft {
         val draft = checkedQuestion(answer, context, sections, entities, recorded)
-        markIssued(draft)
+        if (issueToTenant) markIssued(draft)
         return draft
     }
 

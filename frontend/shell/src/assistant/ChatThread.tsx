@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { useHost } from '@alinha/plugin-sdk'
-import { AskConsultant, cn } from '@alinha/ui'
+import { cn } from '@alinha/ui'
 import { MAX_MESSAGE_LENGTH, type Conversation, type PolicyDraftBody, type ReviewBody } from './api'
 import { AssistantMark } from './AssistantMark'
 import { Composer, SuggestionButton } from './Composer'
@@ -10,7 +10,9 @@ import { HandoffBanner } from './Handoff'
 import { PolicyDraftForm, PolicyPending } from './PolicyDraft'
 import { HandoffPanel, ReviewBanner, ReviewPanel } from './ReviewPanel'
 import type { Suggestion } from './suggestions'
-import { stageLabel, type Stage } from './stream'
+import { Progress, Typing } from './Progress'
+import type { Stage } from './stream'
+import { useOthersTyping, useTypingPing } from './typing'
 
 export interface ChatThreadProps {
   /** The assistant goes on by itself after a confirmed card (see [ContinuationProvider]). */
@@ -19,7 +21,8 @@ export interface ChatThreadProps {
   conversation?: Conversation
   /** `compact`: the floating panel; `page`: «Assistente». */
   layout: 'compact' | 'page'
-  consultantEmail: string | null
+  /** The owner asks for the consulting team: hands the conversation off (it answers in the chat). */
+  onHandoff: () => Promise<unknown>
   canReview: boolean
   suggestions: readonly Suggestion[]
   /** What the assistant is for the person (their role and area), shown under the welcome. */
@@ -41,6 +44,8 @@ export interface ChatThreadProps {
   pendingText: string | null
   /** Where the core is with the pending question (ADR 0020), or null when there is no progress to show. */
   stage?: Stage | null
+  /** The texts of the tools already finished in this turn (ticked in the progress). */
+  done?: readonly string[]
   /** Why the last send failed. */
   failure: ReactNode
 }
@@ -68,38 +73,23 @@ function Welcome({ layout, greeting }: { layout: ChatThreadProps['layout']; gree
   )
 }
 
-/** Under the pending bubble: what the core is doing now. Polite, so a screen reader hears it without being interrupted. */
-function StatusLine({ stage }: { stage: Stage }) {
-  return <p aria-live="polite" className="pl-[42px] text-[0.8125rem] font-semibold text-muted">{stageLabel(stage)}</p>
-}
-
-function Typing() {
-  return (
-    <div className="flex items-end gap-3">
-      <AssistantMark />
-      <div role="status" aria-label="O assistente está a escrever" className="flex gap-1.5 rounded-[16px_16px_16px_4px] bg-paper-soft px-4 py-3.5">
-        {[0, 150, 300].map((d) => (
-          <span key={d} style={{ animationDelay: `${d}ms` }} className="size-[7px] animate-bounce rounded-full bg-muted motion-reduce:animate-none" />
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export function ChatThread(props: ChatThreadProps) {
-  const { conversation, layout, consultantEmail, canReview, suggestions, greeting, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure, onContinue } = props
+  const { conversation, layout, canReview, suggestions, greeting, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, onHandoff, pendingText, stage, done = [], failure, onContinue } = props
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
   const messages = conversation?.messages ?? []
+  const pingTyping = useTypingPing(conversation?.id)
+  const othersTyping = useOthersTyping(conversation?.id)
+  // Someone else's typing: the assistant while it answers (a consultant watching), the team, or the client.
+  const whoElse = pendingText === null ? othersTyping[0] : undefined
   const reviewing = canReview && conversation !== undefined && !conversation.mine
   const awaiting = conversation?.status === 'awaiting_review'
   const handedOff = conversation?.status === 'handed_off'
   const withTeam = handedOff && conversation?.handoff?.active === true
   const busy = pendingText !== null
   // A consultant never writes to themselves; while one is in the thread, the thread is the way to them.
-  const offersEmail = !canReview && !withTeam
-  const lastQuestion = [...messages].reverse().find((m) => m.role === 'user')?.text ?? ''
+  const offersTeam = !canReview && !withTeam && conversation?.mine === true && messages.length > 0
   const isEmpty = messages.length === 0 && !busy
   const policy = conversation?.kind === 'policy_draft'
   // A guided draft asks its questions first; once they are answered the reply is held for the consultant.
@@ -143,8 +133,9 @@ export function ChatThread(props: ChatThreadProps) {
             {drafting && <PolicyDraftForm key={conversation.id} onSubmit={onPolicyDraft} />}
             {policyHeld && <PolicyPending />}
             {pendingText && <UserBubble text={pendingText} />}
-            {busy && !withTeam && <Typing />}
-            {busy && !withTeam && stage && <StatusLine stage={stage} />}
+            {busy && <Typing />}
+            {busy && stage && <Progress stage={stage} done={done} />}
+            {whoElse && <Typing who={whoElse} />}
           </div>
         </div>
 
@@ -153,13 +144,13 @@ export function ChatThread(props: ChatThreadProps) {
             {failure}
             {reviewing ? (
               handedOff && conversation
-                ? <HandoffPanel key={conversation.id} conversationId={conversation.id} onReply={onReply} onHandback={onHandback} />
+                ? <HandoffPanel key={conversation.id} conversationId={conversation.id} onTyping={pingTyping} onReply={onReply} onHandback={onHandback} />
                 : awaiting && conversation
-                  ? <ReviewPanel key={conversation.updatedAt} conversation={conversation} onApprove={onApprove} />
+                  ? <ReviewPanel key={conversation.updatedAt} conversation={conversation} onApprove={onApprove} onTyping={pingTyping} />
                   : null
             ) : composing && (
               <Composer ref={inputRef} draft={draft} onDraftChange={onDraftChange} onSubmit={submit} busy={busy}
-                placeholder={PLACEHOLDER[layout]} describedBy={hintId} suggestions={suggestions} disabledFor={disabledFor} onPick={pick} />
+                placeholder={PLACEHOLDER[layout]} describedBy={hintId} suggestions={suggestions} disabledFor={disabledFor} onPick={pick} onTyping={pingTyping} />
             )}
           </div>
         </div>
@@ -179,10 +170,13 @@ export function ChatThread(props: ChatThreadProps) {
         <div className={cn('flex flex-col items-center pb-1 pt-2.5 text-center text-[0.75rem] text-muted', side)}>
           <p className="flex flex-wrap items-center justify-center gap-x-1.5">
             <span>Respostas geradas por IA, podem ter erros.</span>
-            {composing && offersEmail && (
+            {composing && offersTeam && (
               <>
                 <span aria-hidden className={cn('max-sm:hidden', layout === 'compact' && 'hidden')}>·</span>
-                <AskConsultant email={consultantEmail} question={lastQuestion} variant="link" />
+                <button type="button" onClick={() => void onHandoff()} disabled={busy}
+                  className="font-semibold text-brand underline-offset-2 hover:underline disabled:opacity-50">
+                  Falar com a equipa de consultoria
+                </button>
               </>
             )}
           </p>

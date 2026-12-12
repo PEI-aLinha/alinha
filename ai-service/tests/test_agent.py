@@ -77,7 +77,7 @@ def test_tool_calls_come_back_for_the_core_to_run():
         "text": "Vou ver.",
         "opaque": "state",
         "model": "fake-model",
-        "promptVersion": "question.v8",
+        "promptVersion": "question.v9",
         # A provider that reports no tokens still counts its calls.
         "usage": {"modelCalls": 1},
     }
@@ -134,8 +134,9 @@ def test_only_the_consultant_may_have_a_document_drafted_and_is_never_sent_to_th
     assert "Pode escrever à equipa de consultoria" not in consultant
     assert "draft it directly in your answer" in consultant
     assert "nothing here is sent to anyone" in consultant
-    # The client's e-mail to the team stays for the people it was made for.
-    assert "write to the consulting team" in client and "write to the consulting team" in technical
+    # Nobody is sent to an e-mail any more: the conversation is passed to the team in the chat (ADR 0025).
+    assert "write to the consulting team" not in client and "write to the consulting team" not in technical
+    assert "reply here in the chat" in client and "reply here in the chat" in technical
 
 
 def test_the_technical_role_is_told_it_cannot_see_risks_results_profile_or_roadmap():
@@ -203,7 +204,7 @@ def test_a_tool_result_section_is_cited_like_an_organization_section():
     assert draft["notAnswered"] is False
     assert draft["answerKind"] == "organization"
     assert draft["organizationSources"] == [{"kind": "organization", "id": "org:assets", "label": "Ativos"}]
-    assert draft["promptVersion"] == "question.v8"
+    assert draft["promptVersion"] == "question.v9"
     contract_validator("AiDraft").validate(draft)
 
 

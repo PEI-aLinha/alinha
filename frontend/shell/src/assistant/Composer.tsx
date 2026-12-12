@@ -59,11 +59,13 @@ interface ComposerProps {
   suggestions: readonly Suggestion[]
   disabledFor: (s: Suggestion) => boolean
   onPick: (s: Suggestion) => void
+  /** The person is writing (each change): the caller throttles it. */
+  onTyping?: () => void
 }
 
 /** One rounded bar: «+», the question (grows with the text, Enter sends) and the send button. */
 export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function Composer(
-  { draft, onDraftChange, onSubmit, busy, placeholder, describedBy, suggestions, disabledFor, onPick }, ref,
+  { draft, onDraftChange, onSubmit, busy, placeholder, describedBy, suggestions, disabledFor, onPick, onTyping }, ref,
 ) {
   return (
     <form noValidate aria-label="Escrever ao assistente" onSubmit={(e) => { e.preventDefault(); onSubmit() }}
@@ -73,7 +75,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         ref={ref}
         rows={1}
         value={draft}
-        onChange={(e) => onDraftChange(e.target.value)}
+        onChange={(e) => { onDraftChange(e.target.value); if (e.target.value) onTyping?.() }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onSubmit() }
         }}

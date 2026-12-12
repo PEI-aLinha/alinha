@@ -42,11 +42,12 @@ import org.springframework.security.core.context.SecurityContextHolder
 class ScriptedTool(
     name: String,
     label: String = "Ativos",
+    progress: String? = null,
     resource: String = "asset",
     params: List<AssistantParamSpec> = emptyList(),
     var answer: (Map<String, Any?>) -> AssistantToolResult? = { AssistantToolResult(listOf(AssistantFact("Total", "3"))) },
 ) : AssistantTool {
-    override val spec = AssistantToolSpec(name, label, "Lists the organization's $name.", AssistantPermissionSpec(resource, "read"), params)
+    override val spec = AssistantToolSpec(name, label, "Lists the organization's $name.", AssistantPermissionSpec(resource, "read"), params, progress)
     val runs = mutableListOf<Map<String, Any?>>()
     var onCall: (AssistantCaller) -> Unit = {}
 
@@ -163,6 +164,16 @@ class AssistantAgentTest {
     private val final = StubAiService.finalStep("Temos 3 ativos [org:list-assets].", "org:list-assets")
 
     @Test
+    fun `a tool that has a progress text is announced with it`() {
+        val risks = ScriptedTool("list_risks", label = "Riscos", progress = "A ver os seus riscos mais altos…", resource = "asset")
+        script(StubAiService.toolStep("list_risks" to emptyMap()), final)
+
+        agent(risks).answered()
+
+        assertThat(labels).containsExactly("A ver os seus riscos mais altos…")
+    }
+
+    @Test
     fun `a tool call is run and its result goes back with the same context and tools, everything echoed`() {
         script(StubAiService.toolStep("list_assets" to mapOf("criticality" to "high", "extra" to "x")), final)
 
@@ -186,7 +197,7 @@ class AssistantAgentTest {
             ),
         )
         assertThat(assets.runs).containsExactly(mapOf("criticality" to "high"))
-        assertThat(labels).containsExactly("Ativos")
+        assertThat(labels).containsExactly("A consultar: Ativos")
         assertThat(answer.draft!!.text).isEqualTo("Temos 3 ativos [org:list-assets].")
         assertThat(answer.draft!!.organizationSources.map { it.id to it.label }).containsExactly("org:list-assets" to "Ativos")
         assertThat(answer.steps).isEqualTo(2)
@@ -307,6 +318,8 @@ class AssistantAgentTest {
         // Nothing new reaches the AI Service: no entity travels in a step.
         assertThat(json.writeValueAsString(stub.turns[2])).doesNotContain("entities").doesNotContain("\"entity\"")
         assertThat(answer.tools).containsExactly("list_assets:ok", "propose_update_asset:ok")
+        // What the person reads is the core's text, never the model's: the tool's own, then the proposal's.
+        assertThat(labels).containsExactly("A consultar: Ativos", "A preparar a proposta para si…")
     }
 
     @Test

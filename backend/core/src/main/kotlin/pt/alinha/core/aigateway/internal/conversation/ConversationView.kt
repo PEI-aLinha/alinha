@@ -135,7 +135,7 @@ data class ConversationView(
 /** Counts of ratings in the organization: no text, no person. [reasons] has every reason (and `none`), 0 when unused. */
 data class AssistantFeedbackSummary(val up: Int, val down: Int, val reasons: Map<String, Int>)
 
-data class ConversationList(val consultantEmail: String?, val conversations: List<ConversationView>)
+data class ConversationList(val conversations: List<ConversationView>)
 
 internal object Views {
     const val HELD_NOTICE = "A aguardar que a equipa de consultoria verifique e aprove."

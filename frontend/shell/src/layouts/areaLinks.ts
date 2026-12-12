@@ -19,12 +19,13 @@ type MenuEntry = Pick<NavItem, 'label' | 'path' | 'icon' | 'order' | 'shortLabel
  */
 export function areaLinks(plugins: readonly FrontendPlugin[], area: NavArea, can: Can, base: string): FrameLink[] {
   const hub: MenuEntry = { label: 'Integrações', path: INTEGRATIONS_PATH, icon: Plug, order: INTEGRATIONS_ORDER }
-  // No mobile position: it goes under "Mais" when the tab bar is full. The portfolio has no organization to ask about.
+  // No mobile position: it goes under "Mais" when the tab bar is full. 
   const assistant: MenuEntry = { label: 'Assistente', path: ASSISTANT_PATH, icon: MessageCircle, order: ASSISTANT_ORDER }
   const entries: MenuEntry[] = [
     ...pluginNav(plugins, area, can),
     ...(integrationNav(plugins, area, can).length > 0 ? [hub] : []),
-    ...(area !== 'portfolio' && can('conversation', 'read') ? [assistant] : []),
+    // In the portfolio it is the read-only one across all clients (ADR 0028): `portfolio:read`, not a conversation of one.
+    ...((area === 'portfolio' ? can('portfolio', 'read') : can('conversation', 'read')) ? [assistant] : []),
   ].sort((a, b) => (a.order ?? DEFAULT_ORDER) - (b.order ?? DEFAULT_ORDER)) // stable: equal positions keep their order
   return entries.map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon, shortLabel: n.shortLabel, mobileOrder: n.mobileOrder }))
 }

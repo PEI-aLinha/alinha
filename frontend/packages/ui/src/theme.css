@@ -273,3 +273,47 @@
     z-index: 10;
   }
 }
+
+/*
+ * The assistant's progress text while it works (ADR 0027): a soft highlight sweeps across the brand-coloured text, like
+ * Gemini's. Only background-position moves (compositor friendly). The lowest tone of the sweep is brand mixed with the
+ * page, kept above 4.5:1 on paper in both themes; with reduced motion the text stays still, in brand.
+ */
+@layer components {
+  .shimmer-text {
+    color: var(--color-brand);
+    background-image: linear-gradient(
+      100deg,
+      var(--color-brand) 0%,
+      var(--color-brand) 38%,
+      color-mix(in srgb, var(--color-brand) 68%, var(--color-paper)) 50%,
+      var(--color-brand) 62%,
+      var(--color-brand) 100%
+    );
+    background-size: 250% 100%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: shimmer-sweep 2.2s linear infinite;
+  }
+  @keyframes shimmer-sweep {
+    from { background-position: 125% 0 }
+    to { background-position: -25% 0 }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shimmer-text {
+      animation: none;
+      background-image: none;
+      -webkit-text-fill-color: currentColor;
+    }
+  }
+  @media (forced-colors: active) {
+    .shimmer-text {
+      animation: none;
+      background-image: none;
+      -webkit-text-fill-color: currentColor;
+      color: CanvasText;
+    }
+  }
+}
