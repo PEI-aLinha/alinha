@@ -1,6 +1,6 @@
 # ADR 0016 — The assistant keeps conversations, and holds drafts for the consultant
 
-- **Status:** accepted
+- **Status:** accepted; amended by ADR 0022 (the chat is also a page)
 - **Date:** 2026-12-07
 - **Supersedes:** ADR 0011 (in part: the "ephemeral" answer)
 - **Issues:** #350 (assistant chat, as in the frontend prototype), #193 (FR21)

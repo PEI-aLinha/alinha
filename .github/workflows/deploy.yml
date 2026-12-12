@@ -136,6 +136,7 @@ jobs:
           # SMTP relay for Keycloak and the app
           SMTP_HOST: ${{ vars.SMTP_HOST }}
           SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_STARTTLS: ${{ vars.SMTP_STARTTLS }}
           SMTP_FROM: ${{ vars.SMTP_FROM }}
           SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
