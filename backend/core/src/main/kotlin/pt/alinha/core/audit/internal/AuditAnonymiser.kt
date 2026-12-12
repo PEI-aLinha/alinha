@@ -58,11 +58,18 @@ class AuditAnonymiser(private val jdbc: JdbcClient, private val properties: Audi
 
     @Scheduled(fixedDelayString = "\${alinha.audit.anonymisation.poll-interval-ms:86400000}", initialDelayString = "PT1M")
     fun poll() {
-        if (properties.enabled) anonymiseOnce()
+        if (!properties.enabled) return
+        anonymiseOnce()
+        anonymisePortfolioOnce()
     }
 
     /** @return entries anonymised in this run (all batches). 0, with a warning once, while no pepper is set. */
-    fun anonymiseOnce(): Int {
+    fun anonymiseOnce(): Int = anonymiseWith("audit.anonymise_actors", "audit")
+
+    /** The same for `core.portfolio_audit_event` (ADR 0029): the same pepper, so a person has one pseudonym in both trails. */
+    fun anonymisePortfolioOnce(): Int = anonymiseWith("core.anonymise_portfolio_actors", "portfolio audit")
+
+    private fun anonymiseWith(function: String, what: String): Int {
         if (properties.pepper.isBlank()) {
             if (!warned) {
                 warned = true
@@ -73,7 +80,7 @@ class AuditAnonymiser(private val jdbc: JdbcClient, private val properties: Audi
         val cutoff = anonymisationCutoff(Instant.now(), properties.after)
         var total = 0
         do {
-            val batch = jdbc.sql("select audit.anonymise_actors(:cutoff, :pepper, :batch)")
+            val batch = jdbc.sql("select $function(:cutoff, :pepper, :batch)")
                 .param("cutoff", java.sql.Timestamp.from(cutoff))
                 .param("pepper", properties.pepper)
                 .param("batch", properties.batchSize)
@@ -81,7 +88,7 @@ class AuditAnonymiser(private val jdbc: JdbcClient, private val properties: Audi
                 .single()
             total += batch
         } while (batch == properties.batchSize)
-        if (total > 0) log.info("Anonymised the actor of {} audit entries older than {}", total, properties.after)
+        if (total > 0) log.info("Anonymised the actor of {} {} entries older than {}", total, what, properties.after)
         return total
     }
 }

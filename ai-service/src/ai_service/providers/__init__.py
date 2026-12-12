@@ -5,7 +5,7 @@ from ai_service.providers.base import LlmProvider
 def build_provider(settings: Settings) -> LlmProvider:
     if settings.llm_provider == "fake":
         from ai_service.providers.fake import FakeProvider
-        return FakeProvider()
+        return FakeProvider(delay_seconds=settings.fake_llm_delay_ms / 1000)
 
     if settings.llm_provider in ("anthropic_vertex", "gemini_vertex"):
         return _build_vertex(settings)

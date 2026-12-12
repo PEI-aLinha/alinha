@@ -12,6 +12,8 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver
 import pt.alinha.core.access.Permissions
+import pt.alinha.core.tenant.TenantContext
+import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.json.JsonMapper
 import java.security.Principal
 import java.time.Instant
@@ -40,6 +42,9 @@ class AssistantStreamControllerTest {
     private var consulting: String? = null
     private val id = UUID.randomUUID()
     private val ana = Principal { "ana" }
+    private val tenant = UUID.randomUUID()
+    private val tenants = mock(TenantContext::class.java)
+    private val typingStore = mock(TypingStore::class.java)
     private lateinit var mvc: MockMvc
 
     private val view = ConversationView(
@@ -59,8 +64,9 @@ class AssistantStreamControllerTest {
             afterPropertiesSet()
         }
         val permissions = mock(Permissions::class.java)
+        `when`(tenants.current()).thenReturn(TenantId(tenant))
         `when`(permissions.has("conversation", "review")).thenReturn(false)
-        val controller = AssistantController(conversations, permissions, json, resolver)
+        val controller = AssistantController(conversations, permissions, json, resolver, typingStore, tenants)
         mvc = MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(AssistantProblems())
             .setMessageConverters(JacksonJsonHttpMessageConverter(json))
@@ -100,7 +106,7 @@ class AssistantStreamControllerTest {
 
     @Test
     fun `a tool being run is a consulting status event with its label`() {
-        consulting = "Ativos"
+        consulting = "A ver os seus ativos…"
         behaviour = { progress -> progress(SendStage.DRAFTING); view }
 
         val events = events(stream().andReturn().response.contentAsString)
@@ -108,7 +114,38 @@ class AssistantStreamControllerTest {
         assertThat(events.map { it.first }).containsExactly("status", "status", "message")
         val status = json.readTree(events[1].second)
         assertThat(status.get("stage").asString()).isEqualTo("consulting")
-        assertThat(status.get("label").asString()).isEqualTo("A consultar: Ativos")
+        assertThat(status.get("label").asString()).isEqualTo("A ver os seus ativos…")
+        assertThat(status.get("step").asInt()).isEqualTo(1)
+    }
+
+    @Test
+    fun `the AI is marked as typing once the turn has started and cleared when it ends`() {
+        behaviour = { progress -> progress(SendStage.DRAFTING); view }
+
+        stream().andReturn()
+
+        val order = org.mockito.Mockito.inOrder(typingStore)
+        order.verify(typingStore).mark(tenant, id, TypingRole.AI, TypingStore.AI_TTL)
+        order.verify(typingStore).clear(tenant, id, TypingRole.AI)
+    }
+
+    @Test
+    fun `the AI mark is cleared when the turn fails after it started`() {
+        behaviour = { progress -> progress(SendStage.DRAFTING); throw IllegalStateException("boom") }
+
+        stream().andReturn()
+
+        org.mockito.Mockito.verify(typingStore).clear(tenant, id, TypingRole.AI)
+    }
+
+    @Test
+    fun `a conversation that is not the caller's is never marked nor cleared`() {
+        behaviour = { throw ConversationNotFoundException() }
+
+        stream().andReturn()
+
+        org.mockito.Mockito.verify(typingStore, org.mockito.Mockito.never()).mark(tenant, id, TypingRole.AI, TypingStore.AI_TTL)
+        org.mockito.Mockito.verify(typingStore, org.mockito.Mockito.never()).clear(tenant, id, TypingRole.AI)
     }
 
     @Test

@@ -446,6 +446,7 @@ give, cost. `uv run python eval/eval_agent.py` is offline (a scripted fake model
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
 | `ALLOW_NON_EU_LLM` | with `anthropic` (demo data only) | `false`; without it `LLM_PROVIDER=anthropic` stops startup |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
+| `STACK_FAKE_LLM_DELAY_MS` | no, demo only, with `fake` | `0`; milliseconds the fake provider waits before each answer (max `60000`), so the chat's progress effects are visible. Other providers ignore it |
 | `LLM_MAX_OUTPUT_TOKENS` | no | `24576` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
 | `LLM_PROMPT_CACHE` | no | `true`: Claude (`anthropic`, `anthropic_vertex`) caches the tools, system prompt and question context across the model calls of one question; `false` sends no `cache_control` (see "Usage and prompt caching") |
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |

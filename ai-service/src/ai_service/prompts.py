@@ -558,19 +558,98 @@ QUESTION_V8 = PromptTemplate(
 {_AGENT_TAIL}""",
 )
 
-# The system prompt of POST /v1/agent/turns by context.assistant.role. The client's is QUESTION_V8's own.
+# v9 (ADR 0025): the consultant is reached in the chat, never by e-mail: the core hands the conversation off and the
+# consultant answers in the thread. Rule 5 no longer mentions an e-mail or a button, and the model never appends a note
+# correcting its own answer (an answer once showed "Nota: onde o texto acima cita ID.AR-5 ..., deve ler-se ID.AR-6").
+_RULE_5_V9 = """\
+5. If the person asks for a human or a consultant, answer in one sentence that the conversation is being passed to the \
+consulting team, who will reply here in the chat, and end with <handoff reason="requested"/>. Never mention an e-mail \
+or a button."""
+_NO_NOTES_RULE = """\
+Never add a note, a correction or a remark about your own answer: no paragraph that starts with "Nota", and no \
+"onde o texto acima cita ..., deve ler-se ...". Check each citation before you write it and copy it exactly; if you \
+are unsure of one, leave it out."""
+_V9_SYSTEM = (
+    _replaced(
+        _replaced(
+            QUESTION_V7.system,
+            _RULE_5,
+            _RULE_5_V9,
+        ),
+        "Pode escrever à equipa de consultoria por e-mail, com o botão no fundo desta janela.",
+        "Vou passar a conversa à equipa de consultoria; vão responder-lhe aqui no chat.",
+    )
+    + "\n\n"
+    + _NO_NOTES_RULE
+)
+
+# The text-only drafts (a provider without tools) and the tool loop share the version; the loop adds the tool rules.
+QUESTION_V9 = PromptTemplate(task="question", version="question.v9", system=_V9_SYSTEM)
+QUESTION_V9_AGENT = PromptTemplate(task="question", version="question.v9", system=f"{_V9_SYSTEM}\n\n{_AGENT_TAIL}")
+
+# The system prompt of POST /v1/agent/turns by context.assistant.role. The client's is QUESTION_V9_AGENT's own.
 _AGENT_SYSTEM_BY_ROLE: dict[str, str] = {
-    "client": QUESTION_V8.system,
-    "technical": f"{_technical_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_TECHNICAL_RULES}",
-    "consultant": f"{_consultant_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_CONSULTANT_RULES}",
+    "client": QUESTION_V9_AGENT.system,
+    "technical": f"{_technical_base(_V9_SYSTEM)}\n\n{_AGENT_TAIL}\n\n{_TECHNICAL_RULES}",
+    "consultant": f"{_consultant_base(QUESTION_V7.system)}\n\n{_AGENT_TAIL}\n\n{_NO_NOTES_RULE}\n\n{_CONSULTANT_RULES}",
 }
+
+
+# question.v10 (ADR 0029): the portfolio assistant answers across SEVERAL clients, each tool result being one client's.
+# It is the consultant's v9 prompt plus one rule: never mix the clients. A NEW version: v9 stays as it was published.
+_PORTFOLIO_CLIENT_RULES = """\
+Several clients: every tool result is about ONE client, named in its label and in its first fact. Always name the client \
+of each fact you give, in the same sentence (the client's name as the section's label gives it), and end the sentence \
+with that client's [org:...] section. Never merge, add up, average or compare the facts of different clients unless \
+the person asks for it; when they do, still name the client beside each figure and compare only like with like. Never \
+carry a fact from one client over to another, and when you have not seen something for a client, say so for that \
+client instead of assuming it is the same as another's. If you cannot tell which client a fact belongs to, do not use it."""
+QUESTION_V10_PORTFOLIO_AGENT = PromptTemplate(
+    task="question",
+    version="question.v10",
+    system=f"{_AGENT_SYSTEM_BY_ROLE['consultant']}\n\n{_PORTFOLIO_CLIENT_RULES}",
+)
+
+
+# question.v11 (ADR 0030): the portfolio assistant may now PROPOSE operations for a client. v10 stays as published; v11 is v10
+# plus the rules for the `propose_*` tools of the portfolio, whose first parameter is the client. The core checks the client
+# and the permission; the service only says how to ask for them and never writes anything.
+_PORTFOLIO_PROPOSAL_RULES = """\
+Operations for a client: the "propose_..." tools prepare ONE card for ONE client, which the person confirms; nothing runs \
+until they do, so never say it was done. Every propose tool needs "organization_id": the id of the client the person \
+means, exactly as clients_summary lists it. If the person did not say which client, or the name fits more than one \
+client (or none you have seen), do NOT call any propose tool: ask which client they mean, naming the candidates, and \
+wait for the answer. Never guess a client, never reuse another client's id, and never put two clients in one card: for \
+two clients, make two proposals, each naming its own client. To change an existing record, look it up for THAT client \
+first (its client_... tool), then propose. When a proposal comes back invalid or denied, tell the person plainly that it \
+could not be prepared for that client and why, without inventing a reason. After a proposal is recorded, say in one \
+sentence which operation you prepared for which client (by name) and ask them to confirm on the card. Operations that \
+are not in the list cannot be proposed: say so."""
+QUESTION_V11_PORTFOLIO_AGENT = PromptTemplate(
+    task="question",
+    version="question.v11",
+    system=f"{QUESTION_V10_PORTFOLIO_AGENT.system}\n\n{_PORTFOLIO_PROPOSAL_RULES}",
+)
+
+
+def _is_portfolio(context: dict) -> bool:
+    assistant = context.get("assistant")
+    return isinstance(assistant, dict) and assistant.get("role") == "consultant" and assistant.get("area") == "portfolio"
+
+
+def agent_template(template: PromptTemplate, context: dict) -> PromptTemplate:
+    """The template of the turn: the portfolio's own (question.v11) when the core says the consultant works across clients."""
+    if template is QUESTION_V9_AGENT and _is_portfolio(context):
+        return QUESTION_V11_PORTFOLIO_AGENT
+    return template
 
 
 def agent_system(template: PromptTemplate, context: dict) -> str:
     """The template's system prompt for the role the core put in `context.assistant.role`; absent or unknown: the client's."""
+    template = agent_template(template, context)
     assistant = context.get("assistant")
     role = assistant.get("role") if isinstance(assistant, dict) else None
-    if template is QUESTION_V8 and isinstance(role, str):
+    if template is QUESTION_V9_AGENT and isinstance(role, str):
         return _AGENT_SYSTEM_BY_ROLE.get(role, template.system)
     return template.system
 
@@ -614,11 +693,11 @@ This is a draft: a consultant will review and approve it before the client sees 
 )
 
 # The current version of each task. Older versions stay defined above so their text is kept.
-TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V7, POLICY_V1)}
+TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V9, POLICY_V1)}
 
 
 # The prompts of POST /v1/agent/turns, apart so that /v1/drafts (a provider without tools) keeps its own.
-AGENT_TEMPLATES: dict[str, PromptTemplate] = {QUESTION_V8.task: QUESTION_V8}
+AGENT_TEMPLATES: dict[str, PromptTemplate] = {QUESTION_V9_AGENT.task: QUESTION_V9_AGENT}
 
 
 def get_template(task: str) -> PromptTemplate | None:

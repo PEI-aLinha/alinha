@@ -41,6 +41,8 @@ interface AssistantTool {
  * `org:<name with hyphens>`. [label] is what the person reads («Ativos»), European Portuguese, at most 120.
  * [description] tells the model when to use it: English, at most 500. [params] (at most 12) are never `personal`:
  * personal data never passes through the model. A spec that breaks a rule is skipped and logged.
+ * [progress] is what the person reads while the tool runs («A ver os seus riscos mais altos…»): written here, in
+ * European Portuguese, at most 120, never by the model (ADR 0027). Without one the core says «A consultar: <label>».
  */
 data class AssistantToolSpec(
     val name: String,
@@ -48,6 +50,7 @@ data class AssistantToolSpec(
     val description: String,
     val permission: AssistantPermissionSpec,
     val params: List<AssistantParamSpec> = emptyList(),
+    val progress: String? = null,
 )
 
 /**

@@ -241,7 +241,7 @@ components:
               type: object
               description: >
                 What the core lets the assistant do in this turn (question task, chat only). Built by the core
-                from contracts/assistant/actions.v1.yaml and the caller's permissions, so it is trusted, but it is
+                from contracts/assistant/actions.v2.yaml and the caller's permissions, so it is trusted, but it is
                 still data: the AI Service reads it to propose actions and never to widen them. Not part of the
                 retrieval query.
               properties:

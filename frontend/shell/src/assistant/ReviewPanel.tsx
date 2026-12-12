@@ -8,10 +8,12 @@ import { SuggestReply } from './suggestReply'
 interface ReviewPanelProps {
   conversation: Conversation
   onApprove: (review: ReviewBody) => Promise<unknown>
+  /** The consultant is writing (each change): the caller throttles it. */
+  onTyping?: () => void
 }
 
 /** A consultant on a client's conversation that waits for review: edit the held reply, then send it. */
-export function ReviewPanel({ conversation, onApprove }: ReviewPanelProps) {
+export function ReviewPanel({ conversation, onApprove, onTyping }: ReviewPanelProps) {
   const held = conversation.messages.filter((m) => m.role === 'assistant' && m.heldForReview).at(-1)
   const original = held?.text ?? ''
   const [text, setText] = useState(original)
@@ -42,12 +44,12 @@ export function ReviewPanel({ conversation, onApprove }: ReviewPanelProps) {
       {held && (
         <>
           <label htmlFor={textId} className="text-[0.75rem] font-bold text-ink-soft">Resposta a enviar ao cliente</label>
-          <TextArea id={textId} value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={MAX_EDITED_LENGTH} />
+          <TextArea id={textId} value={text} onChange={(e) => { setText(e.target.value); onTyping?.() }} rows={5} maxLength={MAX_EDITED_LENGTH} />
           <SuggestReply conversationId={conversation.id} onDraft={(draft) => setText((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${draft}` : draft))} />
         </>
       )}
       <label htmlFor={messageId} className="text-[0.75rem] font-bold text-ink-soft">Mensagem para o cliente <span className="font-normal text-muted">(opcional)</span></label>
-      <TextInput id={messageId} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={MAX_MESSAGE_LENGTH} />
+      <TextInput id={messageId} value={message} onChange={(e) => { setMessage(e.target.value); onTyping?.() }} maxLength={MAX_MESSAGE_LENGTH} />
       {error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
       <Button type="submit" size="sm" disabled={busy || (held !== undefined && !text.trim())} icon={<Check className="size-4" aria-hidden />}>
         Aprovar e enviar ao cliente
@@ -57,7 +59,7 @@ export function ReviewPanel({ conversation, onApprove }: ReviewPanelProps) {
 }
 
 /** A consultant in a handed off conversation: writes to the client, or gives the conversation back to the assistant. */
-export function HandoffPanel({ conversationId, onReply, onHandback }: { conversationId: string; onReply: (text: string) => Promise<unknown>; onHandback: () => Promise<unknown> }) {
+export function HandoffPanel({ conversationId, onReply, onHandback, onTyping }: { conversationId: string; onTyping?: () => void; onReply: (text: string) => Promise<unknown>; onHandback: () => Promise<unknown> }) {
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -80,7 +82,7 @@ export function HandoffPanel({ conversationId, onReply, onHandback }: { conversa
     <form noValidate aria-label="Responder ao cliente" className="flex flex-col gap-2"
       onSubmit={(e) => { e.preventDefault(); if (text.trim()) void run(() => onReply(text.trim()), () => setText('')) }}>
       <label htmlFor={textId} className="text-[0.75rem] font-bold text-ink-soft">Resposta ao cliente</label>
-      <TextArea id={textId} value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={MAX_MESSAGE_LENGTH} />
+      <TextArea id={textId} value={text} onChange={(e) => { setText(e.target.value); onTyping?.() }} rows={3} maxLength={MAX_MESSAGE_LENGTH} />
       <SuggestReply conversationId={conversationId} onDraft={(draft) => setText((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${draft}` : draft))} />
       {error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">

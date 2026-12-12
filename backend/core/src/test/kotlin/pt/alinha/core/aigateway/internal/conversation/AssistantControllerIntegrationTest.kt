@@ -141,7 +141,6 @@ class AssistantControllerIntegrationTest {
             registry.add("spring.jpa.open-in-view") { "false" }
             registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri") { "https://keycloak.test/realms/alinha" }
             registry.add("spring.security.oauth2.resourceserver.jwt.audiences") { "alinha-api" }
-            registry.add("alinha.assistant.consultant-email") { "consultoria@alinha.pt" }
         }
     }
 
@@ -239,7 +238,7 @@ class AssistantControllerIntegrationTest {
             AiTurn(AiTurnRole.ASSISTANT, "Resposta [NIS2 art. 21]"),
         )
         val listed = list(rui, "analyst")
-        assertThat(listed.get("consultantEmail").asString()).isEqualTo("marta@empresa.pt")
+        assertThat(listed.has("consultantEmail")).isFalse()
         assertThat(listed.get("conversations").get(0).get("messages").size()).isEqualTo(4)
     }
 
@@ -677,7 +676,8 @@ class AssistantControllerIntegrationTest {
     HibernateTenantResolver::class, CorrelationIdFilter::class, ScopedCorrelationContext::class, AuditActor::class, JpaAuditTrail::class,
     TenantJobRunner::class,
     Conversations::class, ConversationRetention::class, AssistantController::class, AssistantProblems::class,
-    AssistantInsightsController::class, HandoffInbox::class, OrganizationNames::class, PolicyCatalogue::class,
+    TypingStore::class, TypingController::class,
+    AssistantInsightsController::class, HandoffInbox::class, ConversationActiveHandoffLookup::class, OrganizationNames::class, PolicyCatalogue::class,
     ReplySuggester::class, ReplySuggestionController::class, ConversationBriefingProvider::class,
     pt.alinha.core.audit.internal.JpaAuditHistory::class, pt.alinha.core.aigateway.internal.briefing.ChangesBriefingProvider::class,
     pt.alinha.core.aigateway.internal.briefing.BriefingService::class, pt.alinha.core.aigateway.internal.briefing.BriefingController::class,

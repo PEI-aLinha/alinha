@@ -45,6 +45,8 @@ class AssistantToolRegistryTest {
             good.copy(name = "a".repeat(65)),
             good.copy(name = "b", label = " "),
             good.copy(name = "c", label = "x".repeat(121)),
+            good.copy(name = "c2", progress = " "),
+            good.copy(name = "c3", progress = "x".repeat(121)),
             good.copy(name = "d", description = ""),
             good.copy(name = "e", description = "x".repeat(501)),
             good.copy(name = "f", permission = AssistantPermissionSpec("", "read")),

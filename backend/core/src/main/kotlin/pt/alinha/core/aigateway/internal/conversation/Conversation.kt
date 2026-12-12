@@ -14,8 +14,6 @@ import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedActionState
 import pt.alinha.core.aigateway.ProposedContinuation
-import pt.alinha.core.aigateway.internal.changesARecord
-import pt.alinha.core.aigateway.internal.subject
 import pt.alinha.core.tenant.TenantOwnedEntity
 import java.time.Instant
 import java.util.UUID
@@ -239,17 +237,6 @@ class Message(
             if (old.state == ProposedActionState.PENDING && newer.any { it.replaces(old) }) old.copy(state = ProposedActionState.SUPERSEDED) else old
         }
         if (updated != all) actionsJson = StoredActions.write(updated)
-    }
-
-    /** The same `write` about the same [subject], or [old] names none yet. */
-    private fun ProposedAction.replaces(old: ProposedAction): Boolean {
-        if (kind != AssistantActionKind.WRITE || actionId != old.actionId) return false
-        // A change of an existing record: the same record, whatever the values.
-        if (changesARecord()) return subject() == old.subject()
-        // No required value to compare (an invitation's e-mail is typed in the card): only an exact repeat replaces.
-        if (old.fields.none { it.required }) return old.personalParams.isEmpty() && params == old.params
-        val theirs = old.subject()
-        return theirs == null || theirs == subject()
     }
 
     enum class Settled { DONE, FINAL, NOT_HERE }

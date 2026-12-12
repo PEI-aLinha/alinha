@@ -17,6 +17,19 @@ export function withCsrf(headers: Headers): Headers {
   return headers
 }
 
+/**
+ * A per-call tenant for `host.api`, set only by shell code that has the organization from a server-built value (the
+ * portfolio assistant's card). It is a symbol, so a header a plugin passes in `init` never changes the tenant.
+ */
+export const TENANT_OVERRIDE = Symbol('alinha.tenantOverride')
+
+/** `init` for one call made for `tenantId` instead of the active organization (the header is set by `createApi`). */
+export function withTenant(init: RequestInit, tenantId: string): RequestInit {
+  const headers = new Headers(init.headers)
+  headers.set('X-Alinha-Tenant', tenantId)
+  return { ...init, headers, [TENANT_OVERRIDE]: tenantId } as RequestInit
+}
+
 /** True when the response says there is no session: a 401, or a redirect (to the login). */
 export const isUnauthenticatedResponse = (res: Response) => res.status === 401 || res.type === 'opaqueredirect'
 

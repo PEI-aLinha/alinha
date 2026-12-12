@@ -30,7 +30,7 @@ from ai_service.drafts import (
 )
 from ai_service.errors import ToolsNotSupported
 from ai_service.knowledge.index import Hit, KnowledgeBase
-from ai_service.prompts import AGENT_TEMPLATES, agent_system
+from ai_service.prompts import AGENT_TEMPLATES, agent_system, agent_template
 from ai_service.providers.base import LlmProvider, ProviderError, StepResult, ToolCall, ToolSpec, Turn, supports_tools
 from ai_service.usage import UsageMeter, UsageReport
 from ai_service.question_context import MAX_FACTS, MAX_LABEL_CHARS, MAX_VALUE_CHARS, check_question_context
@@ -235,7 +235,7 @@ async def create_agent_turn(
     check_question_context(body.context)
     if not supports_tools(provider):
         raise ToolsNotSupported()
-    template = AGENT_TEMPLATES[body.task]
+    template = agent_template(AGENT_TEMPLATES[body.task], body.context)
     system = agent_system(template, body.context)
     settings = get_settings()
     # From the request's context alone, never from the tool results: the same excerpts on every step.

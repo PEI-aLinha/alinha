@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     # Dev/tests only: "fake" serves placeholder drafts that look real (aiGenerated, provenance),
     # so it needs this explicit opt-in. The Dockerfile sets it to false.
     allow_fake_llm: bool = False
+    # Demo only: how long the "fake" provider waits before each answer, so the chat's progress effects can be seen
+    # (it answers instantly otherwise). Read as STACK_FAKE_LLM_DELAY_MS; no effect on any other provider.
+    fake_llm_delay_ms: int = Field(default=0, ge=0, le=60_000, validation_alias="STACK_FAKE_LLM_DELAY_MS")
     # Caps the paid output of each completion. Sized for the largest structured draft accepted
     # (structured.MAX_ACTIONS = 100) with explanation.v1, 3-5 sentences per action: about 200 tokens
     # each with its JSON, so 20,000. Estimated from characters (about 3 per token in Portuguese), not

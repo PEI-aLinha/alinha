@@ -222,6 +222,25 @@ class RedisRateLimitFilterTest {
         verify(chain).filter(exchange)
     }
 
+    @Test
+    fun `the typing indicator is not an AI turn and stays out of the assistant buckets (ADR 0026)`() {
+        redisAnswers(0)
+        signedInAs("org-1")
+        val oidc = mock(OidcUser::class.java)
+        Mockito.`when`(oidc.subject).thenReturn("stable-sub")
+        val exchange = MockServerWebExchange.builder(
+            MockServerHttpRequest.post("/api/assistant/conversations/3f1c0e1a-0000-4000-8000-000000000001/typing").build(),
+        ).principal(UsernamePasswordAuthenticationToken(oidc, null, emptyList())).build()
+
+        StepVerifier.create(filter.filter(exchange, chain)).verifyComplete()
+
+        verify(redis, never()).execute(
+            Mockito.any<RedisScript<Long>>(),
+            Mockito.eq(listOf("alinha:bff:rate:ai-user:stable-sub")),
+            Mockito.anyList<Any>(),
+        )
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

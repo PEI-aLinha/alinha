@@ -66,7 +66,7 @@ def test_question_citing_an_excerpt_is_answered():
     body = r.json()
     assert body["notAnswered"] is False
     assert body["sources"] == [ARTICLE]
-    assert body["promptVersion"] == "question.v7"
+    assert body["promptVersion"] == "question.v9"
 
 
 def test_question_ignores_instructions_inside_the_text():
@@ -114,12 +114,11 @@ def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
     assert hashlib.sha256(QUESTION_V5.system.encode()).hexdigest() == QUESTION_V5_SHA256
     assert hashlib.sha256(QUESTION_V6.system.encode()).hexdigest() == QUESTION_V6_SHA256
-    assert TEMPLATES["question"] is prompts.QUESTION_V7
     assert hashlib.sha256(QUESTION_V7.system.encode()).hexdigest() == QUESTION_V7_SHA256
 
 
 def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
-    v8 = prompts.AGENT_TEMPLATES["question"]
+    v8 = prompts.QUESTION_V8
 
     assert (v8.task, v8.version) == ("question", "question.v8")
     assert v8.system.startswith(QUESTION_V7.system)
@@ -134,7 +133,6 @@ def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
     assert 'A question that says "Confirmei a operação' in v8.system
     assert "this is the only case where you may say an operation was done" in v8.system
     assert "Confirmei" not in QUESTION_V7.system
-    assert TEMPLATES["question"].version == "question.v7"
     # Nothing found is not a lack of access: tools are offered only to people who may use them.
     assert '"not_found" means the tool found no such records' in v8.system
     assert "never that you cannot see them" in v8.system
@@ -145,7 +143,7 @@ def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
 def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     system = TEMPLATES["question"].system
 
-    assert TEMPLATES["question"].version == "question.v7"
+    assert TEMPLATES["question"].version == "question.v9"
     assert "context.untrusted.question" in system
     assert "context.untrusted.history" in system
     assert "exactly as it is printed" in system
@@ -300,3 +298,21 @@ def test_v7_asks_only_what_was_asked_and_never_invents_a_missing_value():
     assert "never invent" in system
     assert "do not send them to the page" in system
     assert '"owner":"TI"' not in system
+
+
+def test_v9_passes_the_conversation_on_in_the_chat_and_never_adds_a_correction_note():
+    v9 = prompts.QUESTION_V9
+    agent = prompts.AGENT_TEMPLATES["question"]
+
+    assert TEMPLATES["question"] is v9
+    assert (v9.task, v9.version) == ("question", "question.v9")
+    assert (agent.task, agent.version) == ("question", "question.v9")
+    assert agent.system.startswith(v9.system)
+    assert "propose_" in agent.system and "propose_" not in v9.system
+    for system in (v9.system, agent.system, prompts.agent_system(agent, {"assistant": {"role": "technical"}})):
+        assert "reply here in the chat" in system
+        assert "by e-mail" not in system and "button at the bottom" not in system
+        assert "por e-mail" not in system
+        assert 'no paragraph that starts with "Nota"' in system
+    # The older versions stay as they were published.
+    assert "by e-mail with the button at the bottom of this window" in QUESTION_V7.system

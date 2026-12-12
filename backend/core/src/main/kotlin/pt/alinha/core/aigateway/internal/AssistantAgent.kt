@@ -74,7 +74,7 @@ class AssistantAgent(
     private var unsupportedUntil: Instant = Instant.MIN
 
     /**
-     * Answers [request] with tools. Call it outside a transaction. [consulting] hears the label of each tool before it
+     * Answers [request] with tools. Call it outside a transaction. [consulting] hears the progress text of each tool before it
      * runs. [known] are records the core itself vouches for (the one the person has just confirmed a card about, ADR 0023
      * amendment): a proposal may name them without a lookup, like the records a tool returned.
      * @throws AiServiceUnavailableException as [pt.alinha.core.aigateway.AiGateway.ask].
@@ -285,6 +285,7 @@ class AssistantAgent(
             cache[key]?.let { return it }
             if (toolRuns >= properties.maxCallsPerTurn) return proposed(LIMIT, null)
             toolRuns++
+            consulting(PREPARING_PROPOSAL)
             return recordProposal(tool, arguments).also { cache[key] = it }
         }
 
@@ -350,7 +351,7 @@ class AssistantAgent(
         }
 
         private fun execute(tool: RegisteredTool, args: Map<String, Any?>): CallResult {
-            consulting(tool.spec.label)
+            consulting(tool.spec.progress ?: "$CONSULTING_PREFIX${tool.spec.label}")
             val readOnly = TransactionTemplate(transactions).apply {
                 isReadOnly = true
                 timeout = TOOL_TIMEOUT_SECONDS
@@ -407,6 +408,8 @@ class AssistantAgent(
     }
 
     private companion object {
+        const val CONSULTING_PREFIX = "A consultar: "
+        const val PREPARING_PROPOSAL = "A preparar a proposta para si…"
         const val FINAL = "final"
         const val OK = "ok"
         const val DENIED = "denied"

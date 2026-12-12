@@ -1,11 +1,23 @@
 import { useId, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ArrowUpRight, Bell, Box, Check, CircleAlert, ClipboardCheck, FileText, ShieldAlert, UserPlus, type LucideIcon } from 'lucide-react'
-import { errorMessage, useHost } from '@alinha/plugin-sdk'
+import { ApiError, errorMessage, useHost } from '@alinha/plugin-sdk'
 import { useActionResult, type ActionOutcome, type ProposedAction } from './api'
 import { ActionFields, FIELD_LABEL, fieldControl, fieldError, fieldValues } from './ActionFields'
 import { areaPath } from './area'
 import { createdRecordId, useContinuation } from './continuation'
+import { withTenant } from '../http'
+import { usePortfolioActionResult } from './portfolio/api'
+
+/** The client a portfolio card is for: from the card itself, never from the page or the session (ADR 0030). */
+export interface CardClient { id: string; name: string }
+
+const REPORT_FAILED: Readonly<Record<number, string>> = {
+  404: 'Esta conversa já não existe, por isso o resultado não ficou guardado.',
+  409: 'Esta proposta já tinha sido tratada noutro lado.',
+  422: 'Não foi possível guardar o resultado desta proposta.',
+}
+const reportFailure = (e: unknown) => (e instanceof ApiError ? REPORT_FAILED[e.status] : undefined) ?? 'Não foi possível guardar o resultado desta proposta.'
 
 const STATE_LABEL: Readonly<Record<Exclude<ProposedAction['state'], 'pending'>, string>> = {
   executed: 'Feito',
@@ -43,11 +55,13 @@ function Details({ details }: { details: ProposedAction['details'] }) {
  * `write` calls the action's own endpoint with the person's session, with the values of the card's form. Personal values (e-mail...) are typed here and go
  * only into that request, never to the AI. The outcome is reported to the core, which keeps the state.
  */
-export function ActionCard({ conversationId, action, canAct }: { conversationId: string; action: ProposedAction; canAct: boolean }) {
+export function ActionCard({ conversationId, action, canAct, client }: { conversationId: string; action: ProposedAction; canAct: boolean; client?: CardClient }) {
   const { api, organization } = useHost()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const report = useActionResult()
+  const reportOrganization = useActionResult()
+  const reportPortfolio = usePortfolioActionResult()
+  const report = client ? reportPortfolio : reportOrganization
   const continueAfter = useContinuation()
   const [local, setLocal] = useState<ProposedAction['state'] | null>(null)
   const [values, setValues] = useState<Readonly<Record<string, string>>>({})
@@ -55,6 +69,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const baseId = useId()
 
   const state = local ?? action.state
@@ -65,9 +80,10 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
     try {
       const params = outcome === 'executed' && form.length > 0 ? fieldValues(edited, form) : undefined
       await report.mutateAsync({ id: conversationId, actionId: action.id, outcome, params })
-    } catch {
+    } catch (e) {
       // The operation itself is already done (or refused): the card still shows it.
       recorded = false
+      if (client) setNotice(reportFailure(e))
     }
     setLocal(outcome)
     return recorded
@@ -86,13 +102,15 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
     try {
       let created: unknown
       if (action.kind === 'navigate') {
-        if (!organization || !action.route) throw new Error('Sem destino')
-        navigate(areaPath(pathname, organization.slug, action.route))
+        if (!action.route) throw new Error('Sem destino')
+        if (client) navigate(`/portfolio/${client.id}/${action.route.replace(/^\/+/, '')}`)
+        else if (organization) navigate(areaPath(pathname, organization.slug, action.route))
+        else throw new Error('Sem destino')
       } else {
         const request = action.request
         if (!request) throw new Error('Sem pedido')
         const typed = Object.fromEntries(personal.map((p) => [p.name, values[p.name].trim()]))
-        created = await api(request.path, {
+        const init: RequestInit = {
           method: request.method,
           headers: { 'Content-Type': 'application/json' },
           // The form is the whole truth for its own fields: a cleared optional value must not come back from the body.
@@ -101,11 +119,13 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
             ...fieldValues(edited, form),
             ...typed,
           }),
-        })
+        }
+        // A portfolio card runs for the client it names, for this one call only.
+        created = await api(request.path, client ? withTenant(init, client.id) : init)
       }
       const recorded = await finish('executed')
       // Only the id of the record the endpoint created leaves the response: the core builds the rest itself.
-      if (recorded && action.canContinue) continueAfter?.({ conversationId, actionId: action.id, recordId: createdRecordId(created) })
+      if (recorded && !client && action.canContinue) continueAfter?.({ conversationId, actionId: action.id, recordId: createdRecordId(created) })
     } catch (e) {
       // Not reported yet: the core's states are final (409), so reporting `failed` here would make a retry that
       // works impossible to record. The card stays open with the error; `failed` is reported if the person gives up.
@@ -122,7 +142,7 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
   }
 
   const Icon = ICONS[action.actionId] ?? FileText
-  const label = `Operação proposta: ${action.title}`
+  const label = `Operação proposta: ${client ? `${client.name}: ` : ''}${action.title}`
   if (state !== 'pending') {
     const done = state === 'executed'
     return (
@@ -131,15 +151,16 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
           {done ? <Check className="size-4" aria-hidden /> : <CircleAlert className="size-4" aria-hidden />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-extrabold">{action.title}</p>
+          <p className="text-sm font-extrabold">{client ? `${client.name}: ` : ''}{action.title}</p>
           <p className="flex flex-wrap gap-x-1.5 text-[0.75rem] text-muted">
             <span>{STATE_LABEL[state]}</span>
             {done && (action.details ?? []).map((d) => <span key={d.label} className="break-all before:mr-1.5 before:content-['·']">{d.value}</span>)}
           </p>
           {state === 'failed' && <p className="text-[0.75rem] text-muted">Pode pedir de novo ao assistente.</p>}
+          {notice && <p role="status" className="text-[0.75rem] text-muted">{notice}</p>}
         </div>
-        {done && action.resultRoute && organization && (
-          <Link to={areaPath(pathname, organization.slug, action.resultRoute)} aria-label="Abrir a página"
+        {done && action.resultRoute && (client || organization) && (
+          <Link to={client ? `/portfolio/${client.id}/${action.resultRoute.replace(/^\/+/, '')}` : areaPath(pathname, organization!.slug, action.resultRoute)} aria-label="Abrir a página"
             className="flex flex-none items-center gap-1 text-[0.8125rem] font-extrabold text-brand hover:underline">
             Abrir <ArrowUpRight className="size-4" aria-hidden />
           </Link>
@@ -150,10 +171,10 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
 
   const button = 'min-h-11 cursor-pointer rounded-[10px] px-3 text-sm font-extrabold disabled:cursor-default disabled:opacity-60'
   return (
-    <section aria-label={label} className="w-full max-w-[460px] self-start overflow-hidden rounded-[14px] border-[1.5px] border-brand bg-paper shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.07)]">
+    <section aria-label={label} className="card-arrive w-full max-w-[460px] self-start overflow-hidden rounded-[14px] border-[1.5px] border-brand bg-paper shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.07)]">
       <header className="flex items-center gap-2.5 bg-brand px-4.5 py-2.5 text-white">
         <Icon className="size-4 flex-none" aria-hidden />
-        <span className="text-sm font-extrabold">{action.title}</span>
+        <span className="text-sm font-extrabold">{client && <span data-testid="card-client" className="mr-1.5 rounded-full bg-white/20 px-2 py-0.5 text-[0.75rem]">{client.name}</span>}{action.title}</span>
         <span className="ml-auto flex-none text-[0.6875rem] font-semibold opacity-80">Proposta pela IA</span>
       </header>
       <div className="flex flex-col gap-3 px-4.5 pb-4 pt-3.5">
