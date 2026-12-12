@@ -1,21 +1,28 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { Send } from 'lucide-react'
-import { AskConsultant, Button, TextArea, cn } from '@alinha/ui'
+import { useHost } from '@alinha/plugin-sdk'
+import { AskConsultant, cn } from '@alinha/ui'
 import { MAX_MESSAGE_LENGTH, type Conversation, type PolicyDraftBody, type ReviewBody } from './api'
+import { AssistantMark } from './AssistantMark'
+import { Composer, SuggestionButton } from './Composer'
 import { MessageItem, UserBubble } from './MessageItem'
+import { ContinuationProvider, type ContinueRequest } from './continuation'
 import { HandoffBanner } from './Handoff'
 import { PolicyDraftForm, PolicyPending } from './PolicyDraft'
 import { HandoffPanel, ReviewBanner, ReviewPanel } from './ReviewPanel'
-import { type Suggestion } from './suggestions'
+import type { Suggestion } from './suggestions'
 import { stageLabel, type Stage } from './stream'
 
 export interface ChatThreadProps {
+  /** The assistant goes on by itself after a confirmed card (see [ContinuationProvider]). */
+  onContinue?: (request: ContinueRequest) => void
   /** undefined: a new conversation, not saved yet. */
   conversation?: Conversation
-  expanded: boolean
+  /** `compact`: the floating panel; `page`: «Assistente». */
+  layout: 'compact' | 'page'
   consultantEmail: string | null
   canReview: boolean
   suggestions: readonly Suggestion[]
+  /** What the assistant is for the person (their role and area), shown under the welcome. */
   greeting: string
   draft: string
   onDraftChange: (text: string) => void
@@ -40,31 +47,47 @@ export interface ChatThreadProps {
 
 const HINT = 'Não escreva dados pessoais (nomes, contactos, números de identificação).'
 
-function Greeting({ text }: { text: string }) {
+const PLACEHOLDER = {
+  page: 'Registe um ativo, crie um rascunho ou pergunte sobre a NIS2…',
+  compact: 'Pergunte ou peça-me algo…',
+}
+
+const COLUMN = 'mx-auto w-full max-w-[720px]'
+
+/** An empty conversation: who is asking and what the assistant takes. The composer and the suggestions follow. */
+function Welcome({ layout, greeting }: { layout: ChatThreadProps['layout']; greeting: string }) {
+  const firstName = useHost().user?.name.trim().split(/\s+/)[0]
   return (
-    <div className="max-w-[85%] self-start whitespace-pre-wrap rounded-[16px_16px_16px_4px] border border-brand-soft bg-paper px-3.5 py-2.5 text-[0.9375rem] leading-normal">
-      {text}
+    <div className="flex flex-col items-center gap-1.5 pb-4 text-center">
+      <AssistantMark size="lg" />
+      <h2 className={cn('mt-3 font-extrabold title-tight', layout === 'page' ? 'text-[1.75rem] max-md:text-[1.375rem]' : 'text-[1.125rem]')}>
+        {firstName ? `Olá, ${firstName}.` : 'Olá.'} Em que posso ajudar?
+      </h2>
+      <p className="max-w-[560px] text-[0.9375rem] text-muted">{greeting}</p>
     </div>
   )
 }
 
 /** Under the pending bubble: what the core is doing now. Polite, so a screen reader hears it without being interrupted. */
 function StatusLine({ stage }: { stage: Stage }) {
-  return <p aria-live="polite" className="self-start px-1 text-[0.8125rem] font-semibold text-muted">{stageLabel(stage)}</p>
+  return <p aria-live="polite" className="pl-[42px] text-[0.8125rem] font-semibold text-muted">{stageLabel(stage)}</p>
 }
 
 function Typing() {
   return (
-    <div role="status" aria-label="O assistente está a escrever" className="flex gap-1.5 self-start rounded-[16px_16px_16px_4px] border border-brand-soft bg-paper px-4 py-3.5">
-      {[0, 150, 300].map((d) => (
-        <span key={d} style={{ animationDelay: `${d}ms` }} className="size-[7px] animate-bounce rounded-full bg-muted motion-reduce:animate-none" />
-      ))}
+    <div className="flex items-end gap-3">
+      <AssistantMark />
+      <div role="status" aria-label="O assistente está a escrever" className="flex gap-1.5 rounded-[16px_16px_16px_4px] bg-paper-soft px-4 py-3.5">
+        {[0, 150, 300].map((d) => (
+          <span key={d} style={{ animationDelay: `${d}ms` }} className="size-[7px] animate-bounce rounded-full bg-muted motion-reduce:animate-none" />
+        ))}
+      </div>
     </div>
   )
 }
 
 export function ChatThread(props: ChatThreadProps) {
-  const { conversation, expanded, consultantEmail, canReview, suggestions, greeting, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure } = props
+  const { conversation, layout, consultantEmail, canReview, suggestions, greeting, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure, onContinue } = props
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
@@ -88,82 +111,90 @@ export function ChatThread(props: ChatThreadProps) {
     if (el) el.scrollTop = el.scrollHeight
   }, [messages.length, pendingText])
 
+  // On the page, arriving leaves the focus on the title (RouteAnnouncer): only changing conversation moves it here.
+  const shownId = useRef(conversation?.id)
   useEffect(() => {
-    inputRef.current?.focus()
-  }, [conversation?.id])
+    if (layout !== 'page' || shownId.current !== conversation?.id) inputRef.current?.focus()
+    shownId.current = conversation?.id
+  }, [conversation?.id, layout])
 
   const submit = () => {
     if (draft.trim() && !busy) onSend(draft)
   }
 
+  const welcoming = isEmpty && !reviewing && !drafting && !policy
+  const composing = !reviewing && !drafting
+  const disabledFor = (suggestion: Suggestion) => busy || (suggestion.policy === true && startingPolicy)
+  const pick = (suggestion: Suggestion) => (suggestion.policy ? onStartPolicy() : onSend(suggestion.label, suggestion))
+  const side = layout === 'page' ? 'px-6 max-md:px-4' : 'px-3.5'
+
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
-      {reviewing && <ReviewBanner awaiting={awaiting} handedOff={handedOff} />}
-      {!reviewing && withTeam && <HandoffBanner />}
-      <div ref={listRef} role="log" aria-live="polite" aria-label="Mensagens"
-        className={cn('min-h-0 flex-1 overflow-y-auto bg-paper-soft', expanded ? 'p-6 md:px-8' : 'p-[18px]')}>
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-3.5">
-          {!reviewing && <Greeting text={greeting} />}
-          {conversation && messages.map((m) => <MessageItem key={m.id} message={m} conversation={conversation} />)}
-          {drafting && <PolicyDraftForm key={conversation.id} onSubmit={onPolicyDraft} />}
-          {policyHeld && <PolicyPending />}
-          {pendingText && <UserBubble text={pendingText} />}
-          {busy && !withTeam && <Typing />}
-          {busy && !withTeam && stage && <StatusLine stage={stage} />}
-          {isEmpty && !reviewing && !policy && (
-            <div className="flex flex-wrap gap-2 pt-1">
+    <ContinuationProvider value={onContinue ?? null}>
+      <div data-layout={layout} className="group/thread flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
+        {reviewing && <ReviewBanner awaiting={awaiting} handedOff={handedOff} />}
+        {!reviewing && withTeam && <HandoffBanner />}
+        {/* Welcoming, this and the suggestions share the free height, so the composer sits in the middle. */}
+        <div ref={listRef} role="log" aria-live="polite" aria-label="Mensagens"
+          className={cn('flex min-h-0 flex-col overflow-y-auto', side, welcoming ? 'flex-[1_1_auto]' : 'flex-1')}>
+          {/* Anchored to the bottom: a short conversation sits by the composer. `mt-auto` still lets a long one scroll. */}
+          <div className={cn(COLUMN, 'mt-auto flex flex-col gap-[18px]', welcoming ? 'pt-4' : 'py-4')}>
+            {welcoming && <Welcome layout={layout} greeting={greeting} />}
+            {conversation && messages.map((m) => <MessageItem key={m.id} message={m} conversation={conversation} />)}
+            {drafting && <PolicyDraftForm key={conversation.id} onSubmit={onPolicyDraft} />}
+            {policyHeld && <PolicyPending />}
+            {pendingText && <UserBubble text={pendingText} />}
+            {busy && !withTeam && <Typing />}
+            {busy && !withTeam && stage && <StatusLine stage={stage} />}
+          </div>
+        </div>
+
+        <div className={cn('flex flex-col', side)}>
+          <div className={cn(COLUMN, 'flex flex-col gap-2')}>
+            {failure}
+            {reviewing ? (
+              handedOff && conversation
+                ? <HandoffPanel key={conversation.id} onReply={onReply} onHandback={onHandback} />
+                : awaiting && conversation
+                  ? <ReviewPanel key={conversation.updatedAt} conversation={conversation} onApprove={onApprove} />
+                  : null
+            ) : composing && (
+              <Composer ref={inputRef} draft={draft} onDraftChange={onDraftChange} onSubmit={submit} busy={busy}
+                placeholder={PLACEHOLDER[layout]} describedBy={hintId} suggestions={suggestions} disabledFor={disabledFor} onPick={pick} />
+            )}
+          </div>
+        </div>
+
+        {welcoming && (
+          <div className={cn('flex min-h-0 flex-[1_1_auto] flex-col overflow-y-auto pt-4', side, layout === 'page' && 'md:pb-[70px]')}>
+            <div className={cn(COLUMN, 'grid gap-2.5', layout === 'page' && 'sm:grid-cols-2')}>
               {suggestions.map((s) => (
-                <button key={s.label} type="button" onClick={() => (s.policy ? onStartPolicy() : onSend(s.label, s))}
-                  disabled={s.policy && startingPolicy}
-                  className="min-h-11 rounded-[22px] border border-brand-soft bg-paper px-3.5 py-2 text-left text-[0.8125rem] font-bold text-brand hover:bg-paper-soft focus-visible:outline-2 focus-visible:outline-signal">
-                  {s.label}
-                </button>
+                <SuggestionButton key={s.label} suggestion={s} disabled={disabledFor(s)} onPick={pick}
+                  className={cn('rounded-[14px] border border-line-soft px-4 text-[0.8125rem]', layout === 'page' ? 'min-h-[47px] py-3' : 'min-h-11 py-2')} />
               ))}
             </div>
-          )}
+          </div>
+        )}
+
+        {/* The AI Act label of every reply in the thread; the personal data hint shows while writing. */}
+        <div className={cn('flex flex-col items-center pb-1 pt-2.5 text-center text-[0.75rem] text-muted', side)}>
+          <p className="flex flex-wrap items-center justify-center gap-x-1.5">
+            <span>Respostas geradas por IA, podem ter erros.</span>
+            {composing && offersEmail && (
+              <>
+                <span aria-hidden className={cn('max-sm:hidden', layout === 'compact' && 'hidden')}>·</span>
+                <AskConsultant email={consultantEmail} question={lastQuestion} variant="link" />
+              </>
+            )}
+          </p>
+          <div className="min-h-[18px]">
+            {composing && (
+              <p id={hintId} className={cn('text-[0.6875rem]', !draft && 'sr-only')}>
+                {HINT} <span className="tabular-nums">{draft.length}/{MAX_MESSAGE_LENGTH}</span>
+              </p>
+            )}
+          </div>
         </div>
       </div>
-
-      <footer className={cn('border-t border-brand-soft bg-paper', expanded ? 'px-6 pb-3 pt-4' : 'px-3.5 pb-2.5 pt-3')}>
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-2">
-          {failure}
-          {reviewing ? (
-            handedOff && conversation
-              ? <HandoffPanel key={conversation.id} onReply={onReply} onHandback={onHandback} />
-              : awaiting && conversation
-                ? <ReviewPanel key={conversation.updatedAt} conversation={conversation} onApprove={onApprove} />
-                : null
-          ) : drafting ? null : (
-            <form noValidate aria-label="Escrever ao assistente" className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); submit() }}>
-              <TextArea
-                ref={inputRef}
-                rows={2}
-                value={draft}
-                onChange={(e) => onDraftChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() }
-                }}
-                placeholder="Pergunte ou peça-me para fazer algo…"
-                aria-label="A sua pergunta"
-                aria-describedby={hintId}
-                maxLength={MAX_MESSAGE_LENGTH}
-                className="min-w-0 flex-1 resize-none rounded-[12px] text-[0.9375rem]"
-              />
-              <Button type="submit" disabled={!draft.trim() || busy} aria-label="Enviar mensagem"
-                className="size-[46px] flex-none !rounded-[12px] !p-0" icon={<Send className="size-[18px]" aria-hidden />}>
-                <span className="sr-only">Enviar</span>
-              </Button>
-            </form>
-          )}
-          {!reviewing && !drafting && offersEmail && <AskConsultant email={consultantEmail} question={lastQuestion} />}
-          {!reviewing && !drafting && (
-            <p id={hintId} className="flex justify-between gap-2 text-[0.6875rem] text-muted">
-              <span>{HINT} As respostas de IA podem conter erros.</span>
-              <span className="flex-none tabular-nums">{draft.length}/{MAX_MESSAGE_LENGTH}</span>
-            </p>
-          )}
-        </div>
-      </footer>
-    </div>
+    </ContinuationProvider>
   )
 }

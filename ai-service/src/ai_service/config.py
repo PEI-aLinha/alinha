@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     # and the whole demo roadmap (basic and substantial) has 70 actions.
     llm_max_output_tokens: int = Field(default=24576, gt=0, le=32768)
 
+    # Anthropic prompt caching (anthropic, anthropic_vertex): marks the tools, the system prompt and the question's
+    # context so the model calls of one question read them from the cache (cheaper, faster). Other providers ignore it.
+    llm_prompt_cache: bool = True
+
     # Safety net against huge bodies sent to a paid LLM (413). Generous on purpose: the full
     # assessment of every framework is estimated at ~150 KB. The real per-model budget belongs
     # in the core's AI Gateway, which knows the model's context window.

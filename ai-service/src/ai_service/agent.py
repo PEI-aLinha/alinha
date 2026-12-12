@@ -32,6 +32,7 @@ from ai_service.errors import ToolsNotSupported
 from ai_service.knowledge.index import Hit, KnowledgeBase
 from ai_service.prompts import AGENT_TEMPLATES, agent_system
 from ai_service.providers.base import LlmProvider, ProviderError, StepResult, ToolCall, ToolSpec, Turn, supports_tools
+from ai_service.usage import UsageMeter, UsageReport
 from ai_service.question_context import MAX_FACTS, MAX_LABEL_CHARS, MAX_VALUE_CHARS, check_question_context
 
 router = APIRouter(prefix="/v1", dependencies=[Depends(require_service_token)])
@@ -42,7 +43,7 @@ log = logging.getLogger(__name__)
 REPAIRABLE = {REJECTED_EMPTY, REJECTED_UNCITED_LEGAL_CLAIM}
 
 # The contract's limits.
-MAX_TOOLS = 24
+MAX_TOOLS = 40
 MAX_STEPS = 3
 MAX_CALLS = 4
 MAX_NAME_CHARS = 64
@@ -134,11 +135,13 @@ class AgentToolCalls(_Response):
     opaque: str | None = Field(default=None, max_length=MAX_OPAQUE_CHARS)
     model: str
     prompt_version: str
+    usage: UsageReport | None = None
 
 
 class AgentFinal(_Response):
     kind: Literal["final"] = "final"
     draft: AiDraft
+    usage: UsageReport | None = None
 
 
 AgentStep = Annotated[AgentToolCalls | AgentFinal, Field(discriminator="kind")]
@@ -201,7 +204,7 @@ def _offered_calls(calls: tuple[ToolCall, ...], offered: list[ToolSpec], steps: 
     return kept
 
 
-def _tool_calls_body(result: StepResult, calls: list[ToolCall], prompt_version: str) -> dict[str, Any]:
+def _tool_calls_body(result: StepResult, calls: list[ToolCall], prompt_version: str, usage: UsageReport) -> dict[str, Any]:
     # The provider's state names every call it made: with one dropped or renamed it can no longer be replayed.
     replayable = result.opaque is not None and tuple(calls) == result.tool_calls and len(result.opaque) <= MAX_OPAQUE_CHARS
     step = AgentToolCalls(
@@ -210,10 +213,13 @@ def _tool_calls_body(result: StepResult, calls: list[ToolCall], prompt_version: 
         opaque=result.opaque if replayable else None,
         model=result.model,
         prompt_version=prompt_version,
+        usage=usage,
     )
     # Not exclude_none: it would also drop the nulls inside the model's arguments.
     absent = {name for name in ("text", "opaque") if getattr(step, name) is None}
-    return step.model_dump(mode="json", by_alias=True, exclude=absent)
+    body = step.model_dump(mode="json", by_alias=True, exclude=absent)
+    # The counters the provider did not report are left out, as in the final answer.
+    return {**body, "usage": usage.model_dump(mode="json", by_alias=True, exclude_none=True)}
 
 
 def _timeout(body: AgentTurnRequest, settings: Settings) -> float:
@@ -237,6 +243,7 @@ async def create_agent_turn(
     # Declared even when the model must answer: a provider may need them to replay the earlier calls unchanged.
     declared = [ToolSpec(t.name, t.description, t.parameters) for t in body.tools]
 
+    meter = UsageMeter()
     result = await provider.step(
         system=system,
         turns=_turns(body, hits),
@@ -244,10 +251,13 @@ async def create_agent_turn(
         timeout=_timeout(body, settings),
         answer_only=body.final_only,
     )
+    meter.add(result.usage)
+    model = result.model
 
     calls = _offered_calls(result.tool_calls, [] if body.final_only else declared, body.steps)
     if calls:
-        return JSONResponse(_tool_calls_body(result, calls, template.version))
+        meter.log(endpoint="agent_turn", model=model, tools=len(declared))
+        return JSONResponse(_tool_calls_body(result, calls, template.version, meter.report()))
     # Told to answer and asked for a tool instead: what it wrote beside the call is not an answer.
     answer = "" if body.final_only and result.tool_calls else result.text
     context = _with_results(body.context, body.steps)
@@ -266,7 +276,15 @@ async def create_agent_turn(
         except ProviderError as error:
             log.warning("repair of an uncited answer failed: %s", type(error).__name__)
         else:
+            meter.add(repaired.usage)
             draft, _ = finalize_question_with_reason(
                 context, template.version, repaired.model, repaired.text, hits, settings
             )
-    return JSONResponse({"kind": "final", "draft": draft.model_dump(mode="json", by_alias=True, exclude_none=True)})
+    meter.log(endpoint="agent_turn", model=model, tools=len(declared))
+    return JSONResponse(
+        {
+            "kind": "final",
+            "draft": draft.model_dump(mode="json", by_alias=True, exclude_none=True),
+            "usage": meter.report().model_dump(mode="json", by_alias=True, exclude_none=True),
+        }
+    )

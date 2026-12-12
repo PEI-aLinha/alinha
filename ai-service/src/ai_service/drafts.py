@@ -34,6 +34,7 @@ from ai_service.assistant import (
 from ai_service.auth import require_service_token
 from ai_service.config import Settings, get_settings
 from ai_service.deps import get_knowledge, get_provider
+from ai_service.usage import UsageMeter, UsageReport
 from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
 from ai_service.knowledge.lexical import has_topic
@@ -444,6 +445,8 @@ class AiDraft(BaseModel):
     proposed_actions: list[ProposedAction] | None = Field(default=None, max_length=MAX_PROPOSED_ACTIONS)
     # Question task only: a consultant should take over; left out when no signal applies.
     handoff: Handoff | None = None
+    # What the model call cost (a /v1/drafts response only); left out when the provider reports none.
+    usage: UsageReport | None = None
 
 
 def answer_kind_of(question: str, sources: list[str], organization: list[OrganizationSource]) -> AnswerKind:
@@ -590,9 +593,14 @@ async def create_draft(
 
     user = user_message(body.context, hits)
     structured = template.output == "items"
+    meter = UsageMeter()
     result = await provider.complete(system=template.system, user=user, json_output=structured)
+    meter.add(result.usage)
+    meter.log(endpoint="draft", model=result.model, tools=0)
+    usage = meter.report() if result.usage is not None else None
     if is_question:
-        return finalize_question(body.context, template.version, result.model, result.text, hits, settings)
+        draft = finalize_question(body.context, template.version, result.model, result.text, hits, settings)
+        return draft.model_copy(update={"usage": usage})
 
     items = None
     text = result.text
@@ -615,6 +623,7 @@ async def create_draft(
         generated_at=datetime.now(UTC),
         items=items,
         organization_sources=organization or None,
+        usage=usage,
     )
 
 

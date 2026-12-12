@@ -9,11 +9,53 @@ from typing import Any, Literal, Protocol, TypeGuard
 
 
 @dataclass(frozen=True)
+class Usage:
+    """Tokens one or more model calls consumed, as the provider reported them. None: not reported.
+
+    ``input_tokens`` is the input that was neither read from nor written to the prompt cache (Anthropic's own
+    meaning), so the whole prompt is input + cache_read + cache_write. Providers that count cached tokens inside
+    their prompt total are normalised to this when they report both.
+    """
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+
+    def plus(self, other: "Usage | None") -> "Usage":
+        """The sum of two usages; a counter that neither reports stays None, one reported by either is summed."""
+        if other is None:
+            return self
+        return Usage(
+            *(_add(a, b) for a, b in (
+                (self.input_tokens, other.input_tokens),
+                (self.output_tokens, other.output_tokens),
+                (self.cache_read_tokens, other.cache_read_tokens),
+                (self.cache_write_tokens, other.cache_write_tokens),
+            ))
+        )
+
+    @property
+    def cache_hit_ratio(self) -> float | None:
+        """Share of the prompt read from the cache, 0..1; None when the prompt size is not known."""
+        if self.input_tokens is None and self.cache_read_tokens is None and self.cache_write_tokens is None:
+            return None
+        read = self.cache_read_tokens or 0
+        total = (self.input_tokens or 0) + read + (self.cache_write_tokens or 0)
+        return read / total if total else None
+
+
+def _add(a: int | None, b: int | None) -> int | None:
+    return None if a is None and b is None else (a or 0) + (b or 0)
+
+
+@dataclass(frozen=True)
 class LlmResult:
     """What a provider returns for one completion."""
 
     text: str
     model: str  # the model that actually answered, recorded as provenance (RNF14)
+    usage: Usage | None = None
 
 
 class ProviderError(Exception):
@@ -93,6 +135,7 @@ class StepResult:
     model: str
     # Provider state needed to replay this turn (Claude's thinking blocks). Only the provider reads it.
     opaque: str | None = None
+    usage: Usage | None = None
 
 
 class ToolCallingProvider(LlmProvider, Protocol):
