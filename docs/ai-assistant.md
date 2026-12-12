@@ -133,7 +133,7 @@ The chat can **propose** an operation (open a page, register an asset, start an 
    the model, the permission, the request the shell will call (`method`, `path` with optional `{param}` placeholders)
    and typed params (`string`, `integer`, `enum`, with limits). A plugin adds its own by contributing an
    `AssistantActionProvider` bean (same spec shape, `core.aigateway`), with no core change. Risk & Assets does, for
-   `update-asset` and `update-service` (below).
+   `update-asset` and `update-service` (below); Organization, for `complete-task` and `remind-task`.
 2. **What is offered.** `AssistantActions.contextActions()` lists the specs the **caller** may use (`Permissions.has`;
    `open-page` only for the pages the caller may open, from `pagePermissions`) as `context.assistant.actions`, with
    `canHandoff` and the page's `route` (a typed field validated against `^[A-Za-z0-9/_:.-]{0,200}$`). It sits beside
@@ -312,8 +312,15 @@ endpoint, facts and no people. The model's arguments reach `call` already checke
 
 The plugins' tools of the MVP (`list_assets`, `get_asset`, `list_critical_services`, `list_risks`, `get_assessment_status`,
 `list_assessment_results`, `get_roadmap`, `get_regulatory_scope`, `list_my_tasks`, `list_my_notifications`,
-`get_code_repository_status`, `get_external_surface_status`) are listed in ADR 0023 ("more read
-tools"). A tool that shows only the caller's own data (`list_my_tasks`, `list_my_notifications`) reads `AssistantCaller.subject`, the token's `sub`.
+`get_code_repository_status`, `get_external_surface_status`) and the ones for the IT team, controls and tasks
+(`list_assigned_questions`, `explain_assigned_question`, `get_control`, `get_task`, `list_team_tasks`) are listed in
+ADR 0023 ("more read tools"). A tool that shows only the caller's own data (`list_my_tasks`, `list_my_notifications`,
+`list_assigned_questions`, `explain_assigned_question`, and `get_task` for who does not manage tasks) reads
+`AssistantCaller.subject`, the token's `sub`.
+
+The analyst is the IT team's role: it holds only `assessment:answer-assigned` and `task:read`, so the tools show it just
+its delegated questions (with the catalogue's explanation of each) and its own tasks, never results, the roadmap, risks
+or the profile. The assistant does not suggest or save an answer for it: that is a product decision (ADR 0023).
 
 **One turn.** The context is the one a question sends (redacted), the same on every step. Only the tools the caller has
 the permission for are offered (at most 40). Each call runs in a read-only transaction (5 s) and comes back as a result
