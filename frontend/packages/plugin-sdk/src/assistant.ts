@@ -2,9 +2,10 @@ import { useCallback } from 'react'
 import { errorMessage } from './errors'
 import { useHost } from './index'
 
-/** What `POST /api/ai/assistant/ask` answers (`AssistantAnswer` in contracts/openapi/alinha.yaml). */
+/** A reply from the assistant, shaped for a page that shows it once (`InlineAi`). */
 export interface AssistantReply {
   text: string
+  /** Legislation excerpts and the organization data the reply used, as one list of plain labels. */
   sources: string[]
   notAnswered: boolean
   aiGenerated: true
@@ -12,22 +13,59 @@ export interface AssistantReply {
   consultantEmail: string | null
 }
 
+interface ConversationMessage {
+  role: string
+  text: string
+  sources: string[]
+  organizationSources: Array<{ id: string; label: string }>
+  notAnswered: boolean
+  heldForReview: boolean
+  createdAt: string
+}
+
+interface Conversation { id: string; messages: ConversationMessage[] }
+
 /**
- * Asks the assistant one question for the page the person is on (`POST /api/ai/assistant/ask`, with the tenant of the
- * session): the way a page puts AI where the work is, e.g. with `InlineAi`. The error it throws carries the backend's
- * own message in Portuguese (`errorMessage`), not the technical one. The caller checks `can('assistant', 'ask')`.
+ * Asks the assistant (the agent with the platform's read tools, ADR 0023) one question written by the page, the way a
+ * page puts AI where the work is, e.g. with `InlineAi`: a conversation is opened, asked once, read and deleted, so these
+ * one-off answers never pile up in the person's assistant history. The audit trail still records the AI call. The error
+ * it throws carries the backend's own message in Portuguese (`errorMessage`). The caller checks
+ * `can('conversation', 'write')`.
+ *
+ * A reply the assistant held back (a notice, or kept for the consultant's review) or could not answer comes back as
+ * `notAnswered`: the page never shows it as an answer.
  */
 export function useAskAssistant(): (question: string) => Promise<AssistantReply> {
   const { api } = useHost()
   return useCallback(async (question: string) => {
+    let id: string | null = null
     try {
-      return await api<AssistantReply>('/ai/assistant/ask', {
+      const created = await api<Conversation>('/assistant/conversations', { method: 'POST' })
+      id = created.id
+      const conversation = await api<Conversation>(`/assistant/conversations/${encodeURIComponent(id)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ text: question }),
       })
+      return toReply(conversation)
     } catch (error) {
       throw new Error(errorMessage(error), { cause: error })
+    } finally {
+      // Best effort: a conversation left behind is only history, and must never hide the answer or its error.
+      if (id) await api(`/assistant/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined)
     }
   }, [api])
+}
+
+function toReply(conversation: Conversation): AssistantReply {
+  const last = [...conversation.messages].reverse().find((m) => m.role !== 'user')
+  const usable = last !== undefined && last.role === 'assistant' && !last.heldForReview && !last.notAnswered
+  return {
+    text: usable ? last.text : '',
+    sources: usable ? [...last.sources, ...last.organizationSources.map((s) => `Dados da organização: ${s.label}`)] : [],
+    notAnswered: !usable,
+    aiGenerated: true,
+    generatedAt: last?.createdAt ?? new Date().toISOString(),
+    consultantEmail: null,
+  }
 }
