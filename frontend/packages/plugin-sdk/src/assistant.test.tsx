@@ -161,3 +161,18 @@ describe('the portfolio assistant', () => {
     expect(result.current.location.pathname).toBe(`/portfolio/assistant/${CONVERSATION}`)
   })
 })
+
+describe('a portfolio reply', () => {
+  it('is read although its messages have no organization sources', async () => {
+    const api = vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && path.endsWith('/conversations')) return { id: CONVERSATION }
+      const { organizationSources: _omit, ...bare } = message('assistant', { text: 'Acme primeiro.' })
+      return { id: CONVERSATION, messages: [bare] }
+    }) as unknown as PluginHost['api']
+    const host = { tenantId: null, organization: null, user: null, can: () => true, api, reauthenticate: async () => {} } as unknown as PluginHost
+    const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter><PluginHostContext.Provider value={host}>{children}</PluginHostContext.Provider></MemoryRouter>
+    const { result } = renderHook(() => useAskAssistant('portfolio'), { wrapper })
+
+    expect((await result.current('Quem primeiro?')).text).toBe('Acme primeiro.')
+  })
+})

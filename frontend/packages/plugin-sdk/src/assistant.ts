@@ -19,7 +19,8 @@ interface ConversationMessage {
   role: string
   text: string
   sources: string[]
-  organizationSources: Array<{ id: string; label: string }>
+  /** The portfolio's messages carry none. */
+  organizationSources?: Array<{ id: string; label: string }>
   notAnswered: boolean
   heldForReview: boolean
   createdAt: string
@@ -121,7 +122,7 @@ function toReply(conversation: Conversation): AssistantReply {
   const usable = last !== undefined && last.role === 'assistant' && !last.heldForReview && !last.notAnswered
   return {
     text: usable ? withoutCitations(last.text, last.sources) : '',
-    sources: usable ? [...last.sources, ...last.organizationSources.map((s) => `Dados da organização: ${s.label}`)] : [],
+    sources: usable ? [...last.sources, ...(last.organizationSources ?? []).map((s) => `Dados da organização: ${s.label}`)] : [],
     notAnswered: !usable,
     aiGenerated: true,
     generatedAt: last?.createdAt ?? new Date().toISOString(),
