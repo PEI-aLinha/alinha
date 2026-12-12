@@ -64,4 +64,9 @@ describe('InlineAi', () => {
 
     expect(screen.queryByText(/3 verificações/)).toBeNull()
   })
+
+  it('keeps the button disabled while the page says so', () => {
+    render(<InlineAi label="Explicar" question="" disabled onAsk={async () => answer()} />)
+    expect((screen.getByRole('button', { name: 'Explicar' }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

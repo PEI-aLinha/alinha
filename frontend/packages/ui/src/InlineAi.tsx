@@ -15,11 +15,13 @@ const NOT_ANSWERED = 'Não foi possível responder a isto com os dados que a pla
  * Compliance Engine's and the decision stays with the person. Presentational: the host page passes `onAsk`
  * (`POST /api/ai/assistant/ask`), and a page whose person may not ask simply does not render it.
  */
-export function InlineAi({ label, question, onAsk, className }: {
+export function InlineAi({ label, question, onAsk, className, disabled = false }: {
   label: string
   question: string
   onAsk: (question: string) => Promise<AssistantAnswer>
   className?: string
+  /** The button waits until the page has what it must ask (e.g. text the person is still typing). */
+  disabled?: boolean
 }) {
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -42,7 +44,7 @@ export function InlineAi({ label, question, onAsk, className }: {
   return (
     <div className={className}>
       {!answer && !error && (
-        <Button variant="secondary" size="sm" onClick={ask} loading={asking} disabled={asking}>
+        <Button variant="secondary" size="sm" onClick={ask} loading={asking} disabled={asking || disabled}>
           <Sparkles className="size-4" aria-hidden />{label}
         </Button>
       )}
