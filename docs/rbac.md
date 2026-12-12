@@ -155,7 +155,7 @@ Served by the BFF or public, so not in the generated table:
 | `code-repository:connect` | yes | yes | yes | no | 5 | none |
 | `code-repository:read` | yes | yes | yes | no | 3 | none |
 | `conversation:read` | yes | yes | yes | no | 1 | none |
-| `conversation:review` | yes | no | no | no | 5 | 1 |
+| `conversation:review` | yes | no | no | no | 7 | 1 |
 | `conversation:write` | yes | yes | yes | no | 11 | none |
 | `critical-service:create` | no | yes | no | no | 1 | none |
 | `critical-service:delete` | no | yes | no | no | 1 | none |
@@ -214,6 +214,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/assessment/roadmap` | `roadmap:read` | yes | yes | no | no |
 | `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
 | `GET /api/assessment/roadmaps` | `roadmap:read` | yes | yes | no | no |
+| `GET /api/assistant/briefing` | `conversation:review` | yes | no | no | no |
 | `GET /api/assistant/conversations` | `conversation:read` | yes | yes | yes | no |
 | `POST /api/assistant/conversations` | `conversation:write` | yes | yes | yes | no |
 | `PATCH /api/assistant/conversations/{id}` | `conversation:write` | yes | yes | yes | no |
@@ -229,6 +230,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `POST /api/assistant/conversations/{id}/policy-draft` | `conversation:write` | yes | yes | yes | no |
 | `POST /api/assistant/conversations/{id}/reply` | `conversation:review` | yes | no | no | no |
 | `POST /api/assistant/conversations/{id}/review` | `conversation:review` | yes | no | no | no |
+| `POST /api/assistant/conversations/{id}/suggest-reply` | `conversation:review` | yes | no | no | no |
 | `GET /api/assistant/feedback/summary` | `conversation:review` | yes | no | no | no |
 | `GET /api/assistant/handoffs` | `conversation:review` | yes | no | no | no |
 | `GET /api/assistant/policies` | `assistant:ask` | yes | yes | yes | no |

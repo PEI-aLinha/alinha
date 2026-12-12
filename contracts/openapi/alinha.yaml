@@ -3843,6 +3843,54 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
+  /api/assistant/conversations/{id}/suggest-reply:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: suggestConversationReply
+      summary: A draft reply to the client's last question, for the consultant to edit
+      description: |
+        Asks the AI for a reply to the client's last question in a conversation the consultant may review or help with
+        (handed off, or with replies waiting for review), using the earlier exchanges, the reference legislation and the
+        organization's context, which for a consultant includes the briefing. The draft is labelled AI-generated and
+        carries its sources. Nothing is stored or sent: the consultant edits it and sends it through the existing reply
+        (`/reply`) or review (`/review`) flow ("AI drafts, humans decide"). Audited as `assistant.reply-suggested` with
+        ids and provenance only. The conversation must not be the caller's own: `403` (`code` = `CONVERSATION_SELF_REVIEW`);
+        one the consultant may not see is a `404`; one where the client has asked nothing is a `409` (`code` =
+        `CONVERSATION_NOTHING_TO_ANSWER`); an answer the legislation does not cover or the checks refuse is a `422`
+        (`code` = `SUGGESTION_NOT_AVAILABLE`); an AI Service that cannot be reached is a `502` (`code` = `AI_UNAVAILABLE`).
+        Permission `conversation:review` (consultant).
+      responses:
+        '200':
+          description: The draft.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuggestedReply'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '502':
+          description: The AI Service could not answer.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/assistant/conversations/{id}/handoff:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -4025,6 +4073,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AssistantFeedbackSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/assistant/briefing:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [ai]
+      operationId: getClientBriefing
+      summary: The consultant's briefing of the client organization
+      description: |
+        A deterministic, facts-only dossier of the organization in the request's tenant (the token, and the
+        `X-Alinha-Tenant` header for a consultant): one section per plugin that has something to say (organization and
+        NIS2 scope, assessment and roadmap, assets and risks, code repository, external surface), the conversations
+        waiting for a consultant and the changes of the last 7 days, and the next steps those sections propose, ordered
+        by rules (no LLM). Each section is read with the plugin's own permissions; a consultant sees results and drafts
+        the client would not see yet. Never people, contacts, NIF, message text or an actor's name. A section is left
+        out when its plugin has nothing for the caller. `route` is a path relative to the client area (`risks`), never a
+        URL. Permission `conversation:review` (consultant).
+      responses:
+        '200':
+          description: The briefing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientBriefing'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -7376,6 +7452,93 @@ components:
               answer:
                 type: string
                 maxLength: 500
+
+    ClientBriefing:
+      type: object
+      description: The consultant's dossier of one client organization (ADR 0024). Facts only, no people.
+      required: [organizationName, generatedAt, sections, nextActions]
+      properties:
+        organizationName:
+          type: string
+        generatedAt:
+          type: string
+          format: date-time
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/BriefingSection'
+        nextActions:
+          type: array
+          description: Rule-ordered steps the sections propose, most urgent first. No LLM.
+          items:
+            $ref: '#/components/schemas/BriefingNextAction'
+
+    BriefingSection:
+      type: object
+      required: [id, title, status, items]
+      properties:
+        id:
+          type: string
+          description: 'The plugin''s section id, e.g. `organization`, `assessment`, `risk-assets`, `code-repository`, `external-surface`, `conversations`, `changes`.'
+        title:
+          type: string
+          description: European Portuguese.
+        status:
+          type: string
+          enum: [ok, attention, none]
+          description: In order, something to look at, or nothing there yet.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BriefingItem'
+
+    BriefingItem:
+      type: object
+      required: [label, value]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        route:
+          type: string
+          description: A path relative to the client area (`risks`, `assessment/roadmap`), never a URL. Absent when there is none.
+
+    BriefingNextAction:
+      type: object
+      required: [label, reason]
+      properties:
+        label:
+          type: string
+        route:
+          type: string
+          description: A path relative to the client area. Absent when there is none.
+        reason:
+          type: string
+
+    SuggestedReply:
+      type: object
+      description: A draft reply for the consultant to edit. Never stored or sent by this endpoint.
+      required: [text, aiGenerated, sources, organizationSources, generatedAt]
+      properties:
+        text:
+          type: string
+        aiGenerated:
+          type: boolean
+          description: Always true (AI Act labelling).
+        sources:
+          type: array
+          description: The legislation references the draft cites.
+          items:
+            type: string
+        organizationSources:
+          type: array
+          description: The sections of the organization's own data the draft cites (e.g. `org:briefing`).
+          items:
+            $ref: '#/components/schemas/OrganizationSource'
+        generatedAt:
+          type: string
+          format: date-time
 
     OrganizationSource:
       type: object

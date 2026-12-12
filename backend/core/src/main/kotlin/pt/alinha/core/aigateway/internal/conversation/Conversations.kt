@@ -41,6 +41,9 @@ import java.util.UUID
 /** The steps of [Conversations.send] a progress listener hears about (ADR 0020). Never carries any text. */
 enum class SendStage(val value: String) { RETRIEVING("retrieving"), DRAFTING("drafting"), VERIFYING("verifying") }
 
+/** The client's question a reply is suggested for, and the turns before it (ADR 0024). */
+data class SuggestionBasis(val question: String, val history: List<AiTurn>)
+
 /** Who is calling: their token `sub`, and whether they review held replies (`conversation:review`). */
 data class Caller(val sub: String, val reviewer: Boolean)
 
@@ -280,6 +283,18 @@ class Conversations(
         )
         events.publishEvent(ConversationReviewed(tenants.current(), correlation.current(), now, id, conversation.ownerSub))
         view(conversation, caller)
+    }!!
+
+    /**
+     * What a suggested reply is made from (ADR 0024): the client's last question in a conversation the reviewer may help
+     * with, and the exchanges before it as the reviewer may read them. Nothing is stored. Never the reviewer's own.
+     */
+    fun suggestionBasis(caller: Caller, id: UUID): SuggestionBasis = tx.execute {
+        val conversation = visible(caller, id)
+        if (conversation.ownerSub == caller.sub) throw SelfReviewException()
+        val all = sharedWith(caller, conversation, messages.findByConversationIdOrderByCreatedAtAscIdAsc(id))
+        val last = all.lastOrNull { it.role == MessageRole.USER } ?: throw NothingToAnswerException()
+        SuggestionBasis(last.text.take(MAX_MESSAGE_QUESTION), historyOf(all.subList(0, all.indexOf(last))))
     }!!
 
     /**
@@ -772,6 +787,8 @@ class Conversations(
             "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
         /** `assistant_message.text`'s check constraint. */
         const val MAX_MESSAGE_CHARS = 20_000
+        /** The question endpoints' limit: what a suggested reply answers is cut to it. */
+        const val MAX_MESSAGE_QUESTION = 1000
         val REVIEWABLE = setOf(ConversationStatus.AWAITING_REVIEW, ConversationStatus.REVIEWED, ConversationStatus.HANDED_OFF)
     }
 }

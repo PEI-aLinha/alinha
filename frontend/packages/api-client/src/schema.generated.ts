@@ -2691,6 +2691,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/conversations/{id}/suggest-reply": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A draft reply to the client's last question, for the consultant to edit
+         * @description Asks the AI for a reply to the client's last question in a conversation the consultant may review or help with
+         *     (handed off, or with replies waiting for review), using the earlier exchanges, the reference legislation and the
+         *     organization's context, which for a consultant includes the briefing. The draft is labelled AI-generated and
+         *     carries its sources. Nothing is stored or sent: the consultant edits it and sends it through the existing reply
+         *     (`/reply`) or review (`/review`) flow ("AI drafts, humans decide"). Audited as `assistant.reply-suggested` with
+         *     ids and provenance only. The conversation must not be the caller's own: `403` (`code` = `CONVERSATION_SELF_REVIEW`);
+         *     one the consultant may not see is a `404`; one where the client has asked nothing is a `409` (`code` =
+         *     `CONVERSATION_NOTHING_TO_ANSWER`); an answer the legislation does not cover or the checks refuse is a `422`
+         *     (`code` = `SUGGESTION_NOT_AVAILABLE`); an AI Service that cannot be reached is a `502` (`code` = `AI_UNAVAILABLE`).
+         *     Permission `conversation:review` (consultant).
+         */
+        post: operations["suggestConversationReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/conversations/{id}/handoff": {
         parameters: {
             query?: never;
@@ -2839,6 +2877,40 @@ export interface paths {
          *     Permission `conversation:review`.
          */
         get: operations["getAssistantFeedbackSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/briefing": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The consultant's briefing of the client organization
+         * @description A deterministic, facts-only dossier of the organization in the request's tenant (the token, and the
+         *     `X-Alinha-Tenant` header for a consultant): one section per plugin that has something to say (organization and
+         *     NIS2 scope, assessment and roadmap, assets and risks, code repository, external surface), the conversations
+         *     waiting for a consultant and the changes of the last 7 days, and the next steps those sections propose, ordered
+         *     by rules (no LLM). Each section is read with the plugin's own permissions; a consultant sees results and drafts
+         *     the client would not see yet. Never people, contacts, NIF, message text or an actor's name. A section is left
+         *     out when its plugin has nothing for the caller. `route` is a path relative to the client area (`risks`), never a
+         *     URL. Permission `conversation:review` (consultant).
+         */
+        get: operations["getClientBriefing"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4791,6 +4863,51 @@ export interface components {
                 questionId: string;
                 answer: string;
             }[];
+        };
+        /** @description The consultant's dossier of one client organization (ADR 0024). Facts only, no people. */
+        ClientBriefing: {
+            organizationName: string;
+            /** Format: date-time */
+            generatedAt: string;
+            sections: components["schemas"]["BriefingSection"][];
+            /** @description Rule-ordered steps the sections propose, most urgent first. No LLM. */
+            nextActions: components["schemas"]["BriefingNextAction"][];
+        };
+        BriefingSection: {
+            /** @description The plugin's section id, e.g. `organization`, `assessment`, `risk-assets`, `code-repository`, `external-surface`, `conversations`, `changes`. */
+            id: string;
+            /** @description European Portuguese. */
+            title: string;
+            /**
+             * @description In order, something to look at, or nothing there yet.
+             * @enum {string}
+             */
+            status: "ok" | "attention" | "none";
+            items: components["schemas"]["BriefingItem"][];
+        };
+        BriefingItem: {
+            label: string;
+            value: string;
+            /** @description A path relative to the client area (`risks`, `assessment/roadmap`), never a URL. Absent when there is none. */
+            route?: string;
+        };
+        BriefingNextAction: {
+            label: string;
+            /** @description A path relative to the client area. Absent when there is none. */
+            route?: string;
+            reason: string;
+        };
+        /** @description A draft reply for the consultant to edit. Never stored or sent by this endpoint. */
+        SuggestedReply: {
+            text: string;
+            /** @description Always true (AI Act labelling). */
+            aiGenerated: boolean;
+            /** @description The legislation references the draft cites. */
+            sources: string[];
+            /** @description The sections of the organization's own data the draft cites (e.g. `org:briefing`). */
+            organizationSources: components["schemas"]["OrganizationSource"][];
+            /** Format: date-time */
+            generatedAt: string;
         };
         /** @description A section of the organization's own data the assistant used (ADR 0017). */
         OrganizationSource: {
@@ -9154,6 +9271,49 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    suggestConversationReply: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestedReply"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            /** @description The AI Service could not answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     handoffConversation: {
         parameters: {
             query?: never;
@@ -9325,6 +9485,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantFeedbackSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getClientBriefing: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The briefing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientBriefing"];
                 };
             };
             401: components["responses"]["Unauthorized"];
