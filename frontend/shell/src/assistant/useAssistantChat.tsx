@@ -10,7 +10,7 @@ import type { ChatThreadProps } from './ChatThread'
 import type { ContinueRequest } from './continuation'
 import type { ConversationNavProps } from './ConversationNav'
 import { useStreamedSend } from './stream'
-import { suggestionsFor, type Suggestion } from './suggestions'
+import { audienceOf, greetingFor, suggestionsFor, type Suggestion } from './suggestions'
 
 /** `?chat=<id>` (links in notifications) opens the assistant on that conversation. */
 export const CHAT_PARAM = 'chat'
@@ -100,9 +100,10 @@ export interface AssistantChatInput {
 
 /** The conversations and what the person can do with them, shared by the floating panel and the «Assistente» page. */
 export function useAssistantChat({ enabled, choice, setChoice, route }: AssistantChatInput) {
-  const { can } = useHost()
+  const { can, organization, user } = useHost()
   const toast = useToast()
   const canReview = can('conversation', 'review')
+  const audience = audienceOf({ roles: user?.roles ?? [], canReview, hasOrganization: organization !== null })
   const list = useConversations(enabled, choice)
   const store = useStoreConversation()
   const create = useCreateConversation()
@@ -203,7 +204,8 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
     conversation: active,
     consultantEmail: list.data?.consultantEmail ?? null,
     canReview,
-    suggestions: suggestionsFor(canReview),
+    suggestions: suggestionsFor(audience),
+    greeting: greetingFor(audience),
     draft: drafts[key] ?? '',
     onDraftChange: (text) => setDraft(key, text),
     onSend: (text, s) => void send(text, s),

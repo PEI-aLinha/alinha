@@ -22,6 +22,8 @@ export interface ChatThreadProps {
   consultantEmail: string | null
   canReview: boolean
   suggestions: readonly Suggestion[]
+  /** What the assistant is for the person (their role and area), shown under the welcome. */
+  greeting: string
   draft: string
   onDraftChange: (text: string) => void
   onSend: (text: string, suggestion?: Suggestion) => void
@@ -53,7 +55,7 @@ const PLACEHOLDER = {
 const COLUMN = 'mx-auto w-full max-w-[720px]'
 
 /** An empty conversation: who is asking and what the assistant takes. The composer and the suggestions follow. */
-function Welcome({ layout }: { layout: ChatThreadProps['layout'] }) {
+function Welcome({ layout, greeting }: { layout: ChatThreadProps['layout']; greeting: string }) {
   const firstName = useHost().user?.name.trim().split(/\s+/)[0]
   return (
     <div className="flex flex-col items-center gap-1.5 pb-4 text-center">
@@ -61,7 +63,7 @@ function Welcome({ layout }: { layout: ChatThreadProps['layout'] }) {
       <h2 className={cn('mt-3 font-extrabold title-tight', layout === 'page' ? 'text-[1.75rem] max-md:text-[1.375rem]' : 'text-[1.125rem]')}>
         {firstName ? `Olá, ${firstName}.` : 'Olá.'} Em que posso ajudar?
       </h2>
-      <p className="text-[0.9375rem] text-muted">Pergunte, peça um rascunho ou mande-me fazer uma operação.</p>
+      <p className="max-w-[560px] text-[0.9375rem] text-muted">{greeting}</p>
     </div>
   )
 }
@@ -85,7 +87,7 @@ function Typing() {
 }
 
 export function ChatThread(props: ChatThreadProps) {
-  const { conversation, layout, consultantEmail, canReview, suggestions, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure, onContinue } = props
+  const { conversation, layout, consultantEmail, canReview, suggestions, greeting, draft, onDraftChange, onSend, onPolicyDraft, onStartPolicy, onApprove, startingPolicy, onReply, onHandback, pendingText, stage, failure, onContinue } = props
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const hintId = useId()
@@ -136,7 +138,7 @@ export function ChatThread(props: ChatThreadProps) {
           className={cn('flex min-h-0 flex-col overflow-y-auto', side, welcoming ? 'flex-[1_1_auto]' : 'flex-1')}>
           {/* Anchored to the bottom: a short conversation sits by the composer. `mt-auto` still lets a long one scroll. */}
           <div className={cn(COLUMN, 'mt-auto flex flex-col gap-[18px]', welcoming ? 'pt-4' : 'py-4')}>
-            {welcoming && <Welcome layout={layout} />}
+            {welcoming && <Welcome layout={layout} greeting={greeting} />}
             {conversation && messages.map((m) => <MessageItem key={m.id} message={m} conversation={conversation} />)}
             {drafting && <PolicyDraftForm key={conversation.id} onSubmit={onPolicyDraft} />}
             {policyHeld && <PolicyPending />}

@@ -1,6 +1,7 @@
 package pt.alinha.core.aigateway.internal
 
 import org.springframework.stereotype.Component
+import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiTurnRole
 import pt.alinha.core.aigateway.UnknownControlException
@@ -24,6 +25,7 @@ class QuestionContextBuilder(
     private val organization: OrganizationContextCollector,
     private val redactor: Redactor = Redactor(),
     private val assistantActions: AssistantActions? = null,
+    private val permissions: Permissions? = null,
 ) {
 
     /** [withReferences]: the tool loop's context, which also offers operations on records the tools look up. */
@@ -76,6 +78,8 @@ class QuestionContextBuilder(
     private fun assistantOf(request: AiQuestionRequest, withReferences: Boolean): Map<String, Any?> = buildMap {
         put("actions", assistantActions?.contextActions(withReferences).orEmpty())
         put("canHandoff", true)
+        // Who is asking, from the caller's permissions (never client text): the assistant's voice depends on it.
+        permissions?.let { putAll(AssistantAudience.of(it)) }
         request.page?.takeIf { it.isNotEmpty() }?.let { put("page", mapOf("route" to it)) }
     }
 

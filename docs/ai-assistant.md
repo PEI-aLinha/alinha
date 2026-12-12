@@ -342,6 +342,21 @@ tools or a consultant in the thread the conversation comes back unchanged. Audit
 **Never links or images.** Tool results are untrusted data that reaches the model: assistant text must render no link
 and load no image.
 
+## Who is asking (role and area)
+
+The assistant speaks to three kinds of person, and the core tells the AI Service which in `context.assistant.role`
+(`client`, `technical`, `consultant`) and `context.assistant.area` (`client`, `portfolio`). Both are derived in
+`AssistantAudience` from the caller's permissions, which come from the token, never from the question or a request
+field: `conversation:review` is the consultant (area `portfolio`), `audit:read` the Designated Officer (`client`), any
+other caller the IT team's analyst (`technical`, the narrowest voice). Absent, the AI Service uses the client voice.
+
+The agent prompt (`question.v8`) keeps one text per role (`prompts.agent_system`): the client's is the manager voice of
+v7; the analyst's is precise, about their own work, and says it cannot see risks, results, profile or roadmap; the
+consultant's is a colleague's, cites the evidence for each statement, drafts the texts they ask for directly in the
+answer (labelled AI-generated; nothing is sent) and is never sent to "the consulting team", which they are. Every role
+answers "what do I do next" from the tools it may use, with a short prioritised list. The shell shows a greeting and
+suggested questions by the same audience (`frontend/shell/src/assistant/suggestions.ts`).
+
 ## Permission
 
 `assistant:ask`, owned by the core (`CorePermissions`), granted to `consultant`, `responsible` and `analyst` — see

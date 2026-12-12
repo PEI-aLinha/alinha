@@ -30,7 +30,7 @@ from ai_service.drafts import (
 )
 from ai_service.errors import ToolsNotSupported
 from ai_service.knowledge.index import Hit, KnowledgeBase
-from ai_service.prompts import AGENT_TEMPLATES
+from ai_service.prompts import AGENT_TEMPLATES, agent_system
 from ai_service.providers.base import LlmProvider, ProviderError, StepResult, ToolCall, ToolSpec, Turn, supports_tools
 from ai_service.usage import UsageMeter, UsageReport
 from ai_service.question_context import MAX_FACTS, MAX_LABEL_CHARS, MAX_VALUE_CHARS, check_question_context
@@ -236,6 +236,7 @@ async def create_agent_turn(
     if not supports_tools(provider):
         raise ToolsNotSupported()
     template = AGENT_TEMPLATES[body.task]
+    system = agent_system(template, body.context)
     settings = get_settings()
     # From the request's context alone, never from the tool results: the same excerpts on every step.
     hits = await search_excerpts(body.task, body.context, [], knowledge, settings)
@@ -244,7 +245,7 @@ async def create_agent_turn(
 
     meter = UsageMeter()
     result = await provider.step(
-        system=template.system,
+        system=system,
         turns=_turns(body, hits),
         tools=declared,
         timeout=_timeout(body, settings),
@@ -266,7 +267,7 @@ async def create_agent_turn(
         # One more model call, only here and never again: the draft rests on tool results but cites none of them.
         try:
             repaired = await provider.step(
-                system=template.system,
+                system=system,
                 turns=_repair_turns(_turns(body, hits), answer, section_ids),
                 tools=declared,
                 timeout=_timeout(body, settings),

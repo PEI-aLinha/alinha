@@ -196,19 +196,19 @@ describe('ChatWidget', () => {
   })
 
   it('suggests the guided policy draft to a client, not to a consultant', async () => {
-    const asClient = { can: (_r: string, action?: string) => action !== 'review' }
+    const asClient = { user: { id: 'u1', name: 'Rui', roles: ['responsible'] }, can: (_r: string, action?: string) => action !== 'review' }
     const { unmount } = renderWithHost(<Harness />, { host: { ...asClient, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
     expect(await screen.findByRole('button', { name: 'Redigir uma política' })).toBeInTheDocument()
     unmount()
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
-    await screen.findByRole('button', { name: 'O que é a NIS2?' })
+    await screen.findByRole('button', { name: 'Resume a situação deste cliente' })
     expect(screen.queryByRole('button', { name: 'Redigir uma política' })).not.toBeInTheDocument()
   })
 
   it('shows the consultant suggestions to whoever can review', async () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
-    expect(await screen.findByRole('button', { name: /prazos tem a notificação/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Registar um risco' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Que lacunas têm prioridade?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Há conversas à espera de revisão?' })).toBeInTheDocument()
   })
 
   it('a consultant edits the held reply and approves it', async () => {
@@ -364,7 +364,7 @@ describe('ChatWidget', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Nova conversa' }))
     expect(within(screen.getByRole('dialog', { name: 'Assistente da aLinha' })).queryByRole('article')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'O que é a NIS2?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Resume a situação deste cliente' })).toBeInTheDocument()
   })
 
   it('explains when the conversations cannot be loaded', async () => {

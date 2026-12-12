@@ -275,6 +275,19 @@ components:
                             minimum: { type: integer }
                             maximum: { type: integer }
                             maxLength: { type: integer }
+                role:
+                  type: string
+                  enum: [client, technical, consultant]
+                  description: >
+                    Who is asking, derived by the core from the caller's permissions, never from the question: the
+                    Designated Officer (client), the IT team's analyst (technical) or the consultant. It selects the
+                    assistant's voice. Absent: client.
+                area:
+                  type: string
+                  enum: [client, portfolio]
+                  description: >
+                    The area of the platform the person works in, derived with the role: the client's organization or
+                    the consultant's portfolio (several client organizations). Absent: client.
                 canHandoff:
                   type: boolean
                   description: A consultant can take over this conversation (the person may always ask).

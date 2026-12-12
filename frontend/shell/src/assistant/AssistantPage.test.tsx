@@ -96,7 +96,7 @@ describe('AssistantPage', () => {
     expect(await screen.findByRole('heading', { name: 'Olá, Rui. Em que posso ajudar?' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Histórico' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Nova conversa' })).toBeInTheDocument()
-    for (const name of ['Registar um ativo', 'Redigir uma política', 'Em que ponto está a avaliação?', 'O que é a NIS2?']) {
+    for (const name of ['O que me falta fazer?', 'Redigir uma política', 'Em que ponto está a avaliação?', 'O que é a NIS2?']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
     expect(composer()).toBeInTheDocument()

@@ -6,10 +6,14 @@ import type { Conversation, Message, ProposedAction } from './api'
 import { areaBase, areaPath, pageRoute } from './area'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 import { ChatWidget } from './ChatWidget'
+import { greetingFor } from './suggestions'
 
 const BASE = '/assistant/conversations'
 const NOW = '2026-12-01T10:00:00Z'
-const client: { can: PluginHost['can'] } = { can: (_resource, action) => action !== 'review' }
+const client: Pick<PluginHost, 'can' | 'user'> = {
+  can: (_resource, action) => action !== 'review',
+  user: { id: 'u1', name: 'Rui Santos', roles: ['responsible'] },
+}
 
 const message = (o: Partial<Message> = {}): Message => ({
   id: 'm1', role: 'user', text: 'Pergunta', sources: [], organizationSources: [], aiGenerated: false, notAnswered: false,
@@ -64,9 +68,9 @@ describe('honest copy and suggestions', () => {
   it('says what the assistant can do, and the header no longer claims RGPD and AI Act', async () => {
     renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
     expect(await screen.findByRole('heading', { name: 'Olá, Rui. Em que posso ajudar?' })).toBeInTheDocument()
-    expect(screen.getByText('Pergunte, peça um rascunho ou mande-me fazer uma operação.')).toBeInTheDocument()
+    expect(screen.getByText(greetingFor('client'))).toBeInTheDocument()
     expect(screen.queryByText(/RGPD/)).not.toBeInTheDocument()
-    for (const name of ['O que é a NIS2?', 'Registar um ativo', 'Redigir uma política', 'Em que ponto está a avaliação?']) {
+    for (const name of ['O que é a NIS2?', 'O que me falta fazer?', 'Que ativos tenho de registar?', 'Redigir uma política']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
   })
