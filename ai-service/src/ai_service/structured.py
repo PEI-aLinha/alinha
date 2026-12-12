@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 # A roadmap has a few dozen actions (Rui's basic level: 28). More is a bug or abuse, and would not fit the output limit.
+# The core sends at most 25 actions per request (a longer roadmap is split into parallel batches); this stays a safety limit.
 MAX_ACTIONS = 100
 MAX_ID_CHARS = 200
 

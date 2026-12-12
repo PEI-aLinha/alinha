@@ -74,6 +74,43 @@ class AiContextBuilderTest {
         assertThat(gaps[1]).containsEntry("status", "partial")
     }
 
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `gaps and actions are ordered by level, then catalogue order`() {
+        val levels = mapOf("high-1" to "high", "basic-1" to BASIC, "substantial-1" to "substantial", "basic-2" to BASIC)
+        val leveled = catalogue.copy(
+            requirements = emptyList(),
+            controls = levels.map { (id, level) -> Control(id, "Título $id", level, false, emptyList(), emptyList()) },
+        )
+        val ctx = builder.build(
+            AiRequest(
+                task = AiTask.ROADMAP,
+                catalogue = leveled,
+                evaluation = evaluationOf(levels.keys.associateWith { GAP }),
+            ),
+        )
+
+        val expected = listOf("basic-1", "basic-2", "substantial-1", "high-1")
+        assertThat((ctx["actions"] as List<Map<String, Any?>>).map { it["id"] }).containsExactlyElementsOf(expected)
+        assertThat((ctx["gaps"] as List<Map<String, Any?>>).map { it["controlId"] }).containsExactlyElementsOf(expected)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test
+    fun `a control with an off-scale level is ordered last`() {
+        val levels = mapOf("odd-1" to "unknown", "high-1" to "high", "basic-1" to BASIC)
+        val leveled = catalogue.copy(
+            requirements = emptyList(),
+            controls = levels.map { (id, level) -> Control(id, "Título $id", level, false, emptyList(), emptyList()) },
+        )
+        val ctx = builder.build(
+            AiRequest(task = AiTask.ROADMAP, catalogue = leveled, evaluation = evaluationOf(levels.keys.associateWith { GAP })),
+        )
+
+        assertThat((ctx["actions"] as List<Map<String, Any?>>).map { it["id"] })
+            .containsExactly("basic-1", "high-1", "odd-1")
+    }
+
     @Test
     fun `assessment holds framework, catalogue version, engine version, levels and coverage`() {
         assertThat(builder.build(request())["assessment"]).isEqualTo(
