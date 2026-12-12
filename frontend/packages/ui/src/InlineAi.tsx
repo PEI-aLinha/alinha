@@ -5,6 +5,7 @@ import { AIBadge } from './Badge'
 import { Button } from './Button'
 import { cn } from './cn'
 import { Markdown } from './Markdown'
+import { SmoothHeight } from './SmoothHeight'
 
 const FAILED = 'Não foi possível obter uma resposta agora. Tente de novo dentro de instantes.'
 const NOT_ANSWERED = 'Não foi possível responder a isto com os dados que a plataforma tem.'
@@ -25,6 +26,9 @@ interface Turn {
  * Compliance Engine's and the decision stays with the person. Presentational: the host page passes `onAsk`, and a page
  * whose person may not ask simply does not render it. `onDiscard` runs when the answer is closed, so a conversation
  * kept for follow-ups does not pile up in the assistant's history.
+ *
+ * Only the latest exchange is shown, as in a search: a follow-up replaces what was there (the old answer stays, dimmed,
+ * until the new one arrives, so nothing jumps) and the whole block grows and shrinks smoothly (`SmoothHeight`).
  */
 export function InlineAi({ label, question, onAsk, onContinue, onDiscard, className }: {
   label: string
@@ -79,8 +83,9 @@ export function InlineAi({ label, question, onAsk, onContinue, onDiscard, classN
 
   const open = turns.length > 0
   const followUps = turns.length - 1
+  const latest = turns[turns.length - 1]
   return (
-    <div className={cn('inline-ai', className)}>
+    <SmoothHeight className={cn('inline-ai', className)}>
       {!open && !asking && (
         <button type="button" className="inline-ai-trigger" onClick={() => void send(question, false)}>
           <Sparkles className="size-4" aria-hidden />{label}
@@ -94,9 +99,9 @@ export function InlineAi({ label, question, onAsk, onContinue, onDiscard, classN
       )}
       {/* Mounted from the start: a live region that appears with its content is often not announced. */}
       <section aria-live="polite" aria-busy={asking} role="status">
-        {asking && !open && <Working />}
-        {open && (
-          <div className="inline-ai-panel">
+        {asking && !open && <div className="inline-ai-thinking"><Working /></div>}
+        {open && latest && (
+          <div className="inline-ai-panel" data-busy={asking}>
             <div className="flex items-center justify-between gap-3">
               <AIBadge kind="info" />
               <div className="flex items-center gap-1">
@@ -111,10 +116,11 @@ export function InlineAi({ label, question, onAsk, onContinue, onDiscard, classN
                 </button>
               </div>
             </div>
-            {turns.map((turn, index) => (
-              <Answer key={index} turn={turn} />
-            ))}
             {asking && <Working />}
+            {/* The previous exchange stays in place, dimmed, until the next arrives: it is replaced, never stacked. */}
+            <div key={turns.length} className={cn('inline-ai-turn', asking && 'inline-ai-turn-pending')} aria-hidden={asking}>
+              <Answer turn={latest} />
+            </div>
             {error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
             {conversationId && followUps < MAX_FOLLOW_UPS && (
               <form aria-label="Perguntar mais" onSubmit={submit} data-busy={asking}
@@ -133,7 +139,7 @@ export function InlineAi({ label, question, onAsk, onContinue, onDiscard, classN
           </div>
         )}
       </section>
-    </div>
+    </SmoothHeight>
   )
 }
 

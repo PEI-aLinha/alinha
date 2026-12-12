@@ -101,8 +101,28 @@ describe('InlineAi', () => {
       await waitFor(() => expect(screen.getByText('Segunda resposta.')).toBeTruthy())
       expect(onAsk).toHaveBeenLastCalledWith('E o que faço primeiro?', 'c-1')
       expect(screen.getByText('E o que faço primeiro?')).toBeTruthy()
-      expect(screen.getByText('Primeira resposta.')).toBeTruthy()
+      expect(screen.queryByText('Primeira resposta.')).toBeNull()
       expect((screen.getByLabelText('A sua pergunta') as HTMLInputElement).value).toBe('')
+    })
+
+    it('replaces the answer instead of stacking: the old one stays, dimmed, while the new one is awaited', async () => {
+      let release: (a: AssistantAnswer) => void = () => undefined
+      const second = new Promise<AssistantAnswer>((resolve) => { release = resolve })
+      const onAsk = vi.fn().mockResolvedValueOnce(kept('Primeira resposta.')).mockReturnValueOnce(second)
+      render(<InlineAi label="Explicar" question="q" onAsk={onAsk} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+      await waitFor(() => expect(screen.getByText('Primeira resposta.')).toBeTruthy())
+
+      fireEvent.change(screen.getByLabelText('A sua pergunta'), { target: { value: 'E depois?' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar pergunta' }))
+
+      const waiting = screen.getByText('Primeira resposta.').closest('.inline-ai-turn')
+      expect(waiting?.className).toContain('inline-ai-turn-pending')
+      expect(screen.getByText('A ler os dados da organização…')).toBeTruthy()
+      release(kept('Segunda resposta.'))
+      await waitFor(() => expect(screen.getByText('Segunda resposta.')).toBeTruthy())
+      expect(screen.queryByText('Primeira resposta.')).toBeNull()
+      expect(screen.queryByText('A ler os dados da organização…')).toBeNull()
     })
 
     it('offers no follow-up when the host keeps no conversation', async () => {

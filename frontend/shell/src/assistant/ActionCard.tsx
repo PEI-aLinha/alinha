@@ -1,4 +1,5 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ArrowUpRight, Bell, Box, Check, CircleAlert, ClipboardCheck, FileText, ShieldAlert, UserPlus, type LucideIcon } from 'lucide-react'
 import { ApiError, errorMessage, useHost } from '@alinha/plugin-sdk'
@@ -56,7 +57,14 @@ function Details({ details }: { details: ProposedAction['details'] }) {
  * `write` calls the action's own endpoint with the person's session, with the values of the card's form. Personal values (e-mail...) are typed here and go
  * only into that request, never to the AI. The outcome is reported to the core, which keeps the state.
  */
-export function ActionCard({ conversationId, action, canAct, client }: { conversationId: string; action: ProposedAction; canAct: boolean; client?: CardClient }) {
+export function ActionCard({ conversationId, action, canAct, client, autoOpen = false }: {
+  conversationId: string
+  action: ProposedAction
+  canAct: boolean
+  client?: CardClient
+  /** The reply just arrived: a card that only shows a page opens it beside the chat by itself (it changes nothing). */
+  autoOpen?: boolean
+}) {
   const { api, organization } = useHost()
   const navigate = useNavigate()
   const { pathname } = useLocation()
@@ -65,6 +73,7 @@ export function ActionCard({ conversationId, action, canAct, client }: { convers
   const report = client ? reportPortfolio : reportOrganization
   const continueAfter = useContinuation()
   const openBeside = useOpenBeside()
+  const queries = useQueryClient()
   const [local, setLocal] = useState<ProposedAction['state'] | null>(null)
   const [values, setValues] = useState<Readonly<Record<string, string>>>({})
   const [edited, setEdited] = useState<Readonly<Record<string, string>>>({})
@@ -129,6 +138,15 @@ export function ActionCard({ conversationId, action, canAct, client }: { convers
         created = await api(request.path, client ? withTenant(init, client.id) : init)
       }
       const recorded = await finish('executed')
+      // What was just made is shown at once, beside the chat, from fresh data: the list proves it exists.
+      // In the floating chat the card keeps its «Ver ao lado»: opening it there would leave the conversation mid-way.
+      if (action.kind !== 'navigate' && !client && organization && openBeside && /\/assistant(\/|$)/.test(pathname)) {
+        const result = validPaneRoute(action.resultRoute?.replace(/^\/+/, '') ?? null)
+        if (result) {
+          await queries.invalidateQueries()
+          openBeside(result)
+        }
+      }
       // Only the id of the record the endpoint created leaves the response: the core builds the rest itself.
       if (recorded && !client && action.canContinue) continueAfter?.({ conversationId, actionId: action.id, recordId: createdRecordId(created) })
     } catch (e) {
@@ -139,6 +157,15 @@ export function ActionCard({ conversationId, action, canAct, client }: { convers
       setBusy(false)
     }
   }
+
+  // Showing a page is not an operation: no confirmation is asked, the page just opens beside the chat (once per card).
+  const opened = useRef(false)
+  const showsPage = action.kind === 'navigate' && !client && !!organization && !!openBeside && validPaneRoute(action.route?.replace(/^\/+/, '') ?? null) !== null
+  useEffect(() => {
+    if (!autoOpen || !canAct || !showsPage || state !== 'pending' || opened.current) return
+    opened.current = true
+    void confirm()
+  }, [autoOpen, canAct, showsPage, state])
 
   const dismiss = async () => {
     setBusy(true)
@@ -178,6 +205,10 @@ export function ActionCard({ conversationId, action, canAct, client }: { convers
         )}
       </section>
     )
+  }
+
+  if (autoOpen && showsPage && canAct && !error) {
+    return <p role="status" className="step-in self-start text-[0.8125rem] font-semibold text-ink-soft">A abrir «{action.title}» ao lado do chat…</p>
   }
 
   const button = 'min-h-11 cursor-pointer rounded-[10px] px-3 text-sm font-extrabold disabled:cursor-default disabled:opacity-60'

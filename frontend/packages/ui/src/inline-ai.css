@@ -8,7 +8,16 @@
   --ia-mint: var(--color-aurora-mint, #6fd6bf);
   --ia-teal: var(--color-aurora-teal, #2fa89a);
   --ia-aqua: var(--color-aurora-aqua, #8fe0e6);
+  /* While it thinks the colours travel further than the brand's greens: sky, violet and a warm peach join in. */
+  --ia-sky: #8fb8f2;
+  --ia-violet: #b7a4f0;
+  --ia-peach: #f4c7a1;
+  --ia-spectrum: var(--ia-mint), var(--ia-aqua), var(--ia-sky), var(--ia-violet), var(--ia-peach), var(--ia-mint);
 }
+
+/* Grows and shrinks with its content (SmoothHeight); clipped only while it moves. */
+.smooth-height { transition: height 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) }
+.smooth-height[data-moving='true'] { overflow: hidden }
 
 /* The call to action: quiet at rest, with the sparkle and a mint edge waking on hover and focus. */
 .inline-ai-trigger {
@@ -35,8 +44,31 @@
 .inline-ai-trigger svg { color: var(--ia-teal); transition: transform 0.3s ease }
 .inline-ai-trigger:hover svg { transform: rotate(12deg) scale(1.12) }
 
-/* Working: the chat's own orb and flowing text (.ai-orb, .shimmer-text, .step-in in theme.css). */
+/* Working: the chat's own orb and flowing text (.ai-orb, .shimmer-text, .step-in in theme.css), with colours that change. */
 .inline-ai-busy { display: inline-flex; align-items: center; gap: 0.75rem; min-height: 2.5rem }
+.inline-ai-busy .ai-orb { animation: ia-hue 6s ease-in-out infinite }
+.inline-ai-busy .shimmer-text {
+  background-image: linear-gradient(100deg,
+    var(--color-brand-deep) 0%,
+    color-mix(in srgb, var(--ia-teal) 55%, var(--color-brand-deep)) 22%,
+    color-mix(in srgb, var(--ia-sky) 40%, var(--color-brand-deep)) 40%,
+    color-mix(in srgb, var(--ia-violet) 45%, var(--color-brand-deep)) 58%,
+    color-mix(in srgb, var(--ia-teal) 55%, var(--color-brand-deep)) 80%,
+    var(--color-brand-deep) 100%);
+}
+@keyframes ia-hue { 0%, 100% { filter: hue-rotate(0deg) } 33% { filter: hue-rotate(75deg) saturate(1.2) } 66% { filter: hue-rotate(-55deg) saturate(1.15) } }
+
+/* The first wait: a card whose tint drifts through the spectrum, so the page shows that something is happening. */
+.inline-ai-thinking {
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--ia-teal) 28%, var(--color-line-soft));
+  border-radius: 16px;
+  background: linear-gradient(110deg, var(--ia-spectrum)) 0 0 / 300% 100%;
+  background-color: var(--color-paper);
+  background-blend-mode: soft-light;
+  animation: ia-drift 7s linear infinite, inline-ai-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ia-drift { from { background-position: 0% 0 } to { background-position: 300% 0 } }
 
 /* The answer: a 1px aurora edge, a mint wash fading from the top, and a short entrance. */
 .inline-ai-panel {
@@ -52,6 +84,16 @@
     linear-gradient(135deg, var(--ia-mint), var(--ia-teal) 55%, var(--ia-aqua)) border-box;
   animation: inline-ai-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+/* Waiting for a follow-up: the edge turns through the spectrum and the wash above it follows. */
+.inline-ai-panel[data-busy='true'] {
+  background:
+    linear-gradient(var(--color-paper), var(--color-paper)) padding-box,
+    linear-gradient(110deg, var(--ia-spectrum)) border-box;
+  background-size: auto, 300% 100%;
+  animation: ia-edge 5s linear infinite;
+}
+.inline-ai-panel[data-busy='true']::before { background: linear-gradient(to bottom, color-mix(in srgb, var(--ia-violet) 20%, transparent), transparent); transition: background 0.4s }
+@keyframes ia-edge { from { background-position: 0 0, 0% 0 } to { background-position: 0 0, 300% 0 } }
 .inline-ai-panel::before {
   content: '';
   position: absolute;
@@ -65,6 +107,19 @@
 @keyframes inline-ai-in { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
 
 .inline-ai-body { max-width: 72ch; font-size: 0.9375rem; line-height: 1.65 }
+
+/* The text arrives block by block, rising a few pixels and clearing from a light blur, not all at once. */
+.inline-ai-turn { transition: opacity 0.3s ease, filter 0.3s ease }
+.inline-ai-turn-pending { opacity: 0.45; filter: saturate(0.6) }
+.inline-ai-turn:not(.inline-ai-turn-pending) .inline-ai-body > * {
+  animation: ia-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.inline-ai-turn .inline-ai-body > :nth-child(2) { animation-delay: 70ms }
+.inline-ai-turn .inline-ai-body > :nth-child(3) { animation-delay: 140ms }
+.inline-ai-turn .inline-ai-body > :nth-child(4) { animation-delay: 210ms }
+.inline-ai-turn .inline-ai-body > :nth-child(5) { animation-delay: 280ms }
+.inline-ai-turn .inline-ai-body > :nth-child(n + 6) { animation-delay: 350ms }
+@keyframes ia-rise { from { opacity: 0; transform: translateY(8px); filter: blur(3px) } to { opacity: 1; transform: none; filter: none } }
 
 .inline-ai-sources { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0; padding: 0; list-style: none }
 .inline-ai-source {
@@ -129,10 +184,13 @@
 .inline-ai-send:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px }
 
 @media (prefers-reduced-motion: reduce) {
+  .smooth-height, .inline-ai-turn { transition: none }
+  .inline-ai-turn .inline-ai-body > *, .inline-ai-busy .ai-orb, .inline-ai-thinking, .inline-ai-panel[data-busy='true'] { animation: none }
   .inline-ai-panel { animation: none }
   .inline-ai-trigger, .inline-ai-trigger svg { transition: none }
 }
 @media (forced-colors: active) {
   .inline-ai-panel { background: Canvas; border-color: CanvasText }
-  .inline-ai-panel::before { display: none }
+  .inline-ai-panel::before, .inline-ai-thinking { background: Canvas }
+  .inline-ai-thinking { border-color: CanvasText }
 }
