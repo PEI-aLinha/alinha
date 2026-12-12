@@ -44,7 +44,7 @@ describe('each persona sees the menu of the prototype', () => {
     const { router } = renderApp({ url: '/org/acme', plugins, me: analyst, api: up })
     // The first entry is the analyst's home.
     await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/tasks'))
-    expect(await navLabels()).toEqual(['As minhas tarefas', 'Ativos', 'Integrações'])
+    expect(await navLabels()).toEqual(['Assistente', 'As minhas tarefas', 'Ativos', 'Integrações'])
   })
 
   it('analyst: opening the assessment shows the "no access" page, without calling its API', async () => {
@@ -74,7 +74,7 @@ describe('each persona sees the menu of the prototype', () => {
     // "As minhas tarefas" is analyst-only in the prototype, but a Designated Officer holds task:read and every
     // analyst permission, so no permission can hide it until the grants change (alinha#223).
     expect(await navLabels()).toEqual([
-      'Início', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Roadmap', 'Ativos', 'Riscos', 'Integrações', 'Equipa', 'Definições',
+      'Início', 'Assistente', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Roadmap', 'Ativos', 'Riscos', 'Integrações', 'Equipa', 'Definições',
     ])
   })
 
@@ -84,7 +84,7 @@ describe('each persona sees the menu of the prototype', () => {
     // Prototype: Visão geral, Resultados e roadmap, Ativos, Riscos, Evidências automáticas, Histórico.
     // "Revisão" is the consultant's review of the assessment: the AI's roadmap suggestions (assessment FR21, FR22).
     expect(await navLabels()).toEqual([
-      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Revisão', 'Roadmap', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
+      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Assistente', 'Revisão', 'Roadmap', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
     ])
   })
 })

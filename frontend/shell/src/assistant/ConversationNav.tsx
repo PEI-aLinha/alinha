@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react'
-import { Clock, Pencil, Plus, UserCheck, X } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import * as Popover from '@radix-ui/react-popover'
+import { Clock, Pencil, UserCheck, X } from 'lucide-react'
 import { Button, cn } from '@alinha/ui'
 import type { Conversation } from './api'
+import { groupByDate } from './history'
 
 export const NEW_LABEL = 'Nova conversa'
 const MAX_TOPIC = 40
@@ -75,7 +77,7 @@ function useRename(onRename: (id: string, topic: string) => void) {
   return { editingId, start: setEditingId, done }
 }
 
-const iconBtn = 'flex size-9 flex-none items-center justify-center rounded-full hover:bg-black/10 focus-visible:outline-2 focus-visible:outline-signal'
+const iconBtn = 'flex size-8 flex-none items-center justify-center rounded-[8px] text-ink-soft hover:bg-paper-deep/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-signal'
 
 function ItemActions({ conversation: c, onRename, onDelete }: { conversation: Conversation; onRename: () => void; onDelete: () => void }) {
   // Deleting cannot be undone: a second, explicit click confirms it.
@@ -84,85 +86,84 @@ function ItemActions({ conversation: c, onRename, onDelete }: { conversation: Co
   const label = labelOf(c)
   if (confirming) {
     return (
-      <span role="group" aria-label={`Apagar a conversa ${label}?`} className="mr-1 flex flex-none items-center gap-1">
+      <span role="group" aria-label={`Apagar a conversa ${label}?`} className="flex flex-none items-center gap-1 pr-1">
         <Button size="sm" variant="danger" onClick={() => { setConfirming(false); onDelete() }}>Confirmar apagar</Button>
         <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>Cancelar</Button>
       </span>
     )
   }
+  // Shown on hover and on keyboard focus; always where there is no pointer to hover with.
   return (
-    <>
+    <span className="hidden flex-none group-focus-within:flex group-hover:flex [@media(hover:none)]:flex">
       <button type="button" onClick={onRename} aria-label={`Mudar o nome da conversa ${label}`} title="Mudar o nome" className={iconBtn}>
         <Pencil className="size-3.5" aria-hidden />
       </button>
-      <button type="button" onClick={() => setConfirming(true)} aria-label={`Apagar a conversa ${label}`} title="Apagar" className={cn(iconBtn, 'mr-1')}>
+      <button type="button" onClick={() => setConfirming(true)} aria-label={`Apagar a conversa ${label}`} title="Apagar" className={iconBtn}>
         <X className="size-3.5" aria-hidden />
       </button>
-    </>
+    </span>
   )
 }
 
-/** Horizontal tabs: the compact panel (and small screens in the expanded one). */
-export function ConversationTabs({ conversations, activeId, onSelect, onAdd, onRename, onDelete }: ConversationNavProps) {
+/**
+ * «Histórico»: the conversations grouped by date, in a popover, with rename and delete. `children` is the trigger
+ * button. Choosing another conversation closes it and leaves the focus to the thread's composer.
+ */
+export function HistoryMenu({ conversations, activeId, onSelect, onRename, onDelete, children }: Omit<ConversationNavProps, 'onAdd'> & { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
   const rename = useRename(onRename)
-  return (
-    <div role="tablist" aria-label="Conversas" className="flex items-center gap-1.5 overflow-x-auto border-b border-brand-soft bg-paper px-3 py-2">
-      {activeId === null && (
-        <button type="button" role="tab" aria-selected className="flex min-h-10 flex-none items-center rounded-full border border-brand bg-brand px-3.5 text-[0.8125rem] font-bold text-white">
-          {NEW_LABEL}
-        </button>
-      )}
-      {conversations.map((c) => {
-        const selected = c.id === activeId
-        if (rename.editingId === c.id) {
-          return <RenameField key={c.id} initial={c.topic ?? ''} onDone={rename.done(c)} className="h-10 w-[180px] flex-none rounded-full px-3.5" />
-        }
-        return (
-          <div key={c.id} className={cn('flex flex-none items-center rounded-full border', selected ? 'border-brand bg-brand text-white' : 'border-brand-soft bg-paper text-brand')}>
-            <button type="button" role="tab" aria-selected={selected} title={labelOf(c)} onClick={() => onSelect(c.id)}
-              className="flex min-h-10 min-w-0 max-w-[170px] items-center gap-1.5 rounded-full px-3.5 text-[0.8125rem] font-bold focus-visible:outline-2 focus-visible:outline-signal">
-              <span className="truncate">{labelOf(c)}</span>
-              <StatusMarks conversation={c} />
-            </button>
-            {selected && <ItemActions conversation={c} onRename={() => rename.start(c.id)} onDelete={() => onDelete(c.id)} />}
-          </div>
-        )
-      })}
-      <button type="button" onClick={onAdd} aria-label={NEW_LABEL} title={NEW_LABEL}
-        className="flex size-10 flex-none items-center justify-center rounded-full border border-dashed border-brand-soft bg-paper text-brand hover:bg-paper-soft focus-visible:outline-2 focus-visible:outline-signal">
-        <Plus className="size-4" aria-hidden />
-      </button>
-    </div>
-  )
-}
+  const picked = useRef(false)
 
-/** The list on the left of the expanded mode. */
-export function ConversationSidebar({ conversations, activeId, onSelect, onAdd, onRename, onDelete }: ConversationNavProps) {
-  const rename = useRename(onRename)
+  const choose = (id: string) => {
+    picked.current = id !== activeId
+    setOpen(false)
+    onSelect(id)
+  }
+
   return (
-    <aside aria-label="Lista de conversas" className="hidden w-[260px] flex-none flex-col gap-3 border-r border-brand-soft bg-paper p-3 md:flex">
-      <button type="button" onClick={onAdd}
-        className="flex min-h-11 items-center gap-2 rounded-[12px] border border-brand-soft bg-paper px-3.5 text-[0.9375rem] font-bold text-brand hover:bg-paper-soft focus-visible:outline-2 focus-visible:outline-signal">
-        <Plus className="size-4" aria-hidden />{NEW_LABEL}
-      </button>
-      <div role="tablist" aria-orientation="vertical" aria-label="Conversas" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-        {conversations.map((c) => {
-          const selected = c.id === activeId
-          if (rename.editingId === c.id) {
-            return <RenameField key={c.id} initial={c.topic ?? ''} onDone={rename.done(c)} className="min-h-11 w-full flex-none rounded-[10px] px-3" />
-          }
-          return (
-            <div key={c.id} className={cn('group flex flex-none items-center rounded-[10px] border', selected ? 'border-brand-soft text-brand' : 'border-transparent text-ink-soft hover:bg-paper-soft')}>
-              <button type="button" role="tab" aria-selected={selected} title={labelOf(c)} onClick={() => onSelect(c.id)}
-                className={cn('flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-[10px] pl-3 pr-1 text-left text-[0.8125rem] focus-visible:outline-2 focus-visible:outline-signal', selected ? 'font-bold' : 'font-semibold')}>
-                <span className="truncate">{labelOf(c)}</span>
-                <StatusMarks conversation={c} />
-              </button>
-              <ItemActions conversation={c} onRename={() => rename.start(c.id)} onDelete={() => onDelete(c.id)} />
-            </div>
-          )
-        })}
-      </div>
-    </aside>
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>{children}</Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={8}
+          alignOffset={-20}
+          collisionPadding={12}
+          aria-label="Histórico de conversas"
+          // While renaming, Esc cancels the name, not the whole list.
+          onEscapeKeyDown={(e) => { if (rename.editingId) e.preventDefault() }}
+          onCloseAutoFocus={(e) => { if (picked.current) e.preventDefault(); picked.current = false }}
+          className="z-[96] flex max-h-[min(420px,var(--radix-popover-content-available-height))] w-[330px] max-w-[calc(100vw-24px)] flex-col overflow-y-auto rounded-[14px] border border-line-soft bg-paper p-2 shadow-[0_18px_48px_rgb(var(--shadow-rgb)/0.16)] animate-pop-in"
+        >
+          {conversations.length === 0 && <p className="px-2.5 py-3 text-[0.8125rem] text-muted">Ainda não há conversas.</p>}
+          {groupByDate(conversations).map((group) => (
+            <section key={group.label} aria-label={group.label}>
+              <h3 aria-hidden className="eyebrow px-2.5 pb-1 pt-2.5 text-[0.6875rem] uppercase tracking-[0.08em] text-muted">{group.label}</h3>
+              <ul className="flex flex-col">
+                {group.conversations.map((c) => {
+                  const selected = c.id === activeId
+                  return (
+                    <li key={c.id} className={cn('group flex items-center rounded-[9px]', selected ? 'bg-brand-soft/40 text-brand' : 'hover:bg-paper-soft')}>
+                      {rename.editingId === c.id ? (
+                        <RenameField initial={c.topic ?? ''} onDone={rename.done(c)} className="h-10 w-full" />
+                      ) : (
+                        <>
+                          <button type="button" aria-current={selected || undefined} title={labelOf(c)} onClick={() => choose(c.id)}
+                            className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-[9px] px-2.5 text-left text-[0.8125rem] font-semibold focus-visible:outline-2 focus-visible:outline-signal">
+                            <span className="truncate">{labelOf(c)}</span>
+                            <StatusMarks conversation={c} />
+                          </button>
+                          <ItemActions conversation={c} onRename={() => rename.start(c.id)} onDelete={() => onDelete(c.id)} />
+                        </>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }

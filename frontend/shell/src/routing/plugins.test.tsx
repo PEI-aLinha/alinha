@@ -119,3 +119,23 @@ describe('checkReservedPaths', () => {
   })
 })
 
+
+describe('checkReservedPaths: the assistant page', () => {
+  const withRoute = (area: 'client' | 'consultant' | 'portfolio', path: string) =>
+    [definePlugin({ id: 'p', name: 'P', routes: { [area]: [{ path, Component: Page }] } })]
+
+  it.each(['assistant', '/assistant/', 'assistant/:id', 'assistant/settings'])('refuses a plugin route at %s', (path) => {
+    for (const area of ['client', 'consultant', 'portfolio'] as const) {
+      expect(() => checkReservedPaths(withRoute(area, path))).toThrow(/Plugin "p".*assistant/)
+    }
+  })
+
+  it('refuses a menu entry under it', () => {
+    const plugin = definePlugin({ id: 'p', name: 'P', routes: {}, nav: [{ area: 'client', path: 'assistant/x', label: 'X' }] })
+    expect(() => checkReservedPaths([plugin])).toThrow(/Plugin "p"/)
+  })
+
+  it('accepts a path that only starts with the same letters', () => {
+    expect(() => checkReservedPaths(withRoute('client', 'assistants'))).not.toThrow()
+  })
+})
