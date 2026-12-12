@@ -24,6 +24,10 @@ data class AiServiceProperties(
      * which covers only the LLM call: the AI Service also retrieves sources first. So a slow LLM ends as the AI
      * Service's `504 provider_timeout`, and the core does not give up while the AI Service is still spending tokens.
      * Change the two together.
+     *
+     * A roadmap or explanation over 25 actions is sent as parallel batches, all at once, so the whole draft still has
+     * to fit this one timeout. `AiTimeoutChainTest` fails when the LLM timeout, this one and the proxy's (Nginx, 135 s)
+     * stop being in increasing order.
      */
     val readTimeout: Duration = Duration.ofSeconds(125),
     /**

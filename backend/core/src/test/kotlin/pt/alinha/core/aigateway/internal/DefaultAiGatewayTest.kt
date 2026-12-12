@@ -271,10 +271,11 @@ class DefaultAiGatewayTest {
     }
 
     @Test
-    fun `exactly 100 actions with 200-character ids are sent`() {
-        val ids = (1..100).map { "C-%03d".format(it).padEnd(200, 'x') }
+    fun `200 actions with 200-character ids fit the limits and are sent in 8 batches`() {
+        val ids = (1..200).map { "C-%03d".format(it).padEnd(200, 'x') }
 
-        assertThat(gateway.draft(requestFor(ids)).items).hasSize(100)
+        assertThat(gateway.draft(requestFor(ids)).items).hasSize(200)
+        assertThat(stub.requests).hasSize(8)
     }
 
     @Test

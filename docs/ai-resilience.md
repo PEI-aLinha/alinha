@@ -11,6 +11,14 @@ order), so when the AI Service is slow or down the page shows that result and ca
 | Background retry | `AiGateway.requestDraft`, `AiRequestRetrier`, table `core.ai_request` | A draft that can come later is queued and sent by the core, with backoff, while the user carries on. |
 | UI message | `AiUnavailableNotice` (`@alinha/ui`), `isAiUnavailable` (`@alinha/plugin-sdk`) | The page says that AI suggestions are missing or still coming, in plain Portuguese, next to the deterministic result. |
 
+**Batches.** A roadmap or explanation over 25 actions is sent in parallel batches of at most 25 actions (at most 200
+actions, so 8 batches), all at once, so the whole draft still fits one read timeout. The AI only ranks within a batch;
+the batches follow the Compliance Engine's level order and the core offsets the ranks. One draft can therefore make up
+to 8 calls at once: if all of them time out, that single draft can open the shared circuit. While the circuit is half
+open only one batch gets the probe and the others fail with `circuit_open`, so the draft fails as a whole and the queued
+path retries it later. `AiTimeoutChainTest` keeps the chain LLM timeout (120 s) < core read timeout (125 s) < Nginx
+(135 s) in order.
+
 Settings live under `alinha.ai-service.*` (`AiServiceProperties`): `connect-timeout`, `read-timeout`, `failure-threshold`,
 `open-for`, and `retry.*` (`enabled`, `poll-interval-ms`, `batch-size`, `max-attempts`, `backoff-base`,
 `backoff-max`, `lease`, `circuit-open-deadline`).
