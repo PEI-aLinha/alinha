@@ -256,9 +256,9 @@ class DefaultAiGatewayTest {
     )
 
     @Test
-    fun `more actions, a longer id or a repeated id than the AI Service takes is refused before any call`() {
+    fun `more actions than one draft takes, a longer id or a repeated id is refused before any call`() {
         val invalid = mapOf(
-            "has more than 100 actions" to requestFor((1..101).map { "C-$it" }),
+            "has more than 200 actions" to requestFor((1..201).map { "C-$it" }),
             "has more than 200 characters" to requestFor(listOf("C-" + "x".repeat(199))),
             "must be unique" to requestFor(listOf("C-1", "C-1")),
         )

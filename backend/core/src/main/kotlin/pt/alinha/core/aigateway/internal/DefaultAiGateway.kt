@@ -23,6 +23,9 @@ import pt.alinha.core.aigateway.AiServiceUnavailableException.Companion.TENANT_R
 import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 
 /**
  * Steps 4-5 and 8 of the AI request flow (#33): context for the current tenant only, redaction (RNF13), the contract's
@@ -117,13 +120,15 @@ class DefaultAiGateway(
 
     /**
      * Context for the current tenant only, the contract's limits, redaction (RNF13) and the request schema: the body
-     * that may leave the core. No HTTP call.
+     * that may leave the core. No HTTP call. Up to [MAX_DRAFT_ACTIONS] actions: [send] splits them into batches the
+     * AI Service takes.
      */
     internal fun prepare(request: AiRequest): Map<String, Any?> {
         require(request.task != AiTask.POLICY) { "a policy draft is made with draftPolicy()" }
         val context = contextBuilder.build(request)
         require((context["gaps"] as? List<*>).orEmpty().isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
-        actionIdsOf(context) // the AI Service's limits on context.actions: refused here, before any call or queueing
+        // The limits on context.actions, for the whole draft: refused here, before any call or queueing.
+        actionIdsOf(context, MAX_DRAFT_ACTIONS)
 
         return checked(request.task, context, request.personalData)
     }
@@ -299,7 +304,9 @@ class DefaultAiGateway(
         requireWithinLimits(mapOf("task" to task.wireName, "context" to context))
         val body = mapOf("task" to task.wireName, "context" to redacted(task, context, personalData))
         requireWithinLimits(body) // placeholders can be longer than what they replace
-        validator.validate("DraftRequest", body)
+        // The contract is per request: a draft over more actions than one takes is checked as send() sends it.
+        val requests = if (task.sendsActions) batchesOf(body) else listOf(body)
+        requests.forEach { validator.validate("DraftRequest", it) }
         return body
     }
 
@@ -307,6 +314,11 @@ class DefaultAiGateway(
      * Sends a body made by [prepare] for [tenant] and checks the answer. Never in a transaction. While [tenant] waits
      * after a 429 the service is not called ([AiServiceUnavailableException.TENANT_RATE_LIMITED]); a new 429 starts the
      * wait the service asked for.
+     *
+     * A structured task (roadmap, explanation) over more than [ACTIONS_PER_BATCH] actions is split by [batchesOf]: the
+     * batches are sent at the same time, each answer is checked against its own actions, and the drafts are [merged]
+     * in batch order. The draft fails if any batch fails, with the exception of the first failed batch in batch order,
+     * once every batch has ended: never a partial draft. A body queued before batching is batched here too.
      *
      * @throws InvalidAiRequestException when [body] is not one [prepare] makes now (an unknown task, or a request
      *   queued before `context.actions` existed): it would never succeed, so it is not sent.
@@ -316,9 +328,41 @@ class DefaultAiGateway(
             ?: throw InvalidAiRequestException("AI request with an unknown task")
         val context = body["context"] as? Map<*, *> ?: throw InvalidAiRequestException("AI request without a context")
         // Only a structured task sends actions; a question is free text and has none.
-        val actionIds = if (task == AiTask.QUESTION || task == AiTask.POLICY) null else actionIdsOf(context)
+        val actionIds = if (task.sendsActions) actionIdsOf(context, MAX_DRAFT_ACTIONS) else null
+        val batches = if (actionIds == null) listOf(body) else batchesOf(body)
+        if (batches.size > 1) return merged(sentInBatches(batches, task, tenant), task.ranked)
         val answer = paced(tenant) { client.createDraft(body) }
         if (task == AiTask.QUESTION) return checkedQuestion(answer, context, organizationSectionsOf(context))
+        return checks.check(
+            answer,
+            actionIds,
+            task.ranked,
+            allowNotAnswered = false,
+            organizationSections = organizationSectionsOf(context),
+        )
+    }
+
+    /**
+     * Every batch sent at the same time, one virtual thread each, so the whole draft takes about as long as its slowest
+     * batch, within one read timeout. Returns once every batch has ended; the checked drafts in batch order.
+     */
+    private fun sentInBatches(batches: List<Map<String, Any?>>, task: AiTask, tenant: TenantId): List<AiDraft> {
+        val futures = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
+            batches.map { batch -> executor.submit(Callable { sentBatch(batch, task, tenant) }) }
+        } // close() waits for every batch
+        return futures.map { future ->
+            try {
+                future.get()
+            } catch (failed: ExecutionException) {
+                throw failed.cause ?: failed
+            }
+        }
+    }
+
+    private fun sentBatch(batch: Map<String, Any?>, task: AiTask, tenant: TenantId): AiDraft {
+        val context = batch["context"] as Map<*, *>
+        val actionIds = actionIdsOf(context)
+        val answer = paced(tenant) { client.createDraft(batch) }
         return checks.check(
             answer,
             actionIds,
@@ -390,26 +434,33 @@ class DefaultAiGateway(
     }
 }
 
+/** A structured task (roadmap, explanation): its context carries `actions`, which the answer's items follow. */
+private val AiTask.sendsActions: Boolean get() = this != AiTask.QUESTION && this != AiTask.POLICY
+
 /**
  * A request the gateway will not send: a stored body that is not one [DefaultAiGateway.prepare] makes now. The
  * retrier ends it at once instead of retrying it.
  */
 internal class InvalidAiRequestException(message: String) : IllegalArgumentException(message)
 
-/** The AI Service's limits on `context.actions` (ai_service/structured.py `actions_of`): beyond them it answers 422. */
+/**
+ * The AI Service's limits on `context.actions` in one request (ai_service/structured.py `actions_of`): beyond them it
+ * answers 422. The gateway sends at most [ACTIONS_PER_BATCH] per request, and up to [MAX_DRAFT_ACTIONS] per draft.
+ */
 internal const val MAX_ACTIONS = 100
 internal const val MAX_ACTION_ID_CHARS = 200
 
 /**
- * The ids of `context.actions`: 1 to [MAX_ACTIONS] actions, each with a unique, non-blank string id of at most
- * [MAX_ACTION_ID_CHARS] characters. Checked before anything is sent or queued, as the AI Service checks it.
+ * The ids of `context.actions`: 1 to [limit] actions ([MAX_ACTIONS] for one request, [MAX_DRAFT_ACTIONS] for a whole
+ * draft), each with a unique, non-blank string id of at most [MAX_ACTION_ID_CHARS] characters. Checked before anything
+ * is sent or queued, as the AI Service checks it.
  *
  * @throws InvalidAiRequestException otherwise.
  */
-internal fun actionIdsOf(context: Map<*, *>): List<String> {
+internal fun actionIdsOf(context: Map<*, *>, limit: Int = MAX_ACTIONS): List<String> {
     val actions = context["actions"] as? List<*>
     if (actions.isNullOrEmpty()) throw InvalidAiRequestException("context.actions must be a non-empty list")
-    if (actions.size > MAX_ACTIONS) throw InvalidAiRequestException("context.actions has more than $MAX_ACTIONS actions")
+    if (actions.size > limit) throw InvalidAiRequestException("context.actions has more than $limit actions")
     val ids = actions.map {
         ((it as? Map<*, *>)?.get("id") as? String)?.takeIf(String::isNotBlank)
             ?: throw InvalidAiRequestException("every action needs a non-blank string id")
