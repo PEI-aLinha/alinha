@@ -427,6 +427,14 @@ CI never calls a model: `tests/test_eval_rui.py` tests the fixture and the check
 reference answer (`eval/rui-roadmap.reference.json`) through the real endpoint. Do not loosen an expectation
 to make a model pass: change the prompt (a new version) instead, and read the drafts, not only the checks.
 
+### Evaluating the assistant's tool loop
+
+`eval/eval_agent.py` runs the 49 scenarios of `eval/agent_scenarios.yaml` through `POST /v1/agent/turns` (the harness plays the
+core's loop, with canned tool results) and reports passes per role and check, calls, tokens, latency and, only with the prices you
+give, cost. `uv run python eval/eval_agent.py` is offline (a scripted fake model; `tests/test_eval_agent.py` runs it in CI);
+`LLM_API_KEY=... uv run python eval/eval_agent.py --provider anthropic` measures a real model, with a hard budget guard
+(`--max-calls`, `--max-cost`). It is not a CI gate. See `eval/README.md`.
+
 ## Configuration (env)
 
 | Variable | Required | Default |
