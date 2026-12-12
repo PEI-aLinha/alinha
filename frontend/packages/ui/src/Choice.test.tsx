@@ -33,6 +33,24 @@ describe('RadioGroup', () => {
     expect(onChange).toHaveBeenCalledWith('small')
   })
 
+  it('calls onReselect, not onChange, when the option already chosen is picked again', () => {
+    const onChange = vi.fn()
+    const onReselect = vi.fn()
+    render(<RadioGroup name="size" legend="Dimensão" value="micro" onChange={onChange} onReselect={onReselect} options={options} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Micro/ }))
+    expect(onReselect).toHaveBeenCalledWith('micro')
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('does not call onReselect when another option is picked', () => {
+    const onChange = vi.fn()
+    const onReselect = vi.fn()
+    render(<RadioGroup name="size" legend="Dimensão" value="micro" onChange={onChange} onReselect={onReselect} options={options} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Pequena' }))
+    expect(onChange).toHaveBeenCalledWith('small')
+    expect(onReselect).not.toHaveBeenCalled()
+  })
+
   it('announces the error and links it to the group', () => {
     render(<RadioGroup name="size" legend="Dimensão" value={null} onChange={() => {}} options={options} error="Escolha uma opção" />)
     expect(screen.getByRole('group', { name: 'Dimensão' })).toHaveAccessibleDescription('Escolha uma opção')
