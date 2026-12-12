@@ -1048,6 +1048,150 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/risk-assets/suggestions:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [risk-assets]
+      operationId: listIntegrationSuggestions
+      summary: Assets and risks proposed from the integrations
+      description: |
+        Pending proposals derived from provider evidence (alinha#17): never created on their own, a person accepts
+        or dismisses each one. Risk proposals are listed only to who holds `risk:read-draft` (the consultant).
+        Permission `asset:read`.
+      responses:
+        '200':
+          description: The pending suggestions, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/risk-assets/suggestions/assets/{suggestionId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/SuggestionId'
+    post:
+      tags: [risk-assets]
+      operationId: acceptAssetSuggestion
+      summary: Accept a proposed asset
+      description: |
+        Registers the asset through the inventory (audited like a manual one; owner defaults to "A definir"). Permission `asset:create`. `404` when it does not exist, `409` when it was already decided.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetSuggestionAccept'
+      responses:
+        '200':
+          description: The suggestion after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/suggestions/assets/{suggestionId}/dismiss:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/SuggestionId'
+    post:
+      tags: [risk-assets]
+      operationId: dismissAssetSuggestion
+      summary: Dismiss a proposed asset
+      description: |
+        The asset is not proposed again by later collections. Permission `asset:create`. `404` when it does not exist, `409` when it was already decided.
+      responses:
+        '200':
+          description: The suggestion after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/suggestions/risks/{suggestionId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/SuggestionId'
+    post:
+      tags: [risk-assets]
+      operationId: acceptRiskSuggestion
+      summary: Accept a proposed risk
+      description: |
+        Registers the risk linked to its asset, which must have been accepted first (`422` otherwise). Permission `risk:edit`. `404` when it does not exist, `409` when it was already decided.
+      responses:
+        '200':
+          description: The suggestion after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/suggestions/risks/{suggestionId}/dismiss:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/SuggestionId'
+    post:
+      tags: [risk-assets]
+      operationId: dismissRiskSuggestion
+      summary: Dismiss a proposed risk
+      description: |
+        The risk is not proposed again by later collections. Permission `risk:edit`. `404` when it does not exist, `409` when it was already decided.
+      responses:
+        '200':
+          description: The suggestion after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+
   /api/risk-assets/assets:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2063,6 +2207,241 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
+  /api/assessment/roadmap/actions/{actionId}/progress:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: actionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [assessment]
+      operationId: updateRoadmapActionProgress
+      summary: Follow up an action of a validated plan (state, assignee, date)
+      description: |
+        The organization says where an action of a current, validated plan is, who does it and until when. The
+        assignee gets it as a task (type `assessment-roadmap-action`), closed when the action is `done`. Before the
+        plan is validated: `409` (`code` = `ROADMAP_UNDER_REVIEW`). An action of no current plan of the organization:
+        `404` (`code` = `ROADMAP_ACTION_NOT_FOUND`). An unknown `status`, or an `assigneeId` that is not a member:
+        `422`. Audited (`roadmap.action.progress`, ids only). Permission `roadmap:progress` (Designated Officer).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoadmapActionProgress'
+      responses:
+        '200':
+          description: The action as `GET /roadmap` shows it after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoadmapAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/assessments/{assessmentId}/return:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+    post:
+      tags: [assessment]
+      operationId: returnAssessment
+      summary: Give an evaluated assessment back to the client ("Devolver ao cliente")
+      description: |
+        The consultant returns an `evaluated` assessment to the client with a short comment: it goes back to `draft`
+        and its answers can change again. The results and the roadmap, which were not validated and never shown to the
+        client, are discarded (with the AI order and any action the consultant proposed on them); the next submission
+        computes them again. The comment is the first message of the review thread (`kind` = `returned`). Audited as
+        `assessment.returned` (ids only) and published as `AssessmentReturned`; the Designated Officer is told in the
+        app. `RoadmapValidated` is untouched: a validated assessment cannot be returned.
+
+        Permission `assessment:return` (consultant). Any status other than `evaluated`: `409`
+        (`code` = `ASSESSMENT_NOT_RETURNABLE`). An empty comment, or one over 1000 characters: `422`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnAssessmentRequest'
+      responses:
+        '200':
+          description: The assessment, now `draft`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/assessments/{assessmentId}/comments:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+    get:
+      tags: [assessment]
+      operationId: listReviewComments
+      summary: The review thread of an assessment, oldest first
+      description: |
+        The reasons an assessment was returned and the comments on its controls, from the consultant and from the
+        client's responsible person, in the order written. Permission `assessment:read`.
+      responses:
+        '200':
+          description: The thread (empty when nobody wrote).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReviewComment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [assessment]
+      operationId: addReviewComment
+      summary: Write a short comment on the assessment, a control or one of its questions
+      description: |
+        Permission `assessment:comment` (consultant, Designated Officer). The side (`consultant` or `client`) comes
+        from the caller's role, never from the body. A `controlId` or `questionId` that is not in the assessment:
+        `404` (`code` = `COMMENT_TARGET_NOT_FOUND`). Audited as `assessment.comment.added` with ids only, never the text.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddReviewCommentRequest'
+      responses:
+        '201':
+          description: The comment written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewComment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/roadmap/assignees:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [assessment]
+      operationId: listRoadmapAssignees
+      summary: The people of the organization an action can be given to
+      description: Permission `roadmap:assign` (consultant). Names come from `/api/users/names`.
+      responses:
+        '200':
+          description: The Designated Officer and the analysts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RoadmapAssignee'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/assessment/roadmap/actions/{actionId}/assignment:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: actionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [assessment]
+      operationId: assignRoadmapAction
+      summary: The consultant gives an action of a validated plan to a person of the client
+      description: |
+        Same task and audit as the client's own follow-up (`updateRoadmapActionProgress`), with the action's status
+        kept. A missing `dueDate` keeps the date already chosen. Permission `roadmap:assign` (consultant). Before the
+        plan is validated: `409` (`ROADMAP_UNDER_REVIEW`). An `assigneeId` that is not a Designated Officer or analyst
+        of the organization: `422`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoadmapActionAssignment'
+      responses:
+        '200':
+          description: The action as `GET /roadmap` shows it after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoadmapAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/roadmap/actions/{actionId}/remind:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: actionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [assessment]
+      operationId: remindRoadmapAction
+      summary: The consultant reminds the person who has an action
+      description: |
+        Publishes `TaskReminderRequested` through the organization's task API, at most once a day per task; the
+        assignee sees a notice in the app. `409` with `code` = `NOBODY_TO_REMIND` (no assignee, or the task is done) or
+        `REMINDER_TOO_SOON`. Permission `roadmap:assign` (consultant).
+      responses:
+        '200':
+          description: The reminder was requested.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result: { type: string, enum: [sent] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /api/dashboard-reports/traceability/{framework}:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2159,7 +2538,7 @@ paths:
         **No `X-Alinha-Tenant`:** this works across the consultant's assigned tenants, never on one chosen by the
         caller (ADR 0002). The set comes from `TenantContext.assignedTenants()`, read from the token, and every query
         is filtered with `tenant_id = ANY(:assigned)` (ADR 0006, "Reading across tenants"). A client without an entry
-        has no assessment yet; the page still lists it from the session's organizations.
+        has no evaluated assessment and no failed check; the page still lists it from the session's organizations.
 
         The numbers are counts and the coverage the Compliance Engine computed (NFR05). This endpoint does not label a
         client as compliant or not. Permission `portfolio:read`, declared by the dashboard-reports plugin and granted
@@ -2238,6 +2617,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClientDashboard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/dashboard-reports/score-history:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [dashboard-reports]
+      operationId: getScoreHistory
+      summary: The organization's score history and trend, per framework
+      description: |
+        The compliance coverage of each **validated** framework, one point per day (dashboard-reports#12): a daily job
+        and the events `RoadmapValidated` and `ComplianceStateChanged` each store the figure the dashboard shows. The
+        coverage is the Compliance Engine's, copied (NFR05); an evaluation nobody validated is never in it.
+
+        `points` are the last 30 days plus the point just before them, oldest first. `trend` compares the latest point
+        with the last one on or before 30 days ago (the oldest if the history is shorter), in percentage points, and is
+        **null with less than 7 days of history**: the page then says there is not enough history yet, never "0 points".
+        A framework without a snapshot is absent, so `items` is empty until the first validation. Permission
+        `dashboard:read`.
+      responses:
+        '200':
+          description: The history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreHistory'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -4228,6 +4638,13 @@ components:
         type: string
         maxLength: 100
         pattern: '^[A-Z0-9]+([.-][A-Za-z0-9]+)*$'
+    SuggestionId:
+      name: suggestionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     AssetId:
       name: assetId
       in: path
@@ -5019,6 +5436,22 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the latest assessment was evaluated; null if none.
+        failedChecks:
+          type: integer
+          minimum: 0
+          description: |
+            Automatic checks that failed in each evidence provider's latest run (`EvidenceCollected`), all providers
+            together. A client with failed checks and no evaluated assessment also has an entry. Optional for
+            compatibility.
+        lastActivityAt:
+          type: [string, 'null']
+          format: date-time
+          description: The later of the last evaluation and the last evidence collected; null when there is neither. Optional.
+        scoreDeltaPoints:
+          type: [integer, 'null']
+          description: |
+            Change of the score in percentage points over the trend window (the worst framework's, see
+            `getScoreHistory`); null while there is too little history. Optional.
         unavailable:
           type: array
           items:
@@ -5028,6 +5461,57 @@ components:
             Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
             (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
             models through no event yet (ADR 0010). Absent or empty when every figure is known.
+
+    ScoreHistory:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreHistoryFramework'
+
+    ScoreHistoryFramework:
+      type: object
+      required: [framework, points, trend]
+      properties:
+        framework:
+          type: string
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScorePoint'
+        trend:
+          oneOf:
+            - $ref: '#/components/schemas/ScoreTrend'
+            - type: 'null'
+
+    ScorePoint:
+      type: object
+      required: [date, coverage, openGaps]
+      properties:
+        date:
+          type: string
+          format: date
+        coverage:
+          type: number
+          minimum: 0
+          maximum: 1
+        openGaps:
+          type: [integer, 'null']
+          minimum: 0
+
+    ScoreTrend:
+      type: object
+      required: [deltaPoints, days]
+      properties:
+        deltaPoints:
+          type: integer
+          description: Change of the coverage in percentage points (negative when it fell).
+        days:
+          type: integer
+          minimum: 7
+          description: Days between the baseline point and the latest one.
 
     StartAssessmentRequest:
       type: object
@@ -5645,6 +6129,32 @@ components:
           oneOf:
             - $ref: '#/components/schemas/QuestionVerification'
             - type: 'null'
+        suggestion:
+          description: |
+            An answer suggested from a provider's results for this question's control (item 18), only while the
+            answers are open and the saved answer is not the suggested one. Deterministic rules, no model; the person
+            confirms it (saves it as their answer) or ignores it. It never sets an answer or a control status.
+          oneOf:
+            - $ref: '#/components/schemas/AnswerSuggestion'
+            - type: 'null'
+
+    AnswerSuggestion:
+      type: object
+      required: [answer, provider, basis, basedOn]
+      properties:
+        answer:
+          $ref: '#/components/schemas/AnswerValue'
+        provider:
+          type: string
+          description: Plugin id of the provider the results come from, e.g. `external-surface`.
+        basis:
+          type: string
+          enum: [passed, failed]
+          description: Whether the provider's checks passed or one failed.
+        basedOn:
+          type: string
+          format: date-time
+          description: When the newest supporting result was collected.
 
     DelegateQuestionRequest:
       type: object
@@ -5997,6 +6507,57 @@ components:
                 type: string
                 format: uuid
 
+    AssetSuggestionAccept:
+      type: object
+      properties:
+        owner:
+          type: [string, 'null']
+          description: Who will own the new asset; "A definir" when left out.
+    IntegrationSuggestion:
+      type: object
+      description: An asset or risk proposed from provider evidence. Nothing exists in the inventory until it is accepted.
+      required: [id, kind, status, title, source, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [asset, risk]
+        status:
+          type: string
+          enum: [proposed, accepted, dismissed]
+        title:
+          type: string
+        detail:
+          type: [string, 'null']
+        assetType:
+          type: [string, 'null']
+          description: The asset type, as in AssetType (asset suggestions).
+        threat:
+          type: [string, 'null']
+        vulnerability:
+          type: [string, 'null']
+        likelihood:
+          type: [integer, 'null']
+        impact:
+          type: [integer, 'null']
+        assetSuggestionId:
+          type: [string, 'null']
+          format: uuid
+          description: On a risk, the suggestion of the asset it is about (accept that one first).
+        source:
+          type: object
+          required: [provider, evidenceId]
+          properties:
+            provider:
+              type: string
+            evidenceId:
+              type: string
+              format: uuid
+        createdAt:
+          type: string
+          format: date-time
     AssetPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
@@ -6142,6 +6703,53 @@ components:
           $ref: '#/components/schemas/ComplianceLevel'
         status:
           $ref: '#/components/schemas/ControlStatus'
+        reason:
+          description: Why the control is not compliant; null when it is, or for results that did not keep it.
+          oneOf:
+            - $ref: '#/components/schemas/ControlReason'
+            - type: 'null'
+        evidenceProviders:
+          type: array
+          description: |
+            The providers whose failed checks made the control a gap (`reason` = `evidence-failed`); empty otherwise.
+            Optional for compatibility.
+          items:
+            type: string
+    ControlReason:
+      type: string
+      enum: [answered-no, answered-unknown, answered-partial, weak-evidence, evidence-failed]
+      description: The Compliance Engine's reason (NFR05).
+    LiveControlState:
+      type: object
+      description: A control that today differs from the stored result, because of the providers' evidence.
+      required: [controlId, title, status, reason, evidenceProviders, changedAt]
+      properties:
+        controlId:
+          type: string
+        title:
+          type: string
+        status:
+          $ref: '#/components/schemas/ControlStatus'
+        reason:
+          oneOf:
+            - $ref: '#/components/schemas/ControlReason'
+            - type: 'null'
+        evidenceProviders:
+          type: array
+          items:
+            type: string
+        changedAt:
+          type: string
+          format: date-time
+    LiveState:
+      type: object
+      required: [controls]
+      properties:
+        controls:
+          type: array
+          description: Only what differs from the stored result, in catalogue order.
+          items:
+            $ref: '#/components/schemas/LiveControlState'
 
     AssessmentResults:
       type: object
@@ -6175,6 +6783,8 @@ components:
           description: Every control of the assessment, in catalogue order.
           items:
             $ref: '#/components/schemas/ControlResult'
+        liveState:
+          $ref: '#/components/schemas/LiveState'
 
     RiskLevel:
       type: string
@@ -6578,6 +7188,13 @@ components:
         proposed:
           type: boolean
           description: Proposed by a consultant, not planned from the catalogue.
+        status:
+          $ref: '#/components/schemas/RoadmapActionStatus'
+        assigneeId:
+          type: [string, 'null']
+          description: |
+            Who does it (the `sub` of a member of the organization, named through `/api/users/names`). Optional for
+            compatibility, as `status`.
         linkedRisks:
           type: array
           description: Risks whose mitigation is linked to this action, highest level first.
@@ -6608,6 +7225,74 @@ components:
         plainLanguage:
           type: [string, 'null']
 
+    RoadmapActionStatus:
+      type: string
+      enum: [todo, in-progress, done]
+      description: Where the organization is with the action.
+    RoadmapActionProgress:
+      type: object
+      required: [status]
+      description: Replaces the three. A null or missing `assigneeId` or `dueDate` clears it.
+      properties:
+        status:
+          $ref: '#/components/schemas/RoadmapActionStatus'
+        assigneeId:
+          type: [string, 'null']
+          maxLength: 255
+          description: A member of the organization (Designated Officer or analyst).
+        dueDate:
+          type: [string, 'null']
+          format: date
+          description: The organization's date for the action; null goes back to the planned one.
+    ReturnAssessmentRequest:
+      type: object
+      required: [comment]
+      properties:
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Why it goes back, in plain Portuguese. Shown to the client.
+    AddReviewCommentRequest:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 1000 }
+        controlId:
+          type: [string, 'null']
+          maxLength: 100
+          description: A control of the assessment's questionnaire; null for a comment on the whole assessment.
+        questionId:
+          type: [string, 'null']
+          maxLength: 100
+          description: A question of that control. Needs `controlId`.
+    ReviewComment:
+      type: object
+      required: [id, kind, side, authorId, body, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [comment, returned] }
+        side: { type: string, enum: [consultant, client] }
+        authorId: { type: string, description: The author's token `sub`; named through `/api/users/names`. }
+        controlId: { type: [string, 'null'] }
+        questionId: { type: [string, 'null'] }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+    RoadmapAssignee:
+      type: object
+      required: [id, role]
+      properties:
+        id: { type: string, description: The person's token `sub`. }
+        role: { type: string, enum: [responsible, analyst] }
+    RoadmapActionAssignment:
+      type: object
+      required: [assigneeId]
+      properties:
+        assigneeId: { type: string, maxLength: 255 }
+        dueDate:
+          type: [string, 'null']
+          format: date
+          description: Missing or null keeps the date already chosen.
     RoadmapActionProposal:
       type: object
       required: [title]
@@ -7354,6 +8039,8 @@ components:
         collectedAt:
           type: string
           format: date-time
+        remediation:
+          $ref: '#/components/schemas/Remediation'
     CodeRepositorySetup:
       type: object
       required: [githubApp]
@@ -7507,6 +8194,19 @@ components:
         collectedAt:
           type: string
           format: date-time
+        remediation:
+          $ref: '#/components/schemas/Remediation'
+    Remediation:
+      type: object
+      description: How to fix a failed check, in plain European Portuguese. Deterministic text, present only on a FAIL.
+      required: [what, why, how]
+      properties:
+        what:
+          type: string
+        why:
+          type: string
+        how:
+          type: string
 
   headers:
     InventoryExportFile:

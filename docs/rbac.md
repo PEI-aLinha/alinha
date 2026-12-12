@@ -139,15 +139,17 @@ Served by the BFF or public, so not in the generated table:
 |---|---|---|---|---|---|---|
 | `assessment:answer` | no | yes | no | no | 1 | none |
 | `assessment:answer-assigned` | no | no | yes | no | 2 | none |
+| `assessment:comment` | yes | yes | no | no | 1 | none |
 | `assessment:delegate` | no | yes | no | no | 3 | none |
-| `assessment:read` | yes | yes | no | no | 4 | none |
+| `assessment:read` | yes | yes | no | no | 5 | none |
+| `assessment:return` | yes | no | no | no | 1 | none |
 | `assessment:review` | yes | no | no | no | 4 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
 | `assessment:submit` | no | yes | no | no | 1 | none |
-| `asset:create` | no | yes | yes | no | 1 | none |
+| `asset:create` | no | yes | yes | no | 3 | none |
 | `asset:delete` | no | yes | no | no | 1 | none |
 | `asset:edit` | no | yes | yes | no | 1 | none |
-| `asset:read` | yes | yes | yes | no | 3 | none |
+| `asset:read` | yes | yes | yes | no | 4 | none |
 | `assistant:ask` | yes | yes | yes | no | 3 | none |
 | `audit:read` | yes | yes | no | no | 1 | none |
 | `audit:read-all` | yes | no | no | no | none | none |
@@ -161,7 +163,7 @@ Served by the BFF or public, so not in the generated table:
 | `critical-service:delete` | no | yes | no | no | 1 | none |
 | `critical-service:edit` | no | yes | no | no | 1 | none |
 | `critical-service:read` | yes | yes | yes | no | 2 | none |
-| `dashboard:read` | yes | yes | no | no | 2 | none |
+| `dashboard:read` | yes | yes | no | no | 3 | none |
 | `external-surface:activate` | no | yes | no | no | 1 | none |
 | `external-surface:manage` | yes | yes | no | no | 3 | none |
 | `external-surface:read` | yes | yes | no | no | 2 | none |
@@ -176,10 +178,12 @@ Served by the BFF or public, so not in the generated table:
 | `organization:register` | no | no | no | yes | 1 | 1 |
 | `plugins:read` | yes | yes | yes | yes | 1 | 1 |
 | `portfolio:read` | yes | no | no | no | 1 | 1 |
-| `risk:edit` | yes | no | no | no | 5 | none |
+| `risk:edit` | yes | no | no | no | 7 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
 | `risk:read-draft` | yes | no | no | no | none | none |
+| `roadmap:assign` | yes | no | no | no | 3 | none |
 | `roadmap:edit` | yes | no | no | no | 1 | none |
+| `roadmap:progress` | no | yes | no | no | 1 | none |
 | `roadmap:read` | yes | yes | no | no | 2 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:manage` | no | yes | no | no | 4 | none |
@@ -205,14 +209,21 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `PUT /api/assessment/assessments/{assessmentId}/answers/{questionId}` | `assessment:answer` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}` | `assessment:answer-assigned` | no | no | yes | no |
 | `PUT /api/assessment/assessments/{assessmentId}/assigned-questions/{questionId}/answer` | `assessment:answer-assigned` | no | no | yes | no |
+| `GET /api/assessment/assessments/{assessmentId}/comments` | `assessment:read` | yes | yes | no | no |
+| `POST /api/assessment/assessments/{assessmentId}/comments` | `assessment:comment` | yes | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}/delegations` | `assessment:delegate` | no | yes | no | no |
 | `PUT /api/assessment/assessments/{assessmentId}/delegations/{questionId}` | `assessment:delegate` | no | yes | no | no |
 | `DELETE /api/assessment/assessments/{assessmentId}/delegations/{questionId}` | `assessment:delegate` | no | yes | no | no |
 | `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:read` | yes | yes | no | no |
+| `POST /api/assessment/assessments/{assessmentId}/return` | `assessment:return` | yes | no | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/validate` | `assessment:review` | yes | no | no | no |
 | `GET /api/assessment/roadmap` | `roadmap:read` | yes | yes | no | no |
 | `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
+| `PUT /api/assessment/roadmap/actions/{actionId}/assignment` | `roadmap:assign` | yes | no | no | no |
+| `PUT /api/assessment/roadmap/actions/{actionId}/progress` | `roadmap:progress` | no | yes | no | no |
+| `POST /api/assessment/roadmap/actions/{actionId}/remind` | `roadmap:assign` | yes | no | no | no |
+| `GET /api/assessment/roadmap/assignees` | `roadmap:assign` | yes | no | no | no |
 | `GET /api/assessment/roadmaps` | `roadmap:read` | yes | yes | no | no |
 | `GET /api/assistant/conversations` | `conversation:read` | yes | yes | yes | no |
 | `POST /api/assistant/conversations` | `conversation:write` | yes | yes | yes | no |
@@ -244,6 +255,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/code-repository/setup` | `code-repository:read` | yes | yes | yes | no |
 | `GET /api/dashboard-reports/export` | `dashboard:read` | yes | yes | no | no |
 | `GET /api/dashboard-reports/portfolio` | `portfolio:read` | yes | no | no | no |
+| `GET /api/dashboard-reports/score-history` | `dashboard:read` | yes | yes | no | no |
 | `GET /api/dashboard-reports/summary` | `dashboard:read` | yes | yes | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}` | `traceability:read` | yes | no | no | no |
 | `GET /api/dashboard-reports/traceability/{framework}/requirements/{requirementId}` | `traceability:read` | yes | no | no | no |
@@ -301,6 +313,11 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/risk-assets/services/{serviceId}` | `critical-service:read` | yes | yes | yes | no |
 | `PUT /api/risk-assets/services/{serviceId}` | `critical-service:edit` | no | yes | no | no |
 | `DELETE /api/risk-assets/services/{serviceId}` | `critical-service:delete` | no | yes | no | no |
+| `GET /api/risk-assets/suggestions` | `asset:read` | yes | yes | yes | no |
+| `POST /api/risk-assets/suggestions/assets/{id}/accept` | `asset:create` | no | yes | yes | no |
+| `POST /api/risk-assets/suggestions/assets/{id}/dismiss` | `asset:create` | no | yes | yes | no |
+| `POST /api/risk-assets/suggestions/risks/{id}/accept` | `risk:edit` | yes | no | no | no |
+| `POST /api/risk-assets/suggestions/risks/{id}/dismiss` | `risk:edit` | yes | no | no | no |
 | `POST /api/users/names` | `user:read` | yes | yes | yes | no |
 | `GET /internal/me` (BFF only) | `session:read` | yes | yes | yes | yes |
 <!-- rbac:generated:end -->

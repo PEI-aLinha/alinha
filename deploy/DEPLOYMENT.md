@@ -289,6 +289,20 @@ make demo-reset      # demo organizations back to their seed state (scripts/rese
 make demo-down
 ```
 
+**Real AI in the demo (demo data only).** `make demo-env` writes `ALINHA_LLM_PROVIDER=fake`, so every AI answer is the
+placeholder "Fake draft.". For Claude through the Anthropic API, edit `deploy/.env.demo` (git-ignored) and run
+`make demo` again:
+
+```bash
+ALINHA_LLM_PROVIDER=anthropic
+ALINHA_LLM_MODEL=claude-sonnet-5-5
+ALINHA_ALLOW_NON_EU_LLM=true
+ALINHA_LLM_API_KEY=sk-ant-...
+```
+
+This processes the context outside the EU and is billed per use: never in an environment that holds real client data.
+The same variables work in `deploy/.env.staging`.
+
 `make demo-reset RESET_ARGS=--keycloak` also re-imports the realm. The demo's Keycloak keeps it in the `keycloak`
 database, which the script drops and creates again: accounts created during the demo are lost, and every persona
 enrols TOTP again.

@@ -39,7 +39,7 @@ class EvidenceMapLoaderTest {
     fun `the nis2-qnrcs v1 map gives the code-repository checks their technical controls`() {
         val map = repoMaps().single { it.framework == "nis2-qnrcs" && it.catalogueVersion == 1 }
 
-        assertThat(map.mappingVersion).isEqualTo(1)
+        assertThat(map.mappingVersion).isEqualTo(2)
         assertThat(map.controlsFor("code-repository", "branch_protection")).containsExactlyInAnyOrder("PR.SP-4-S", "ID.GA-9-E")
         assertThat(map.controlsFor("code-repository", "required_reviews")).containsExactlyInAnyOrder("PR.SP-4-S", "PR.SP-4-E")
         assertThat(map.controlsFor("code-repository", "dependency_alerts"))

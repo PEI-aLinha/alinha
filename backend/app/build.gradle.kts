@@ -43,6 +43,8 @@ dependencies {
 
 // Tests (ModularityTest, CI) run without OpenBao: no secrets are needed to verify the modules.
 tasks.test {
+    // The cached Spring contexts plus TenantFilterBypassTest's class import no longer fit in the default 512 MB.
+    maxHeapSize = "1g"
     // DemoSeedIntegrationTest reads these outside the module: a change to them alone must run the tests again.
     inputs.file(rootProject.file("deploy/keycloak/alinha-realm.json"))
         .withPropertyName("demoRealm").withPathSensitivity(PathSensitivity.RELATIVE)

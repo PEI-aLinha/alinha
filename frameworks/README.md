@@ -7,6 +7,7 @@ and announces with `CatalogueVersionPublished`.
 |---|---|
 | `nis2-qnrcs/` (NIS2 · RJC / QNRCS) | MVP |
 | `soc-cmm/` (SOC-CMM v3, our wording, unreviewed: not in `RELEASES`) | MVP |
+| `essential-practices/` (21 plain-language good practices for organisations outside NIS2, our wording) | MVP |
 | `gdpr/` | post-MVP |
 | `ai-act/` | post-MVP |
 

@@ -164,6 +164,9 @@ enum class ClientDataKind(val key: String) {
     ANSWER_NOTE("answerNotes"),
     DOCUMENT("documents"),
     EVIDENCE("evidence"),
+
+    /** Levels and counts from the organization's risk register. */
+    RISK("riskSummary"),
 }
 
 /**

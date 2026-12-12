@@ -44,6 +44,9 @@ export type PortfolioClientSummaryDto = components['schemas']['PortfolioClientSu
 /** GET /api/dashboard-reports/portfolio: every client of the portfolio that has data. */
 export type PortfolioSummaryDto = components['schemas']['PortfolioSummary']
 
+/** GET /api/dashboard-reports/score-history: the score of each validated framework, one point a day, and its trend. */
+export type ScoreHistoryDto = components['schemas']['ScoreHistory']
+
 /** RFC 9457 Problem Details sent on every error (ADR 0003). `detail` is in Portuguese when it is meant for the user. */
 export type ProblemDto = components['schemas']['Problem']
 

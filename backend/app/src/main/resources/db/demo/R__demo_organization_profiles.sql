@@ -74,3 +74,10 @@ insert into organization.organization_profile (
      'Rua dos Moldes, 15', '2430-091', 'Marinha Grande', '244560300', 'geral@moldesmarinha.pt',
      'Nuno Ferreira', '964567890', now(), now())
 on conflict (id) do nothing;
+
+-- The domains the external-surface provider checks (R__demo_providers.sql). `.example` is reserved (RFC 2606): it
+-- never resolves, so a "check now" in the demo reaches nobody's servers.
+update organization.organization_profile set domain = 'compagueda.example'
+where id = 'de300000-0000-4000-8000-000000000001' and domain is null;
+update organization.organization_profile set domain = 'metalaveiro.example'
+where id = 'de300000-0000-4000-8000-000000000002' and domain is null;
