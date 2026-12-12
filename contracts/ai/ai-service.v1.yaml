@@ -436,6 +436,11 @@ components:
       required: [kind]
       properties:
         kind: { type: string, enum: [tool_calls, final] }
+        usage:
+          description: >
+            What the model calls of this request consumed (both kinds of step). Additive: consumers that do not read it
+            are unaffected.
+          $ref: '#/components/schemas/Usage'
       allOf:
         - if:
             required: [kind]
@@ -466,6 +471,40 @@ components:
             required: [draft]
             properties:
               draft: { $ref: '#/components/schemas/AiDraft' }
+
+    Usage:
+      description: >
+        Tokens the model calls of one request consumed, as the provider reported them, for measuring cost. Counts
+        only: it carries no content. A counter the provider did not report is absent (never 0), so absent is not
+        "none used". With prompt caching (Claude), the whole prompt is inputTokens + cacheReadTokens +
+        cacheWriteTokens; the cache hit ratio is cacheReadTokens divided by that. For a provider that reports
+        cached tokens inside its prompt total (openai_compat) the cached ones are taken out of inputTokens, so the
+        meaning is the same. Cache reads are billed at a fraction of the input price and writes at a premium
+        (Anthropic: about 0.1x and 1.25x for the 5 minute entries used here).
+      type: object
+      required: [modelCalls]
+      properties:
+        inputTokens:
+          type: integer
+          minimum: 0
+          description: Input tokens that were neither read from nor written to the prompt cache (full price).
+        outputTokens:
+          type: integer
+          minimum: 0
+        cacheReadTokens:
+          type: integer
+          minimum: 0
+          description: Input tokens served from the provider's prompt cache (Claude cache_read_input_tokens).
+        cacheWriteTokens:
+          type: integer
+          minimum: 0
+          description: Input tokens written to the prompt cache by this request (Claude cache_creation_input_tokens).
+        modelCalls:
+          type: integer
+          minimum: 1
+          description: >
+            Model calls made for this request, summed in the other counters: 1, or 2 when an answer that rested on
+            tool results cited none of them and the service asked once more.
 
     AiDraft:
       description: >
@@ -527,6 +566,11 @@ components:
             properties:
               actionId: { type: string, pattern: '^[a-z][a-z0-9-]*$', maxLength: 64 }
               params: { type: object, additionalProperties: true }
+        usage:
+          description: >
+            /v1/drafts only (absent when the provider reports no tokens, and in the draft of /v1/agent/turns, whose
+            usage is on the step). What the model call consumed.
+          $ref: '#/components/schemas/Usage'
         handoff:
           type: object
           description: >

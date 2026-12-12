@@ -14,12 +14,28 @@ from ai_service.providers.base import (
     ToolCall,
     ToolSpec,
     Turn,
+    Usage,
 )
 
 _THINKING_BLOCKS = ("thinking", "redacted_thinking")
 _REPLAYABLE_BLOCKS = (*_THINKING_BLOCKS, "text", "tool_use")
 # Safety net for runaway output, as in complete().
 MAX_CHARS_PER_TOKEN = 8
+
+# Prompt caching. Render order is tools, then system, then messages; each breakpoint caches everything before it.
+# The three used here, innermost first: the last tool definition, the system block, and the context block (the first
+# user turn: the question, the organization data and the excerpts, the same on every step of one question). At most 4
+# are allowed per request; tool results and later turns are never marked.
+CACHE_CONTROL = {"type": "ephemeral"}  # the default 5 minute TTL: the steps of one question follow each other
+# Below this many input tokens a marked prefix is silently not cached (no error, no write). 512 on the current
+# generation (claude-sonnet-5-5, claude-haiku-5-5, claude-opus-5-x, claude-fable-*); older models need 1024 to 4096, so
+# an unknown model gets the highest and is skipped rather than paying for a marker that does nothing.
+MIN_CACHEABLE_TOKENS = 512
+MIN_CACHEABLE_TOKENS_OTHER_MODELS = 4096
+CURRENT_GENERATION = ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5", "claude-fable-", "claude-mythos-")
+# A token is never fewer than this many characters of JSON or Portuguese text (about 3 in practice), so the estimate
+# can only undercount: a prefix this says is big enough is.
+MIN_CHARS_PER_TOKEN = 4
 
 
 async def claude_step(
@@ -33,18 +49,26 @@ async def claude_step(
     max_output_tokens: int,
     timeout: float,
     answer_only: bool = False,
+    prompt_cache: bool = False,
 ) -> StepResult:
-    """One Messages API call. ``provenance`` names the model in the result; None takes the one that answered."""
+    """One Messages API call. ``provenance`` names the model in the result; None takes the one that answered.
+
+    With ``prompt_cache``, the tools, the system prompt and the first user turn are marked as cache breakpoints (when
+    each prefix is large enough for ``model`` to cache it).
+    """
     arguments: dict[str, Any] = {"model": model, "system": system, "max_tokens": max_output_tokens}
+    declared = [
+        {"name": t.name, "description": t.description, "input_schema": {"type": "object", **t.parameters}}
+        for t in tools
+    ]
     if tools:
-        arguments["tools"] = [
-            {"name": t.name, "description": t.description, "input_schema": {"type": "object", **t.parameters}}
-            for t in tools
-        ]
+        arguments["tools"] = declared
         # Not by leaving the tools out: the model's thinking blocks are only valid with the same tools and earlier turns.
         if answer_only:
             arguments["tool_choice"] = {"type": "none"}
     arguments["messages"] = _messages(turns, with_tools=bool(tools))
+    if prompt_cache:
+        arguments = _with_cache_breakpoints(arguments, model)
     try:
         async with asyncio.timeout(timeout):
             message = await client.messages.create(**arguments)
@@ -59,6 +83,60 @@ async def claude_step(
     if provenance is None:
         provenance = answered if isinstance(answered, str) and answered.strip() else model
     return _result(message, provenance, max_output_tokens)
+
+
+def min_cacheable_tokens(model: str) -> int:
+    bare = model.rsplit("/", 1)[-1]  # a Vertex provenance name is not what the API is called with, but be tolerant
+    return MIN_CACHEABLE_TOKENS if bare.startswith(CURRENT_GENERATION) else MIN_CACHEABLE_TOKENS_OTHER_MODELS
+
+
+def _estimated_tokens(*parts: Any) -> int:
+    return sum(len(json.dumps(p, ensure_ascii=False)) for p in parts) // MIN_CHARS_PER_TOKEN
+
+
+def _with_cache_breakpoints(arguments: dict[str, Any], model: str) -> dict[str, Any]:
+    """A copy of the request arguments with cache_control on the last tool, the system block and the first user turn.
+
+    Each marker covers everything rendered before it, so it is set only when that whole prefix is big enough to be
+    cached; a request too small for all three is returned unchanged. Nothing that varies between the steps of one
+    question may sit before a marker: tools, system and the first user turn are all fixed for the question.
+    """
+    minimum = min_cacheable_tokens(model)
+    tools: list[dict[str, Any]] = arguments.get("tools", [])
+    system = arguments["system"]
+    messages: list[dict[str, Any]] = arguments["messages"]
+    first = messages[0] if messages and messages[0]["role"] == "user" and isinstance(messages[0]["content"], str) else None
+
+    result = dict(arguments)
+    if tools and _estimated_tokens(tools) >= minimum:
+        result["tools"] = [*tools[:-1], {**tools[-1], "cache_control": CACHE_CONTROL}]
+    if _estimated_tokens(tools, system) >= minimum:
+        result["system"] = [{"type": "text", "text": system, "cache_control": CACHE_CONTROL}]
+    if first is not None and _estimated_tokens(tools, system, first["content"]) >= minimum:
+        block = {"type": "text", "text": first["content"], "cache_control": CACHE_CONTROL}
+        result["messages"] = [{"role": "user", "content": [block]}, *messages[1:]]
+    return result
+
+
+def usage_of(message: Any) -> Usage | None:
+    """The token counts of a Messages API response; None when it carries no usage object."""
+    raw = getattr(message, "usage", None)
+    if raw is None:
+        return None
+    counts = {
+        name: _count(getattr(raw, field, None))
+        for name, field in (
+            ("input_tokens", "input_tokens"),
+            ("output_tokens", "output_tokens"),
+            ("cache_read_tokens", "cache_read_input_tokens"),
+            ("cache_write_tokens", "cache_creation_input_tokens"),
+        )
+    }
+    return Usage(**counts) if any(v is not None for v in counts.values()) else None
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 def _result(message: Any, model: str, max_output_tokens: int) -> StepResult:
@@ -84,7 +162,7 @@ def _result(message: Any, model: str, max_output_tokens: int) -> StepResult:
     # Thinking blocks must come back exactly as written, in their place among the others.
     if calls and any(block.type in _THINKING_BLOCKS for block in message.content):
         opaque = json.dumps([b.model_dump(mode="json", exclude_none=True) for b in message.content], ensure_ascii=False)
-    return StepResult(text=text, tool_calls=calls, model=model, opaque=opaque)
+    return StepResult(text=text, tool_calls=calls, model=model, opaque=opaque, usage=usage_of(message))
 
 
 def _messages(turns: list[Turn], *, with_tools: bool) -> list[dict[str, Any]]:
