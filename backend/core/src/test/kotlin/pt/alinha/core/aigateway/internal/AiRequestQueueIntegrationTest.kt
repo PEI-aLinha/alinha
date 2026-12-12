@@ -128,8 +128,8 @@ class AiRequestQueueIntegrationTest {
     }
 
     @Test
-    fun `requestDraft refuses more actions than the AI Service takes, and queues nothing`() {
-        val ids = (1..101).map { "C-$it" }
+    fun `requestDraft refuses more actions than one draft takes, and queues nothing`() {
+        val ids = (1..201).map { "C-$it" }
         val tooMany = request().let {
             it.copy(
                 catalogue = it.catalogue.copy(
@@ -144,7 +144,7 @@ class AiRequestQueueIntegrationTest {
 
         val e = assertThrows<IllegalArgumentException> { queue(aiRequest = tooMany) }
 
-        assertThat(e.message).contains("more than 100 actions")
+        assertThat(e.message).contains("more than 200 actions")
         assertThat(requestRows()).isZero()
         assertThat(requestedAudits()).isEqualTo(auditsBefore)
     }
