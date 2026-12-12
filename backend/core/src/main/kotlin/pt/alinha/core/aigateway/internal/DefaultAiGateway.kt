@@ -350,13 +350,20 @@ class DefaultAiGateway(
         val futures = Executors.newVirtualThreadPerTaskExecutor().use { executor ->
             batches.map { batch -> executor.submit(Callable { sentBatch(batch, task, tenant) }) }
         } // close() waits for every batch
-        return futures.map { future ->
+        val results = futures.map { future ->
             try {
-                future.get()
+                Result.success(future.get())
             } catch (failed: ExecutionException) {
-                throw failed.cause ?: failed
+                Result.failure(failed.cause ?: failed)
             }
         }
+        // The first failed batch's exception is the one thrown; the later ones ride along as suppressed, so a mixed
+        // failure (a 504 here, a rejected answer there) can be diagnosed from the log.
+        val failures = results.mapNotNull { it.exceptionOrNull() }
+        if (failures.isNotEmpty()) {
+            throw failures.first().also { first -> failures.drop(1).forEach { if (it !== first) first.addSuppressed(it) } }
+        }
+        return results.map { it.getOrThrow() }
     }
 
     private fun sentBatch(batch: Map<String, Any?>, task: AiTask, tenant: TenantId): AiDraft {

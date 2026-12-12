@@ -160,6 +160,7 @@ class DefaultAiGatewayBatchTest {
         val e = assertThrows<AiServiceUnavailableException> { gateway.draft(requestFor(ids(153))) }
 
         assertThat(e.code).isEqualTo("first")
+        assertThat(e.suppressed.map { (it as AiServiceUnavailableException).code }).containsExactly("last")
     }
 
     @Test
