@@ -7,6 +7,13 @@ import pt.alinha.core.aigateway.AssistantCaller
 import pt.alinha.core.aigateway.AssistantContextProvider
 import pt.alinha.core.aigateway.AssistantContextSection
 import pt.alinha.core.aigateway.AssistantFact
+import pt.alinha.core.aigateway.AssistantParamSpec
+import pt.alinha.core.aigateway.AssistantParamType
+import pt.alinha.core.aigateway.AssistantPermissionSpec
+import pt.alinha.core.aigateway.AssistantTool
+import pt.alinha.core.aigateway.AssistantToolResult
+import pt.alinha.core.aigateway.AssistantToolSpec
+import pt.alinha.core.aigateway.internal.AssistantToolRegistry
 import pt.alinha.core.aigateway.internal.OrganizationContextCollector
 import pt.alinha.core.aigateway.internal.conversation.Conversation
 import pt.alinha.core.aigateway.internal.conversation.ConversationKind
@@ -78,10 +85,34 @@ class PortfolioToolsTest {
         },
     )
 
+    private val seen = mutableListOf<Triple<TenantId, String?, Map<String, Any?>>>()
+    private var denyTool = false
+
+    private val assetsTool = object : AssistantTool {
+        override val spec = AssistantToolSpec(
+            "list_assets", "Ativos", "Lists the assets.", AssistantPermissionSpec("asset", "read"),
+            listOf(AssistantParamSpec("limit", AssistantParamType.INTEGER, minimum = 1, maximum = 10)),
+            progress = "A ver os ativos…",
+        )
+        override fun call(caller: AssistantCaller, args: Map<String, Any?>): AssistantToolResult? {
+            seen += Triple(caller.tenant, caller.subject, args)
+            return AssistantToolResult(listOf(AssistantFact("Ativos", if (caller.tenant == acme) "12 ativos Acme" else "3 ativos Beta")))
+        }
+    }
+    private val ownTool = object : AssistantTool {
+        override val spec = AssistantToolSpec("list_my_tasks", "As minhas tarefas", "Mine.", AssistantPermissionSpec("task", "read"))
+        override fun call(caller: AssistantCaller, args: Map<String, Any?>) = AssistantToolResult(listOf(AssistantFact("x", "y")))
+    }
+
     private fun tools() = PortfolioTools(
-        reads, tenants, permissions, repository, OrganizationNames(providers, tenants, permissions),
+        reads, tenants, object : Permissions { override fun has(resource: String, action: String) = allowed && !(denyTool && resource == "asset") },
+        repository, OrganizationNames(providers, tenants, permissions),
         OrganizationContextCollector(providers, tenants, permissions),
+        AssistantToolRegistry(listOf(assetsTool, ownTool)),
     )
+
+    private fun clientAssets(id: Any?, vararg extra: Pair<String, Any?>) =
+        tools().run("client_list_assets", mapOf(PortfolioTools.ORGANIZATION_ID to id) + extra)
 
     private fun overview(id: Any?) = tools().run(PortfolioTools.OVERVIEW, mapOf(PortfolioTools.ORGANIZATION_ID to id))
 
@@ -155,5 +186,53 @@ class PortfolioToolsTest {
         @Suppress("UNCHECKED_CAST")
         val parameters = definition["parameters"] as Map<String, Any?>
         assertThat(parameters["required"] as List<*>).containsExactly(PortfolioTools.ORGANIZATION_ID)
+    }
+
+    @Test
+    fun `every read-only tool is offered per client with the organization id first, except those about the person`() {
+        val names = tools().definitions.map { it.name }
+
+        assertThat(names).contains("client_list_assets").doesNotContain("client_list_my_tasks")
+        val definition = tools().definition("client_list_assets")!!
+        assertThat(definition.params.map { it.name }).containsExactly(PortfolioTools.ORGANIZATION_ID, "limit")
+        assertThat(definition.description).contains("ONE client")
+        assertThat(definition.progress).isEqualTo("A ver os ativos…")
+    }
+
+    @Test
+    fun `a per client tool runs as the named client, without its id and without a subject`() {
+        val result = clientAssets(beta.value.toString(), "limit" to 5)
+
+        assertThat(result.status).isEqualTo(PortfolioTools.OK)
+        assertThat(result.subject).isEqualTo("Beta, S.A.")
+        assertThat(result.facts.map { it.value }.joinToString()).contains("3 ativos Beta").doesNotContain("Acme").contains("não os misturar")
+        assertThat(seen).containsExactly(Triple(beta, null, mapOf<String, Any?>("limit" to 5)))
+    }
+
+    @Test
+    fun `a per client tool refuses an organization outside the token with the generic invalid`() {
+        assertThat(clientAssets(stranger.value.toString()).status).isEqualTo(PortfolioTools.INVALID)
+        assertThat(clientAssets("nope").status).isEqualTo(PortfolioTools.INVALID)
+        assertThat(clientAssets(null).status).isEqualTo(PortfolioTools.INVALID)
+        assertThat(seen).isEmpty()
+        assertThat(readOneCalls).isEmpty()
+    }
+
+    @Test
+    fun `a per client tool the consultant may not use is denied, and reads nothing`() {
+        denyTool = true
+
+        assertThat(clientAssets(acme.value.toString()).status).isEqualTo(PortfolioTools.DENIED)
+        assertThat(seen).isEmpty()
+    }
+
+    @Test
+    fun `the label of a cited per client section is the tool's`() {
+        val tools = tools()
+
+        assertThat(tools.labelOf("org:client-list-assets")).isEqualTo("Ativos")
+        assertThat(tools.labelOf("org:client-list-assets-2")).isEqualTo("Ativos")
+        assertThat(tools.labelOf("org:client-overview-3")).isEqualTo("Dados de um cliente")
+        assertThat(tools.labelOf("org:other")).isNull()
     }
 }

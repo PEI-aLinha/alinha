@@ -595,8 +595,37 @@ _AGENT_SYSTEM_BY_ROLE: dict[str, str] = {
 }
 
 
+# question.v10 (ADR 0029): the portfolio assistant answers across SEVERAL clients, each tool result being one client's.
+# It is the consultant's v9 prompt plus one rule: never mix the clients. A NEW version: v9 stays as it was published.
+_PORTFOLIO_CLIENT_RULES = """\
+Several clients: every tool result is about ONE client, named in its label and in its first fact. Always name the client \
+of each fact you give, in the same sentence (the client's name as the section's label gives it), and end the sentence \
+with that client's [org:...] section. Never merge, add up, average or compare the facts of different clients unless \
+the person asks for it; when they do, still name the client beside each figure and compare only like with like. Never \
+carry a fact from one client over to another, and when you have not seen something for a client, say so for that \
+client instead of assuming it is the same as another's. If you cannot tell which client a fact belongs to, do not use it."""
+QUESTION_V10_PORTFOLIO_AGENT = PromptTemplate(
+    task="question",
+    version="question.v10",
+    system=f"{_AGENT_SYSTEM_BY_ROLE['consultant']}\n\n{_PORTFOLIO_CLIENT_RULES}",
+)
+
+
+def _is_portfolio(context: dict) -> bool:
+    assistant = context.get("assistant")
+    return isinstance(assistant, dict) and assistant.get("role") == "consultant" and assistant.get("area") == "portfolio"
+
+
+def agent_template(template: PromptTemplate, context: dict) -> PromptTemplate:
+    """The template of the turn: the portfolio's own (question.v10) when the core says the consultant works across clients."""
+    if template is QUESTION_V9_AGENT and _is_portfolio(context):
+        return QUESTION_V10_PORTFOLIO_AGENT
+    return template
+
+
 def agent_system(template: PromptTemplate, context: dict) -> str:
     """The template's system prompt for the role the core put in `context.assistant.role`; absent or unknown: the client's."""
+    template = agent_template(template, context)
     assistant = context.get("assistant")
     role = assistant.get("role") if isinstance(assistant, dict) else None
     if template is QUESTION_V9_AGENT and isinstance(role, str):

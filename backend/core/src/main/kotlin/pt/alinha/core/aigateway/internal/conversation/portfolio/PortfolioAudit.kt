@@ -20,6 +20,8 @@ class PortfolioAudit(private val events: PortfolioAuditRepository, private val c
     companion object {
         const val CREATED = "portfolio-assistant.conversation-created"
         const val DELETED = "portfolio-assistant.conversation-deleted"
+        const val EXPIRED = "portfolio-assistant.conversations-expired"
+        const val SYSTEM = "system"
         const val MESSAGE_SENT = "portfolio-assistant.message-sent"
     }
 }

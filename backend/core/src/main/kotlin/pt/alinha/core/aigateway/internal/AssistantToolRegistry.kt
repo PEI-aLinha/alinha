@@ -45,6 +45,9 @@ class AssistantToolRegistry(private val tools: List<AssistantTool>) {
 
     fun find(name: String): RegisteredTool? = registered[name]
 
+    /** Every valid tool, in name order, whatever the caller may do: for the portfolio assistant, which checks per client. */
+    fun all(): List<RegisteredTool> = registered.values.sortedBy { it.spec.name }
+
     fun isSectionId(id: String): Boolean = registered.values.any { it.sectionId == id }
 
     /** The label of the tool a stored `org:<id>` came from, numbered (`org:list-assets-2`) or not; null for none. */

@@ -48,6 +48,8 @@ class PortfolioMessage(
     @Column(nullable = false, updatable = false) val role: String,
     @Column(nullable = false, updatable = false) val text: String,
     @Column(nullable = false, updatable = false) val sources: Array<String> = emptyArray(),
+    /** The label each of [sources] had when the answer was given (a client's name is in it), same order; empty for an old row. */
+    @Column(name = "source_labels", nullable = false, updatable = false) val sourceLabels: Array<String> = emptyArray(),
     @Column(name = "not_answered", nullable = false, updatable = false) val notAnswered: Boolean = false,
     @Column(name = "created_at", nullable = false, updatable = false) val createdAt: Instant,
 ) {

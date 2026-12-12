@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Trash2 } from 'lucide-react'
+import { Progress } from '../Progress'
 import { EmptyState, PageHeader, controlClass } from '@alinha/ui'
 import {
   MAX_PORTFOLIO_QUESTION, useAskPortfolio, useDeletePortfolioConversation, usePortfolioConversations,
@@ -73,7 +74,9 @@ export function PortfolioAssistantPage() {
             ? <ul className="flex flex-col gap-2">{active.messages.map((m) => <Message key={m.id} message={m} />)}</ul>
             : <EmptyState title="Faça uma pergunta">Por exemplo: «Que clientes têm mais conversas à espera?»</EmptyState>}
           {ask.isError && <p role="alert" className="text-sm text-danger">O assistente não está disponível neste momento. A sua pergunta não foi enviada: tente de novo daqui a pouco.</p>}
-          {ask.isPending && <p role="status" className="text-sm text-ink-soft">A consultar os seus clientes…</p>}
+          {ask.isPending && (ask.stage
+            ? <Progress stage={ask.stage} done={ask.done} />
+            : <p role="status" className="text-sm text-ink-soft">A consultar os seus clientes…</p>)}
           <form onSubmit={submit} className="flex gap-2">
             <label htmlFor="portfolio-question" className="sr-only">A sua pergunta</label>
             <input

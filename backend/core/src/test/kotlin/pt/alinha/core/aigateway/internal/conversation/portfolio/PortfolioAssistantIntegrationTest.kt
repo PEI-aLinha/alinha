@@ -41,6 +41,11 @@ import pt.alinha.core.aigateway.internal.AiOutputChecks
 import pt.alinha.core.aigateway.internal.AiRequestRepository
 import pt.alinha.core.aigateway.internal.AiServiceProperties
 import pt.alinha.core.aigateway.internal.AssistantActions
+import pt.alinha.core.aigateway.internal.AssistantToolRegistry
+import pt.alinha.core.aigateway.AssistantPermissionSpec
+import pt.alinha.core.aigateway.AssistantTool
+import pt.alinha.core.aigateway.AssistantToolResult
+import pt.alinha.core.aigateway.AssistantToolSpec
 import pt.alinha.core.aigateway.internal.AssistantAgentProperties
 import pt.alinha.core.aigateway.internal.DefaultAiGateway
 import pt.alinha.core.aigateway.internal.KnownSources
@@ -52,6 +57,7 @@ import pt.alinha.core.aigateway.internal.conversation.AssistantProblems
 import pt.alinha.core.aigateway.internal.conversation.ConversationRepository
 import pt.alinha.core.aigateway.internal.conversation.OrganizationNames
 import pt.alinha.core.audit.internal.AuditActor
+import pt.alinha.core.audit.internal.AuditAnonymiser
 import pt.alinha.core.audit.internal.AuditDatabase
 import pt.alinha.core.audit.internal.JpaAuditTrail
 import pt.alinha.core.compliance.CatalogueRegistry
@@ -90,12 +96,15 @@ class PortfolioAssistantIntegrationTest {
             registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri") { "https://keycloak.test/realms/alinha" }
             registry.add("spring.security.oauth2.resourceserver.jwt.audiences") { "alinha-api" }
             registry.add("alinha.assistant.agent.enabled") { "true" }
+            registry.add("alinha.audit.anonymisation.pepper") { "0123456789abcdef-test-pepper" }
         }
     }
 
     @Autowired private lateinit var mvc: MockMvc
     @Autowired private lateinit var ai: StubAiService
     @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var retention: PortfolioRetention
+    @Autowired private lateinit var anonymiser: AuditAnonymiser
 
     private val acme = TenantId(UUID.randomUUID())
     private val beta = TenantId(UUID.randomUUID())
@@ -143,6 +152,9 @@ class PortfolioAssistantIntegrationTest {
         val sent = json(ask(id).andExpect { status { isOk() } }.andReturn().response.contentAsString)
 
         assertThat(sent.get("messages").get(1).get("text").asString()).contains("Acme e a Beta")
+        val audience = (ai.turns.last()["context"] as Map<*, *>)["assistant"] as Map<*, *>
+        assertThat(audience["role"]).isEqualTo("consultant")
+        assertThat(audience["area"]).isEqualTo("portfolio")
         val results = ai.turns.last().let { it["steps"] as List<*> }.flatMap { (it as Map<*, *>)["results"] as List<*> }.map { it as Map<*, *> }
         val overviews = results.filter { (it["sectionId"] as String).startsWith("org:client-overview") }
         assertThat(overviews).hasSize(2)
@@ -204,7 +216,146 @@ class PortfolioAssistantIntegrationTest {
         val id = create()
 
         val failure = runCatching { jdbc.update("update core.portfolio_audit_event set actor = 'x' where entity_id = ?", id) }
-        assertThat(failure.exceptionOrNull()).hasMessageContaining("insert-only")
+        assertThat(failure.exceptionOrNull()?.cause).hasMessageContaining("insert-only")
+        val delete = runCatching { jdbc.update("delete from core.portfolio_audit_event where entity_id = ?", id) }
+        assertThat(delete.exceptionOrNull()?.cause).hasMessageContaining("insert-only")
+    }
+
+    @Test
+    fun `the actor of a portfolio audit entry older than a year is pseudonymised, nothing else, and the entry stays`() {
+        val oldId = UUID.randomUUID()
+        val recentId = UUID.randomUUID()
+        jdbc.update(
+            "insert into core.portfolio_audit_event (id, actor, action, entity_id, details, occurred_at) values (?, ?, 'x', 'e', '{\"k\":1}'::jsonb, now() - interval '400 days')",
+            oldId, marta,
+        )
+        jdbc.update("insert into core.portfolio_audit_event (id, actor, action, entity_id, occurred_at) values (?, ?, 'x', 'e', now())", recentId, marta)
+
+        val changed = anonymiser.anonymisePortfolioOnce()
+
+        assertThat(changed).isGreaterThanOrEqualTo(1)
+        val old = jdbc.queryForMap("select actor, details::text as d, action from core.portfolio_audit_event where id = ?", oldId)
+        assertThat(old["actor"].toString()).matches("anon-[0-9a-f]{32}").doesNotContain(marta)
+        assertThat(old["d"]).isEqualTo("{\"k\": 1}")
+        assertThat(jdbc.queryForObject("select actor from core.portfolio_audit_event where id = ?", String::class.java, recentId)).isEqualTo(marta)
+        assertThat(anonymiser.anonymisePortfolioOnce()).isZero()
+    }
+
+    @Test
+    fun `an application cannot change any other column of a portfolio audit entry, nor pseudonymise a recent one`() {
+        val fresh = UUID.randomUUID()
+        jdbc.update("insert into core.portfolio_audit_event (id, actor, action, entity_id, occurred_at) values (?, ?, 'x', 'e', now())", fresh, marta)
+
+        val tooRecent = runCatching { jdbc.queryForObject("select core.anonymise_portfolio_actors(now(), 'a-pepper-of-16-chars', 10)", Int::class.java) }
+        assertThat(tooRecent.exceptionOrNull()?.cause).hasMessageContaining("older than one year")
+        assertThat(jdbc.queryForObject("select actor from core.portfolio_audit_event where id = ?", String::class.java, fresh)).isEqualTo(marta)
+    }
+
+    @Test
+    fun `a stored answer keeps the client's name in its source labels`() {
+        val id = create()
+        ai.turn = { body ->
+            when ((body["steps"] as List<*>).size) {
+                0 -> StubAiService.toolStep("client_list_assets" to mapOf("organization_id" to beta.value.toString()))
+                else -> StubAiService.finalStep("A Beta tem servidores [org:client-list-assets].", "org:client-list-assets")
+            }
+        }
+
+        ask(id).andExpect { status { isOk() } }
+
+        val stored = json(mvc.get("$PORTFOLIO/$id") { header("Authorization", consultant()) }.andReturn().response.contentAsString)
+        val source = stored.get("messages").get(1).get("sources").get(0)
+        assertThat(source.get("id").asString()).isEqualTo("org:client-list-assets")
+        assertThat(source.get("label").asString()).isEqualTo("Ativos: Beta, S.A.")
+    }
+
+    @Test
+    fun `a per client tool of a plugin answers for one client only`() {
+        val id = create()
+        ai.turn = { body ->
+            when ((body["steps"] as List<*>).size) {
+                0 -> StubAiService.toolStep(
+                    "client_list_assets" to mapOf("organization_id" to acme.value.toString()),
+                    "client_list_assets" to mapOf("organization_id" to stranger.value.toString()),
+                )
+                else -> StubAiService.finalStep("Não consegui.", kind = "guidance")
+            }
+        }
+
+        ask(id).andExpect { status { isOk() } }
+
+        val results = (ai.turns.last()["steps"] as List<*>).flatMap { (it as Map<*, *>)["results"] as List<*> }.map { it as Map<*, *> }
+        assertThat(results.map { it["status"] }).containsExactly("ok", "invalid")
+        assertThat(results[0]["facts"].toString()).contains("Servidores de Acme, Lda.").doesNotContain("Beta")
+    }
+
+    @Test
+    fun `the stream sends the tool's progress as status events, then the message`() {
+        val id = create()
+        ai.turn = { body ->
+            when ((body["steps"] as List<*>).size) {
+                0 -> StubAiService.toolStep("clients_summary" to emptyMap())
+                else -> StubAiService.finalStep("Tudo bem [org:clients-summary].", "org:clients-summary")
+            }
+        }
+
+        val body = mvc.post("$PORTFOLIO/$id/messages/stream") {
+            header("Authorization", consultant())
+            contentType = MediaType.APPLICATION_JSON
+            accept = MediaType.TEXT_EVENT_STREAM
+            content = JsonMapper().writeValueAsString(mapOf("text" to "Como estão os clientes?"))
+        }.andExpect { status { isOk() } }.andReturn().response.contentAsString
+
+        assertThat(body).contains("event: status").contains("\"stage\":\"consulting\"").contains("A ver os seus clientes")
+        assertThat(body.indexOf("event: status")).isLessThan(body.indexOf("event: message"))
+        assertThat(body).contains("Tudo bem").doesNotContain("event: error")
+    }
+
+    @Test
+    fun `the stream reports a failure as an error event with the problem of the plain endpoint`() {
+        val id = create()
+        ai.turn = { throw pt.alinha.core.aigateway.AiServiceUnavailableException(503, "down") }
+
+        val body = mvc.post("$PORTFOLIO/$id/messages/stream") {
+            header("Authorization", consultant())
+            contentType = MediaType.APPLICATION_JSON
+            content = JsonMapper().writeValueAsString(mapOf("text" to "Como estão os clientes?"))
+        }.andExpect { status { isOk() } }.andReturn().response.contentAsString
+
+        assertThat(body).contains("event: error").contains("503").doesNotContain("event: message")
+    }
+
+    @Test
+    fun `the stream refuses an invalid question with the plain problem, before any event`() {
+        val id = create()
+
+        mvc.post("$PORTFOLIO/$id/messages/stream") {
+            header("Authorization", consultant())
+            contentType = MediaType.APPLICATION_JSON
+            content = JsonMapper().writeValueAsString(mapOf("text" to "1234"))
+        }.andExpect { status { isUnprocessableContent() } }
+    }
+
+    @Test
+    fun `retention deletes conversations idle for 180 days with their messages, and audits counts only`() {
+        val old = create()
+        val fresh = create()
+        ai.turn = { StubAiService.finalStep("Resposta antiga.", kind = "guidance") }
+        ask(old, "Pergunta antiga sobre clientes")
+        val stale = java.sql.Timestamp.from(java.time.Instant.now().minus(java.time.Duration.ofDays(181)))
+        jdbc.update("update core.portfolio_conversation set last_activity_at = ?, updated_at = ? where id = ?::uuid", stale, stale, old)
+
+        val purged = retention.purge()
+
+        assertThat(purged).isGreaterThanOrEqualTo(1)
+        assertThat(jdbc.queryForObject("select count(*) from core.portfolio_conversation where id = ?::uuid", Long::class.java, old)).isZero()
+        assertThat(jdbc.queryForObject("select count(*) from core.portfolio_message where conversation_id = ?::uuid", Long::class.java, old)).isZero()
+        assertThat(jdbc.queryForObject("select count(*) from core.portfolio_conversation where id = ?::uuid", Long::class.java, fresh)).isEqualTo(1)
+        val entry = jdbc.queryForMap(
+            "select actor, entity_id, details::text as d from core.portfolio_audit_event where action = 'portfolio-assistant.conversations-expired' order by occurred_at desc limit 1",
+        )
+        assertThat(entry["actor"]).isEqualTo("system")
+        assertThat(entry["d"].toString()).contains("\"conversations\"").contains("\"messages\"").doesNotContain("antiga").doesNotContain(marta)
     }
 
     @Test
@@ -227,7 +378,7 @@ class PortfolioAssistantIntegrationTest {
     TenantWebConfig::class, TenantResolutionInterceptor::class, JwtTenantContext::class,
     HibernateTenantResolver::class, CorrelationIdFilter::class, ScopedCorrelationContext::class, AuditActor::class, JpaAuditTrail::class,
     AssignedTenantReader::class, OrganizationNames::class,
-    PortfolioConversations::class, PortfolioAssistantController::class, PortfolioAssistantAgent::class, PortfolioTools::class, PortfolioAudit::class,
+    PortfolioConversations::class, PortfolioAssistantController::class, PortfolioRetention::class, AssistantToolRegistry::class, AuditAnonymiser::class, PortfolioAssistantAgent::class, PortfolioTools::class, PortfolioAudit::class,
     AssistantProblems::class, DefaultAiGateway::class, AiContextBuilder::class, QuestionContextBuilder::class, OrganizationContextCollector::class,
     Redactor::class, AiContractValidator::class, AiOutputChecks::class, AssistantActions::class,
 )
@@ -273,6 +424,16 @@ class PortfolioAssistantTestApplication {
         override fun contextFor(caller: AssistantCaller) = AssistantContextSection(
             listOf(AssistantFact("Risco mais alto", if (names[caller.tenant]?.startsWith("Acme") == true) "Fuga de dados" else "Ransomware")),
         )
+    }
+
+    /** A read-only tool of some plugin: the portfolio offers it per client, as `client_list_assets`. */
+    @Bean
+    fun assetsTool() = object : AssistantTool {
+        override val spec = AssistantToolSpec(
+            "list_assets", "Ativos", "Lists the assets.", AssistantPermissionSpec("portfolio", "read"), progress = "A ver os ativos…",
+        )
+        override fun call(caller: AssistantCaller, args: Map<String, Any?>) =
+            AssistantToolResult(listOf(AssistantFact("Ativos", "Servidores de ${names[caller.tenant]}")))
     }
 
     @Bean

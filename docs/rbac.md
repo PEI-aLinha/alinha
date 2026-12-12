@@ -175,7 +175,7 @@ Served by the BFF or public, so not in the generated table:
 | `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
 | `plugins:read` | yes | yes | yes | yes | 1 | 1 |
-| `portfolio:read` | yes | no | no | no | 6 | 6 |
+| `portfolio:read` | yes | no | no | no | 7 | 7 |
 | `risk:edit` | yes | no | no | no | 5 | none |
 | `risk:read` | yes | yes | no | no | 4 | none |
 | `risk:read-draft` | yes | no | no | no | none | none |
@@ -242,6 +242,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/assistant/portfolio/conversations/{id}` | `portfolio:read` | yes | no | no | no |
 | `DELETE /api/assistant/portfolio/conversations/{id}` | `portfolio:read` | yes | no | no | no |
 | `POST /api/assistant/portfolio/conversations/{id}/messages` | `portfolio:read` | yes | no | no | no |
+| `POST /api/assistant/portfolio/conversations/{id}/messages/stream` | `portfolio:read` | yes | no | no | no |
 | `GET /api/assistant/sources` | `assistant:ask` | yes | yes | yes | no |
 | `GET /api/audit/events` | `audit:read` | yes | yes | no | no |
 | `PUT /api/code-repository/assignment` | `code-repository:assign` | yes | yes | no | no |

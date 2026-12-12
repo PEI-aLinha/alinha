@@ -1165,6 +1165,11 @@ export interface paths {
          *     and the transition are one row-locked update, so two consultants never both validate it: exactly one audit
          *     entry and one `RoadmapValidated`. An assessment evaluated before roadmaps existed has no roadmap to
          *     validate: `409` (`code` = `ROADMAP_NOT_PLANNED`).
+         *
+         *     An optional body carries a `note` for the client (at most 1000 characters, trimmed; blank means none). It
+         *     is stored with the roadmap and shown to the client once the roadmap is validated. The audit entry and the
+         *     `RoadmapValidated` event carry only `hasNote`, never the text. A longer note is a `422`
+         *     (`code` = `VALIDATION_FAILED`, `errors[0].field` = `note`) and nothing is validated.
          */
         post: operations["validateAssessment"];
         delete?: never;
@@ -3107,6 +3112,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/portfolio/conversations/{id}/messages/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks the portfolio assistant, reporting progress as Server-Sent Events
+         * @description The same as `sendPortfolioMessage` (same body, permission `portfolio:read`, audit: it runs the same service code),
+         *     but the response is a stream of Server-Sent Events, like `streamConversationMessage` (ADR 0020). Model tokens are
+         *     NEVER streamed: the reply is validated and stored before any of it is written. The stream is, in order:
+         *
+         *     * while the assistant looks data up with tools, `event: status`, `data` =
+         *       `{"stage":"consulting","label":"A ver os dados do cliente…","step":1}`, once per tool run. `label` is the core's
+         *       own text (the tool's progress text; never the model's); `step` counts the tools of the turn from 1. A client
+         *       must ignore a `stage` it does not know, and a field it does not know.
+         *     * then exactly ONE of `event: message`, `data` = the `PortfolioConversation` JSON `sendPortfolioMessage` returns, or
+         *       `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with.
+         *
+         *     The stream then closes. Input that is not valid (`422`) is refused before the stream starts, with the plain
+         *     problem response. The plain endpoint stays for clients that cannot read a stream.
+         */
+        post: operations["streamPortfolioMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/policies": {
         parameters: {
             query?: never;
@@ -4659,6 +4698,8 @@ export interface components {
              *     `planned-order/1`). Optional for compatibility: absent means it was not reported.
              */
             rankingApplied?: boolean;
+            /** @description The consultant's optional message to the client, plain text. Sent only once the roadmap is validated. */
+            note?: string | null;
             /** @description In `rank` order. */
             actions: components["schemas"]["RoadmapAction"][];
         };
@@ -7364,7 +7405,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Plain text for the client (never markdown), optional. */
+                    note?: string | null;
+                };
+            };
+        };
         responses: {
             /** @description The assessment, now `validated`. */
             200: {
@@ -7389,6 +7437,15 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["AssessmentNotValidatableProblem"];
+                };
+            };
+            /** @description The `note` is longer than 1000 characters (`code` = `VALIDATION_FAILED`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -9970,6 +10027,50 @@ export interface operations {
             404: components["responses"]["NotFound"];
             422: components["responses"]["UnprocessableEntity"];
             /** @description The assistant is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    streamPortfolioMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioSendRequest"];
+            };
+        };
+        responses: {
+            /** @description The event stream (`status` events, then one `message` or one `error`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: status
+                     *     data: {"stage":"consulting","label":"A ver os seus clientes…","step":1}
+                     *
+                     *     event: message
+                     *     data: {"id":"00000000-0000-0000-0000-000000000000","topic":null,"updatedAt":"2026-12-12T10:00:00Z","messages":[]}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            /** @description The assistant is unavailable (inside an open stream this arrives as an `error` event instead). */
             503: {
                 headers: {
                     [name: string]: unknown;

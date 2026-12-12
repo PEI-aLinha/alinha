@@ -1,6 +1,6 @@
 # 0028. The consultant's portfolio assistant
 
-Status: accepted
+Status: accepted. Amended by [0029](0029-portfolio-assistant-retention-and-per-client-tools.md) (retention, per-client tools, source labels, streaming).
 
 ## Context
 
@@ -38,5 +38,5 @@ A **read-only** assistant at `/portfolio/assistant`, for `portfolio:read`.
 ## Consequences
 
 - A consultant can ask across clients without a way to read another consultant's clients or write anything.
-- A second audit table exists; reading and retention of it are to be decided with the audit retention work (ADR 0013).
-- Source labels of a stored answer are the tool's (`Dados de um cliente`), not the client's name.
+- A second audit table exists; its retention is in ADR 0029 (actor pseudonymised after a year).
+- Source labels of a stored answer keep the client's name since ADR 0029.

@@ -541,3 +541,38 @@ def test_the_reason_of_a_refused_proposal_is_replayed_to_the_model_as_an_untrust
     _, _, result = provider.step_calls[0]["turns"]
     data = json.loads(result.text)["untrusted_tool_result"]
     assert (data["status"], data["facts"][0]["value"]) == ("invalid", "param 'type' is not valid: expected one of: server, network")
+
+
+def portfolio_system(**assistant):
+    provider = FakeProvider(steps=[says("Olá.")])
+
+    response = turn(provider, context={**context(), "assistant": assistant})
+
+    return provider.step_calls[0]["system"], response
+
+
+def test_the_portfolio_assistant_gets_a_new_prompt_version_that_never_mixes_clients():
+    system, _ = portfolio_system(role="consultant", area="portfolio")
+
+    assert "Always name the client of each fact" in system
+    assert "Never merge, add up, average or compare the facts of different clients unless the person asks" in system
+    assert system.startswith(prompts.agent_system(prompts.AGENT_TEMPLATES["question"], {"assistant": {"role": "consultant"}}))
+
+
+def test_the_new_rule_is_only_for_the_portfolio_and_published_versions_are_untouched():
+    for assistant in ({"role": "consultant", "area": "client"}, {"role": "consultant"}, {"role": "client", "area": "portfolio"}, {}):
+        system, _ = portfolio_system(**assistant)
+
+        assert "Always name the client of each fact" not in system
+    assert "Always name the client" not in prompts.QUESTION_V9_AGENT.system
+    assert prompts.QUESTION_V9_AGENT.version == "question.v9" and prompts.AGENT_TEMPLATES["question"] is prompts.QUESTION_V9_AGENT
+
+
+def test_the_portfolio_turn_records_prompt_version_v10_and_the_others_v9():
+    asks_a_tool = lambda: FakeProvider(steps=[asks(call())])  # noqa: E731
+
+    portfolio = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "portfolio"}}).json()
+    client = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "client"}}).json()
+
+    assert portfolio["promptVersion"] == "question.v10"
+    assert client["promptVersion"] == "question.v9"

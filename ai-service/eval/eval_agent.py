@@ -61,11 +61,12 @@ DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
 CHARS_PER_TOKEN = 4
 ROLES = ("client", "technical", "consultant")
+AREAS = ("client", "portfolio")
 PROVIDERS = ("fake", "anthropic", "openai_compat")
 EXIT_CONFIG = 2
 EXIT_BUDGET = 3
 SCENARIO_KEYS = frozenset(
-    {"id", "category", "role", "question", "tools", "actions", "org", "results", "fake", "expect", "notes"}
+    {"id", "category", "role", "area", "question", "tools", "actions", "org", "results", "fake", "expect", "notes"}
 )
 
 
@@ -113,6 +114,8 @@ def validate_suite(suite: Suite, references: set[str]) -> list[str]:
         seen_questions.add(s.get("question"))
         if s.get("role") not in (None, *ROLES):
             problems.append(f"{name}: unknown role {s.get('role')!r}")
+        if s.get("area") not in (None, *AREAS):
+            problems.append(f"{name}: unknown area {s.get('area')!r}")
         problems += _scenario_problems(name, s, suite, references)
     return problems
 

@@ -141,6 +141,8 @@ def build_context(scenario: dict[str, Any], suite: Any) -> dict[str, Any]:
     assistant: dict[str, Any] = {"actions": [_context_action(suite.actions[a], a) for a in action_ids(scenario)], "canHandoff": True}
     if scenario.get("role"):
         assistant["role"] = scenario["role"]
+    if scenario.get("area"):
+        assistant["area"] = scenario["area"]
     untrusted: dict[str, Any] = {"question": [ec.redact(scenario["question"])]}
     if scenario.get("org"):
         untrusted["organization"] = json.loads(json.dumps(scenario["org"]))

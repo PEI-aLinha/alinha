@@ -45,6 +45,7 @@ class PortfolioConversations(
     private val messages: PortfolioMessageRepository,
     private val audit: PortfolioAudit,
     private val agent: PortfolioAssistantAgent,
+    private val tools: PortfolioTools,
     private val tx: TransactionOperations,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -89,6 +90,7 @@ class PortfolioConversations(
                     UUID.randomUUID(), id, PortfolioMessage.ASSISTANT,
                     text = draft?.text ?: NOT_ANSWERED_TEXT,
                     sources = draft?.let { (it.sources + it.organizationSources.map { source -> source.id }).toTypedArray() } ?: emptyArray(),
+                    sourceLabels = draft?.let { (it.sources.map { _ -> "" } + it.organizationSources.map { source -> source.label }).toTypedArray() } ?: emptyArray(),
                     notAnswered = draft == null || draft.notAnswered,
                     createdAt = now.plusNanos(NANOS_AFTER),
                 ),
@@ -120,8 +122,8 @@ class PortfolioConversations(
         messages.findByConversationIdOrderByCreatedAtAscIdAsc(conversation.id).map { message ->
             PortfolioMessageView(
                 message.id, message.role, message.text,
-                message.sources.map { source ->
-                    if (source.startsWith(ORG_PREFIX)) PortfolioSourceView(source, "organization", PortfolioSourceLabels.of(source))
+                message.sources.mapIndexed { index, source ->
+                    if (source.startsWith(ORG_PREFIX)) PortfolioSourceView(source, "organization", labelOf(message, index, source))
                     else PortfolioSourceView(source, "legislation", null)
                 },
                 message.notAnswered, aiGenerated = message.role == PortfolioMessage.ASSISTANT, message.createdAt,
@@ -129,20 +131,15 @@ class PortfolioConversations(
         },
     )
 
+    /** The label stored with the answer (it names the client); the tool's own for a row stored before that. */
+    private fun labelOf(message: PortfolioMessage, index: Int, source: String): String =
+        message.sourceLabels.getOrNull(index)?.takeIf { it.isNotBlank() } ?: tools.labelOf(source) ?: FALLBACK_LABEL
+
     companion object {
+        const val FALLBACK_LABEL = "Dados do portfolio"
         const val ORG_PREFIX = "org:"
         const val NANOS_AFTER = 1_000L
         const val NOT_ANSWERED_TEXT =
             "Não consegui responder a isto com os dados dos seus clientes e a legislação de referência. Reformule a pergunta ou abra a empresa em causa."
-    }
-}
-
-/** The label of an `org:<tool>` source the portfolio assistant cited, numbered (`org:client-overview-2`) or not. */
-internal object PortfolioSourceLabels {
-    private val numbered = Regex("-\\d+$")
-
-    fun of(sourceId: String): String {
-        val base = sourceId.replace(numbered, "")
-        return PortfolioTools.LABELS[base] ?: "Dados do portfolio"
     }
 }

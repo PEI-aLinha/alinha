@@ -44,7 +44,8 @@ class PortfolioAssistantAgent(
             "call PortfolioAssistantAgent.answer() outside a transaction: it holds the database connection while the LLM runs"
         }
         if (!properties.enabled) return AgentResult.NotUsed(fallback = false)
-        val context = gateway.questionContext(AiQuestionRequest(question = question, history = history))
+        // The AI Service reads the area to answer with the prompt that never mixes clients (ADR 0029): trusted, from the core.
+        val context = gateway.questionContext(AiQuestionRequest(question = question, history = history)) + ("assistant" to PORTFOLIO_AUDIENCE)
         return Turn(TenantId(UUID.nameUUIDFromBytes("portfolio:$owner".toByteArray())), context, consulting)
             .run(clock.instant().plus(properties.deadline))
     }
@@ -186,6 +187,8 @@ class PortfolioAssistantAgent(
     }
 
     private companion object {
+        /** Who is asking: the consultant, across several clients, with no operation to propose and no handoff. */
+        val PORTFOLIO_AUDIENCE: Map<String, Any?> = mapOf("role" to "consultant", "area" to "portfolio", "actions" to emptyList<Any>(), "canHandoff" to false)
         const val FINAL = "final"
         const val DENIED = "denied"
         const val LIMIT = "limit"
