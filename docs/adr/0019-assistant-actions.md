@@ -58,3 +58,11 @@ reference legislation. This is an extension, and this ADR says so.
 - Context ids (an assessment id) cannot be in the shared catalogue: the plugin contributes them as an
   `AssistantActionProvider`.
 - The proposals reach the owner only; a consultant reading the thread sees the message without cards.
+
+## Amendment: the card is a form
+
+People rarely give every value in one sentence, and a proposal dropped for a missing one came out as "not covered by the
+legislation". The card now has an input for each param of a `write` that is neither personal nor part of the path: the
+person fills in or corrects values before confirming. The plugin's endpoint still validates them with the person's own
+session. A newer proposal of the same operation about the same thing replaces the pending card (`superseded`),
+and two such proposals in one reply become one card.

@@ -1,6 +1,7 @@
 package pt.alinha.core.aigateway.internal.conversation
 
 import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedContinuation
 import java.time.Instant
 import java.util.UUID
 
@@ -15,6 +16,30 @@ data class ProposedDetailView(val label: String, val value: String)
 
 /** A param the person types in the card, with the label to show next to the input. */
 data class PersonalFieldView(val name: String, val label: String)
+
+data class ProposedOptionView(val value: String, val label: String)
+
+/** One input of the card's form. */
+data class ProposedFieldView(
+    val name: String,
+    val label: String,
+    /** `string`, `integer` or `enum`. */
+    val type: String,
+    val required: Boolean,
+    val value: Any?,
+    val options: List<ProposedOptionView>,
+    val minimum: Int?,
+    val maximum: Int?,
+    val maxLength: Int?,
+)
+
+/** Where what an executed operation created or changed is shown, as a route of the organization. */
+private val RESULT_ROUTES = mapOf(
+    "create-asset" to "assets", "create-service" to "assets", "create-risk" to "risks",
+    "start-assessment" to "assessment", "submit-assessment" to "assessment/results",
+    "invite-analyst" to "team", "mark-notifications-read" to "notifications",
+    "update-asset" to "assets", "update-service" to "assets",
+)
 
 /** An operation the assistant proposes and the owner confirms (ADR 0019), as the card shows it. */
 data class ProposedActionView(
@@ -31,8 +56,14 @@ data class ProposedActionView(
     val personalFields: List<PersonalFieldView>,
     val route: String?,
     val request: ProposedRequestView?,
-    /** `pending`, `executed`, `dismissed` or `failed`. */
+    /** `pending`, `executed`, `dismissed`, `failed` or `superseded`. */
     val state: String,
+    /** The card's form; empty for a `navigate` and for a card stored before it was a form. */
+    val fields: List<ProposedFieldView>,
+    /** Derived, never stored: older cards get it too. */
+    val resultRoute: String?,
+    /** The assistant may go on by itself once this card is confirmed (`POST .../continue`): at most once. */
+    val canContinue: Boolean,
 ) {
     companion object {
         fun of(action: ProposedAction) = ProposedActionView(
@@ -43,6 +74,14 @@ data class ProposedActionView(
             action.route,
             action.request?.let { ProposedRequestView(it.method, it.path, it.body) },
             action.state.wireName,
+            action.fields.map { field ->
+                ProposedFieldView(
+                    field.name, field.label, field.type, field.required, field.value,
+                    field.options.map { ProposedOptionView(it.value, it.label) }, field.minimum, field.maximum, field.maxLength,
+                )
+            },
+            RESULT_ROUTES[action.actionId],
+            action.continuation == ProposedContinuation.AVAILABLE,
         )
     }
 }

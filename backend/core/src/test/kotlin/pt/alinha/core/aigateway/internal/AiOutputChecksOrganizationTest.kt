@@ -74,6 +74,8 @@ class AiOutputChecksOrganizationTest {
             "O artigo 27 trata disso.",
             "Ver o art. 42.º.",
             "O DL 125/2025 aplica-se.",
+            "O Decreto-Lei n.º 125/2025 aplica-se.",
+            "Ver a Lei n.º 46/2018.",
             "É obrigatório notificar o CNCS.",
             "A empresa tem a obrigação de registar-se.",
             "A empresa está obrigada a notificar.",

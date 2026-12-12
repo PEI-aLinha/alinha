@@ -30,6 +30,9 @@ MAX_PARAM_VALUES = 30
 MAX_PARAM_VALUE_CHARS = 60
 MAX_ROUTE_CHARS = 200
 PARAM_TYPES = ("string", "integer", "enum")
+# context.assistant.role / area (contract): who is asking, derived by the core from the caller's permissions.
+ASSISTANT_ROLES = ("client", "technical", "consultant")
+ASSISTANT_AREAS = ("client", "portfolio")
 _ACTION_ID = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
@@ -56,6 +59,9 @@ def check_assistant_context(context: dict[str, Any]) -> None:
         _check_actions(assistant["actions"])
     if "canHandoff" in assistant and not isinstance(assistant["canHandoff"], bool):
         raise InvalidContext("context.assistant.canHandoff must be a boolean")
+    for key, allowed in (("role", ASSISTANT_ROLES), ("area", ASSISTANT_AREAS)):
+        if key in assistant and assistant[key] not in allowed:
+            raise InvalidContext(f"context.assistant.{key} must be one of {', '.join(allowed)}")
     if "page" in assistant:
         page = assistant["page"]
         if not isinstance(page, dict) or ("route" in page and not _text(page["route"], MAX_ROUTE_CHARS)):

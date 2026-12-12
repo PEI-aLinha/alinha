@@ -13,15 +13,15 @@ const host = (api: ReturnType<typeof fakeApi>, o: Partial<PluginHost> = {}): Par
   ({ tenantId: null, organization: null, organizations: orgs, can: () => true, api, ...o })
 
 describe('HandoffInbox', () => {
-  it('lists the waiting conversations and deep-links into the client area with ?chat=', async () => {
+  it('lists the waiting conversations and deep-links to the conversation page of the client', async () => {
     const api = fakeApi({ '/assistant/handoffs': [item(), item({ conversationId: 'c2', organizationId: 'o2', organizationName: 'Beta', reason: 'low_confidence' })] })
     renderWithHost(<HandoffInbox />, { url: '/portfolio', host: host(api) })
 
     const region = await screen.findByRole('region', { name: 'Conversas à espera da equipa' })
     const links = within(region).getAllByRole('link')
     expect(links).toHaveLength(2)
-    expect(links[0]).toHaveAttribute('href', '/portfolio/acme?chat=c1')
-    expect(links[1]).toHaveAttribute('href', '/portfolio/beta?chat=c2')
+    expect(links[0]).toHaveAttribute('href', '/portfolio/acme/assistant/c1')
+    expect(links[1]).toHaveAttribute('href', '/portfolio/beta/assistant/c2')
     expect(within(region).getByText(/Pediu para falar com a equipa/)).toBeInTheDocument()
     expect(within(region).getByText(/O assistente não tinha a certeza/)).toBeInTheDocument()
     expect(within(region).getByLabelText('2 conversas')).toBeInTheDocument()

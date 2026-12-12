@@ -10,7 +10,12 @@ import pt.alinha.core.aigateway.ConversationHandedBack
 import pt.alinha.core.aigateway.ConversationHandedOff
 import pt.alinha.core.aigateway.ConversationReviewed
 import pt.alinha.core.aigateway.HandoffReason
+import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.AssistantActionKind
+import pt.alinha.core.aigateway.AssistantEntity
 import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.ProposedContinuation
+import pt.alinha.core.aigateway.internal.AssistantActions
 import pt.alinha.core.aigateway.ConversationSubmittedForReview
 import pt.alinha.core.aigateway.AiDraft
 import pt.alinha.core.aigateway.AiDraftRejectedException
@@ -22,7 +27,9 @@ import pt.alinha.core.aigateway.PolicyType
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiTurn
 import pt.alinha.core.aigateway.AiTurnRole
+import pt.alinha.core.aigateway.internal.AgentResult
 import pt.alinha.core.aigateway.internal.AiRejections
+import pt.alinha.core.aigateway.internal.AssistantAgent
 import pt.alinha.core.audit.AuditTrail
 import pt.alinha.core.tenant.ConsultantContacts
 import pt.alinha.core.tenant.CorrelationContext
@@ -33,6 +40,9 @@ import java.util.UUID
 
 /** The steps of [Conversations.send] a progress listener hears about (ADR 0020). Never carries any text. */
 enum class SendStage(val value: String) { RETRIEVING("retrieving"), DRAFTING("drafting"), VERIFYING("verifying") }
+
+/** The client's question a reply is suggested for, and the turns before it (ADR 0024). */
+data class SuggestionBasis(val question: String, val history: List<AiTurn>)
 
 /** Who is calling: their token `sub`, and whether they review held replies (`conversation:review`). */
 data class Caller(val sub: String, val reviewer: Boolean)
@@ -53,8 +63,11 @@ class Conversations(
     private val events: ApplicationEventPublisher,
     private val contacts: ConsultantContacts,
     private val tx: TransactionOperations,
+    private val assistantActions: AssistantActions,
     @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
     private val organizationLabels: OrganizationSourceLabels = OrganizationSourceLabels.NONE,
+    /** The tool loop (ADR 0023); without it, or switched off, a question is answered by one draft. */
+    private val agent: AssistantAgent? = null,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     private val platformConsultant = consultantEmail.ifBlank { null }
@@ -106,34 +119,44 @@ class Conversations(
      *
      * The AI is not called when a consultant is in the thread (the message is stored for them), or when the person asks
      * for one ([HandoffRule]): they are pointed to the consultant's e-mail (ADR 0021). [route] is the page the
-     * person is on; the AI also gets the operations it may propose, filtered by the caller's permissions (ADR 0019).
+     * person is on; the AI also gets the operations it may propose, filtered by the caller's permissions (ADR 0019),
+     * and may look data up with tools first (ADR 0023): [consulting] hears the label of each one run.
      */
     fun send(
         caller: Caller, id: UUID, text: String, route: String? = null,
         progress: (SendStage) -> Unit = {},
+        consulting: (String) -> Unit = {},
     ): ConversationView {
         progress(SendStage.RETRIEVING)
         val asked = tx.execute { prepare(caller, id, text) }!!
         if (asked.withoutAi) return tx.execute { storeWithoutAi(caller, id, text) }!!
         progress(SendStage.DRAFTING)
-        val answer = try {
-            Answer(
-                ai.ask(
-                    AiQuestionRequest(
-                        text, history = asked.history, includeOrganizationContext = true,
-                        page = route?.takeIf { it.isNotEmpty() }, includeAssistantActions = true,
-                    ),
-                ),
-                null,
-            )
-        } catch (rejected: AiDraftRejectedException) {
-            // Like the core's assistant: a reply that fails the checks is "not covered", not an outage.
-            log.info("Assistant reply rejected ({}): stored as not answered", rejected.reason)
-            Answer(null, rejected)
-        }
+        val answer = answerTo(
+            AiQuestionRequest(
+                text, history = asked.history, includeOrganizationContext = true,
+                page = route?.takeIf { it.isNotEmpty() }, includeAssistantActions = true,
+            ),
+            consulting,
+        )
+        // Like the core's assistant: a reply that fails the checks is "not covered", not an outage.
+        answer.rejected?.let { log.info("Assistant reply rejected ({}): stored as not answered", it.reason) }
         // The gateway has already run its output checks; what is left is the core's own (rejections, held-for-review).
         progress(SendStage.VERIFYING)
         return tx.execute { storeExchange(caller, id, text, asked.held, answer) }!!
+    }
+
+    /** With tools when the loop takes the question, otherwise one draft. Never in a transaction. */
+    private fun answerTo(request: AiQuestionRequest, consulting: (String) -> Unit): Answer {
+        val looked = agent?.answer(request, consulting = consulting) ?: AgentResult.NotUsed(fallback = false)
+        val mode = when (looked) {
+            is AgentResult.Answered -> return Answer(looked.draft, looked.rejected, MODE_AGENT, looked.steps, looked.tools)
+            is AgentResult.NotUsed -> if (looked.fallback) MODE_TEXT_FALLBACK else MODE_TEXT
+        }
+        return try {
+            Answer(ai.ask(request), null, mode)
+        } catch (rejected: AiDraftRejectedException) {
+            Answer(null, rejected, mode)
+        }
     }
 
     /**
@@ -196,7 +219,13 @@ class Conversations(
      * endpoint (`executed` or `failed`) or when the card is closed (`dismissed`). Final: a second report is refused.
      * The write itself was audited by its own plugin; this audits only the outcome, with ids.
      */
-    fun reportActionResult(caller: Caller, id: UUID, actionId: UUID, outcome: ProposedActionState): ConversationView = tx.execute {
+    fun reportActionResult(
+        caller: Caller,
+        id: UUID,
+        actionId: UUID,
+        outcome: ProposedActionState,
+        values: Map<String, Any?>? = null,
+    ): ConversationView = tx.execute {
         require(outcome != ProposedActionState.PENDING) { "an outcome is a final state" }
         val conversation = owned(caller, id, lock = true)
         // A held reply is not shown to the person, so its actions cannot be settled by them.
@@ -204,7 +233,11 @@ class Conversations(
             .filter { it.role == MessageRole.ASSISTANT && !it.heldForReview }
         var settled = false
         for (message in candidates) {
-            when (message.settle(actionId, outcome)) {
+            // What the person confirmed, when they changed the card: only an executed operation has final values.
+            val amend: (ProposedAction) -> ProposedAction =
+                if (outcome == ProposedActionState.EXECUTED && values != null) { card -> assistantActions.amend(card, values) }
+                else { card -> card }
+            when (message.settle(actionId, outcome, amend)) {
                 Message.Settled.DONE -> { settled = true; break }
                 Message.Settled.FINAL -> throw ActionResultFinalException()
                 Message.Settled.NOT_HERE -> Unit
@@ -237,6 +270,7 @@ class Conversations(
         val held = all.filter { it.heldForReview }
         val latest = held.lastOrNull()
         held.forEach { it.release(if (it === latest) editedText else null) }
+        held.forEach { released -> supersedeEarlier(all.subList(0, all.indexOf(released)), released) }
         val now = clock.instant()
         message?.let {
             messages.save(Message(UUID.randomUUID(), id, MessageRole.CONSULTANT, caller.sub, it, createdAt = now, shared = true))
@@ -249,6 +283,18 @@ class Conversations(
         )
         events.publishEvent(ConversationReviewed(tenants.current(), correlation.current(), now, id, conversation.ownerSub))
         view(conversation, caller)
+    }!!
+
+    /**
+     * What a suggested reply is made from (ADR 0024): the client's last question in a conversation the reviewer may help
+     * with, and the exchanges before it as the reviewer may read them. Nothing is stored. Never the reviewer's own.
+     */
+    fun suggestionBasis(caller: Caller, id: UUID): SuggestionBasis = tx.execute {
+        val conversation = visible(caller, id)
+        if (conversation.ownerSub == caller.sub) throw SelfReviewException()
+        val all = sharedWith(caller, conversation, messages.findByConversationIdOrderByCreatedAtAscIdAsc(id))
+        val last = all.lastOrNull { it.role == MessageRole.USER } ?: throw NothingToAnswerException()
+        SuggestionBasis(last.text.take(MAX_MESSAGE_QUESTION), historyOf(all.subList(0, all.indexOf(last))))
     }!!
 
     /**
@@ -354,8 +400,17 @@ class Conversations(
     /** [withoutAi]: a consultant is in the thread, or the person asks for one: the AI is not called (ADR 0018). */
     private data class Asked(val history: List<AiTurn>, val held: Boolean, val withoutAi: Boolean)
 
-    /** The AI's checked reply, or why the output checks refused it. */
-    private data class Answer(val draft: AiDraft?, val rejected: AiDraftRejectedException?)
+    /**
+     * The AI's checked reply, or why the output checks refused it; and how it was made, for the audit: the model calls
+     * and each tool as `name:status`, never arguments, results or text (ADR 0023).
+     */
+    private data class Answer(
+        val draft: AiDraft?,
+        val rejected: AiDraftRejectedException?,
+        val mode: String,
+        val steps: Int = 1,
+        val tools: List<String> = emptyList(),
+    )
 
     /** Checks the caller owns the conversation and reads what the AI is sent; stores nothing. */
     private fun prepare(caller: Caller, id: UUID, text: String): Asked {
@@ -413,6 +468,11 @@ class Conversations(
         )
     }
 
+    /** Only the cards the person already sees: a held reply's cards are decided when it is released. */
+    private fun supersedeEarlier(earlier: List<Message>, newer: Message) {
+        earlier.filter { it.role == MessageRole.ASSISTANT && !it.heldForReview }.forEach { it.supersede(newer.actions) }
+    }
+
     private fun storeExchange(caller: Caller, id: UUID, text: String, prepared: Boolean, answer: Answer): ConversationView {
         val draft = answer.draft
         // Deleted meanwhile: a 404, and nothing to attach the exchange to.
@@ -460,9 +520,11 @@ class Conversations(
                 shared = held,
                 answerKind = if (notAnswered) null else draft!!.answerKind?.wireName,
                 handoffSuggested = suggested,
-                actions = if (notAnswered) emptyList() else draft!!.proposedActions,
+                actions = if (notAnswered) emptyList() else continuable(draft!!.proposedActions, answer.mode),
             ),
         )
+        // A held reply is not shown yet: the card the person has must stay usable.
+        if (!held) supersedeEarlier(before, reply)
         conversation.touch(now)
         // The provenance (RNF14) goes with this event: no separate `ai.draft.created` for the same reply.
         audit.record(
@@ -470,6 +532,7 @@ class Conversations(
             mapOf(
                 "messageId" to reply.id.toString(), "notAnswered" to notAnswered, "heldForReview" to held,
                 "handoffSuggested" to suggested, "proposedActions" to reply.actions.size,
+                "mode" to answer.mode, "steps" to answer.steps, "tools" to answer.tools,
             ),
             draft?.provenance(),
         )
@@ -482,6 +545,154 @@ class Conversations(
                 ConversationSubmittedForReview(tenants.current(), correlation.current(), now, id, conversation.ownerSub),
             )
         }
+        return view(conversation, caller)
+    }
+
+    /** Cards of a reply the tool loop wrote may be followed up once the person confirms them (ADR 0023, amendment). */
+    private fun continuable(cards: List<ProposedAction>, mode: String): List<ProposedAction> =
+        if (mode != MODE_AGENT) cards
+        else cards.map { if (it.kind == AssistantActionKind.WRITE) it.copy(continuation = ProposedContinuation.AVAILABLE) else it }
+
+    /** What a continuation is built from, all of it the core's own: [known] are the records the confirmed card is about. */
+    private data class Continuation(val history: List<AiTurn>, val question: String, val known: List<AssistantEntity>)
+
+    /**
+     * After the person confirmed a card and the shell reported it `executed`, the assistant goes on in the same
+     * conversation (ADR 0023, amendment): one more turn of the tool loop, with the core's own account of what was
+     * confirmed as the question, never stored as a message of the person's. [createdRecordId], what the shell says the
+     * endpoint returned, is only the id of a record the card's operation creates (a UUID, nothing else is read from the
+     * browser). At most once per card: another request is a 409. A card that was not executed, a handed off
+     * conversation, or a loop that is off or answers without tools leave the conversation as it is (the card may still
+     * continue later). The AI is called outside any transaction; nothing is stored if it is unavailable (503).
+     */
+    fun continueAfter(
+        caller: Caller, id: UUID, actionId: UUID, createdRecordId: String?,
+        progress: (SendStage) -> Unit = {},
+        consulting: (String) -> Unit = {},
+    ): ConversationView {
+        // No `retrieving` stage: nothing is looked up in the legislation for this turn.
+        val loop = agent?.takeIf { it.enabled }
+        val plan = tx.execute { prepareContinuation(caller, id, actionId, createdRecordId, claim = loop != null) }!!
+        if (plan == null || loop == null) return unchanged(caller, id)
+        // The card is claimed: whatever happens next but a stored continuation gives it back.
+        val looked = try {
+            progress(SendStage.DRAFTING)
+            val request = AiQuestionRequest(
+                plan.question, history = plan.history, includeOrganizationContext = true, includeAssistantActions = true,
+            )
+            loop.answer(request, plan.known, consulting)
+        } catch (failure: Throwable) {
+            releaseClaim(id, actionId, failure)
+            throw failure
+        }
+        if (looked !is AgentResult.Answered) {
+            releaseClaim(id, actionId, null)
+            return unchanged(caller, id)
+        }
+        return try {
+            progress(SendStage.VERIFYING)
+            tx.execute { storeContinuation(caller, id, actionId, looked) }!!
+        } catch (failure: Throwable) {
+            releaseClaim(id, actionId, failure)
+            throw failure
+        }
+    }
+
+    /** Gives the card back to [ProposedContinuation.AVAILABLE] if this request still holds it; never hides the original failure. */
+    private fun releaseClaim(id: UUID, actionId: UUID, original: Throwable?) {
+        try {
+            tx.executeWithoutResult {
+                val conversation = conversations.findLockedById(id) ?: return@executeWithoutResult
+                val holder = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
+                    .firstOrNull { it.role == MessageRole.ASSISTANT && it.card(actionId) != null } ?: return@executeWithoutResult
+                if (holder.card(actionId)!!.continuation == ProposedContinuation.IN_PROGRESS) {
+                    holder.setContinuation(actionId, ProposedContinuation.AVAILABLE)
+                    conversation.touch(clock.instant())
+                }
+            }
+        } catch (error: RuntimeException) {
+            log.warn("Cannot release the continuation claim of a card ({}); it expires after {}", error.javaClass.simpleName, CLAIM_LEASE)
+            original?.addSuppressed(error)
+        }
+    }
+
+    private fun unchanged(caller: Caller, id: UUID): ConversationView = tx.execute { view(owned(caller, id), caller) }!!
+
+    /** The card it is about, checked; null when there is nothing to do now (a consultant is in the thread, or no continuation). */
+    private fun prepareContinuation(caller: Caller, id: UUID, actionId: UUID, recordId: String?, claim: Boolean): Continuation? {
+        // Locked: two requests for one card cannot both pass this point as the one that runs the model.
+        val conversation = owned(caller, id, lock = true)
+        val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
+        val card = cardOf(all, actionId)
+        if (card.state != ProposedActionState.EXECUTED || card.continuation == ProposedContinuation.DONE) throw ActionNotContinuableException()
+        val now = clock.instant()
+        if (card.continuation == ProposedContinuation.IN_PROGRESS && !claimExpired(card, now)) throw ActionNotContinuableException()
+        val takeable = card.continuation == ProposedContinuation.AVAILABLE || card.continuation == ProposedContinuation.IN_PROGRESS
+        val paused = conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive
+        if (!takeable || paused || !claim) return null
+        all.first { it.card(actionId) != null && it.role == MessageRole.ASSISTANT && !it.heldForReview }
+            .setContinuation(actionId, ProposedContinuation.IN_PROGRESS, now)
+        val known = assistantActions.recordsOf(card, recordId)
+        return Continuation(historyOf(all), continuationText(card), known)
+    }
+
+    /** A held reply is not shown to the person, so its cards are not theirs to confirm or continue. */
+    private fun cardOf(all: List<Message>, actionId: UUID): ProposedAction =
+        all.filter { it.role == MessageRole.ASSISTANT && !it.heldForReview }.firstNotNullOfOrNull { it.card(actionId) }
+            ?: throw ActionNotFoundException()
+
+    /** A claim whose request died (crash, lost connection) is void after the lease. */
+    private fun claimExpired(card: ProposedAction, now: java.time.Instant): Boolean =
+        card.continuationClaimedAt?.let { it.plus(CLAIM_LEASE) <= now } ?: true
+
+    /**
+     * The platform's own words in the person's voice: only what was confirmed, by the catalogue's own title. No record
+     * name or other stored text goes in: the records reach the model as entities, which it treats as data.
+     */
+    private fun continuationText(card: ProposedAction): String {
+        return "Confirmei a operação «${card.title}» e já está feita. " +
+            "Diga numa só frase o que ficou feito. Se o meu pedido anterior tinha um passo seguinte, proponha-o agora."
+    }
+
+    /** Stores the continuation and marks the card in one transaction; a reply that is not usable is dropped, the card is still spent. */
+    private fun storeContinuation(caller: Caller, id: UUID, actionId: UUID, answer: AgentResult.Answered): ConversationView {
+        val conversation = owned(caller, id, lock = true)
+        val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
+        val cardMessage = all.firstOrNull { it.role == MessageRole.ASSISTANT && !it.heldForReview && it.card(actionId) != null }
+            ?: throw ActionNotFoundException()
+        // Checked again under the lock: the claim is still ours (it is gone if it expired and another request took the card).
+        if (cardMessage.card(actionId)!!.continuation != ProposedContinuation.IN_PROGRESS) throw ActionNotContinuableException()
+        // A consultant joined meanwhile: the assistant stays quiet, and the card may continue when it is handed back.
+        if (conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive) return view(conversation, caller)
+        val draft = answer.draft
+        val usable = draft != null && !draft.notAnswered && draft.text.length <= MAX_MESSAGE_CHARS &&
+            (caller.reviewer || !ReviewRule.looksLikeDocument(draft.text))
+        val now = clock.instant()
+        val reply = if (usable) messages.save(
+            Message(
+                id = UUID.randomUUID(), conversationId = id, role = MessageRole.ASSISTANT, authorSub = null,
+                text = draft!!.text,
+                sources = (draft.sources + draft.organizationSources.map { it.id }).toTypedArray(),
+                createdAt = now, answerKind = draft.answerKind?.wireName,
+                actions = continuable(draft.proposedActions, MODE_AGENT),
+            ),
+        ) else null
+        reply?.let { supersedeEarlier(all, it) }
+        cardMessage.markContinued(actionId)
+        conversation.touch(now)
+        audit.record(
+            ACTION_CONTINUED, ENTITY, id.toString(),
+            buildMap {
+                put("actionId", actionId.toString())
+                reply?.let { put("messageId", it.id.toString()) }
+                put("stored", usable)
+                put("proposedActions", reply?.actions?.size ?: 0)
+                put("steps", answer.steps)
+                put("tools", answer.tools)
+            },
+            draft?.provenance(),
+        )
+        answer.rejected?.let { audit.record(AiRejections.ASSISTANT_REJECTED, ENTITY, id.toString(), AiRejections.details(it), null) }
         return view(conversation, caller)
     }
 
@@ -556,10 +767,16 @@ class Conversations(
         const val CONSULTANT_REPLIED = "assistant.consultant-replied"
         /** Followed by the outcome: `assistant.action-executed`, `-dismissed`, `-failed`. */
         const val ACTION_PREFIX = "assistant.action-"
+        /** The assistant went on by itself after a confirmed card (ADR 0023, amendment). */
+        val CLAIM_LEASE: java.time.Duration = java.time.Duration.ofMinutes(5)
+        const val ACTION_CONTINUED = "assistant.action-continued"
         const val FEEDBACK_GIVEN = "assistant.message-rated"
         const val POLICY_DRAFTED = "assistant.policy-drafted"
         /** The summary's bucket for a thumbs down given without a reason. */
         const val NO_REASON = "none"
+        const val MODE_AGENT = "agent"
+        const val MODE_TEXT = "text"
+        const val MODE_TEXT_FALLBACK = "text-fallback"
         const val REQUESTED_NOTICE =
             "Passámos a conversa à equipa de consultoria. Um consultor vai responder aqui assim que possível; até lá, o assistente não responde."
         const val CONTACT_NOTICE =
@@ -570,6 +787,8 @@ class Conversations(
             "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
         /** `assistant_message.text`'s check constraint. */
         const val MAX_MESSAGE_CHARS = 20_000
+        /** The question endpoints' limit: what a suggested reply answers is cut to it. */
+        const val MAX_MESSAGE_QUESTION = 1000
         val REVIEWABLE = setOf(ConversationStatus.AWAITING_REVIEW, ConversationStatus.REVIEWED, ConversationStatus.HANDED_OFF)
     }
 }

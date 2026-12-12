@@ -16,6 +16,7 @@ export type ConversationKind = Conversation['kind']
 export type ConversationStatus = Conversation['status']
 export type MessageRole = Message['role']
 export type ProposedAction = Schemas['ProposedAction']
+export type ContinueBody = Schemas['ContinueActionRequest']
 export type ActionOutcome = Schemas['ActionResultRequest']['outcome']
 export type SourceExcerpt = Schemas['SourceExcerpt']
 export type HandoffInboxItem = Schemas['HandoffInboxItem']
@@ -149,9 +150,20 @@ export function useHandback() {
 /** Tells the core what the person did with a proposed action (the state is final). */
 export function useActionResult() {
   const store = useStoreConversation()
-  return useAssistantMutation<{ id: string; actionId: string; outcome: ActionOutcome }, Conversation>(
-    ({ id, actionId, outcome }) => ({ path: `${BASE}/${id}/actions/${actionId}/result`, method: 'POST', body: { outcome } }),
+  return useAssistantMutation<{ id: string; actionId: string; outcome: ActionOutcome; params?: Record<string, unknown> }, Conversation>(
+    ({ id, actionId, outcome, params }) => ({
+      path: `${BASE}/${id}/actions/${actionId}/result`, method: 'POST', body: { outcome, ...(params && { params }) },
+    }),
     store,
+  )
+}
+
+/** The plain (non-stream) way for the assistant to go on after a confirmed card; `recordId` as the endpoint returned it. */
+export function useContinueAction() {
+  return useAssistantMutation<{ id: string; actionId: string; recordId?: string }, Conversation>(
+    ({ id, actionId, recordId }) => ({
+      path: `${BASE}/${id}/actions/${actionId}/continue`, method: 'POST', body: recordId ? { recordId } : {},
+    }),
   )
 }
 

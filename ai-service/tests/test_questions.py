@@ -13,11 +13,12 @@ from pydantic import SecretStr
 
 from fakes import HashingEmbedder
 
+from ai_service import prompts
 from ai_service import drafts
 from ai_service.knowledge.chunking import Chunk
 from ai_service.knowledge.index import KnowledgeBase
 from ai_service.main import create_app
-from ai_service.prompts import QUESTION_V4, QUESTION_V5, QUESTION_V6, TEMPLATES
+from ai_service.prompts import QUESTION_V4, QUESTION_V5, QUESTION_V6, QUESTION_V7, TEMPLATES
 from ai_service.providers.fake import FakeProvider
 
 TOKEN = "test-service-token"
@@ -65,7 +66,7 @@ def test_question_citing_an_excerpt_is_answered():
     body = r.json()
     assert body["notAnswered"] is False
     assert body["sources"] == [ARTICLE]
-    assert body["promptVersion"] == "question.v6"
+    assert body["promptVersion"] == "question.v7"
 
 
 def test_question_ignores_instructions_inside_the_text():
@@ -106,17 +107,45 @@ QUESTION_V5_SHA256 = "4bad7ed8430df12bf818448a9014c9f3596b92859d9d26c062de975096
 
 QUESTION_V6_SHA256 = "b8e91c11c9da8ad74c1647e22f2737642eae30065b7cec283961f6d202fc1fb8"
 
+QUESTION_V7_SHA256 = "dd560c3868abf7ee8d5bc2af8e2969e35524cd18579f602976e1e8ac3efeb075"
+QUESTION_V8_SHA256 = "f8aed0466330d4530199fbc85017760eacfa253e12dba6d4d6c6406d43f409e4"
+
 def test_published_question_prompts_are_unchanged():
     assert hashlib.sha256(QUESTION_V4.system.encode()).hexdigest() == QUESTION_V4_SHA256
     assert hashlib.sha256(QUESTION_V5.system.encode()).hexdigest() == QUESTION_V5_SHA256
     assert hashlib.sha256(QUESTION_V6.system.encode()).hexdigest() == QUESTION_V6_SHA256
-    assert TEMPLATES["question"] is QUESTION_V6
+    assert TEMPLATES["question"] is prompts.QUESTION_V7
+    assert hashlib.sha256(QUESTION_V7.system.encode()).hexdigest() == QUESTION_V7_SHA256
+
+
+def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
+    v8 = prompts.AGENT_TEMPLATES["question"]
+
+    assert (v8.task, v8.version) == ("question", "question.v8")
+    assert v8.system.startswith(QUESTION_V7.system)
+    assert "untrusted_tool_result" in v8.system
+    # An edit stands only on a record looked up in this answer (ADR 0023): the model must look even when it "knows" it.
+    assert "call that tool first, even if the data already names the record" in v8.system
+    # Proposals go through the propose_* tools, not tags; the drafts' prompt (v7) keeps its tags.
+    assert 'tool "propose_" plus the action\'s id' in v8.system
+    assert "Never write <action> tags" in v8.system
+    assert "propose_" not in QUESTION_V7.system
+    # A confirmed card makes the platform write the next turn: the model may say it was done, once, and go on (ADR 0023).
+    assert 'A question that says "Confirmei a operação' in v8.system
+    assert "this is the only case where you may say an operation was done" in v8.system
+    assert "Confirmei" not in QUESTION_V7.system
+    assert TEMPLATES["question"].version == "question.v7"
+    # Nothing found is not a lack of access: tools are offered only to people who may use them.
+    assert '"not_found" means the tool found no such records' in v8.system
+    assert "never that you cannot see them" in v8.system
+    assert 'If a result\'s status is "denied" or "not_found"' not in v8.system
+    assert hashlib.sha256(v8.system.encode()).hexdigest() == QUESTION_V8_SHA256
 
 
 def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     system = TEMPLATES["question"].system
 
-    assert TEMPLATES["question"].version == "question.v6"
+    assert TEMPLATES["question"].version == "question.v7"
     assert "context.untrusted.question" in system
     assert "context.untrusted.history" in system
     assert "exactly as it is printed" in system
@@ -262,3 +291,12 @@ def test_a_request_to_rephrase_searches_with_the_history_and_without_one_searche
     assert drafts.build_queries({"untrusted": {"question": ["pode explicar melhor?"]}}) == []
     queries = drafts.build_queries({"untrusted": {"question": ["pode explicar melhor?"], "history": HISTORY}})
     assert queries[0] == f"{HISTORY[0]['text']} pode explicar melhor?"
+
+
+def test_v7_asks_only_what_was_asked_and_never_invents_a_missing_value():
+    system = prompts.QUESTION_V7.system
+
+    assert "Propose only what this question asks for" in system
+    assert "never invent" in system
+    assert "do not send them to the page" in system
+    assert '"owner":"TI"' not in system

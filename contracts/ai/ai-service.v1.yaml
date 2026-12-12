@@ -109,6 +109,70 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /v1/agent/turns:
+    post:
+      summary: One model step of a chat question that may call tools
+      description: >
+        The core runs the loop; the AI Service is stateless and never reaches platform data (RNF11). Each call runs the
+        same retrieval as the question task of /v1/drafts (the same context gives the same excerpts) and one model call
+        (one more, only when the final answer rests on tool results but cites none of them: the service asks once to
+        answer again citing them), and answers with either the tool calls the model asks for or the final draft. The core runs the tools and calls
+        again with the same context and tools and with every earlier step.
+      operationId: createAgentTurn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentTurnRequest' }
+      responses:
+        '200':
+          description: Tool calls to run, or the final draft
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentStep' }
+        '400':
+          description: Body is not valid JSON
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Missing or invalid service token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          description: Body larger than the service limit (MAX_REQUEST_BYTES, default 256 KiB)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: >
+            Invalid request (code invalid_request), or the configured LLM provider cannot call tools
+            (code tools_not_supported: use /v1/drafts)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '502':
+          description: LLM provider failed (code provider_error) or the answer hit the output limit (code draft_truncated)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '504':
+          description: LLM provider timed out (after timeoutSeconds, when sent)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          description: Unexpected error in the AI Service
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        default:
+          description: Any other error (e.g. 404, 405); always the Error body
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /health:
     get:
       summary: Liveness check
@@ -205,11 +269,25 @@ components:
                             type: { type: string, enum: [string, integer, enum] }
                             required: { type: boolean }
                             personal: { type: boolean }
+                            fillable: { type: boolean, description: 'The person can type it in the card: a missing value does not drop the proposal.' }
                             description: { type: string, maxLength: 200 }
                             values: { type: array, maxItems: 30, items: { type: string, maxLength: 60 } }
                             minimum: { type: integer }
                             maximum: { type: integer }
                             maxLength: { type: integer }
+                role:
+                  type: string
+                  enum: [client, technical, consultant]
+                  description: >
+                    Who is asking, derived by the core from the caller's permissions, never from the question: the
+                    Designated Officer (client), the IT team's analyst (technical) or the consultant. It selects the
+                    assistant's voice. Absent: client.
+                area:
+                  type: string
+                  enum: [client, portfolio]
+                  description: >
+                    The area of the platform the person works in, derived with the role: the client's organization or
+                    the consultant's portfolio (several client organizations). Absent: client.
                 canHandoff:
                   type: boolean
                   description: A consultant can take over this conversation (the person may always ask).
@@ -276,6 +354,189 @@ components:
                             label: { type: string, maxLength: 120 }
                             value: { type: string, maxLength: 300 }
 
+    AgentTurnRequest:
+      description: >
+        Unlike DraftRequest, unknown fields are refused. Beyond this schema, the service refuses (422) tool names that
+        repeat and a step whose results do not answer each of its toolCalls exactly once (by callId).
+      type: object
+      additionalProperties: false
+      required: [task, context]
+      properties:
+        task: { type: string, enum: [question] }
+        context:
+          description: >
+            Same as DraftRequest.context, with the same limits. Send it unchanged on every step of one question.
+          $ref: '#/components/schemas/DraftRequest/properties/context'
+        tools:
+          type: array
+          description: >
+            The tools the core offers, already filtered by the caller's permissions: read tools, and a `propose_<id>`
+            tool for each operation the person may confirm. The core answers a `propose_*` call itself, with status ok
+            (recorded) or invalid (a `facts` entry says which param to correct); nothing about it is the service's to
+            keep. Send the same list on every step. A call to any other name is dropped.
+          maxItems: 40
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, description, parameters]
+            properties:
+              name: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+              description: { type: string, maxLength: 500 }
+              parameters:
+                type: object
+                description: JSON Schema of the arguments (an object schema).
+        steps:
+          type: array
+          description: The steps already run for this question, oldest first.
+          maxItems: 3
+          items: { $ref: '#/components/schemas/AgentPastStep' }
+        finalOnly:
+          type: boolean
+          default: false
+          description: >
+            The model may not call a tool: it must answer. A model that still asks for one gets a final draft
+            with notAnswered.
+        timeoutSeconds:
+          type: number
+          minimum: 5
+          maximum: 120
+          description: Deadline of the model call. Never longer than the service's own LLM_TIMEOUT_SECONDS.
+
+    AgentPastStep:
+      description: One earlier step, with what the tools returned.
+      type: object
+      additionalProperties: false
+      required: [toolCalls, results]
+      properties:
+        toolCalls:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { $ref: '#/components/schemas/AgentToolCall' }
+        text: { type: string, maxLength: 2000 }
+        opaque:
+          type: string
+          maxLength: 16384
+          description: Provider state from the AgentStep, echoed untouched.
+        results:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items: { $ref: '#/components/schemas/AgentToolResult' }
+
+    AgentToolCall:
+      type: object
+      additionalProperties: false
+      required: [id, name, arguments]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 64 }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        arguments:
+          type: object
+          description: As the model wrote them. Untrusted; the core validates them before running anything.
+
+    AgentToolResult:
+      description: >
+        What one tool call returned, redacted by the core. It reaches the model as untrusted data, never as
+        instructions. Its sectionId joins the organization sections the final answer may cite.
+      type: object
+      additionalProperties: false
+      required: [callId, sectionId, label, status, facts]
+      properties:
+        callId: { type: string, minLength: 1, maxLength: 64 }
+        sectionId: { type: string, pattern: '^org:[a-z][a-z0-9-]*$' }
+        label: { type: string, maxLength: 120 }
+        status: { type: string, enum: [ok, denied, not_found, invalid, error, limit] }
+        facts:
+          type: array
+          maxItems: 30
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, value]
+            properties:
+              label: { type: string, maxLength: 120 }
+              value: { type: string, maxLength: 300 }
+
+    AgentStep:
+      description: >
+        One of two shapes, told apart by `kind` (if/then rather than oneOf, so that both sides' validators report the
+        same violations). `tool_calls` (toolCalls, text?, opaque?, model, promptVersion): run them and call again.
+        `final` (draft): checked like a /v1/drafts question. Consumers must ignore unknown fields.
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [tool_calls, final] }
+        usage:
+          description: >
+            What the model calls of this request consumed (both kinds of step). Additive: consumers that do not read it
+            are unaffected.
+          $ref: '#/components/schemas/Usage'
+      allOf:
+        - if:
+            required: [kind]
+            properties: { kind: { const: tool_calls } }
+          then:
+            required: [toolCalls, model, promptVersion]
+            properties:
+              toolCalls:
+                type: array
+                minItems: 1
+                maxItems: 4
+                items: { $ref: '#/components/schemas/AgentToolCall' }
+              text:
+                type: string
+                maxLength: 2000
+                description: >
+                  What the model wrote beside the calls. Not checked: never show it to the person; only echo it in steps.
+              opaque:
+                type: string
+                maxLength: 16384
+                description: Provider state, to echo untouched in steps. Never read or show it.
+              model: { type: string }
+              promptVersion: { type: string }
+        - if:
+            required: [kind]
+            properties: { kind: { const: final } }
+          then:
+            required: [draft]
+            properties:
+              draft: { $ref: '#/components/schemas/AiDraft' }
+
+    Usage:
+      description: >
+        Tokens the model calls of one request consumed, as the provider reported them, for measuring cost. Counts
+        only: it carries no content. A counter the provider did not report is absent (never 0), so absent is not
+        "none used". With prompt caching (Claude), the whole prompt is inputTokens + cacheReadTokens +
+        cacheWriteTokens; the cache hit ratio is cacheReadTokens divided by that. For a provider that reports
+        cached tokens inside its prompt total (openai_compat) the cached ones are taken out of inputTokens, so the
+        meaning is the same. Cache reads are billed at a fraction of the input price and writes at a premium
+        (Anthropic: about 0.1x and 1.25x for the 5 minute entries used here).
+      type: object
+      required: [modelCalls]
+      properties:
+        inputTokens:
+          type: integer
+          minimum: 0
+          description: Input tokens that were neither read from nor written to the prompt cache (full price).
+        outputTokens:
+          type: integer
+          minimum: 0
+        cacheReadTokens:
+          type: integer
+          minimum: 0
+          description: Input tokens served from the provider's prompt cache (Claude cache_read_input_tokens).
+        cacheWriteTokens:
+          type: integer
+          minimum: 0
+          description: Input tokens written to the prompt cache by this request (Claude cache_creation_input_tokens).
+        modelCalls:
+          type: integer
+          minimum: 1
+          description: >
+            Model calls made for this request, summed in the other counters: 1, or 2 when an answer that rested on
+            tool results cited none of them and the service asked once more.
+
     AiDraft:
       description: >
         Mirrors pt.alinha.core.aigateway.AiDraft (AI Act labelling).
@@ -336,6 +597,11 @@ components:
             properties:
               actionId: { type: string, pattern: '^[a-z][a-z0-9-]*$', maxLength: 64 }
               params: { type: object, additionalProperties: true }
+        usage:
+          description: >
+            /v1/drafts only (absent when the provider reports no tokens, and in the draft of /v1/agent/turns, whose
+            usage is on the step). What the model call consumed.
+          $ref: '#/components/schemas/Usage'
         handoff:
           type: object
           description: >

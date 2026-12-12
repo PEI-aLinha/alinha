@@ -1,0 +1,11 @@
+{
+  "unknown-kind.json": [
+    "/kind: enum"
+  ],
+  "tool-calls-empty.json": [
+    "/toolCalls: minItems"
+  ],
+  "final-without-draft.json": [
+    "/: required draft"
+  ]
+}

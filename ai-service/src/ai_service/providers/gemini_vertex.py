@@ -37,11 +37,12 @@ class GeminiVertexProvider:
             http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
         )
 
-    async def complete(self, *, system: str, user: str) -> LlmResult:
+    async def complete(self, *, system: str, user: str, json_output: bool = False) -> LlmResult:
         config = types.GenerateContentConfig(
             system_instruction=system,
             max_output_tokens=self._max_output_tokens,  # output goes to a paid LLM: always bounded
             temperature=0.2,
+            response_mime_type="application/json" if json_output else None,
         )
         try:
             async with asyncio.timeout(self._timeout_seconds):

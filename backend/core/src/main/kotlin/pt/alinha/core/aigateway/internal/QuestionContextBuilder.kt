@@ -1,6 +1,7 @@
 package pt.alinha.core.aigateway.internal
 
 import org.springframework.stereotype.Component
+import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AiQuestionRequest
 import pt.alinha.core.aigateway.AiTurnRole
 import pt.alinha.core.aigateway.UnknownControlException
@@ -24,9 +25,11 @@ class QuestionContextBuilder(
     private val organization: OrganizationContextCollector,
     private val redactor: Redactor = Redactor(),
     private val assistantActions: AssistantActions? = null,
+    private val permissions: Permissions? = null,
 ) {
 
-    fun build(request: AiQuestionRequest): Map<String, Any?> {
+    /** [withReferences]: the tool loop's context, which also offers operations on records the tools look up. */
+    fun build(request: AiQuestionRequest, withReferences: Boolean = false): Map<String, Any?> {
         val catalogue = request.framework?.let { framework ->
             when (val version = request.catalogueVersion) {
                 null -> catalogues.latest(framework) ?: throw UnknownControlException(framework, request.controlId)
@@ -55,7 +58,7 @@ class QuestionContextBuilder(
             })
             // What the core lets the assistant do this turn (ADR 0019): trusted, built from the catalogue and the
             // caller's permissions, never from client text. Personal data has no place in it (RNF13).
-            if (request.includeAssistantActions) put("assistant", assistantOf(request))
+            if (request.includeAssistantActions) put("assistant", assistantOf(request, withReferences))
             put("page", buildMap<String, Any?> {
                 request.framework?.let { put("framework", it) }
                 control?.let {
@@ -72,9 +75,11 @@ class QuestionContextBuilder(
         }
     }
 
-    private fun assistantOf(request: AiQuestionRequest): Map<String, Any?> = buildMap {
-        put("actions", assistantActions?.contextActions().orEmpty())
+    private fun assistantOf(request: AiQuestionRequest, withReferences: Boolean): Map<String, Any?> = buildMap {
+        put("actions", assistantActions?.contextActions(withReferences).orEmpty())
         put("canHandoff", true)
+        // Who is asking, from the caller's permissions (never client text): the assistant's voice depends on it.
+        permissions?.let { putAll(AssistantAudience.of(it)) }
         request.page?.takeIf { it.isNotEmpty() }?.let { put("page", mapOf("route" to it)) }
     }
 

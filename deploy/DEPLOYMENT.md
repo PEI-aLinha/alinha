@@ -107,6 +107,7 @@ Generate each secret with `openssl rand -hex 24` and set it with `gh secret set 
 | `ALINHA_LLM_PROVIDER`, `ALINHA_LLM_MODEL` (variables) | the AI Service's adapter (`openai_compat`, `anthropic`, `anthropic_vertex`, `gemini_vertex`) and model; see "AI Service" |
 | `ALINHA_LLM_BASE_URL`, `ALINHA_LLM_GCP_PROJECT`, `ALINHA_LLM_REGION` (variables) | with `openai_compat`: the base URL (an `EU_LLM_HOSTS` host); with Vertex: the Google project and an `EU_LLM_REGIONS` region |
 | `ALINHA_LLM_API_KEY`, `ALINHA_GCP_SERVICE_ACCOUNT` (secrets) | the provider's API key (`openai_compat`) or the Google service account JSON (Vertex), written to OpenBao, never to the VM |
+| `ALINHA_ASSISTANT_AGENT_ENABLED` (variable) | optional, default `false`: `true` lets the assistant look the company's data up with tools before it answers (`docs/ai-assistant.md`, "Tools"). Leave unset in production until it has been tried with the chosen model. The demo (`make demo`) has it on |
 | `BAO_BFF_TOKEN` | the BFF's OpenBao token: can only read `secret/alinha/bff` (the Keycloak client secret `BFF_CLIENT_SECRET`, which `openbao-seed` writes there) |
 | `BAO_WORKER_TOKEN` | the job consumer's OpenBao token: can only read `secret/tenants/+/providers/+` (provider credentials) and `secret/providers/+` |
 | `ALINHA_GITHUB_APP_CLIENT_SECRET`, `ALINHA_GITHUB_APP_PRIVATE_KEY` | optional, the aLinha GitHub App (see "GitHub App" below) |
@@ -117,7 +118,9 @@ The OpenBao **root token is not a secret here**: it stays with the operator (see
 Variables: `ALINHA_PUBLIC_URL=https://pei-alinha.duckdns.org`, `PROXY_NETWORK` (the reverse proxy's Docker network),
 `TRUSTED_PROXY_CIDR` (that network's subnet, or the proxy's own `/32`), and the SMTP relay: `SMTP_HOST`, `SMTP_PORT`
 (587, STARTTLS) and `SMTP_FROM` (the sender address, e.g. `no-reply@<domain>`). Keycloak and the app always
-authenticate and require STARTTLS.
+authenticate and require STARTTLS. The one exception is the variable `SMTP_STARTTLS=false`, which turns it off for both
+when `SMTP_HOST` is a mail catcher without TLS on the same Docker network (a demo): no mail then reaches real people.
+Keycloak reads it only when it first imports the realm; on an existing realm, change Realm settings → Email.
 
 Compose refuses to start when any of them is missing (`${VAR:?}`), so an empty secret can never become a
 placeholder in the imported realm. The GitHub App ones are the exception: optional, see below.

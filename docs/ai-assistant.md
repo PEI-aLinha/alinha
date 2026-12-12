@@ -25,6 +25,7 @@ it proposes and the person confirms ("Actions"), and the way to the consultant (
    A follow-up is also searched together with the person's previous question (see "Conversations").
    `sources` holds the references of the excerpts the answer cites — and nothing else. When it cites none, the service
    replaces the text with its own "não tenho essa informação; pergunte à equipa de consultoria" and sets `notAnswered`.
+   A valid action proposal survives this: the text is replaced, the card stays.
 6. `AiOutputChecks` refuses an answer whose `notAnswered` is `true` with sources or with a blank text, and only
    accepts the not-answered outcome on the question path: a roadmap draft with no sources is still a failure. On the
    question path an answer with no source at all is accepted only when the service declares it `guidance` or
@@ -88,12 +89,20 @@ and on replies shaped like a document (headings, letter lines, blanks to fill in
 `ai.assistant-rejected`, like the page assistant's. The question and its reply are stored
 together after the AI answers: when the AI is unavailable nothing is stored. The audit trail never holds the text.
 
+## Where the chat is (ADR 0022)
+
+The shell shows the same chat in two places. «Assistente» (`/org/<org>/assistant/<conversation>`, and the same under
+`/portfolio/<org>`) is a full page in the menu; the floating panel is on every other page. Both need
+`conversation:read`. Links with `?chat=<id>` to an area's index open the page. A question asked on the page carries no
+`page.route`. One line under the composer says the replies are AI-generated; replies carry no badge of their own.
+
 ## Progress while the assistant works (ADR 0020)
 
 `POST /api/assistant/conversations/{id}/messages/stream` takes the same body as `.../messages` and runs the same
 `Conversations.send` (permission, tenant, audit, held for review, handoff). It answers with Server-Sent Events:
-`event: status` (`{"stage":"retrieving"|"drafting"|"verifying"}`, no text), then one `event: message` (the plain
-endpoint's JSON) or `event: error` (its problem JSON). No model token is ever streamed: the reply is validated and
+`event: status` (`{"stage":"retrieving"|"drafting"|"verifying"}`, no text; and, before each tool run, ADR 0023,
+`{"stage":"consulting","label":"A consultar: <tool>"}`), then one `event: message` (the plain endpoint's JSON) or
+`event: error` (its problem JSON). No model token is ever streamed: the reply is validated and
 stored before any of it is written. `422` is refused as a normal response before the stream starts, and a client that
 disconnects does not cancel the work. The shell (`frontend/shell/src/assistant/stream.ts`) shows the stage under the
 pending question and falls back to the plain request if the stream fails before its first event.
@@ -107,7 +116,7 @@ model. The AI Service derives it and `AiOutputChecks` derives it again:
 |---|---|---|
 | `legal` | says something about the law | legislation excerpts (`[<reference>]`), checked as always |
 | `organization` | says something about the company | only `[org:<id>]` sections the request sent (ADR 0017) |
-| `guidance` | general good practice, labelled "orientação geral, não é aconselhamento legal" | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
+| `guidance` | general good practice; the shell draws a fixed «Orientação geral — não é aconselhamento legal» line, no sources shown (ADR 0022) | nothing; must make **no** legal claim (`makesUncitedLegalClaim`, same rule as ADR 0017) |
 | `conversation` | a greeting, thanks or a clarifying question | nothing |
 
 A `not answered` reply has no kind and keeps the platform's own sentence. RF21 said "apenas na legislação de
@@ -123,7 +132,8 @@ The chat can **propose** an operation (open a page, register an asset, start an 
    `contracts/ai`) lists the operations: id, kind (`navigate` or `write`), a Portuguese label, an English description for
    the model, the permission, the request the shell will call (`method`, `path` with optional `{param}` placeholders)
    and typed params (`string`, `integer`, `enum`, with limits). A plugin adds its own by contributing an
-   `AssistantActionProvider` bean (same spec shape, `core.aigateway`), with no core change. No MVP plugin needs to.
+   `AssistantActionProvider` bean (same spec shape, `core.aigateway`), with no core change. Risk & Assets does, for
+   `update-asset` and `update-service` (below); Organization, for `complete-task` and `remind-task`.
 2. **What is offered.** `AssistantActions.contextActions()` lists the specs the **caller** may use (`Permissions.has`;
    `open-page` only for the pages the caller may open, from `pagePermissions`) as `context.assistant.actions`, with
    `canHandoff` and the page's `route` (a typed field validated against `^[A-Za-z0-9/_:.-]{0,200}$`). It sits beside
@@ -138,11 +148,25 @@ The chat can **propose** an operation (open a page, register an asset, start an 
    built by the core from the validated params (never AI text), for `navigate` the `route`, for `write` the
    `request {method, path, body}` (placeholders filled and URL-encoded, the body without them) and `state: pending`.
    Only the owner sees the cards.
+**The card is a form.** A `write` card carries `fields` (the params that are neither personal nor part of the request path), with the
+proposed values. A missing or invalid required value no longer drops the proposal: the field is empty and the person fills
+it in. The shell sends the values the person confirmed to the plugin's endpoint and reports them with `executed`; the core
+keeps those that fit the spec, for the card's record. A newer proposal of the same operation about the same thing marks the
+pending card `superseded` (a card that names nothing yet counts as the same thing), and two such proposals in one reply
+become one card. After it runs, the card keeps its details and links to the page (`resultRoute`).
+
 5. **The click.** The shell shows the card; on confirmation it calls `request` with **the person's own session**
    (so the plugin's `@RequiresPermission`, tenant filter and audit apply as for any click; the write is audited by the
    plugin as the person's) and reports the outcome with `POST .../actions/{actionId}/result` (`executed`, `dismissed`,
    `failed`). The core stores the state, audits `assistant.action-<outcome>` with the action id and the conversation id
    only, and refuses a second report (`409`): a state is final.
+
+**Changing an existing record (ADR 0023, amendment).** A param may declare the kind of record it names
+(`AssistantParamSpec.entity`). The model never decides which: the value must be the id, or the unique exact label, of an
+`AssistantEntity` that a tool returned **in this question**; the core puts the id in the request and the label on the
+card, and drops anything else. Such actions are offered only when the tool loop runs, a `PATCH` with nothing to change
+is dropped, it sends only the values it has, and two proposals about one record are one card. Only descriptive
+attributes can change.
 
 What the AI never does: **validate** results or roadmaps (the consultant's explicit act, RNF12), **connect** external
 systems (credentials and OAuth stay in the plugin's page, RNF09), **authorise** a domain (ADR 0009), set a control status
@@ -242,6 +266,116 @@ The chat's question also carries what the plugins know about the organization: e
 under `context.untrusted.organization`, capped and redacted like the rest. Prompt `question.v4` (v3 plus a worked example) cites them as
 `[org:<id>]`; the gateway accepts only sections it sent, and the chat lists them under «Fontes» as «Dados da
 organização: <label>», apart from the legislation. Compliance status still comes only from the Compliance Engine.
+
+## The consultant's client briefing (ADR 0024)
+
+`GET /api/assistant/briefing` (`conversation:review`, tenant from the token and `X-Alinha-Tenant`) returns a facts-only
+dossier of the client: a section per plugin that has something for the caller (`organization`, `assessment`,
+`risk-assets`, `code-repository`, `external-surface`), the core's `conversations` waiting for a consultant and the
+`changes` of the last 7 days, and rule-ordered `nextActions`, each with a reason. A plugin adds a section with a bean of
+`core.aigateway.AssistantBriefingProvider`, reading its own data with its endpoints' permissions; it returns null for a
+caller who may not and never people, contacts or NIF. For a reviewer the briefing is also one context section
+(`org:briefing`, one fact per section) and the tool `get_client_briefing` (`section` for one section's items).
+`POST /api/assistant/conversations/{id}/suggest-reply` asks the question path for a draft reply to the client's last
+question; the consultant edits it and sends it with `/reply`. Nothing is stored; `assistant.reply-suggested` records ids
+and provenance only.
+
+## Tools (ADR 0023)
+
+With `alinha.assistant.agent.enabled=true`, a chat question may look the company's data up before it is answered.
+Policy drafts and the page panels do not. The core runs the loop (`AssistantAgent`) and the tools, with the caller's
+permissions; the AI Service does one retrieval and one model call per `POST /v1/agent/turns` and never reaches platform
+data (RNF11, details in `ai-service/README.md`, "Tool calling").
+
+In the compose stacks the property is set by `ALINHA_ASSISTANT_AGENT_ENABLED` (`deploy/DEPLOYMENT.md`): off, except in
+the local demo.
+
+**Adding a tool** (a plugin): a bean of `core.aigateway.AssistantTool` in its `internal` package.
+
+```kotlin
+@Component
+class OverdueTasksTool(private val tasks: TaskRepository) : AssistantTool {
+    override val spec = AssistantToolSpec(
+        name = "list_overdue_tasks",                       // [a-z][a-z0-9_]*, unique
+        label = "Tarefas em atraso",                       // what the person reads
+        description = "Lists the organization's overdue tasks.", // for the model, English
+        permission = AssistantPermissionSpec("task", "read"),    // the endpoint's own
+        params = listOf(AssistantParamSpec("limit", AssistantParamType.INTEGER, minimum = 1, maximum = 20)),
+    )
+
+    override fun call(caller: AssistantCaller, args: Map<String, Any?>): AssistantToolResult? = ...
+}
+```
+
+The rules are in the interface's KDoc: read-only, current tenant, same permission and release rules as the plugin's
+endpoint, facts and no people. The model's arguments reach `call` already checked against the spec.
+
+The plugins' tools of the MVP (`list_assets`, `get_asset`, `list_critical_services`, `list_risks`, `get_assessment_status`,
+`list_assessment_results`, `get_roadmap`, `get_regulatory_scope`, `list_my_tasks`, `list_my_notifications`,
+`get_code_repository_status`, `get_external_surface_status`) and the ones for the IT team, controls and tasks
+(`list_assigned_questions`, `explain_assigned_question`, `get_control`, `get_task`, `list_team_tasks`) are listed in
+ADR 0023 ("more read tools"). A tool that shows only the caller's own data (`list_my_tasks`, `list_my_notifications`,
+`list_assigned_questions`, `explain_assigned_question`, and `get_task` for who does not manage tasks) reads
+`AssistantCaller.subject`, the token's `sub`.
+
+The analyst is the IT team's role: it holds only `assessment:answer-assigned` and `task:read`, so the tools show it just
+its delegated questions (with the catalogue's explanation of each) and its own tasks, never results, the roadmap, risks
+or the profile. The assistant does not suggest or save an answer for it: that is a product decision (ADR 0023).
+
+**One turn.** The context is the one a question sends (redacted), the same on every step. Only the tools the caller has
+the permission for are offered (at most 40). Each call runs in a read-only transaction (5 s) and comes back as a result
+with a status: `ok`, `denied`, `not_found` (nothing), `invalid` (an argument does not fit), `error` (the tool threw) or
+`limit`. Its facts are cut (30; label 120, value 300 characters) and redacted. The final draft is checked as any answer,
+and may cite `[org:<tool-name>]`.
+
+| Property (`alinha.assistant.agent.`) | Default | |
+|---|---|---|
+| `enabled` | `false` | off: one draft per question, as before |
+| `max-steps` | 4 | model calls; the last one must answer |
+| `max-calls-per-step` | 4 | |
+| `max-calls-per-turn` | 8 | |
+| `deadline` | `100s` | the whole turn |
+
+Not configurable: 48 KiB of facts per turn, and 256 KiB per request (past it the newest results are left out and the
+model must answer).
+
+**Fallback.** No tool offered, or an AI Service that answers the first step with 404 or `422 tools_not_supported`
+(remembered 5 minutes): the question goes the usual way. Any other failure is the AI being unavailable.
+
+**Audit.** `assistant.message-answered` carries `mode` (`agent`, `text`, `text-fallback`), `steps` and `tools`
+(`name:status`), never arguments, results or text. Results are not stored.
+
+**Continuing after a card.** With the loop on, a `write` card the loop proposed may be followed up once, when the person
+confirms it: «registar o servidor SRV09 e depois um risco nele» is two cards, and the second is proposed after the first
+ran, when the new record exists. The shell reports the card `executed` as before and then calls
+`POST /api/assistant/conversations/{id}/actions/{actionId}/continue` (or `.../continue/stream`, the same events) with the
+`id` the endpoint returned for the record it created, if it is a UUID. The core builds the turn from its own data: a
+sentence naming the card's operation and the record's name (written by the platform, never stored as a message of the
+person's, no id in it), the conversation's history, and the record as a known entity, so the next `propose_*` may name it
+without a lookup. The model may read and propose again within the usual limits (4 model calls, 8 tools, 100 s) and is
+asked for one sentence. Rules: at most one continuation per card (a second request is `409`, as is a card that was not
+executed), the id is read only for an operation that declares `produces` in the catalogue and only as that entity
+type, a reply that fails the checks is dropped (the card is still spent), and with the loop off, the AI Service without
+tools or a consultant in the thread the conversation comes back unchanged. Audited as `assistant.action-continued`
+(ids, counts, tool names; no text). The same BFF and Nginx limits as a question apply.
+
+**Never links or images.** Tool results are untrusted data that reaches the model: assistant text must render no link
+and load no image.
+
+## Who is asking (role and area)
+
+The assistant speaks to three kinds of person, and the core tells the AI Service which in `context.assistant.role`
+(`client`, `technical`, `consultant`) and `context.assistant.area` (`client`, `portfolio`). Both are derived in
+`AssistantAudience` from the caller's permissions, which come from the token, never from the question or a request
+field: `conversation:review` is the consultant (area `portfolio`), `audit:read` the Designated Officer (`client`), any
+other caller the IT team's analyst (`technical`, the narrowest voice). Absent, the AI Service uses the client voice.
+
+The agent prompt (`question.v8`) keeps one text per role (`prompts.agent_system`): the client's is the manager voice of
+v7; the analyst's is precise, about their own work, and says it cannot see risks, results, profile or roadmap; the
+consultant's is a colleague's, cites the evidence for each statement, drafts the texts they ask for directly in the
+answer (labelled AI-generated; nothing is sent) and is never sent to "the consulting team", which they are. Every role
+answers "what do I do next" from the tools it may use, with a short prioritised list. The shell shows a greeting and
+suggested questions by the same audience (`frontend/shell/src/assistant/suggestions.ts`).
 
 ## Permission
 

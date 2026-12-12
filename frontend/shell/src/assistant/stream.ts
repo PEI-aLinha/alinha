@@ -2,22 +2,31 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, useHost, type Problem } from '@alinha/plugin-sdk'
 import { API_REQUEST, withCsrf } from '../http'
 import { TENANT_HEADER } from '../host'
-import { useSendMessage, type Conversation } from './api'
+import { useContinueAction, useSendMessage, type Conversation } from './api'
 
 /**
  * Progress of a sent message (ADR 0020). The core streams only where it is in its own pipeline, never model tokens:
  * the reply is validated and stored before any of it is sent, and arrives whole as the last event.
  */
-export type Stage = 'retrieving' | 'drafting' | 'verifying'
+type FixedStage = 'retrieving' | 'drafting' | 'verifying'
+
+/** `consulting` is a tool running (ADR 0023): the core writes its text, «A consultar: <tool>». */
+export type Stage = FixedStage | { readonly consulting: string }
 
 /** What the person reads while they wait (European Portuguese, plain). */
-export const STAGE_LABEL: Readonly<Record<Stage, string>> = {
+const STAGE_LABEL: Readonly<Record<FixedStage, string>> = {
   retrieving: 'A procurar na legislação…',
   drafting: 'A redigir a resposta…',
   verifying: 'A verificar as fontes…',
 }
 
-const isStage = (v: unknown): v is Stage => v === 'retrieving' || v === 'drafting' || v === 'verifying'
+export const stageLabel = (stage: Stage): string => (typeof stage === 'string' ? STAGE_LABEL[stage] : stage.consulting)
+
+/** The stage of a `status` event, or null for one this shell does not know. */
+function toStage({ stage, label }: Record<string, unknown>): Stage | null {
+  if (stage === 'retrieving' || stage === 'drafting' || stage === 'verifying') return stage
+  return stage === 'consulting' && typeof label === 'string' && label ? { consulting: label } : null
+}
 
 /** The stream could not be used before any event arrived: the plain endpoint answers instead. */
 export class StreamUnavailableError extends Error {
@@ -60,13 +69,23 @@ function toApiError(path: string, body: unknown): ApiError {
   return new ApiError(typeof b.status === 'number' ? b.status : 500, path, undefined, problem)
 }
 
-export interface StreamOptions {
+interface StreamBase {
   tenantId: string | null
-  conversationId: string
-  body: { text: string; page?: { route: string } }
   onStage: (stage: Stage) => void
   fetchFn?: typeof fetch
   signal?: AbortSignal
+}
+
+export interface StreamOptions extends StreamBase {
+  conversationId: string
+  body: { text: string; page?: { route: string } }
+}
+
+export interface ContinueStreamOptions extends StreamBase {
+  conversationId: string
+  actionId: string
+  /** The id of the record the confirmed operation created, as its endpoint returned it. */
+  recordId?: string
 }
 
 /**
@@ -76,8 +95,20 @@ export interface StreamOptions {
  * [StreamUnavailableError] (the server has not started anything, so asking again the plain way cannot store the
  * question twice); after it, the failure is final.
  */
-export async function streamMessage({ tenantId, conversationId, body, onStage, fetchFn = fetch, signal }: StreamOptions): Promise<Conversation> {
-  const path = `/assistant/conversations/${conversationId}/messages/stream`
+export function streamMessage({ conversationId, body, ...rest }: StreamOptions): Promise<Conversation> {
+  return streamPost({ path: `/assistant/conversations/${conversationId}/messages/stream`, body, ...rest })
+}
+
+/** The assistant going on after a confirmed card: the same events as [streamMessage], from the card's own endpoint. */
+export function streamContinue({ conversationId, actionId, recordId, ...rest }: ContinueStreamOptions): Promise<Conversation> {
+  return streamPost({
+    path: `/assistant/conversations/${conversationId}/actions/${actionId}/continue/stream`,
+    body: recordId ? { recordId } : {},
+    ...rest,
+  })
+}
+
+async function streamPost({ tenantId, path, body, onStage, fetchFn = fetch, signal }: StreamBase & { path: string; body: unknown }): Promise<Conversation> {
   const headers = new Headers({
     Accept: 'text/event-stream, application/problem+json, application/json',
     'Content-Type': 'application/json',
@@ -124,7 +155,8 @@ export async function streamMessage({ tenantId, conversationId, body, onStage, f
           throw new Error('The message stream sent something that is not JSON')
         }
         if (event === 'status') {
-          if (isRecord(value) && isStage(value.stage)) onStage(value.stage)
+          const stage = isRecord(value) ? toStage(value) : null
+          if (stage) onStage(stage)
         } else if (event === 'message') {
           return value as Conversation
         } else if (event === 'error') {
@@ -142,12 +174,14 @@ export async function streamMessage({ tenantId, conversationId, body, onStage, f
 }
 
 /**
- * Sends a message and reports progress: the stream first, the plain endpoint when the stream cannot be used before
- * its first event. `stage` is null when nothing is being sent (or the stream sends no progress).
+ * Sends a message, or lets the assistant go on after a confirmed card, and reports progress: the stream first, the plain
+ * endpoint when the stream cannot be used before its first event. `stage` is null when nothing is going on (or the
+ * stream sends no progress).
  */
 export function useStreamedSend() {
   const { tenantId } = useHost()
   const plain = useSendMessage()
+  const plainContinue = useContinueAction()
   const [stage, setStage] = useState<Stage | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
@@ -155,21 +189,31 @@ export function useStreamedSend() {
     return () => { mounted.current = false }
   }, [])
 
-  const send = useCallback(async (vars: { id: string; text: string; route?: string }): Promise<Conversation> => {
+  const run = useCallback(async (stream: (onStage: (s: Stage) => void) => Promise<Conversation>, fallback: () => Promise<Conversation>) => {
     try {
-      return await streamMessage({
-        tenantId,
-        conversationId: vars.id,
-        body: { text: vars.text, ...(vars.route ? { page: { route: vars.route } } : {}) },
-        onStage: (s) => { if (mounted.current) setStage(s) },
-      })
+      return await stream((s) => { if (mounted.current) setStage(s) })
     } catch (error) {
       if (!(error instanceof StreamUnavailableError)) throw error
-      return await plain.mutateAsync(vars)
+      return await fallback()
     } finally {
       if (mounted.current) setStage(null)
     }
-  }, [tenantId, plain])
+  }, [])
 
-  return { send, stage }
+  const send = useCallback((vars: { id: string; text: string; route?: string }): Promise<Conversation> => run(
+    (onStage) => streamMessage({
+      tenantId,
+      conversationId: vars.id,
+      body: { text: vars.text, ...(vars.route ? { page: { route: vars.route } } : {}) },
+      onStage,
+    }),
+    () => plain.mutateAsync(vars),
+  ), [tenantId, plain, run])
+
+  const continueAfter = useCallback((vars: { id: string; actionId: string; recordId?: string }): Promise<Conversation> => run(
+    (onStage) => streamContinue({ tenantId, conversationId: vars.id, actionId: vars.actionId, recordId: vars.recordId, onStage }),
+    () => plainContinue.mutateAsync(vars),
+  ), [tenantId, plainContinue, run])
+
+  return { send, continueAfter, stage }
 }

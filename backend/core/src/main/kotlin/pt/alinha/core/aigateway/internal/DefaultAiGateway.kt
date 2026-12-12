@@ -4,7 +4,11 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import pt.alinha.core.aigateway.AssistantEntity
+import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.AiDraft
+import pt.alinha.core.aigateway.AiDraftRejectedException
+import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiGateway
 import pt.alinha.core.aigateway.AiPolicyRequest
 import pt.alinha.core.aigateway.SourceExcerpt
@@ -129,17 +133,116 @@ class DefaultAiGateway(
             "call AiGateway.ask() outside a transaction: it holds the database connection while the LLM runs"
         }
 
-        val body = try {
-            checked(AiTask.QUESTION, questionContextBuilder.build(request), request.personalData)
-        } catch (refused: IllegalArgumentException) {
-            // The gateway's own refusal (the contract's limits): typed, so the caller does not mistake an unrelated
-            // IllegalArgumentException from elsewhere for an answer it cannot give.
-            throw InvalidAiRequestException(refused.message ?: "invalid AI request")
-        }
+        val body = questionBody(request)
         // Checked like a draft, so recordProvenance accepts it too: a caller that stores the answer can audit it.
         val draft = send(body, tenants.current())
         markIssued(draft)
         return draft
+    }
+
+    /** The checked and redacted body of a question: what may leave the core. */
+    private fun questionBody(request: AiQuestionRequest, withReferences: Boolean = false): Map<String, Any?> = try {
+        checked(AiTask.QUESTION, questionContextBuilder.build(request, withReferences), request.personalData)
+    } catch (refused: IllegalArgumentException) {
+        // The gateway's own refusal (the contract's limits): typed, so the caller does not mistake an unrelated
+        // IllegalArgumentException from elsewhere for an answer it cannot give.
+        throw InvalidAiRequestException(refused.message ?: "invalid AI request")
+    }
+
+    /**
+     * [ask]'s context, for the tool loop to send with each step (ADR 0023), which also offers the operations on records
+     * the tools look up.
+     */
+    internal fun questionContext(request: AiQuestionRequest): Map<String, Any?> =
+        (questionBody(request, withReferences = true)["context"] as Map<*, *>).entries.associate { (key, value) -> key as String to value }
+
+    /** Whether [body] is inside the AI Service's limits on a request. */
+    internal fun fits(body: Map<String, Any?>): Boolean =
+        depth(body["context"]) <= MAX_CONTEXT_DEPTH && json.writeValueAsBytes(body).size <= MAX_BODY_BYTES
+
+    /**
+     * One step of the tool loop: the request checked like a draft's, the tenant's pause after a 429, and the answer
+     * checked against the contract. Never in a transaction.
+     *
+     * @throws AiDraftRejectedException when the answer is not an `AgentStep`.
+     */
+    internal fun agentTurn(body: Map<String, Any?>, tenant: TenantId): Map<String, Any?> {
+        try {
+            requireWithinLimits(body)
+            validator.validate("AgentTurnRequest", body)
+        } catch (refused: IllegalArgumentException) {
+            throw InvalidAiRequestException(refused.message ?: "invalid AI request")
+        }
+        val answer = paced(tenant) { client.createAgentTurn(body) }
+        try {
+            validator.validate("AgentStep", answer)
+        } catch (_: IllegalArgumentException) {
+            val said = answer["draft"] as? Map<*, *> ?: answer
+            throw AiDraftRejectedException(
+                AiDraftRejection.INVALID_FORMAT, said["model"] as? String, said["promptVersion"] as? String,
+            )
+        }
+        return answer
+    }
+
+    /**
+     * The tool loop's final draft, checked as [ask]'s; [sections] are the organization sections it may cite and
+     * [entities] the records its tools returned, the only ones a proposal may change. [recorded] are the proposals the
+     * model made through its `propose_*` tools, already checked: when not null they are the cards, and any `<action>` tag
+     * in the text is ignored.
+     */
+    internal fun checkAnswer(
+        answer: Map<String, Any?>,
+        context: Map<String, Any?>,
+        sections: Map<String, String>,
+        entities: List<AssistantEntity>,
+        recorded: List<ProposedAction>? = null,
+    ): AiDraft {
+        val draft = checkedQuestion(answer, context, sections, entities, recorded)
+        markIssued(draft)
+        return draft
+    }
+
+    private fun checkedQuestion(
+        answer: Map<String, Any?>,
+        context: Map<*, *>,
+        sections: Map<String, String>,
+        entities: List<AssistantEntity> = emptyList(),
+        recorded: List<ProposedAction>? = null,
+    ): AiDraft {
+        val draft = checks.check(answer, null, AiTask.QUESTION.ranked, allowNotAnswered = true, organizationSections = sections)
+        if (recorded != null) {
+            val cards = recorded.take(AssistantActions.MAX_PROPOSALS)
+            return if (cards.isEmpty()) draft else draft.copy(proposedActions = cards)
+        }
+        return withProposals(draft, answer, context, entities)
+    }
+
+    /**
+     * The AI Service's proposals are never trusted: each is checked again against what this request offered and what
+     * the caller may do (ADR 0019).
+     */
+    private fun withProposals(
+        draft: AiDraft,
+        answer: Map<String, Any?>,
+        context: Map<*, *>,
+        entities: List<AssistantEntity>,
+    ): AiDraft {
+        val proposed = assistantActions?.validate(answer["proposedActions"], offeredActionIds(context), entities).orEmpty()
+        return if (proposed.isEmpty()) draft else draft.copy(proposedActions = proposed)
+    }
+
+    /** Calls the AI Service unless [tenant] is waiting after a 429; a new 429 starts that wait. */
+    private fun <T> paced(tenant: TenantId, call: () -> T): T {
+        backoff.remaining(tenant)?.let { throw AiServiceUnavailableException(HTTP_TOO_MANY_REQUESTS, TENANT_RATE_LIMITED, it) }
+        return try {
+            call()
+        } catch (e: AiServiceUnavailableException) {
+            if (e.status == HTTP_TOO_MANY_REQUESTS) {
+                throw AiServiceUnavailableException(e.status, e.code, backoff.limited(tenant, e.retryAfter))
+            }
+            throw e
+        }
     }
 
     override fun draftPolicy(request: AiPolicyRequest): AiDraft {
@@ -214,27 +317,15 @@ class DefaultAiGateway(
         val context = body["context"] as? Map<*, *> ?: throw InvalidAiRequestException("AI request without a context")
         // Only a structured task sends actions; a question is free text and has none.
         val actionIds = if (task == AiTask.QUESTION || task == AiTask.POLICY) null else actionIdsOf(context)
-        backoff.remaining(tenant)?.let { throw AiServiceUnavailableException(HTTP_TOO_MANY_REQUESTS, TENANT_RATE_LIMITED, it) }
-        val answer = try {
-            client.createDraft(body)
-        } catch (e: AiServiceUnavailableException) {
-            if (e.status == HTTP_TOO_MANY_REQUESTS) {
-                throw AiServiceUnavailableException(e.status, e.code, backoff.limited(tenant, e.retryAfter))
-            }
-            throw e
-        }
-        val draft = checks.check(
+        val answer = paced(tenant) { client.createDraft(body) }
+        if (task == AiTask.QUESTION) return checkedQuestion(answer, context, organizationSectionsOf(context))
+        return checks.check(
             answer,
             actionIds,
             task.ranked,
-            allowNotAnswered = task == AiTask.QUESTION,
+            allowNotAnswered = false,
             organizationSections = organizationSectionsOf(context),
         )
-        if (task != AiTask.QUESTION) return draft
-        // The AI Service's proposals are never trusted: each is checked again against what this request offered and
-        // what the caller may do (ADR 0019).
-        val proposed = assistantActions?.validate(answer["proposedActions"], offeredActionIds(context)).orEmpty()
-        return if (proposed.isEmpty()) draft else draft.copy(proposedActions = proposed)
     }
 
     /**

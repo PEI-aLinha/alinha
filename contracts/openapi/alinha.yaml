@@ -1025,6 +1025,45 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+    patch:
+      tags: [risk-assets]
+      operationId: patchCriticalService
+      summary: Change some attributes of a critical service
+      description: |
+        A partial update, used by the assistant's confirmation card (ADR 0023): only `criticality` and `description` can change, and what
+        is absent, null or blank stays as it is. Other properties are ignored. No `version` is sent: the change applies
+        to the current data. A body with nothing to change is `422`. An id of another organization is `404`
+        (`code` = `SERVICE_NOT_FOUND`). Permission `critical-service:edit` (Designated Officer).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriticalServicePatch'
+      responses:
+        '200':
+          description: A critical service after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CriticalService'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another write got in between (`code` = `VERSION_CONFLICT`): try again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
     delete:
       tags: [risk-assets]
       operationId: deleteCriticalService
@@ -1329,6 +1368,45 @@ paths:
         '409':
           description: |
             The asset changed since it was read (`code` = `VERSION_CONFLICT`): reload and try again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+    patch:
+      tags: [risk-assets]
+      operationId: patchAsset
+      summary: Change some attributes of an asset
+      description: |
+        A partial update, used by the assistant's confirmation card (ADR 0023): only `criticality`, `type` and `description` can change, and what
+        is absent, null or blank stays as it is. Other properties are ignored. No `version` is sent: the change applies
+        to the current data. A body with nothing to change is `422`. An id of another organization is `404`
+        (`code` = `ASSET_NOT_FOUND`). Permission `asset:edit` (Designated Officer, analyst).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetPatch'
+      responses:
+        '200':
+          description: An asset after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another write got in between (`code` = `VERSION_CONFLICT`): try again.
           content:
             application/problem+json:
               schema:
@@ -4070,9 +4148,12 @@ paths:
         Server-Sent Events (ADR 0020). Model tokens are NEVER streamed: the reply is validated (sources, output
         checks) and stored before any of it is written. The stream is, in order:
 
-        * `event: status`, zero to three times, `data` = `{"stage":"retrieving"|"drafting"|"verifying"}`: the core
+        * `event: status`, `data` = `{"stage":"retrieving"|"drafting"|"verifying"}`, each at most once: the core
           moves on (no text). A conversation handed off to a consultant has no AI step, so it may have only
           `retrieving`.
+        * while the assistant looks data up with tools (ADR 0023), `event: status`, `data` =
+          `{"stage":"consulting","label":"A consultar: Ativos"}`, once per tool run, between `drafting` and
+          `verifying`. A client must ignore a `stage` it does not know.
         * then exactly ONE of `event: message`, `data` = the `Conversation` JSON `sendConversationMessage` returns, or
           `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with (its `status` is the
           HTTP status it would have had; the HTTP status of the stream itself is already `200`).
@@ -4095,7 +4176,7 @@ paths:
                 type: string
                 description: |
                   Server-Sent Events. `event: message` carries a `Conversation`, `event: error` a `Problem`,
-                  `event: status` an object with `stage`.
+                  `event: status` an object with `stage` (and `label` when `stage` is `consulting`).
               example: |
                 event: status
                 data: {"stage":"retrieving"}
@@ -4171,6 +4252,54 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assistant/conversations/{id}/suggest-reply:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: suggestConversationReply
+      summary: A draft reply to the client's last question, for the consultant to edit
+      description: |
+        Asks the AI for a reply to the client's last question in a conversation the consultant may review or help with
+        (handed off, or with replies waiting for review), using the earlier exchanges, the reference legislation and the
+        organization's context, which for a consultant includes the briefing. The draft is labelled AI-generated and
+        carries its sources. Nothing is stored or sent: the consultant edits it and sends it through the existing reply
+        (`/reply`) or review (`/review`) flow ("AI drafts, humans decide"). Audited as `assistant.reply-suggested` with
+        ids and provenance only. The conversation must not be the caller's own: `403` (`code` = `CONVERSATION_SELF_REVIEW`);
+        one the consultant may not see is a `404`; one where the client has asked nothing is a `409` (`code` =
+        `CONVERSATION_NOTHING_TO_ANSWER`); an answer the legislation does not cover or the checks refuse is a `422`
+        (`code` = `SUGGESTION_NOT_AVAILABLE`); an AI Service that cannot be reached is a `502` (`code` = `AI_UNAVAILABLE`).
+        Permission `conversation:review` (consultant).
+      responses:
+        '200':
+          description: The draft.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuggestedReply'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '502':
+          description: The AI Service could not answer.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/assistant/conversations/{id}/handoff:
     parameters:
@@ -4359,6 +4488,34 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/assistant/briefing:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [ai]
+      operationId: getClientBriefing
+      summary: The consultant's briefing of the client organization
+      description: |
+        A deterministic, facts-only dossier of the organization in the request's tenant (the token, and the
+        `X-Alinha-Tenant` header for a consultant): one section per plugin that has something to say (organization and
+        NIS2 scope, assessment and roadmap, assets and risks, code repository, external surface), the conversations
+        waiting for a consultant and the changes of the last 7 days, and the next steps those sections propose, ordered
+        by rules (no LLM). Each section is read with the plugin's own permissions; a consultant sees results and drafts
+        the client would not see yet. Never people, contacts, NIF, message text or an actor's name. A section is left
+        out when its plugin has nothing for the caller. `route` is a path relative to the client area (`risks`), never a
+        URL. Permission `conversation:review` (consultant).
+      responses:
+        '200':
+          description: The briefing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientBriefing'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/assistant/sources:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -4527,6 +4684,125 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+
+  /api/assistant/conversations/{id}/actions/{actionId}/continue:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: actionId
+        in: path
+        required: true
+        description: The `ProposedAction.id` of a card that was confirmed and reported `executed`.
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: continueConversationAction
+      summary: The assistant goes on after a confirmed card
+      description: |
+        After the person confirmed a card and the shell reported it `executed`, the assistant continues in the same
+        conversation (ADR 0023, amendment): one more turn of the tool loop, with a sentence written by the core (what was
+        confirmed and the name of its record) as the question. That sentence is not stored as a message of the person's;
+        only the assistant's reply is, with the cards it proposes (for example the next step of the person's earlier
+        request). The model may look data up and propose again within the same limits as any question, and the reply
+        passes the same checks.
+
+        `recordId` is the `id` of the record the confirmed operation created, as its endpoint returned it, and is read
+        only for an operation that creates one (`produces` in the action catalogue); it must be a UUID. Nothing else of
+        the browser's is used: the core builds the turn from the card it stored.
+
+        At most once per card: a card that was not executed, or has continued already, is a `409`. The response is the
+        conversation: unchanged when there is nothing to add (the tool loop is off, the AI Service has no tools, or a
+        consultant is in the thread), and then the card may still continue later. Only the owner. Permission
+        `conversation:write`; audited as `assistant.action-continued` with ids, counts and tool names, never text.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContinueActionRequest'
+      responses:
+        '200':
+          description: The conversation, with the continuation as its last message when there is one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          description: '`recordId` is not a UUID (`code` = `VALIDATION_FAILED`).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored and the card may continue again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /api/assistant/conversations/{id}/actions/{actionId}/continue/stream:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: actionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [ai]
+      operationId: streamContinueConversationAction
+      summary: The assistant goes on after a confirmed card, reporting progress as Server-Sent Events
+      description: |
+        The same as `continueConversationAction` (same body, permission, rules and audit) with the events of
+        `streamConversationMessage`: `status` events (`drafting`, `consulting` with its `label`, `verifying`; never `retrieving`), then ONE `message` (the `Conversation`) or one `error` (the `Problem`). A body that is not valid
+        (`422`) is refused before the stream starts.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContinueActionRequest'
+      responses:
+        '200':
+          description: The event stream (`status` events, then one `message` or one `error`).
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: '`recordId` is not a UUID (`code` = `VALIDATION_FAILED`), before the stream starts.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/users/names:
     parameters:
@@ -6389,6 +6665,16 @@ components:
               format: int64
               description: The `version` that was read. A different value is `409` (`VERSION_CONFLICT`).
 
+    CriticalServicePatch:
+      type: object
+      description: At least one property with a value; the others stay as they are.
+      properties:
+        criticality:
+          $ref: '#/components/schemas/Criticality'
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+
     CriticalService:
       allOf:
         - $ref: '#/components/schemas/CriticalServiceInput'
@@ -6477,6 +6763,18 @@ components:
               items:
                 type: string
                 format: uuid
+
+    AssetPatch:
+      type: object
+      description: At least one property with a value; the others stay as they are.
+      properties:
+        criticality:
+          $ref: '#/components/schemas/Criticality'
+        type:
+          $ref: '#/components/schemas/AssetType'
+        description:
+          type: [string, 'null']
+          maxLength: 2000
 
     Asset:
       allOf:
@@ -7663,6 +7961,58 @@ components:
                 type: string
               label:
                 type: string
+        fields:
+          type: array
+          description: >
+            For `write`, the form of the card: what the person may fill in or correct before confirming. Empty for
+            `navigate` and for a card stored before it was a form.
+          items:
+            type: object
+            required: [name, label, type, required, options]
+            properties:
+              name:
+                type: string
+              label:
+                type: string
+              type:
+                type: string
+                enum: [string, integer, enum]
+              required:
+                type: boolean
+              value:
+                description: What the AI proposed and the core accepted; null when the person has to fill it in.
+              options:
+                type: array
+                items:
+                  type: object
+                  required: [value, label]
+                  properties:
+                    value:
+                      type: string
+                    label:
+                      type: string
+              minimum:
+                type:
+                  - integer
+                  - 'null'
+              maximum:
+                type:
+                  - integer
+                  - 'null'
+              maxLength:
+                type:
+                  - integer
+                  - 'null'
+        resultRoute:
+          type:
+            - string
+            - 'null'
+          description: The page, relative to the area, where what the operation creates or changes is shown.
+        canContinue:
+          type: boolean
+          description: >
+            The assistant may go on by itself once this card is confirmed (`POST .../actions/{id}/continue`): only for a
+            `write` the tool loop proposed, and false again once it has continued. Absent from cards of older servers.
         route:
           type:
             - string
@@ -7687,7 +8037,7 @@ components:
               additionalProperties: true
         state:
           type: string
-          enum: [pending, executed, dismissed, failed]
+          enum: [pending, executed, dismissed, failed, superseded]
 
     MessageFeedbackRequest:
       type: object
@@ -7788,6 +8138,93 @@ components:
                 type: string
                 maxLength: 500
 
+    ClientBriefing:
+      type: object
+      description: The consultant's dossier of one client organization (ADR 0024). Facts only, no people.
+      required: [organizationName, generatedAt, sections, nextActions]
+      properties:
+        organizationName:
+          type: string
+        generatedAt:
+          type: string
+          format: date-time
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/BriefingSection'
+        nextActions:
+          type: array
+          description: Rule-ordered steps the sections propose, most urgent first. No LLM.
+          items:
+            $ref: '#/components/schemas/BriefingNextAction'
+
+    BriefingSection:
+      type: object
+      required: [id, title, status, items]
+      properties:
+        id:
+          type: string
+          description: 'The plugin''s section id, e.g. `organization`, `assessment`, `risk-assets`, `code-repository`, `external-surface`, `conversations`, `changes`.'
+        title:
+          type: string
+          description: European Portuguese.
+        status:
+          type: string
+          enum: [ok, attention, none]
+          description: In order, something to look at, or nothing there yet.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BriefingItem'
+
+    BriefingItem:
+      type: object
+      required: [label, value]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        route:
+          type: string
+          description: A path relative to the client area (`risks`, `assessment/roadmap`), never a URL. Absent when there is none.
+
+    BriefingNextAction:
+      type: object
+      required: [label, reason]
+      properties:
+        label:
+          type: string
+        route:
+          type: string
+          description: A path relative to the client area. Absent when there is none.
+        reason:
+          type: string
+
+    SuggestedReply:
+      type: object
+      description: A draft reply for the consultant to edit. Never stored or sent by this endpoint.
+      required: [text, aiGenerated, sources, organizationSources, generatedAt]
+      properties:
+        text:
+          type: string
+        aiGenerated:
+          type: boolean
+          description: Always true (AI Act labelling).
+        sources:
+          type: array
+          description: The legislation references the draft cites.
+          items:
+            type: string
+        organizationSources:
+          type: array
+          description: The sections of the organization's own data the draft cites (e.g. `org:briefing`).
+          items:
+            $ref: '#/components/schemas/OrganizationSource'
+        generatedAt:
+          type: string
+          format: date-time
+
     OrganizationSource:
       type: object
       description: A section of the organization's own data the assistant used (ADR 0017).
@@ -7885,6 +8322,18 @@ components:
         outcome:
           type: string
           enum: [executed, dismissed, failed]
+        params:
+          type: object
+          additionalProperties: true
+          description: With `executed`, the values of `fields` the person confirmed; the core keeps those that fit.
+
+    ContinueActionRequest:
+      type: object
+      properties:
+        recordId:
+          type: string
+          format: uuid
+          description: The `id` the confirmed operation's endpoint returned for the record it created. Read only for such an operation.
 
     NewConversationRequest:
       type: object

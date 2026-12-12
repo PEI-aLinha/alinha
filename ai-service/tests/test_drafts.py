@@ -575,3 +575,16 @@ def test_startup_fails_without_index(tmp_path, monkeypatch):
     with pytest.raises(KnowledgeIndexError):
         with TestClient(create_app(provider=FakeProvider(), service_token=SecretStr(TOKEN))):
             pass
+
+
+def test_warning_names_only_platform_shaped_section_ids(caplog):
+    from ai_service.drafts import _checked_citations
+
+    text = "Um [org:assets] e um [org:joão silva, nif 123456789] que o pedido não enviou."
+    with caplog.at_level("WARNING"):
+        _checked_citations(text, [], {"org:risks": "Riscos"})
+
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "org:assets" in logged
+    assert "<malformed>" in logged
+    assert "joão" not in logged and "123456789" not in logged

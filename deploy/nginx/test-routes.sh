@@ -92,7 +92,8 @@ expect_status 502 /kc/realms/alinha/protocol/openid-connect/certs
 # The AI suggestions request still goes to the BFF (200 from the stand-in BFF), with a read timeout above the core's
 # AI read timeout (125 s), so the browser never gets a 504 while the core still waits for the AI (alinha#357).
 for path in /api/assessment/assessments/a1/ai-suggestions /api/assessment/assessments/a1 \
-  /api/ai/assistant/ask /api/assistant/conversations/c1/messages/stream; do
+  /api/ai/assistant/ask /api/assistant/conversations/c1/messages/stream \
+  /api/assistant/conversations/c1/actions/a1/continue /api/assistant/conversations/c1/actions/a1/continue/stream; do
   body=$(curl -s "$BASE$path")
   case "$body" in host=*) echo "ok   $path reaches the BFF" ;; *) echo "FAIL $path: did not reach the BFF ('$body')"; failures=$((failures + 1)) ;; esac
 done

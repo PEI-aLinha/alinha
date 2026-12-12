@@ -9,6 +9,8 @@ version: 1
 
 # Params: type string|integer|enum. `personal: true` params (e-mail, NIF, phone) never go to or come from the AI:
 # the person types them in the card (RNF13).
+# `produces: {entity, label}` (optional, a POST only): the operation creates a record of that entity type, named by the param
+# `label`; the assistant may go on with it after the person confirms (ADR 0023, amendment). Never set by the AI.
 actions:
   - id: open-page
     kind: navigate
@@ -38,6 +40,8 @@ actions:
     description: Adds an asset (server, application, database...) to the organization's inventory.
     permission: { resource: asset, action: create }
     request: { method: POST, path: /risk-assets/assets }
+    # The record it creates (its `id` is in the response): the assistant may go on with it after the person confirms.
+    produces: { entity: asset, label: name }
     params:
       - { name: name, label: Nome, type: string, required: true, maxLength: 200, description: Asset name }
       - { name: type, label: Tipo, valueLabels: {server: Servidor, network: Rede, application: Aplicação, database: Base de dados, equipment: Equipamento, cloud-service: Serviço na nuvem, storage: Armazenamento, ot-system: Sistema industrial, other: Outro}, type: enum, required: true, values: [server, network, application, database, equipment, cloud-service, storage, ot-system, other], description: Kind of asset }
@@ -51,6 +55,7 @@ actions:
     description: Adds a critical service of the organization.
     permission: { resource: critical-service, action: create }
     request: { method: POST, path: /risk-assets/services }
+    produces: { entity: critical_service, label: name }
     params:
       - { name: name, label: Nome, type: string, required: true, maxLength: 200, description: Service name }
       - { name: owner, label: Responsável, type: string, required: true, maxLength: 120, description: Name or role of the person responsible }

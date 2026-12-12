@@ -10,8 +10,12 @@ import jakarta.persistence.Table
 import org.hibernate.annotations.ColumnTransformer
 import pt.alinha.core.aigateway.AnswerKind
 import pt.alinha.core.aigateway.HandoffReason
+import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.ProposedContinuation
+import pt.alinha.core.aigateway.internal.changesARecord
+import pt.alinha.core.aigateway.internal.subject
 import pt.alinha.core.tenant.TenantOwnedEntity
 import java.time.Instant
 import java.util.UUID
@@ -195,12 +199,57 @@ class Message(
     val actions: List<ProposedAction> get() = StoredActions.read(actionsJson)
 
     /** Records what the person did with a proposed action. False when this message does not hold it or it is final. */
-    fun settle(actionId: java.util.UUID, state: ProposedActionState): Settled {
+    fun settle(
+        actionId: java.util.UUID,
+        state: ProposedActionState,
+        amend: (ProposedAction) -> ProposedAction = { it },
+    ): Settled {
         val all = actions
         val found = all.firstOrNull { it.id == actionId } ?: return Settled.NOT_HERE
-        if (found.state != ProposedActionState.PENDING) return Settled.FINAL
-        actionsJson = StoredActions.write(all.map { if (it.id == actionId) it.copy(state = state) else it })
+        // A card replaced while the person was confirming it: the write happened, so it is still recorded.
+        val lateWrite = found.state == ProposedActionState.SUPERSEDED && state == ProposedActionState.EXECUTED
+        if (found.state != ProposedActionState.PENDING && !lateWrite) return Settled.FINAL
+        actionsJson = StoredActions.write(all.map { if (it.id == actionId) amend(it).copy(state = state) else it })
         return Settled.DONE
+    }
+
+    /** The card [actionId] of this reply, or null. */
+    fun card(actionId: java.util.UUID): ProposedAction? = actions.firstOrNull { it.id == actionId }
+
+    /** Records that the assistant has gone on after the card [actionId]: it never does again. */
+    fun markContinued(actionId: java.util.UUID) {
+        val all = actions
+        actionsJson = StoredActions.write(
+            all.map { if (it.id == actionId) it.copy(continuation = ProposedContinuation.DONE, continuationClaimedAt = null) else it },
+        )
+    }
+
+    /** Moves the continuation of card [actionId] to [to]; [claimedAt] is the lease start of an in-progress claim. */
+    fun setContinuation(actionId: java.util.UUID, to: ProposedContinuation, claimedAt: java.time.Instant? = null) {
+        val all = actions
+        actionsJson = StoredActions.write(
+            all.map { if (it.id == actionId) it.copy(continuation = to, continuationClaimedAt = claimedAt) else it },
+        )
+    }
+
+    /** Replaces the pending operations [newer] proposes again, so only the latest card can be confirmed. */
+    fun supersede(newer: List<ProposedAction>) {
+        val all = actions
+        val updated = all.map { old ->
+            if (old.state == ProposedActionState.PENDING && newer.any { it.replaces(old) }) old.copy(state = ProposedActionState.SUPERSEDED) else old
+        }
+        if (updated != all) actionsJson = StoredActions.write(updated)
+    }
+
+    /** The same `write` about the same [subject], or [old] names none yet. */
+    private fun ProposedAction.replaces(old: ProposedAction): Boolean {
+        if (kind != AssistantActionKind.WRITE || actionId != old.actionId) return false
+        // A change of an existing record: the same record, whatever the values.
+        if (changesARecord()) return subject() == old.subject()
+        // No required value to compare (an invitation's e-mail is typed in the card): only an exact repeat replaces.
+        if (old.fields.none { it.required }) return old.personalParams.isEmpty() && params == old.params
+        val theirs = old.subject()
+        return theirs == null || theirs == subject()
     }
 
     enum class Settled { DONE, FINAL, NOT_HERE }

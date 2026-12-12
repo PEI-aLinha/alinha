@@ -66,6 +66,16 @@ class AssistantProblems {
         problem(HttpStatus.FORBIDDEN, "CONVERSATION_SELF_REVIEW", "Não pode aprovar uma conversa sua: tem de ser revista por outra pessoa da equipa de consultoria.")
 
     @ExceptionHandler
+    fun nothingToAnswer(e: NothingToAnswerException) =
+        problem(HttpStatus.CONFLICT, "CONVERSATION_NOTHING_TO_ANSWER", "O cliente ainda não fez nenhuma pergunta nesta conversa.")
+
+    @ExceptionHandler
+    fun suggestionNotAvailable(e: SuggestionNotAvailableException) = problem(
+        HttpStatus.UNPROCESSABLE_CONTENT, "SUGGESTION_NOT_AVAILABLE",
+        "O assistente não conseguiu preparar uma sugestão com a legislação de referência. Escreva a resposta.",
+    )
+
+    @ExceptionHandler
     fun notHandedOff(e: NotHandedOffException) =
         problem(HttpStatus.CONFLICT, "CONVERSATION_NOT_HANDED_OFF", "Esta conversa não está passada à equipa de consultoria.")
 
@@ -76,6 +86,10 @@ class AssistantProblems {
     @ExceptionHandler
     fun actionFinal(e: ActionResultFinalException) =
         problem(HttpStatus.CONFLICT, "ACTION_RESULT_FINAL", "O resultado desta ação já foi registado.")
+
+    @ExceptionHandler
+    fun actionNotContinuable(e: ActionNotContinuableException) =
+        problem(HttpStatus.CONFLICT, "ACTION_NOT_CONTINUABLE", "O assistente já não pode continuar a partir desta ação.")
 
     /** Nothing was stored: the page keeps the question in the input to send again, with the "AI unavailable" notice (#35). */
     @ExceptionHandler

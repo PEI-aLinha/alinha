@@ -1,0 +1,37 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": [
+        "Quantos ativos críticos temos?"
+      ]
+    }
+  },
+  "steps": [
+    {
+      "toolCalls": [
+        {
+          "id": "call_1",
+          "name": "list_assets",
+          "arguments": {
+            "criticality": "high"
+          }
+        }
+      ],
+      "results": [
+        {
+          "callId": "call_1",
+          "sectionId": "assets",
+          "label": "Ativos",
+          "status": "ok",
+          "facts": [
+            {
+              "label": "Ativos críticos",
+              "value": "3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

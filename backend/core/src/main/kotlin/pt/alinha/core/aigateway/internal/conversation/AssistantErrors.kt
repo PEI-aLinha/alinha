@@ -35,3 +35,12 @@ class ActionResultFinalException : RuntimeException("proposed action already set
 
 /** Not a message of this conversation the owner can read: a plain 404. */
 class MessageNotFoundException : RuntimeException("message not found")
+
+/** The card was not executed, or the assistant has already gone on after it (ADR 0023, amendment): a 409. */
+class ActionNotContinuableException : RuntimeException("proposed action cannot continue")
+
+/** A reply was asked for in a conversation where the client has asked nothing yet (ADR 0024): a 409. */
+class NothingToAnswerException : RuntimeException("conversation has no question to answer")
+
+/** The assistant could not suggest a reply: the legislation does not cover the question, or the answer failed the checks (ADR 0024). */
+class SuggestionNotAvailableException : RuntimeException("no reply could be suggested")

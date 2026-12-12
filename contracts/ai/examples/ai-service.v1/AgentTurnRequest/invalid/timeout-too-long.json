@@ -1,0 +1,11 @@
+{
+  "task": "question",
+  "context": {
+    "untrusted": {
+      "question": [
+        "Quantos ativos críticos temos?"
+      ]
+    }
+  },
+  "timeoutSeconds": 600
+}

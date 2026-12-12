@@ -1,15 +1,22 @@
 import { useId, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
-import { Check, CircleAlert, X } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { ArrowUpRight, Bell, Box, Check, CircleAlert, ClipboardCheck, FileText, ShieldAlert, UserPlus, type LucideIcon } from 'lucide-react'
 import { errorMessage, useHost } from '@alinha/plugin-sdk'
-import { AIBadge, Button, TextInput } from '@alinha/ui'
 import { useActionResult, type ActionOutcome, type ProposedAction } from './api'
+import { ActionFields, FIELD_LABEL, fieldControl, fieldError, fieldValues } from './ActionFields'
 import { areaPath } from './area'
+import { createdRecordId, useContinuation } from './continuation'
 
 const STATE_LABEL: Readonly<Record<Exclude<ProposedAction['state'], 'pending'>, string>> = {
   executed: 'Feito',
   dismissed: 'Não executado',
   failed: 'Não foi possível concluir',
+  superseded: 'Substituído por uma proposta mais recente',
+}
+
+const ICONS: Readonly<Record<string, LucideIcon>> = {
+  'create-asset': Box, 'create-service': Box, 'create-risk': ShieldAlert, 'start-assessment': ClipboardCheck,
+  'submit-assessment': ClipboardCheck, 'invite-analyst': UserPlus, 'mark-notifications-read': Bell, 'open-page': ArrowUpRight,
 }
 
 const FALLBACK_LABELS: Readonly<Record<string, string>> = { email: 'E-mail', phone: 'Telefone', name: 'Nome' }
@@ -33,7 +40,7 @@ function Details({ details }: { details: ProposedAction['details'] }) {
 
 /**
  * A proposed operation the person confirms (never run on its own). `navigate` goes to the page in the current area;
- * `write` calls the action's own endpoint with the person's session. Personal values (e-mail...) are typed here and go
+ * `write` calls the action's own endpoint with the person's session, with the values of the card's form. Personal values (e-mail...) are typed here and go
  * only into that request, never to the AI. The outcome is reported to the core, which keeps the state.
  */
 export function ActionCard({ conversationId, action, canAct }: { conversationId: string; action: ProposedAction; canAct: boolean }) {
@@ -41,21 +48,29 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const report = useActionResult()
+  const continueAfter = useContinuation()
   const [local, setLocal] = useState<ProposedAction['state'] | null>(null)
   const [values, setValues] = useState<Readonly<Record<string, string>>>({})
+  const [edited, setEdited] = useState<Readonly<Record<string, string>>>({})
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const baseId = useId()
 
   const state = local ?? action.state
-  const finish = async (outcome: ActionOutcome) => {
+  const form = action.fields ?? []
+  /** Whether the core recorded the outcome: the assistant goes on only from a result it holds. */
+  const finish = async (outcome: ActionOutcome): Promise<boolean> => {
+    let recorded = true
     try {
-      await report.mutateAsync({ id: conversationId, actionId: action.id, outcome })
+      const params = outcome === 'executed' && form.length > 0 ? fieldValues(edited, form) : undefined
+      await report.mutateAsync({ id: conversationId, actionId: action.id, outcome, params })
     } catch {
       // The operation itself is already done (or refused): the card still shows it.
+      recorded = false
     }
     setLocal(outcome)
+    return recorded
   }
 
   const fields = action.personalFields ?? []
@@ -65,10 +80,11 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
 
   const confirm = async () => {
     setTouched(true)
-    if (missing.length > 0 || busy) return
+    if (missing.length > 0 || busy || form.some((field) => fieldError(edited, field))) return
     setBusy(true)
     setError(null)
     try {
+      let created: unknown
       if (action.kind === 'navigate') {
         if (!organization || !action.route) throw new Error('Sem destino')
         navigate(areaPath(pathname, organization.slug, action.route))
@@ -76,13 +92,20 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
         const request = action.request
         if (!request) throw new Error('Sem pedido')
         const typed = Object.fromEntries(personal.map((p) => [p.name, values[p.name].trim()]))
-        await api(request.path, {
+        created = await api(request.path, {
           method: request.method,
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...(request.body ?? {}), ...typed }),
+          // The form is the whole truth for its own fields: a cleared optional value must not come back from the body.
+          body: JSON.stringify({
+            ...Object.fromEntries(Object.entries(request.body ?? {}).filter(([key]) => !form.some((field) => field.name === key))),
+            ...fieldValues(edited, form),
+            ...typed,
+          }),
         })
       }
-      await finish('executed')
+      const recorded = await finish('executed')
+      // Only the id of the record the endpoint created leaves the response: the core builds the rest itself.
+      if (recorded && action.canContinue) continueAfter?.({ conversationId, actionId: action.id, recordId: createdRecordId(created) })
     } catch (e) {
       // Not reported yet: the core's states are final (409), so reporting `failed` here would make a retry that
       // works impossible to record. The card stays open with the error; `failed` is reported if the person gives up.
@@ -98,53 +121,85 @@ export function ActionCard({ conversationId, action, canAct }: { conversationId:
     setBusy(false)
   }
 
-  const frame = 'flex max-w-[85%] flex-col gap-2 self-start rounded-[12px] border border-brand-soft bg-paper px-3.5 py-3'
+  const Icon = ICONS[action.actionId] ?? FileText
+  const label = `Operação proposta: ${action.title}`
   if (state !== 'pending') {
+    const done = state === 'executed'
     return (
-      <section aria-label={`Operação proposta: ${action.title}`} className={frame}>
-        <div className="flex items-center gap-2"><AIBadge kind="proposal" /><span className="text-[0.8125rem] font-bold">{action.title}</span></div>
-        <p className="flex items-center gap-1.5 text-[0.8125rem] font-semibold text-ink-soft">
-          {state === 'executed' ? <Check className="size-4 text-brand" aria-hidden /> : <CircleAlert className="size-4" aria-hidden />}
-          {STATE_LABEL[state]}
-        </p>
-        {state === 'failed' && <p className="text-[0.75rem] text-ink-soft">Pode pedir de novo ao assistente.</p>}
+      <section aria-label={label} className="flex w-full max-w-[460px] items-center gap-3 self-start rounded-[14px] border border-line-soft bg-paper px-4 py-3">
+        <span className={`grid size-7 flex-none place-items-center rounded-full ${done ? 'bg-signal-soft text-brand' : 'bg-paper-soft text-muted'}`}>
+          {done ? <Check className="size-4" aria-hidden /> : <CircleAlert className="size-4" aria-hidden />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-extrabold">{action.title}</p>
+          <p className="flex flex-wrap gap-x-1.5 text-[0.75rem] text-muted">
+            <span>{STATE_LABEL[state]}</span>
+            {done && (action.details ?? []).map((d) => <span key={d.label} className="break-all before:mr-1.5 before:content-['·']">{d.value}</span>)}
+          </p>
+          {state === 'failed' && <p className="text-[0.75rem] text-muted">Pode pedir de novo ao assistente.</p>}
+        </div>
+        {done && action.resultRoute && organization && (
+          <Link to={areaPath(pathname, organization.slug, action.resultRoute)} aria-label="Abrir a página"
+            className="flex flex-none items-center gap-1 text-[0.8125rem] font-extrabold text-brand hover:underline">
+            Abrir <ArrowUpRight className="size-4" aria-hidden />
+          </Link>
+        )}
       </section>
     )
   }
 
+  const button = 'min-h-11 cursor-pointer rounded-[10px] px-3 text-sm font-extrabold disabled:cursor-default disabled:opacity-60'
   return (
-    <section aria-label={`Operação proposta: ${action.title}`} className={frame}>
-      <div className="flex items-center gap-2"><AIBadge kind="proposal" /><span className="text-[0.8125rem] font-extrabold">{action.title}</span></div>
-      <p className="text-[0.8125rem] leading-normal">{action.summary}</p>
-      <Details details={action.details ?? []} />
-      {canAct && personal.map(({ name: p, label }) => {
-        const id = `${baseId}-${p}`
-        const invalid = touched && !values[p]?.trim()
-        return (
-          <div key={p} className="flex flex-col gap-1">
-            <label htmlFor={id} className="text-[0.75rem] font-bold text-ink-soft">{label}</label>
-            <TextInput
-              id={id}
-              type={p === 'email' ? 'email' : 'text'}
-              value={values[p] ?? ''}
-              onChange={(e) => setValues((v) => ({ ...v, [p]: e.target.value }))}
-              aria-invalid={invalid || undefined}
-              aria-describedby={invalid ? `${id}-err` : undefined}
-              disabled={busy}
-            />
-            {invalid && <span id={`${id}-err`} role="alert" className="text-[0.75rem] font-semibold text-danger">Preencha este campo.</span>}
+    <section aria-label={label} className="w-full max-w-[460px] self-start overflow-hidden rounded-[14px] border-[1.5px] border-brand bg-paper shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.07)]">
+      <header className="flex items-center gap-2.5 bg-brand px-4.5 py-2.5 text-white">
+        <Icon className="size-4 flex-none" aria-hidden />
+        <span className="text-sm font-extrabold">{action.title}</span>
+        <span className="ml-auto flex-none text-[0.6875rem] font-semibold opacity-80">Proposta pela IA</span>
+      </header>
+      <div className="flex flex-col gap-3 px-4.5 pb-4 pt-3.5">
+        {form.length > 0 && canAct ? (
+          <>
+            {/* What the form does not hold: the record a change is about. */}
+            <Details details={(action.details ?? []).filter((d) => !form.some((field) => field.label === d.label))} />
+            <ActionFields fields={form} values={edited} showErrors={touched} disabled={busy}
+              onChange={(name, value) => setEdited((v) => ({ ...v, [name]: value }))} />
+          </>
+        ) : (
+          <>
+            <p className="text-sm leading-normal">{action.summary}</p>
+            <Details details={action.details ?? []} />
+          </>
+        )}
+        {canAct && personal.map(({ name: p, label: personalLabel }) => {
+          const id = `${baseId}-${p}`
+          const invalid = touched && !values[p]?.trim()
+          return (
+            <div key={p} className="flex flex-col">
+              <label htmlFor={id} className={FIELD_LABEL}>{personalLabel}</label>
+              <input
+                id={id}
+                type={p === 'email' ? 'email' : 'text'}
+                value={values[p] ?? ''}
+                onChange={(e) => setValues((v) => ({ ...v, [p]: e.target.value }))}
+                aria-invalid={invalid || undefined}
+                aria-describedby={invalid ? `${id}-err` : undefined}
+                disabled={busy}
+                className={fieldControl(invalid, !values[p]?.trim())}
+              />
+              {invalid && <span id={`${id}-err`} role="alert" className="mt-1 text-[0.75rem] font-semibold text-danger">Preencha este campo.</span>}
+            </div>
+          )
+        })}
+        {error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
+        {canAct && (
+          <div className="grid grid-cols-[1fr_1.3fr] gap-2.5 pt-1">
+            <button type="button" disabled={busy} onClick={() => void dismiss()} aria-label={`Descartar: ${action.title}`}
+              className={`${button} bg-paper-soft text-ink-soft hover:bg-paper-deep`}>Descartar</button>
+            <button type="button" disabled={busy} onClick={() => void confirm()} aria-label={`Confirmar: ${action.title}`}
+              className={`${button} bg-brand text-white hover:bg-brand-deep`}>{action.title}</button>
           </div>
-        )
-      })}
-      {error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
-      {canAct && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={busy} onClick={() => void confirm()} aria-label={`Confirmar: ${action.title}`}
-            icon={<Check className="size-4" aria-hidden />}>Confirmar</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void dismiss()} aria-label={`Agora não: ${action.title}`}
-            icon={<X className="size-4" aria-hidden />}>Agora não</Button>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   )
 }

@@ -10,6 +10,7 @@ from pydantic import SecretStr
 
 from ai_service.config import EU_LLM_REGIONS, Settings
 from ai_service.providers import build_provider
+from ai_service.providers.anthropic_api import JSON_INSTRUCTION
 from ai_service.providers.anthropic_vertex import AnthropicVertexProvider
 from ai_service.providers.base import ProviderError, ProviderTimeout, ProviderTruncated
 from ai_service.providers.gemini_vertex import GeminiVertexProvider
@@ -101,6 +102,14 @@ async def test_claude_sends_no_temperature_and_a_bounded_output():
     assert result.model == "vertex/europe-west1/m"
 
 
+async def test_claude_asks_for_json_in_the_system_prompt_when_the_task_is_structured():
+    provider, client = claude_provider(claude(text="{}"))
+
+    await provider.complete(system="SYS", user="CTX", json_output=True)
+
+    assert client.messages.create.call_args.kwargs["system"] == "SYS" + JSON_INSTRUCTION
+
+
 async def test_claude_joins_the_text_blocks_and_ignores_the_others():
     blocks = [SimpleNamespace(type="text", text="A"), SimpleNamespace(type="thinking"), SimpleNamespace(type="text", text="B")]
     provider, _ = claude_provider(claude(blocks=blocks))
@@ -158,6 +167,14 @@ def gemini_provider(answer=None, error=None, **over):
     client.aio.models.generate_content = AsyncMock(return_value=answer, side_effect=error)
     client.aio.aclose = AsyncMock()
     return GeminiVertexProvider(**COMMON, client=client, **over), client
+
+
+async def test_gemini_asks_for_a_json_response_when_the_task_is_structured():
+    provider, client = gemini_provider(gemini(text="{}"))
+
+    await provider.complete(system="s", user="u", json_output=True)
+
+    assert client.aio.models.generate_content.call_args.kwargs["config"].response_mime_type == "application/json"
 
 
 async def test_gemini_sends_system_and_user_apart_and_records_provenance():
