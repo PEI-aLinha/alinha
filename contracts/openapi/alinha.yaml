@@ -2703,6 +2703,39 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/dashboard-reports/audit-readiness:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [dashboard-reports]
+      operationId: getAuditReadiness
+      summary: How ready the organization is for an audit
+      description: |
+        "Pronto para auditoria": for each framework with a **validated** assessment, how close it is (`status`), what
+        the platform checks by itself (`system`: the providers' latest automatic checks) and what the team still has to
+        do (`team`: gaps to close, overdue actions, next deadline), with the `steps` that matter most, in order.
+
+        Deterministic and read-only: it re-reads the dashboard's figures (the Compliance Engine's, never a model's, RNF05)
+        and the roadmap's deadlines. `READY` only with no gap, no failing automatic check and no overdue action; `CLOSE`
+        at coverage 75% or more, or with only checks or actions left; `UNKNOWN` when coverage or gaps are not known
+        (never shown as 0). The deadlines are left out (0 overdue, no date) when the assessment plugin is absent or fails.
+        An empty `frameworks` means nothing validated yet, and `steps` then holds `VALIDATE_ASSESSMENT`.
+
+        Permission `dashboard:read` (Designated Officer, consultant; an analyst does not see it).
+      responses:
+        '200':
+          description: The readiness.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditReadiness'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/dashboard-reports/score-history:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -5620,6 +5653,65 @@ components:
             - $ref: '#/components/schemas/ClientDashboardConsultant'
             - type: 'null'
 
+    AuditReadiness:
+      type: object
+      required: [frameworks, system, team, steps]
+      properties:
+        frameworks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadinessFramework'
+        system:
+          type: object
+          required: [checksPassing, checksFailing]
+          description: What the platform checks by itself, summed over the providers' latest collection.
+          properties:
+            checksPassing: { type: integer, format: int64, minimum: 0 }
+            checksFailing: { type: integer, format: int64, minimum: 0 }
+        team:
+          type: object
+          required: [openGaps, overdueActions, nextDueOn]
+          description: What the team still has to do.
+          properties:
+            openGaps: { type: integer, minimum: 0 }
+            overdueActions: { type: integer, minimum: 0 }
+            nextDueOn:
+              type: [string, 'null']
+              format: date
+        steps:
+          type: array
+          description: What to do first, most urgent first; empty when everything is ready.
+          items:
+            type: object
+            required: [kind, count]
+            properties:
+              kind:
+                type: string
+                enum: [VALIDATE_ASSESSMENT, FIX_FAILING_CHECKS, CLOSE_OVERDUE_ACTIONS, CLOSE_GAPS]
+              count: { type: integer, minimum: 0 }
+    ReadinessFramework:
+      type: object
+      required: [framework, assessmentId, coverage, openGaps, evaluatedControls, status]
+      properties:
+        framework:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+        assessmentId:
+          type: string
+          format: uuid
+        coverage:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+        openGaps:
+          type: [integer, 'null']
+          minimum: 0
+        evaluatedControls:
+          type: [integer, 'null']
+          minimum: 0
+        status:
+          type: string
+          enum: [READY, CLOSE, IN_PROGRESS, UNKNOWN]
     ClientDashboardFramework:
       type: object
       required: [framework, catalogueVersion, assessmentId, engineVersion, coverage, openGaps, validatedAt]

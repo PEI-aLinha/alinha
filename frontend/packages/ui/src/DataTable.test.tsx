@@ -93,4 +93,48 @@ describe('DataTable', () => {
     rerender(<DataTable data={[]} columns={columns} getRowId={(r) => r.id} caption="Ativos" renderCard={(r) => r.name} empty={<p>Sem ativos</p>} />)
     expect(screen.getByText('Sem ativos')).toBeInTheDocument()
   })
+
+  describe('pagination', () => {
+    const many: Asset[] = Array.from({ length: 45 }, (_, i) => ({ id: `r${i}`, name: `Ativo ${String(i).padStart(2, '0')}`, owner: 'Rui' }))
+
+    it('shows only one page of rows when pageSize is set, with the range and the total', () => {
+      render(<DataTable data={many} columns={columns} getRowId={(r) => r.id} caption="Ativos" pageSize={20} />)
+      expect(screen.getAllByRole('row')).toHaveLength(21)
+      expect(screen.getByText('1–20 de 45')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Página anterior' })).toBeDisabled()
+    })
+
+    it('moves to the next and last page', () => {
+      render(<DataTable data={many} columns={columns} getRowId={(r) => r.id} caption="Ativos" pageSize={20} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Página seguinte' }))
+      expect(screen.getByText('21–40 de 45')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Página seguinte' }))
+      expect(screen.getByText('41–45 de 45')).toBeInTheDocument()
+      expect(screen.getAllByRole('row')).toHaveLength(6)
+      expect(screen.getByRole('button', { name: 'Página seguinte' })).toBeDisabled()
+    })
+
+    it('goes back to the first page when the data shrinks below the current page', () => {
+      const { rerender } = render(<DataTable data={many} columns={columns} getRowId={(r) => r.id} caption="Ativos" pageSize={20} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Página seguinte' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Página seguinte' }))
+      rerender(<DataTable data={many.slice(0, 5)} columns={columns} getRowId={(r) => r.id} caption="Ativos" pageSize={20} />)
+      expect(screen.getAllByRole('row')).toHaveLength(6)
+      expect(screen.queryByRole('button', { name: 'Página seguinte' })).not.toBeInTheDocument()
+    })
+
+    it('has no pager when everything fits on one page or pageSize is not set', () => {
+      const { rerender } = render(<DataTable data={data} columns={columns} getRowId={(r) => r.id} caption="Ativos" pageSize={20} />)
+      expect(screen.queryByRole('navigation', { name: 'Páginas' })).not.toBeInTheDocument()
+      rerender(<DataTable data={many} columns={columns} getRowId={(r) => r.id} caption="Ativos" />)
+      expect(screen.getAllByRole('row')).toHaveLength(46)
+    })
+
+    it('"Selecionar todos" only reaches the rows of the current page', () => {
+      const onSelectedChange = vi.fn()
+      render(<DataTable data={many} columns={columns} getRowId={(r) => r.id} caption="Ativos" pageSize={20} selected={[]} onSelectedChange={onSelectedChange} />)
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todos' }))
+      expect(onSelectedChange.mock.calls[0][0]).toHaveLength(20)
+    })
+  })
 })

@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
-  flexRender, getCoreRowModel, getSortedRowModel, useReactTable, type ColumnDef, type SortingState,
+  flexRender, getCoreRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type ColumnDef, type PaginationState, type SortingState,
 } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 import { cn } from './cn'
+import { Pager } from './Pager'
 
 declare module '@tanstack/react-table' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -40,14 +41,29 @@ interface DataTableProps<T> {
   onSelectedChange?: (ids: string[]) => void
   /** Name of a row in its checkbox label ("Selecionar <name>"). Defaults to the row id. */
   selectLabel?: (row: T) => string
+  /**
+   * Rows per page. Without it every row is shown (small, bounded tables). With it, a pager sits under the table
+   * when there is more than one page; sorting still applies to the whole list, not only to the page.
+   */
+  pageSize?: number
 }
 
 /** Table: radius 16 card, paper-soft header with 11 eyebrows, 14/20 rows with line-soft separator. */
 const boxCls = 'size-4 cursor-pointer rounded accent-[var(--color-brand)]'
 
-export function DataTable<T>({ data, columns, getRowId, onRowClick, rowLabel, renderCard, cardsBelow = 'md', footer, empty, initialSorting = [], caption, highlightId, selected, onSelectedChange, selectLabel }: DataTableProps<T>) {
+export function DataTable<T>({ data, columns, getRowId, onRowClick, rowLabel, renderCard, cardsBelow = 'md', footer, empty, initialSorting = [], caption, highlightId, selected, onSelectedChange, selectLabel, pageSize }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting)
-  const table = useReactTable({ data, columns, state: { sorting }, onSortingChange: setSorting, getRowId, getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel() })
+  const [pageIndex, setPageIndex] = useState(0)
+  const pagination: PaginationState = { pageIndex, pageSize: pageSize ?? Number.MAX_SAFE_INTEGER }
+  const table = useReactTable({
+    data, columns, state: { sorting, pagination }, onSortingChange: setSorting, getRowId,
+    getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel(),
+    ...(pageSize ? { getPaginationRowModel: getPaginationRowModel(), manualPagination: false } : {}),
+  })
+  const total = data.length
+  const pageCount = pageSize ? Math.max(1, Math.ceil(total / pageSize)) : 1
+  // The list shrank (filter, refetch) below the current page: go back to the last page that exists.
+  useEffect(() => { if (pageIndex > pageCount - 1) setPageIndex(pageCount - 1) }, [pageIndex, pageCount])
   const rows = table.getRowModel().rows
   const selectable = !!onSelectedChange
   const sel = selected ?? []
@@ -149,6 +165,7 @@ export function DataTable<T>({ data, columns, getRowId, onRowClick, rowLabel, re
         </ul>
       )}
       {rows.length === 0 && empty}
+      {pageSize && <Pager page={pageIndex} pageSize={pageSize} total={total} onPage={setPageIndex} />}
       {footer && <div className="border-t border-line-soft first:border-t-0">{footer}</div>}
     </div>
   )

@@ -1918,6 +1918,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard-reports/audit-readiness": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How ready the organization is for an audit
+         * @description "Pronto para auditoria": for each framework with a **validated** assessment, how close it is (`status`), what
+         *     the platform checks by itself (`system`: the providers' latest automatic checks) and what the team still has to
+         *     do (`team`: gaps to close, overdue actions, next deadline), with the `steps` that matter most, in order.
+         *
+         *     Deterministic and read-only: it re-reads the dashboard's figures (the Compliance Engine's, never a model's, RNF05)
+         *     and the roadmap's deadlines. `READY` only with no gap, no failing automatic check and no overdue action; `CLOSE`
+         *     at coverage 75% or more, or with only checks or actions left; `UNKNOWN` when coverage or gaps are not known
+         *     (never shown as 0). The deadlines are left out (0 overdue, no date) when the assessment plugin is absent or fails.
+         *     An empty `frameworks` means nothing validated yet, and `steps` then holds `VALIDATE_ASSESSMENT`.
+         *
+         *     Permission `dashboard:read` (Designated Officer, consultant; an analyst does not see it).
+         */
+        get: operations["getAuditReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard-reports/score-history": {
         parameters: {
             query?: never;
@@ -3945,6 +3982,39 @@ export interface components {
              *     consultant to name.
              */
             consultant: components["schemas"]["ClientDashboardConsultant"] | null;
+        };
+        AuditReadiness: {
+            frameworks: components["schemas"]["ReadinessFramework"][];
+            /** @description What the platform checks by itself, summed over the providers' latest collection. */
+            system: {
+                /** Format: int64 */
+                checksPassing: number;
+                /** Format: int64 */
+                checksFailing: number;
+            };
+            /** @description What the team still has to do. */
+            team: {
+                openGaps: number;
+                overdueActions: number;
+                /** Format: date */
+                nextDueOn: string | null;
+            };
+            /** @description What to do first, most urgent first; empty when everything is ready. */
+            steps: {
+                /** @enum {string} */
+                kind: "VALIDATE_ASSESSMENT" | "FIX_FAILING_CHECKS" | "CLOSE_OVERDUE_ACTIONS" | "CLOSE_GAPS";
+                count: number;
+            }[];
+        };
+        ReadinessFramework: {
+            framework: string;
+            /** Format: uuid */
+            assessmentId: string;
+            coverage: number | null;
+            openGaps: number | null;
+            evaluatedControls: number | null;
+            /** @enum {string} */
+            status: "READY" | "CLOSE" | "IN_PROGRESS" | "UNKNOWN";
         };
         /**
          * @description `engineVersion`, `coverage` and `openGaps` are always present and null when unknown (the only encoding of an
@@ -8703,6 +8773,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientDashboard"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAuditReadiness: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The readiness. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditReadiness"];
                 };
             };
             400: components["responses"]["BadRequest"];

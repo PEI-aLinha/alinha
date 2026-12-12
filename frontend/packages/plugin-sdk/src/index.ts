@@ -225,6 +225,7 @@ export function useHost(): PluginHost {
 }
 
 export { useApiQuery, useApiMutation, type ApiMethod, type UseApiMutationOptions } from './query'
+export { useAskAssistant, type AssistantReply } from './assistant'
 export {
   useUserNames,
   SYSTEM_SUBJECT,
