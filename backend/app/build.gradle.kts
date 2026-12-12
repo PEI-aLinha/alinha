@@ -48,6 +48,9 @@ tasks.test {
         .withPropertyName("demoRealm").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.file("scripts/reset-demo.sh"))
         .withPropertyName("demoResetScript").withPathSensitivity(PathSensitivity.RELATIVE)
+    // Every distinct Spring context the tests build stays cached in the one test JVM, and the plugins' assistant tools
+    // grew them: the 512 MB default ran out of heap ("Could not complete execution for Gradle Test Executor").
+    maxHeapSize = "1g"
     systemProperty("spring.cloud.vault.enabled", "false")
     // With Vault off, db.* is not resolved. Take it from the environment (no credentials in code);
     // context tests should use Testcontainers (@ServiceConnection / @DynamicPropertySource), which overrides these.
