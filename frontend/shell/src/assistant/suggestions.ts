@@ -1,5 +1,8 @@
+import { BookOpen, Box, ClipboardCheck, ClipboardList, Clock, FileSearch, Grid3x3, ListChecks, PenLine, Route, SearchCheck, Users, type LucideIcon } from 'lucide-react'
+
 export interface Suggestion {
   label: string
+  icon: LucideIcon
   /** Opens the guided policy draft (RF23) instead of asking the assistant. */
   policy?: boolean
 }
@@ -44,29 +47,29 @@ export const greetingFor = (audience: Audience): string => GREETINGS[audience]
 
 const SUGGESTIONS: Record<Audience, readonly Suggestion[]> = {
   client: [
-    { label: 'O que me falta fazer?' },
-    { label: 'Em que ponto está a avaliação?' },
-    { label: 'Que ativos tenho de registar?' },
-    { label: 'O que é a NIS2?' },
-    { label: 'Redigir uma política', policy: true },
+    { label: 'O que me falta fazer?', icon: ListChecks },
+    { label: 'Em que ponto está a avaliação?', icon: ClipboardCheck },
+    { label: 'Que ativos tenho de registar?', icon: Box },
+    { label: 'O que é a NIS2?', icon: BookOpen },
+    { label: 'Redigir uma política', icon: PenLine, policy: true },
   ],
   technical: [
-    { label: 'As minhas tarefas pendentes' },
-    { label: 'Registar um ativo' },
-    { label: 'Como classifico a criticidade de um ativo?' },
-    { label: 'O que é a NIS2?' },
+    { label: 'As minhas tarefas pendentes', icon: ClipboardList },
+    { label: 'Registar um ativo', icon: Box },
+    { label: 'Como classifico a criticidade de um ativo?', icon: Grid3x3 },
+    { label: 'O que é a NIS2?', icon: BookOpen },
   ],
   consultant: [
-    { label: 'Resume a situação deste cliente' },
-    { label: 'Que lacunas têm prioridade?' },
-    { label: 'Que ações sugeres a seguir?' },
-    { label: 'Há conversas à espera de revisão?' },
+    { label: 'Resume a situação deste cliente', icon: FileSearch },
+    { label: 'Que lacunas têm prioridade?', icon: SearchCheck },
+    { label: 'Que ações sugeres a seguir?', icon: Route },
+    { label: 'Há conversas à espera de revisão?', icon: Users },
   ],
   portfolio: [
-    { label: 'Há conversas à espera de revisão?' },
-    { label: 'Por onde começo hoje?' },
-    { label: 'O que é a NIS2?' },
-    { label: 'Que prazos tem a notificação de incidentes na NIS2?' },
+    { label: 'Há conversas à espera de revisão?', icon: Users },
+    { label: 'Por onde começo hoje?', icon: Route },
+    { label: 'O que é a NIS2?', icon: BookOpen },
+    { label: 'Que prazos tem a notificação de incidentes na NIS2?', icon: Clock },
   ],
 }
 
