@@ -163,16 +163,18 @@ describe('the portfolio assistant', () => {
 })
 
 describe('a portfolio reply', () => {
-  it('is read although its messages have no organization sources', async () => {
+  it('is read although its messages have no organization sources and list sources as objects', async () => {
     const api = vi.fn(async (path: string, init?: RequestInit) => {
       if (init?.method === 'POST' && path.endsWith('/conversations')) return { id: CONVERSATION }
-      const { organizationSources: _omit, ...bare } = message('assistant', { text: 'Acme primeiro.' })
-      return { id: CONVERSATION, messages: [bare] }
+      const { organizationSources: _omit, ...bare } = message('assistant', { text: 'Acme primeiro. [Acme, Lda.]' })
+      return { id: CONVERSATION, messages: [{ ...bare, sources: [{ id: 'c1', kind: 'client', label: 'Acme, Lda.' }] }] }
     }) as unknown as PluginHost['api']
     const host = { tenantId: null, organization: null, user: null, can: () => true, api, reauthenticate: async () => {} } as unknown as PluginHost
     const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter><PluginHostContext.Provider value={host}>{children}</PluginHostContext.Provider></MemoryRouter>
     const { result } = renderHook(() => useAskAssistant('portfolio'), { wrapper })
 
-    expect((await result.current('Quem primeiro?')).text).toBe('Acme primeiro.')
+    const reply = await result.current('Quem primeiro?')
+    expect(reply.text).toBe('Acme primeiro.')
+    expect(reply.sources).toEqual(['Acme, Lda.'])
   })
 })

@@ -18,7 +18,8 @@ export interface AssistantReply {
 interface ConversationMessage {
   role: string
   text: string
-  sources: string[]
+  /** Legislation excerpts as text; the portfolio's messages list objects (`{ id, kind, label }`) instead. */
+  sources: Array<string | { label: string }>
   /** The portfolio's messages carry none. */
   organizationSources?: Array<{ id: string; label: string }>
   notAnswered: boolean
@@ -117,12 +118,15 @@ function withoutCitations(text: string, sources: readonly string[]): string {
   return sources.reduce((acc, source) => acc.split(` [${source}]`).join('').split(`[${source}]`).join(''), text.replace(ORG_CITATION, ''))
 }
 
+const sourceLabel = (source: string | { label: string }) => (typeof source === 'string' ? source : source.label)
+
 function toReply(conversation: Conversation): AssistantReply {
   const last = [...conversation.messages].reverse().find((m) => m.role !== 'user')
   const usable = last !== undefined && last.role === 'assistant' && !last.heldForReview && !last.notAnswered
+  const labels = usable ? last.sources.map(sourceLabel) : []
   return {
-    text: usable ? withoutCitations(last.text, last.sources) : '',
-    sources: usable ? [...last.sources, ...(last.organizationSources ?? []).map((s) => `Dados da organização: ${s.label}`)] : [],
+    text: usable ? withoutCitations(last.text, labels) : '',
+    sources: usable ? [...labels, ...(last.organizationSources ?? []).map((s) => `Dados da organização: ${s.label}`)] : [],
     notAnswered: !usable,
     aiGenerated: true,
     generatedAt: last?.createdAt ?? new Date().toISOString(),
