@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { useSearchParams } from 'react-router'
 import { errorMessage } from './errors'
 import { useHost } from './index'
 
@@ -10,7 +11,8 @@ export interface AssistantReply {
   notAnswered: boolean
   aiGenerated: true
   generatedAt: string
-  consultantEmail: string | null
+  /** The conversation that holds the exchange: ask again in it, take it to the chat, or discard it. */
+  conversationId: string
 }
 
 interface ConversationMessage {
@@ -25,36 +27,70 @@ interface ConversationMessage {
 
 interface Conversation { id: string; messages: ConversationMessage[] }
 
+/** What a page may ask the assistant: a first question, or a follow-up in the conversation the first one opened. */
+export type AskAssistant = (question: string, conversationId?: string) => Promise<AssistantReply>
+
+const conversationPath = (id: string) => `/assistant/conversations/${encodeURIComponent(id)}`
+
 /**
- * Asks the assistant (the agent with the platform's read tools, ADR 0023) one question written by the page, the way a
- * page puts AI where the work is, e.g. with `InlineAi`: a conversation is opened, asked once, read and deleted, so these
- * one-off answers never pile up in the person's assistant history. The audit trail still records the AI call. The error
- * it throws carries the backend's own message in Portuguese (`errorMessage`). The caller checks
+ * Asks the assistant (the agent with the platform's read tools, ADR 0023) a question written by the page, the way a
+ * page puts AI where the work is, e.g. with `InlineAi`. The first question opens a conversation; a follow-up passes its
+ * `conversationId` and continues it, so the person can answer the AI without leaving the page. The conversation is kept
+ * until the page calls `useDiscardConversation` (the person closed the answer) or the person takes it to the chat
+ * (`useContinueInChat`), so one-off answers never pile up in the assistant history. The audit trail records every AI
+ * call. The error it throws carries the backend's own message in Portuguese (`errorMessage`). The caller checks
  * `can('conversation', 'write')`.
  *
  * A reply the assistant held back (a notice, or kept for the consultant's review) or could not answer comes back as
  * `notAnswered`: the page never shows it as an answer.
  */
-export function useAskAssistant(): (question: string) => Promise<AssistantReply> {
+export function useAskAssistant(): AskAssistant {
   const { api } = useHost()
-  return useCallback(async (question: string) => {
-    let id: string | null = null
+  return useCallback(async (question: string, conversationId?: string) => {
+    let created: string | null = null
     try {
-      const created = await api<Conversation>('/assistant/conversations', { method: 'POST' })
-      id = created.id
-      const conversation = await api<Conversation>(`/assistant/conversations/${encodeURIComponent(id)}/messages`, {
+      if (!conversationId) {
+        created = (await api<Conversation>('/assistant/conversations', { method: 'POST' })).id
+      }
+      const id = conversationId ?? created!
+      const conversation = await api<Conversation>(`${conversationPath(id)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: question }),
       })
+      created = null
       return toReply(conversation)
     } catch (error) {
+      // A conversation this call opened and could not use is only history: best effort, never hiding the error.
+      if (created) await api(conversationPath(created), { method: 'DELETE' }).catch(() => undefined)
       throw new Error(errorMessage(error), { cause: error })
-    } finally {
-      // Best effort: a conversation left behind is only history, and must never hide the answer or its error.
-      if (id) await api(`/assistant/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined)
     }
   }, [api])
+}
+
+/** Deletes a conversation `useAskAssistant` opened, when its answer is closed. Best effort: it never throws. */
+export function useDiscardConversation(): (conversationId: string) => Promise<void> {
+  const { api } = useHost()
+  return useCallback(async (conversationId: string) => {
+    await api(conversationPath(conversationId), { method: 'DELETE' }).catch(() => undefined)
+  }, [api])
+}
+
+/** Opens the assistant's chat on a conversation, on the page the person is on (`?chat=<id>`, the same link notifications use). */
+export function useContinueInChat(): (conversationId: string) => void {
+  const [, setParams] = useSearchParams()
+  return useCallback((conversationId: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current)
+      next.set('chat', conversationId)
+      return next
+    })
+  }, [setParams])
+}
+
+/** The three handlers `InlineAi` takes, wired to the assistant: ask (and follow up), take it to the chat, discard. */
+export function useInlineAssistant() {
+  return { onAsk: useAskAssistant(), onContinue: useContinueInChat(), onDiscard: useDiscardConversation() }
 }
 
 /** The `[org:<section>]` marks of the organization's own data: the sources list them already (as the chat does). */
@@ -74,6 +110,6 @@ function toReply(conversation: Conversation): AssistantReply {
     notAnswered: !usable,
     aiGenerated: true,
     generatedAt: last?.createdAt ?? new Date().toISOString(),
-    consultantEmail: null,
+    conversationId: conversation.id,
   }
 }

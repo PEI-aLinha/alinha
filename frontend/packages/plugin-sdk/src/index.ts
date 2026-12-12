@@ -225,7 +225,7 @@ export function useHost(): PluginHost {
 }
 
 export { useApiQuery, useApiMutation, type ApiMethod, type UseApiMutationOptions } from './query'
-export { useAskAssistant, type AssistantReply } from './assistant'
+export { useAskAssistant, useContinueInChat, useDiscardConversation, useInlineAssistant, type AskAssistant, type AssistantReply } from './assistant'
 export {
   useUserNames,
   SYSTEM_SUBJECT,
@@ -253,3 +253,4 @@ export {
   EMPTY_VALUE,
   type DateInput,
 } from './format'
+export { buildCalendar, monthLabel, renewalDate, RENEWAL_MONTHS, type CalendarInput, type CalendarItem, type CalendarKind, type CalendarUrgency } from './calendar'

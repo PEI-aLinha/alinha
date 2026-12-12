@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ActionCard } from './ActionCard'
 import { ContinuationProvider, type ContinueRequest } from './continuation'
+import { OpenBesideContext } from './pane'
 import type { ProposedAction } from './api'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 
@@ -161,5 +162,47 @@ describe('ActionCard continuation', () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith(RESULT, expect.anything()))
     await waitFor(() => expect(screen.getByText('Feito')).toBeInTheDocument())
     expect(onContinue).not.toHaveBeenCalled()
+  })
+})
+
+describe('ActionCard beside the chat', () => {
+  const navigate = (o: Partial<ProposedAction> = {}): ProposedAction => asset({
+    id: 'a1', actionId: 'open-page', kind: 'navigate', title: 'Abrir os ativos', route: 'assets', resultRoute: null,
+    fields: [], request: null, details: [], ...o,
+  })
+  const renderBeside = (action: ProposedAction, beside: ((route: string) => void) | null) => {
+    const api = fakeApi({ [`POST ${RESULT}`]: { id: 'c1', messages: [] } })
+    const { router } = renderWithHost(
+      <OpenBesideContext.Provider value={beside}><ActionCard conversationId="c1" action={action} canAct /></OpenBesideContext.Provider>,
+      { url: '/org/compagueda/assistant', host: { api } },
+    )
+    return { api, router }
+  }
+
+  it('shows a page the assistant points to next to the chat instead of leaving the conversation', async () => {
+    const beside = vi.fn()
+    const { router } = renderBeside(navigate(), beside)
+
+    fireEvent.click(screen.getByRole('button', { name: /^Confirmar: Abrir os ativos/ }))
+
+    await waitFor(() => expect(beside).toHaveBeenCalledWith('assets'))
+    expect(router.state.location.pathname).toBe('/org/compagueda/assistant')
+  })
+
+  it('goes to the page as before where the chat cannot show it beside itself', async () => {
+    const { router } = renderBeside(navigate(), null)
+
+    fireEvent.click(screen.getByRole('button', { name: /^Confirmar: Abrir os ativos/ }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assets'))
+  })
+
+  it('offers to see the page of what was done beside the chat', () => {
+    const beside = vi.fn()
+    renderBeside(asset({ state: 'executed' }), beside)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver ao lado do chat' }))
+
+    expect(beside).toHaveBeenCalledWith('assets')
   })
 })

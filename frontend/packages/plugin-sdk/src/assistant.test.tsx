@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router'
 import type { ReactNode } from 'react'
 import { ApiError, PluginHostContext, type PluginHost } from './index'
-import { useAskAssistant } from './assistant'
+import { useAskAssistant, useContinueInChat, useDiscardConversation } from './assistant'
 
 afterEach(cleanup)
 
@@ -28,7 +29,7 @@ function setup(reply: unknown, failOn?: string) {
 }
 
 describe('useAskAssistant', () => {
-  it('asks in a new conversation, returns the assistant\'s reply and deletes the conversation', async () => {
+  it('asks in a new conversation and returns the reply with the conversation it keeps', async () => {
     const { wrapper, calls } = setup({ id: CONVERSATION, messages: [message('user'), message('assistant', { text: 'Comece pelas verificações.', sources: ['NIS2 art. 21'] })] })
     const { result } = renderHook(() => useAskAssistant(), { wrapper })
 
@@ -37,12 +38,22 @@ describe('useAskAssistant', () => {
     expect(reply.text).toBe('Comece pelas verificações.')
     expect(reply.sources).toEqual(['NIS2 art. 21'])
     expect(reply.notAnswered).toBe(false)
+    expect(reply.conversationId).toBe(CONVERSATION)
     expect(calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([
       'POST /assistant/conversations',
       `POST /assistant/conversations/${CONVERSATION}/messages`,
-      `DELETE /assistant/conversations/${CONVERSATION}`,
     ])
     expect(JSON.parse(String(calls[1][1]?.body))).toEqual({ text: 'Resume o estado.' })
+  })
+
+  it('a follow-up continues the same conversation instead of opening another', async () => {
+    const { wrapper, calls } = setup({ id: CONVERSATION, messages: [message('assistant', { text: 'Segunda resposta.' })] })
+    const { result } = renderHook(() => useAskAssistant(), { wrapper })
+
+    const reply = await result.current('E depois?', CONVERSATION)
+
+    expect(reply.text).toBe('Segunda resposta.')
+    expect(calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([`POST /assistant/conversations/${CONVERSATION}/messages`])
   })
 
   it('leaves out the [org:section] marks: the sources already list them', async () => {
@@ -86,7 +97,7 @@ describe('useAskAssistant', () => {
     }
   })
 
-  it('still deletes the conversation when sending fails, and shows the backend\'s message', async () => {
+  it('deletes the conversation it opened when sending fails, and shows the backend\'s message', async () => {
     const { wrapper, calls } = setup({}, '/messages')
     const { result } = renderHook(() => useAskAssistant(), { wrapper })
 
@@ -94,10 +105,34 @@ describe('useAskAssistant', () => {
     expect(calls.some(([path, init]) => init?.method === 'DELETE' && path.endsWith(CONVERSATION))).toBe(true)
   })
 
-  it('a failed delete never hides the answer', async () => {
-    const { wrapper } = setup({ id: CONVERSATION, messages: [message('assistant', { text: 'ok' })] }, `/${CONVERSATION}`)
+  it('a failed follow-up keeps the conversation the person is reading', async () => {
+    const { wrapper, calls } = setup({}, '/messages')
     const { result } = renderHook(() => useAskAssistant(), { wrapper })
 
-    expect((await result.current('q')).text).toBe('ok')
+    await expect(result.current('q', CONVERSATION)).rejects.toThrow()
+    expect(calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
+  })
+})
+
+describe('useDiscardConversation', () => {
+  it('deletes the conversation, and a failed delete never throws', async () => {
+    const { wrapper, calls } = setup({}, `/${CONVERSATION}`)
+    const { result } = renderHook(() => useDiscardConversation(), { wrapper })
+
+    await expect(result.current(CONVERSATION)).resolves.toBeUndefined()
+    expect(calls).toEqual([[`/assistant/conversations/${CONVERSATION}`, { method: 'DELETE' }]])
+  })
+})
+
+describe('useContinueInChat', () => {
+  it('opens the chat on the conversation through ?chat=, keeping the page and its other parameters', () => {
+    const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={['/org/acme/tasks?vista=calendario']}>{children}</MemoryRouter>
+    const { result } = renderHook(() => ({ go: useContinueInChat(), location: useLocation() }), { wrapper })
+
+    act(() => result.current.go(CONVERSATION))
+
+    expect(result.current.location.pathname).toBe('/org/acme/tasks')
+    expect(new URLSearchParams(result.current.location.search).get('chat')).toBe(CONVERSATION)
+    expect(new URLSearchParams(result.current.location.search).get('vista')).toBe('calendario')
   })
 })

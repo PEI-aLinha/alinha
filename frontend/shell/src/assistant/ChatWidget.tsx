@@ -7,6 +7,7 @@ import { ASSISTANT_PATH } from '../routing/plugins'
 import { areaPath, pageRoute } from './area'
 import { AssistantMark } from './AssistantMark'
 import { BriefingLayout, askAboutFor } from './BriefingLayout'
+import { OpenBesideContext, PANE_PARAM } from './pane'
 import { ChatThread } from './ChatThread'
 import { HistoryMenu } from './ConversationNav'
 import { CHAT_PARAM, ConversationsError, ConversationsLoading, GONE, useAssistantChat, useDeepLink, type Choice } from './useAssistantChat'
@@ -63,15 +64,21 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
 
   if (!open) return null
 
+  const assistantAddress = () => areaPath(pathname, organization?.slug ?? '', active ? `${ASSISTANT_PATH}/${active.id}` : ASSISTANT_PATH)
   const expand = () => {
     onOpenChange(false)
-    navigate(areaPath(pathname, organization?.slug ?? '', active ? `${ASSISTANT_PATH}/${active.id}` : ASSISTANT_PATH))
+    navigate(assistantAddress())
+  }
+  // The small chat floats over the page: to show a page beside it, it grows into the full-page assistant with that page open.
+  const openBeside = (route: string) => {
+    onOpenChange(false)
+    navigate(`${assistantAddress()}?${PANE_PARAM}=${route}`)
   }
 
   let body: ReactNode
   if (list.isPending) body = <ConversationsLoading />
   else if (list.isError) body = <ConversationsError error={list.error} onRetry={() => void list.refetch()} />
-  else body = <BriefingLayout expanded={false} onAsk={askAboutFor(thread)}><ChatThread {...thread} layout="compact" /></BriefingLayout>
+  else body = <OpenBesideContext.Provider value={openBeside}><BriefingLayout expanded={false} onAsk={askAboutFor(thread)}><ChatThread {...thread} layout="compact" /></BriefingLayout></OpenBesideContext.Provider>
 
   return (
     <section

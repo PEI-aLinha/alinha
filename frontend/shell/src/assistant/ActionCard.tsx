@@ -5,6 +5,7 @@ import { ApiError, errorMessage, useHost } from '@alinha/plugin-sdk'
 import { useActionResult, type ActionOutcome, type ProposedAction } from './api'
 import { ActionFields, FIELD_LABEL, fieldControl, fieldError, fieldValues } from './ActionFields'
 import { areaPath } from './area'
+import { useOpenBeside, validPaneRoute } from './pane'
 import { createdRecordId, useContinuation } from './continuation'
 import { withTenant } from '../http'
 import { usePortfolioActionResult } from './portfolio/api'
@@ -63,6 +64,7 @@ export function ActionCard({ conversationId, action, canAct, client }: { convers
   const reportPortfolio = usePortfolioActionResult()
   const report = client ? reportPortfolio : reportOrganization
   const continueAfter = useContinuation()
+  const openBeside = useOpenBeside()
   const [local, setLocal] = useState<ProposedAction['state'] | null>(null)
   const [values, setValues] = useState<Readonly<Record<string, string>>>({})
   const [edited, setEdited] = useState<Readonly<Record<string, string>>>({})
@@ -103,7 +105,10 @@ export function ActionCard({ conversationId, action, canAct, client }: { convers
       let created: unknown
       if (action.kind === 'navigate') {
         if (!action.route) throw new Error('Sem destino')
+        const page = validPaneRoute(action.route.replace(/^\/+/, ''))
         if (client) navigate(`/portfolio/${client.id}/${action.route.replace(/^\/+/, '')}`)
+        // Beside the chat when the chat can show it: the conversation stays where it is.
+        else if (organization && page && openBeside) openBeside(page)
         else if (organization) navigate(areaPath(pathname, organization.slug, action.route))
         else throw new Error('Sem destino')
       } else {
@@ -159,6 +164,12 @@ export function ActionCard({ conversationId, action, canAct, client }: { convers
           {state === 'failed' && <p className="text-[0.75rem] text-muted">Pode pedir de novo ao assistente.</p>}
           {notice && <p role="status" className="text-[0.75rem] text-muted">{notice}</p>}
         </div>
+        {done && action.resultRoute && !client && organization && openBeside && validPaneRoute(action.resultRoute.replace(/^\/+/, '')) && (
+          <button type="button" onClick={() => openBeside(validPaneRoute(action.resultRoute!.replace(/^\/+/, ''))!)} aria-label="Ver ao lado do chat"
+            className="flex flex-none cursor-pointer items-center gap-1 text-[0.8125rem] font-extrabold text-brand hover:underline">
+            Ver ao lado
+          </button>
+        )}
         {done && action.resultRoute && (client || organization) && (
           <Link to={client ? `/portfolio/${client.id}/${action.resultRoute.replace(/^\/+/, '')}` : areaPath(pathname, organization!.slug, action.resultRoute)} aria-label="Abrir a página"
             className="flex flex-none items-center gap-1 text-[0.8125rem] font-extrabold text-brand hover:underline">

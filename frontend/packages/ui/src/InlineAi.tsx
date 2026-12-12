@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Sparkles, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ArrowUp, MessageCircle, Sparkles, X } from 'lucide-react'
 import type { AssistantAnswer } from './Assistant'
 import { AIBadge } from './Badge'
 import { Button } from './Button'
@@ -8,74 +8,156 @@ import { Markdown } from './Markdown'
 
 const FAILED = 'Não foi possível obter uma resposta agora. Tente de novo dentro de instantes.'
 const NOT_ANSWERED = 'Não foi possível responder a isto com os dados que a plataforma tem.'
+const MAX_FOLLOW_UPS = 4
+const MAX_QUESTION = 1000
+
+interface Turn {
+  /** The person's follow-up; the first turn has none, its question is the button's. */
+  question?: string
+  answer: AssistantAnswer
+}
 
 /**
  * AI where the work is, not only in the chat: a button on an ordinary page that asks the assistant one fixed
- * question about what the page shows (`question`, written by the page, never typed here) and shows the answer under
- * it. Labelled AI-generated, with its sources, never stored, and it changes nothing: the page's own figures stay the
- * Compliance Engine's and the decision stays with the person. Presentational: the host page passes `onAsk`
- * (`POST /api/ai/assistant/ask`), and a page whose person may not ask simply does not render it.
+ * question about what the page shows (`question`, written by the page) and shows the answer under it. The person can
+ * answer the AI right there (a follow-up in the same conversation) or take the conversation to the chat
+ * (`onContinue`). Labelled AI-generated, with its sources, and it changes nothing: the page's own figures stay the
+ * Compliance Engine's and the decision stays with the person. Presentational: the host page passes `onAsk`, and a page
+ * whose person may not ask simply does not render it. `onDiscard` runs when the answer is closed, so a conversation
+ * kept for follow-ups does not pile up in the assistant's history.
  */
-export function InlineAi({ label, question, onAsk, className }: {
+export function InlineAi({ label, question, onAsk, onContinue, onDiscard, className }: {
   label: string
   question: string
-  onAsk: (question: string) => Promise<AssistantAnswer>
+  onAsk: (question: string, conversationId?: string) => Promise<AssistantAnswer>
+  /** Takes the conversation to the assistant's chat. Without it there is no «Continuar no chat». */
+  onContinue?: (conversationId: string) => void
+  onDiscard?: (conversationId: string) => void
   className?: string
 }) {
-  const [answer, setAnswer] = useState<AssistantAnswer | null>(null)
+  const [turns, setTurns] = useState<readonly Turn[]>([])
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
+  const [draft, setDraft] = useState('')
+  const kept = useRef<string | null>(null)
+  const discard = useRef(onDiscard)
+  discard.current = onDiscard
 
-  const ask = async () => {
+  const conversationId = turns.find((t) => t.answer.conversationId)?.answer.conversationId
+  kept.current = conversationId ?? null
+  // Leaving the page with the answer open is closing it.
+  useEffect(() => () => { if (kept.current) discard.current?.(kept.current) }, [])
+
+  const send = async (text: string, asFollowUp: boolean) => {
     if (asking) return
     setAsking(true)
     setError(null)
     try {
-      setAnswer(await onAsk(question))
+      const answer = await onAsk(text, asFollowUp ? conversationId : undefined)
+      setTurns((all) => [...all, asFollowUp ? { question: text, answer } : { answer }])
+      setDraft('')
     } catch (failure) {
-      setAnswer(null)
       setError(failure instanceof Error && failure.message ? failure.message : FAILED)
     } finally {
       setAsking(false)
     }
   }
 
+  const close = () => {
+    if (conversationId) onDiscard?.(conversationId)
+    kept.current = null
+    setTurns([])
+    setError(null)
+    setDraft('')
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const text = draft.trim()
+    if (text) void send(text, true)
+  }
+
+  const open = turns.length > 0
+  const followUps = turns.length - 1
   return (
     <div className={cn('inline-ai', className)}>
-      {!answer && !error && !asking && (
-        <button type="button" className="inline-ai-trigger" onClick={ask}>
+      {!open && !asking && (
+        <button type="button" className="inline-ai-trigger" onClick={() => void send(question, false)}>
           <Sparkles className="size-4" aria-hidden />{label}
         </button>
       )}
-      {error && (
+      {error && !open && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-[0.8125rem] font-semibold text-danger">
           <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={ask}>Tentar de novo</Button>
+          <Button variant="secondary" size="sm" onClick={() => void send(question, false)}>Tentar de novo</Button>
         </div>
       )}
       {/* Mounted from the start: a live region that appears with its content is often not announced. */}
       <section aria-live="polite" aria-busy={asking} role="status">
-        {asking && (
-          <p className="inline-ai-busy">
-            <Sparkles className="size-4" aria-hidden /><span className="inline-ai-shimmer">A ler os dados da organização…</span>
-          </p>
-        )}
-        {answer && (
+        {asking && !open && <Working />}
+        {open && (
           <div className="inline-ai-panel">
             <div className="flex items-center justify-between gap-3">
               <AIBadge kind="info" />
-              <button type="button" className="inline-ai-close" aria-label="Fechar" onClick={() => setAnswer(null)}>
-                <X className="size-4" aria-hidden />
-              </button>
+              <div className="flex items-center gap-1">
+                {onContinue && conversationId && (
+                  <Button variant="secondary" size="sm" icon={<MessageCircle className="size-4" aria-hidden />}
+                    onClick={() => { kept.current = null; onContinue(conversationId); setTurns([]) }}>
+                    Continuar no chat
+                  </Button>
+                )}
+                <button type="button" className="inline-ai-close" aria-label="Fechar" onClick={close}>
+                  <X className="size-4" aria-hidden />
+                </button>
+              </div>
             </div>
-            {answer.notAnswered
-              ? <p className="text-[0.9375rem] text-ink-soft">{NOT_ANSWERED}</p>
-              : <div className="inline-ai-body"><Markdown text={answer.text} /></div>}
-            <Sources sources={answer.sources} />
+            {turns.map((turn, index) => (
+              <Answer key={index} turn={turn} />
+            ))}
+            {asking && <Working />}
+            {error && <p role="alert" className="text-[0.8125rem] font-semibold text-danger">{error}</p>}
+            {conversationId && followUps < MAX_FOLLOW_UPS && (
+              <form aria-label="Perguntar mais" onSubmit={submit} data-busy={asking}
+                className="inline-ai-composer composer-glow">
+                <input value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={MAX_QUESTION} disabled={asking}
+                  aria-label="A sua pergunta" placeholder="Perguntar mais sobre isto…" className="inline-ai-input" />
+                <button type="submit" disabled={!draft.trim() || asking} aria-label="Enviar pergunta" title="Enviar" className="inline-ai-send">
+                  <ArrowUp className="size-4" strokeWidth={2.2} aria-hidden />
+                </button>
+              </form>
+            )}
+            {conversationId && followUps >= MAX_FOLLOW_UPS && onContinue && (
+              <p className="text-[0.8125rem] text-ink-soft">Para continuar a conversa, abra-a no chat.</p>
+            )}
             <p className="text-[0.75rem] text-muted">Gerado por IA a partir dos dados da organização. Não altera nada: a decisão é sua.</p>
           </div>
         )}
       </section>
+    </div>
+  )
+}
+
+/** The assistant's own waiting look (the chat's orb and flowing text), here with a fixed line. */
+function Working() {
+  return (
+    <p className="inline-ai-busy">
+      <span aria-hidden className="ai-orb grid size-7 flex-none place-items-center">
+        <Sparkles className="ai-sparkle size-[14px]" strokeWidth={2.2} />
+      </span>
+      <span className="shimmer-text step-in text-[0.9375rem] font-bold">A ler os dados da organização…</span>
+    </p>
+  )
+}
+
+function Answer({ turn }: { turn: Turn }) {
+  const { answer, question } = turn
+  return (
+    <div className="flex flex-col gap-3">
+      {question && <p className="inline-ai-ask">{question}</p>}
+      {answer.notAnswered
+        ? <p className="text-[0.9375rem] text-ink-soft">{NOT_ANSWERED}</p>
+        : <div className="inline-ai-body"><Markdown text={answer.text} /></div>}
+      <Sources sources={answer.sources} />
     </div>
   )
 }

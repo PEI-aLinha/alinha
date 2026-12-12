@@ -7,7 +7,7 @@ afterEach(cleanup)
 
 const answer = (over: Partial<AssistantAnswer> = {}): AssistantAnswer => ({
   text: 'Comece pelas **3 verificações** a falhar.', sources: [], notAnswered: false, aiGenerated: true,
-  generatedAt: '2026-12-14T10:00:00Z', consultantEmail: null, ...over,
+  generatedAt: '2026-12-14T10:00:00Z', ...over,
 })
 
 describe('InlineAi', () => {
@@ -19,7 +19,7 @@ describe('InlineAi', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resumir com IA' }))
 
     await waitFor(() => expect(screen.getByText(/3 verificações/)).toBeTruthy())
-    expect(onAsk).toHaveBeenCalledWith('Resume o estado.')
+    expect(onAsk).toHaveBeenCalledWith('Resume o estado.', undefined)
   })
 
   it('labels the answer as AI-generated and never as a decision', async () => {
@@ -84,5 +84,95 @@ describe('InlineAi', () => {
 
     const list = await screen.findByRole('list', { name: 'Fontes da resposta' })
     expect(list.querySelectorAll('li')).toHaveLength(2)
+  })
+
+  describe('answering the AI and taking it to the chat', () => {
+    const kept = (text: string) => answer({ text, conversationId: 'c-1' })
+
+    it('lets the person answer right there, in the same conversation', async () => {
+      const onAsk = vi.fn().mockResolvedValueOnce(kept('Primeira resposta.')).mockResolvedValueOnce(kept('Segunda resposta.'))
+      render(<InlineAi label="Explicar" question="q" onAsk={onAsk} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+      await waitFor(() => expect(screen.getByText('Primeira resposta.')).toBeTruthy())
+
+      fireEvent.change(screen.getByLabelText('A sua pergunta'), { target: { value: 'E o que faço primeiro?' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar pergunta' }))
+
+      await waitFor(() => expect(screen.getByText('Segunda resposta.')).toBeTruthy())
+      expect(onAsk).toHaveBeenLastCalledWith('E o que faço primeiro?', 'c-1')
+      expect(screen.getByText('E o que faço primeiro?')).toBeTruthy()
+      expect(screen.getByText('Primeira resposta.')).toBeTruthy()
+      expect((screen.getByLabelText('A sua pergunta') as HTMLInputElement).value).toBe('')
+    })
+
+    it('offers no follow-up when the host keeps no conversation', async () => {
+      render(<InlineAi label="Explicar" question="q" onAsk={async () => answer()} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+      await waitFor(() => expect(screen.getByText(/3 verificações/)).toBeTruthy())
+
+      expect(screen.queryByLabelText('A sua pergunta')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Continuar no chat' })).toBeNull()
+    })
+
+    it('takes the conversation to the chat, closes the panel and does not discard it', async () => {
+      const onContinue = vi.fn()
+      const onDiscard = vi.fn()
+      const { unmount } = render(<InlineAi label="Explicar" question="q" onAsk={async () => kept('Resposta.')} onContinue={onContinue} onDiscard={onDiscard} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+      await waitFor(() => expect(screen.getByText('Resposta.')).toBeTruthy())
+
+      fireEvent.click(screen.getByRole('button', { name: 'Continuar no chat' }))
+
+      expect(onContinue).toHaveBeenCalledWith('c-1')
+      expect(screen.queryByText('Resposta.')).toBeNull()
+      unmount()
+      expect(onDiscard).not.toHaveBeenCalled()
+    })
+
+    it('discards the kept conversation when the answer is closed, and when the page is left', async () => {
+      const onDiscard = vi.fn()
+      const { unmount } = render(<InlineAi label="Explicar" question="q" onAsk={async () => kept('Resposta.')} onDiscard={onDiscard} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+      await waitFor(() => expect(screen.getByText('Resposta.')).toBeTruthy())
+
+      fireEvent.click(screen.getByRole('button', { name: 'Fechar' }))
+      expect(onDiscard).toHaveBeenCalledTimes(1)
+      expect(onDiscard).toHaveBeenCalledWith('c-1')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+      await waitFor(() => expect(screen.getByText('Resposta.')).toBeTruthy())
+      unmount()
+      expect(onDiscard).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps the answers it has when a follow-up fails, and shows the error beside them', async () => {
+      const onAsk = vi.fn().mockResolvedValueOnce(kept('Primeira resposta.')).mockRejectedValueOnce(new Error('A IA está indisponível.'))
+      render(<InlineAi label="Explicar" question="q" onAsk={onAsk} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+      await waitFor(() => expect(screen.getByText('Primeira resposta.')).toBeTruthy())
+
+      fireEvent.change(screen.getByLabelText('A sua pergunta'), { target: { value: 'E depois?' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Enviar pergunta' }))
+
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('A IA está indisponível.'))
+      expect(screen.getByText('Primeira resposta.')).toBeTruthy()
+    })
+
+    it('stops offering follow-ups after a few and points to the chat', async () => {
+      const onAsk = vi.fn(async () => kept('Resposta.'))
+      render(<InlineAi label="Explicar" question="q" onAsk={onAsk} onContinue={() => {}} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+      await waitFor(() => expect(screen.getByText('Resposta.')).toBeTruthy())
+
+      for (let i = 0; i < 4; i += 1) {
+        fireEvent.change(screen.getByLabelText('A sua pergunta'), { target: { value: `pergunta ${i}` } })
+        fireEvent.click(screen.getByRole('button', { name: 'Enviar pergunta' }))
+        await waitFor(() => expect(screen.getByText(`pergunta ${i}`)).toBeTruthy())
+        await waitFor(() => expect((screen.getByRole('status') as HTMLElement).getAttribute('aria-busy')).toBe('false'))
+      }
+
+      expect(screen.queryByLabelText('A sua pergunta')).toBeNull()
+      expect(screen.getByText(/abra-a no chat/)).toBeTruthy()
+    })
   })
 })

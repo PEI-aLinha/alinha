@@ -142,7 +142,7 @@ const areaChildren = (plugins: readonly FrontendPlugin[], area: NavArea): RouteO
   {
     // One route for both addresses, so the page stays mounted while the conversation changes.
     path: `${ASSISTANT_PATH}/:conversationId?`,
-    element: <RequirePermission resource="conversation" action="read"><AssistantPage /></RequirePermission>,
+    element: <RequirePermission resource="conversation" action="read"><AssistantPage plugins={plugins} /></RequirePermission>,
     handle: { title: 'Assistente' },
   },
   ...pluginRoutes(plugins, area),

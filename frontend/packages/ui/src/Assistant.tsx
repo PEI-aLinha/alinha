@@ -13,6 +13,8 @@ export type AssistantAnswer = {
   notAnswered: boolean
   aiGenerated: true
   generatedAt: string
+  /** The conversation that holds the exchange, when the host keeps it (follow-ups, taking it to the chat). */
+  conversationId?: string
 }
 
 export type LegalAssistantProps = {
