@@ -36,6 +36,7 @@ import pt.alinha.pluginapi.TenantId
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 import java.util.UUID
+import org.springframework.security.core.context.SecurityContextHolder
 
 /** A tool whose answer and permission the test chooses; records every run. */
 class ScriptedTool(
@@ -47,8 +48,10 @@ class ScriptedTool(
 ) : AssistantTool {
     override val spec = AssistantToolSpec(name, label, "Lists the organization's $name.", AssistantPermissionSpec(resource, "read"), params)
     val runs = mutableListOf<Map<String, Any?>>()
+    var onCall: (AssistantCaller) -> Unit = {}
 
     override fun call(caller: AssistantCaller, args: Map<String, Any?>): AssistantToolResult? {
+        onCall(caller)
         runs += args
         return answer(args)
     }
@@ -188,6 +191,27 @@ class AssistantAgentTest {
         assertThat(answer.draft!!.organizationSources.map { it.id to it.label }).containsExactly("org:list-assets" to "Ativos")
         assertThat(answer.steps).isEqualTo(2)
         assertThat(answer.tools).containsExactly("list_assets:ok")
+    }
+
+    @Test
+    fun `a tool gets the token's sub of the person asking, and none without a signed-in person`() {
+        var seen: String? = "unset"
+        val own = ScriptedTool("list_assets").also { it.onCall = { caller -> seen = caller.subject } }
+        script(StubAiService.toolStep("list_assets" to emptyMap()), final)
+        val jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("t").header("alg", "none").subject("user-42").build()
+        try {
+            SecurityContextHolder.getContext().authentication =
+                org.springframework.security.authentication.TestingAuthenticationToken(jwt, null).apply { isAuthenticated = true }
+            agent(own).answered()
+            assertThat(seen).isEqualTo("user-42")
+
+            SecurityContextHolder.clearContext()
+            script(StubAiService.toolStep("list_assets" to emptyMap()), final)
+            agent(own).answered()
+            assertThat(seen).isNull()
+        } finally {
+            SecurityContextHolder.clearContext()
+        }
     }
 
     @Test

@@ -144,3 +144,24 @@ conversation, once.
   remains the only way to execute anything.
 - **Chains.** A continuation's own cards may continue in turn, each after a person's click: no loop without a person.
 
+## Amendment: more read tools
+
+The plugins that hold the rest of the company's data get read tools too, with the same rules (the endpoint's permission
+and release rules, the current tenant, no people). The tools of the MVP:
+
+| Plugin | Tool | Permission | What it gives |
+|---|---|---|---|
+| risk-assets | `list_assets`, `get_asset`, `list_critical_services`, `list_risks` | `asset:read`, `critical-service:read`, `risk:read` | the inventory and the risk register (the register once the roadmap is validated, as `risk:read-draft` decides) |
+| assessment | `get_assessment_status` | `assessment:read` | per framework the latest assessment: state, progress, controls still to answer; the submission day only for who may see the results |
+| assessment | `list_assessment_results` | `assessment:read` | the engine's counts, current and target level, coverage and each control's status; filters by status and control id prefix. The client's people only once validated, before that only «em validação pelo consultor» (as `/results`) |
+| assessment | `get_roadmap` | `roadmap:read` | validated or not, and the actions in order with title, priority and due date; the client's people only once validated (as `/roadmap`), before that «em preparação» |
+| organization | `get_regulatory_scope` | `organization:read` | NIS2 classification (official or indicative), size, sector, entity types and what applies, as `/scope` |
+| organization | `list_my_tasks` | `task:read` | only the caller's own tasks (as `/tasks/mine`), never the team's |
+
+- **The caller's `sub`.** A tool that shows only what is the caller's own needs to know who asks.
+  `AssistantCaller.subject` is the token's `sub` of the request the turn runs in (null without a signed-in person, and
+  then such a tool gives nothing). It is an id to filter by: it is never put in a fact or sent to the model.
+- **Adapted to the model.** The catalogue has no domains, so `list_assessment_results` filters by the start of the
+  control id (`domain`), and `get_assessment_status` names the controls still to answer. A roadmap action has no state of
+  its own: the tool gives its priority and due date, and whether the roadmap is validated. Owners are left out.
+

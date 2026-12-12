@@ -29,8 +29,12 @@ interface AssistantContextProvider {
     fun contextFor(caller: AssistantCaller): AssistantContextSection?
 }
 
-/** Who is asking: the organization from the token (TenantContext), and their permissions in it. */
-class AssistantCaller(val tenant: TenantId, private val permissions: Permissions) {
+/**
+ * Who is asking: the organization from the token (TenantContext), and their permissions in it. [subject] is the token's
+ * `sub`, set when a tool runs (ADR 0023 amendment), for a tool that shows only what belongs to the caller (their own
+ * tasks): an id to filter by, never something to show or send to the model. Null where there is no signed-in person.
+ */
+class AssistantCaller(val tenant: TenantId, private val permissions: Permissions, val subject: String? = null) {
     /** Whether the caller holds `resource:action`, as `@RequiresPermission` checks it. */
     fun can(resource: String, action: String): Boolean = permissions.has(resource, action)
 }
