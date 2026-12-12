@@ -67,8 +67,6 @@ class DemoSeedIntegrationTest {
 
         const val COMPONENTES_AGUEDA = "11111111-1111-4111-8111-111111111111"
         const val METALURGICA_AVEIRO = "22222222-2222-4222-8222-222222222222"
-        const val CERAMICA_VOUGA = "33333333-3333-4333-8333-333333333333"
-        const val RETURNED_ASSESSMENT = "de330000-0000-4000-8000-000000000004"
         const val DEMO_ASSESSMENT = "de330000-0000-4000-8000-000000000001"
         const val VALIDATED_ASSESSMENT = "de330000-0000-4000-8000-000000000002"
         const val AWAITING_ASSESSMENT = "de330000-0000-4000-8000-000000000003"
@@ -172,40 +170,28 @@ class DemoSeedIntegrationTest {
     }
 
     @Test
-    fun `Cerâmica do Vouga has an essential-practices assessment returned by the consultant`() {
-        val assessment = jdbc.queryForMap(
-            "select tenant_id::text as tenant, framework, catalogue_version, max_level, status " +
-                "from assessment.assessment where id = ?::uuid",
-            RETURNED_ASSESSMENT,
+    fun `the factory's draft was returned by the consultant, with the reason and a comment on two questions`() {
+        val status = jdbc.queryForObject(
+            "select status from assessment.assessment where id = ?::uuid and tenant_id = ?::uuid",
+            String::class.java, DEMO_ASSESSMENT, COMPONENTES_AGUEDA,
         )
-        assertThat(assessment["tenant"]).isEqualTo(CERAMICA_VOUGA)
-        assertThat(assessment["status"]).isEqualTo("DRAFT")
-        val catalogue = catalogues.get(assessment["framework"] as String, assessment["catalogue_version"] as Int)!!
-        assertThat(catalogue.levelIndex(assessment["max_level"] as String)).describedAs("max_level").isNotNegative()
+        assertThat(status).isEqualTo("DRAFT")
 
-        // Every answered question belongs to the catalogue.
-        val known = catalogue.controls.flatMap { c -> c.questions.map { it.id } }
-        val answered = jdbc.queryForList(
-            "select question_id from assessment.answer where assessment_id = ?::uuid and tenant_id = ?::uuid",
-            String::class.java,
-            RETURNED_ASSESSMENT,
-            CERAMICA_VOUGA,
-        )
-        assertThat(answered).isNotEmpty.isSubsetOf(known)
-
-        // What ReviewService.giveBack leaves behind: no results, roadmap or control states, and the reason of the return.
-        listOf("result", "roadmap", "control_state").forEach { table ->
-            assertThat(
-                jdbc.queryForObject("select count(*) from assessment.$table where assessment_id = ?::uuid", Long::class.java, RETURNED_ASSESSMENT),
-            ).describedAs(table).isZero()
-        }
         val kinds = jdbc.queryForList(
             "select kind from assessment.review_comment where assessment_id = ?::uuid and tenant_id = ?::uuid",
-            String::class.java,
-            RETURNED_ASSESSMENT,
-            CERAMICA_VOUGA,
+            String::class.java, DEMO_ASSESSMENT, COMPONENTES_AGUEDA,
         )
-        assertThat(kinds).containsOnlyOnce("RETURNED").contains("COMMENT")
+        assertThat(kinds).containsOnlyOnce("RETURNED").hasSize(3)
+
+        // A comment points at a control and a question of the assessment's catalogue.
+        val catalogue = catalogues.get("nis2-qnrcs", 1)!!
+        val questions = catalogue.controls.flatMap { c -> c.questions.map { c.id to it.id } }
+        val pointed = jdbc.queryForList(
+            "select control_id, question_id from assessment.review_comment " +
+                "where assessment_id = ?::uuid and question_id is not null",
+            DEMO_ASSESSMENT,
+        ).map { it["control_id"] as String to it["question_id"] as String }
+        assertThat(pointed).isNotEmpty.isSubsetOf(questions)
     }
 
     @Test

@@ -51,19 +51,3 @@ insert into organization.cncs_qualification (
     date '2026-09-22', 'CNCS/QUAL/2026/0457', now() - interval '21 days', now() - interval '21 days'
 )
 on conflict do nothing;
-
--- Cerâmica do Vouga (85 employees, 9.2 M€, ceramics): no NIS2 sector, so no NIS2 entity type. Matches the scope_input of
--- its essential-practices assessment in R__demo_assessment.sql (returned by the consultant).
-insert into organization.applicability_answers (
-    id, tenant_id, version, public_body, annual_balance_sheet, nis2_entity_types, critical_entity, significant_impact,
-    higher_education, processes_personal_data, regular_or_risky_processing, special_or_criminal_data,
-    large_scale_monitoring, large_scale_special_data, uses_ai_systems, provides_ai_systems, high_risk_area,
-    interacts_or_generates_content, answered_at, updated_at
-) values (
-    'de310000-0000-4000-8000-000000000003', '33333333-3333-4333-8333-333333333333', 0, false, null,
-    array[]::text[], false, false,
-    false, true, false, false,
-    false, false, false, false, false,
-    false, now() - interval '13 days', now() - interval '13 days'
-)
-on conflict do nothing;
