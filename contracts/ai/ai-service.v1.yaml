@@ -343,7 +343,7 @@ components:
             tool for each operation the person may confirm. The core answers a `propose_*` call itself, with status ok
             (recorded) or invalid (a `facts` entry says which param to correct); nothing about it is the service's to
             keep. Send the same list on every step. A call to any other name is dropped.
-          maxItems: 24
+          maxItems: 40
           items:
             type: object
             additionalProperties: false

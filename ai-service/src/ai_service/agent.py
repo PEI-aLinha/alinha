@@ -43,7 +43,7 @@ log = logging.getLogger(__name__)
 REPAIRABLE = {REJECTED_EMPTY, REJECTED_UNCITED_LEGAL_CLAIM}
 
 # The contract's limits.
-MAX_TOOLS = 24
+MAX_TOOLS = 40
 MAX_STEPS = 3
 MAX_CALLS = 4
 MAX_NAME_CHARS = 64

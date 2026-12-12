@@ -303,7 +303,7 @@ The plugins' tools of the MVP (`list_assets`, `get_asset`, `list_critical_servic
 tools"). A tool that shows only the caller's own data (`list_my_tasks`, `list_my_notifications`) reads `AssistantCaller.subject`, the token's `sub`.
 
 **One turn.** The context is the one a question sends (redacted), the same on every step. Only the tools the caller has
-the permission for are offered (at most 24). Each call runs in a read-only transaction (5 s) and comes back as a result
+the permission for are offered (at most 40). Each call runs in a read-only transaction (5 s) and comes back as a result
 with a status: `ok`, `denied`, `not_found` (nothing), `invalid` (an argument does not fit), `error` (the tool threw) or
 `limit`. Its facts are cut (30; label 120, value 300 characters) and redacted. The final draft is checked as any answer,
 and may cite `[org:<tool-name>]`.

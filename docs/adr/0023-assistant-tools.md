@@ -106,7 +106,7 @@ an `<action>` tag. A tag with a wrong param was dropped without the model learni
 - **No contract change.** To the AI Service these are ordinary tools; a result's `facts` carries the note. The result is
   the core's own note, not a fact about the company: the answer may not cite it, and it is not stored. The audit keeps
   `propose_<id>:ok|invalid|limit|denied`, as for any tool, never params.
-- A request carries at most 24 tools: the read tools come first, and an operation that does not fit has no propose tool
+- A request carries at most 40 tools: the read tools come first, and an operation that does not fit has no propose tool
   (logged).
 
 ## Amendment: the assistant continues after a confirmed card
