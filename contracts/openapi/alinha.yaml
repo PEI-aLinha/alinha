@@ -327,17 +327,27 @@ paths:
       summary: Everyone with an account in the current organization
       description: |
         The Designated Officer first, then the analysts by name (organization#6, ADR 0007). Consultants are not
-        members: they are assigned. Not paginated: an SME's team is a handful of people. Permission `member:read`
+        members: they are assigned. Permission `member:read`
         (Designated Officer).
+
+        **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+        exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+        same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+        `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
+      parameters:
+        - $ref: '#/components/parameters/OptionalPage'
+        - $ref: '#/components/parameters/OptionalPageSize'
       responses:
         '200':
           description: The members.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Member'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/Member'
+                  - $ref: '#/components/schemas/MemberPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -669,19 +679,29 @@ paths:
       summary: The caller's tasks in the current organization
       description: |
         Work other plugins gave to the caller (organization#7): only the caller's own tasks, never another member's.
-        Open tasks first, by due date (none last), then the done ones, most recent first. Not paginated: a member
+        Open tasks first, by due date (none last), then the done ones, most recent first. A member
         has one task per piece of work given to them (tens, not thousands). Permission `task:read` (Designated
         Officer, analyst). A consultant gets `403`, with or without `X-Alinha-Tenant`: the permission check runs
         before the tenant is resolved, so the `400` for a consultant's missing header does not apply here.
+
+        **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+        exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+        same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+        `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
+      parameters:
+        - $ref: '#/components/parameters/OptionalPage'
+        - $ref: '#/components/parameters/OptionalPageSize'
       responses:
         '200':
           description: The caller's tasks.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Task'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+                  - $ref: '#/components/schemas/TaskPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -699,17 +719,27 @@ paths:
       summary: Every task of the current organization
       description: |
         For the Designated Officer's team page (organization#39): every member's tasks, in the same order as
-        `GET /tasks/mine` (open first by due date, then done). Not paginated, for the same reason. Permission
+        `GET /tasks/mine` (open first by due date, then done). Permission
         `task:manage` (Designated Officer).
+
+        **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+        exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+        same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+        `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
+      parameters:
+        - $ref: '#/components/parameters/OptionalPage'
+        - $ref: '#/components/parameters/OptionalPageSize'
       responses:
         '200':
           description: The organization's tasks.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Task'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+                  - $ref: '#/components/schemas/TaskPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2700,7 +2730,12 @@ paths:
       description: |
         One entry per client organization in the token's `tenants` claim that has data, for the consultant's portfolio
         dashboard (dashboard-reports#3, FR26, US08). Read from the plugin's read models (dashboard-reports#2), built from
-        domain events. Not paginated: a consultant has tens of clients, not thousands.
+        domain events. Ordered by `tenantId`.
+
+        **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+        exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+        same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+        `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
 
         **No `X-Alinha-Tenant`:** this works across the consultant's assigned tenants, never on one chosen by the
         caller (ADR 0002). The set comes from `TenantContext.assignedTenants()`, read from the token, and every query
@@ -2710,13 +2745,20 @@ paths:
         The numbers are counts and the coverage the Compliance Engine computed (NFR05). This endpoint does not label a
         client as compliant or not. Permission `portfolio:read`, declared by the dashboard-reports plugin and granted
         to `consultant`.
+      parameters:
+        - $ref: '#/components/parameters/OptionalPage'
+        - $ref: '#/components/parameters/OptionalPageSize'
       responses:
         '200':
-          description: The summary, one entry per client that has data.
+          description: The summary, one entry per client that has data (a page of them when paging).
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PortfolioSummary'
+                oneOf:
+                  - $ref: '#/components/schemas/PortfolioSummary'
+                  - $ref: '#/components/schemas/PortfolioPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5373,6 +5415,23 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    OptionalPage:
+      name: page
+      in: query
+      required: false
+      description: Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before.
+      schema:
+        type: integer
+        minimum: 0
+    OptionalPageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: Items per page (default 20 when only `page` is given).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
     AssessmentId:
       name: assessmentId
       in: path
@@ -6178,6 +6237,45 @@ components:
         validatedAt:
           type: string
           format: date-time
+        areas:
+          $ref: '#/components/schemas/ClientDashboardAreas'
+
+    ClientDashboardAreas:
+      type: [object, 'null']
+      description: |
+        The Compliance Engine's score per area (Pessoas / Tecnologia / Processos), from the same control results as
+        `coverage` and the versioned map `frameworks/<framework>/areas-v<n>.yaml` (NFR05, never a model's). Optional:
+        absent or null when the framework version has no area map, or when the engine's latest stored evaluation is
+        not the one this entry shows (another catalogue version or `engineVersion`).
+      required: [mappingVersion, engineVersion, unmappedControls, areas]
+      properties:
+        mappingVersion:
+          type: integer
+          minimum: 1
+          description: Version of the area map the score was computed with.
+        engineVersion:
+          type: string
+        unmappedControls:
+          type: integer
+          minimum: 0
+          description: Evaluated controls the map does not list; they are in the overall `coverage` only.
+        areas:
+          type: array
+          description: Always three, in the order people, technology, processes.
+          items:
+            type: object
+            required: [area, coverage, evaluatedControls, compliantControls]
+            properties:
+              area:
+                type: string
+                enum: [people, technology, processes]
+              coverage:
+                type: [number, 'null']
+                minimum: 0
+                maximum: 1
+                description: Share of the area's evaluated controls that are compliant; null (never 0) when none was evaluated.
+              evaluatedControls: { type: integer, minimum: 0 }
+              compliantControls: { type: integer, minimum: 0 }
 
     ClientDashboardEvidence:
       type: object
@@ -7280,7 +7378,7 @@ components:
 
     AssetType:
       type: string
-      enum: [server, network, application, database, equipment, cloud-service, storage, ot-system, other]
+      enum: [server, network, application, database, equipment, cloud-service, storage, ot-system, vendor, other]
 
     AssetInput:
       type: object
@@ -7312,6 +7410,12 @@ components:
           items:
             type: string
             format: uuid
+        nextReviewOn:
+          type: [string, 'null']
+          format: date
+          description: |
+            When a vendor (type `vendor`) is next reviewed. Kept only for a vendor: for any other type it is
+            dropped and read back as null. Omitted or null means no date.
 
     AssetUpdate:
       allOf:
@@ -7349,7 +7453,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/AssetInput'
         - type: object
-          required: [id, version, description, createdAt, updatedAt, serviceIds]
+          required: [id, version, description, nextReviewOn, createdAt, updatedAt, serviceIds]
           properties:
             id:
               type: string
@@ -7361,6 +7465,10 @@ components:
               type: [string, 'null']
               maxLength: 2000
               description: Always present; null when there is none.
+            nextReviewOn:
+              type: [string, 'null']
+              format: date
+              description: Always present; null when there is none or the asset is not a vendor.
             createdAt:
               type: string
               format: date-time
@@ -8305,6 +8413,42 @@ components:
         generatedAt:
           type: string
           format: date-time
+
+    MemberPage:
+      description: One page of members (optional paging of `GET /members`).
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Member'
+
+    TaskPage:
+      description: One page of tasks (optional paging of `GET /tasks` and `/tasks/mine`).
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Task'
+
+    PortfolioPage:
+      description: A `PortfolioSummary` with the paging fields (optional paging of `GET /portfolio`).
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PortfolioClientSummary'
 
     RiskPage:
       allOf:

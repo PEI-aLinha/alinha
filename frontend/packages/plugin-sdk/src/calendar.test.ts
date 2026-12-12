@@ -26,6 +26,15 @@ describe('buildCalendar', () => {
     expect(items.map((i) => [i.kind, i.date])).toEqual([['task', '2026-12-16'], ['action', '2026-12-20'], ['renewal', '2027-01-05']])
   })
 
+  it('shows the renewal once when its task exists (same title and date)', () => {
+    const items = buildCalendar({
+      actions: [],
+      tasks: [{ ...task('r', '2027-01-05'), title: 'Refazer a avaliação NIS2' }],
+      frameworks: [{ framework: 'nis2-qnrcs', title: 'NIS2', validatedAt: '2026-01-05T10:00:00Z' }],
+    }, TODAY)
+    expect(items.map((i) => [i.kind, i.date])).toEqual([['task', '2027-01-05']])
+  })
+
   it('leaves out what is done and what has no date', () => {
     const items = buildCalendar({
       actions: [action('a', null), action('b', '2026-12-20', { status: 'done' })],

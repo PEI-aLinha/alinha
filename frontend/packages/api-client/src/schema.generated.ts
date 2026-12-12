@@ -185,8 +185,13 @@ export interface paths {
         /**
          * Everyone with an account in the current organization
          * @description The Designated Officer first, then the analysts by name (organization#6, ADR 0007). Consultants are not
-         *     members: they are assigned. Not paginated: an SME's team is a handful of people. Permission `member:read`
+         *     members: they are assigned. Permission `member:read`
          *     (Designated Officer).
+         *
+         *     **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+         *     exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+         *     same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+         *     `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
          */
         get: operations["listMembers"];
         put?: never;
@@ -401,10 +406,15 @@ export interface paths {
         /**
          * The caller's tasks in the current organization
          * @description Work other plugins gave to the caller (organization#7): only the caller's own tasks, never another member's.
-         *     Open tasks first, by due date (none last), then the done ones, most recent first. Not paginated: a member
+         *     Open tasks first, by due date (none last), then the done ones, most recent first. A member
          *     has one task per piece of work given to them (tens, not thousands). Permission `task:read` (Designated
          *     Officer, analyst). A consultant gets `403`, with or without `X-Alinha-Tenant`: the permission check runs
          *     before the tenant is resolved, so the `400` for a consultant's missing header does not apply here.
+         *
+         *     **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+         *     exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+         *     same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+         *     `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
          */
         get: operations["listMyTasks"];
         put?: never;
@@ -432,8 +442,13 @@ export interface paths {
         /**
          * Every task of the current organization
          * @description For the Designated Officer's team page (organization#39): every member's tasks, in the same order as
-         *     `GET /tasks/mine` (open first by due date, then done). Not paginated, for the same reason. Permission
+         *     `GET /tasks/mine` (open first by due date, then done). Permission
          *     `task:manage` (Designated Officer).
+         *
+         *     **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+         *     exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+         *     same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+         *     `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
          */
         get: operations["listTasks"];
         put?: never;
@@ -1866,7 +1881,12 @@ export interface paths {
          * Compliance summary of every client in the consultant's portfolio
          * @description One entry per client organization in the token's `tenants` claim that has data, for the consultant's portfolio
          *     dashboard (dashboard-reports#3, FR26, US08). Read from the plugin's read models (dashboard-reports#2), built from
-         *     domain events. Not paginated: a consultant has tens of clients, not thousands.
+         *     domain events. Ordered by `tenantId`.
+         *
+         *     **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+         *     exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+         *     same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+         *     `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
          *
          *     **No `X-Alinha-Tenant`:** this works across the consultant's assigned tenants, never on one chosen by the
          *     caller (ADR 0002). The set comes from `TenantContext.assignedTenants()`, read from the token, and every query
@@ -4302,7 +4322,30 @@ export interface components {
             evaluatedControls?: number | null;
             /** Format: date-time */
             validatedAt: string;
+            areas?: components["schemas"]["ClientDashboardAreas"];
         };
+        /**
+         * @description The Compliance Engine's score per area (Pessoas / Tecnologia / Processos), from the same control results as
+         *     `coverage` and the versioned map `frameworks/<framework>/areas-v<n>.yaml` (NFR05, never a model's). Optional:
+         *     absent or null when the framework version has no area map, or when the engine's latest stored evaluation is
+         *     not the one this entry shows (another catalogue version or `engineVersion`).
+         */
+        ClientDashboardAreas: {
+            /** @description Version of the area map the score was computed with. */
+            mappingVersion: number;
+            engineVersion: string;
+            /** @description Evaluated controls the map does not list; they are in the overall `coverage` only. */
+            unmappedControls: number;
+            /** @description Always three, in the order people, technology, processes. */
+            areas: {
+                /** @enum {string} */
+                area: "people" | "technology" | "processes";
+                /** @description Share of the area's evaluated controls that are compliant; null (never 0) when none was evaluated. */
+                coverage: number | null;
+                evaluatedControls: number;
+                compliantControls: number;
+            }[];
+        } | null;
         /**
          * @description One provider's latest run: its `EvidenceCollected` events that share its latest `occurredAt`
          *     (see `getDashboardSummary`).
@@ -4957,7 +5000,7 @@ export interface components {
             items: components["schemas"]["CriticalService"][];
         };
         /** @enum {string} */
-        AssetType: "server" | "network" | "application" | "database" | "equipment" | "cloud-service" | "storage" | "ot-system" | "other";
+        AssetType: "server" | "network" | "application" | "database" | "equipment" | "cloud-service" | "storage" | "ot-system" | "vendor" | "other";
         AssetInput: {
             name: string;
             description?: string | null;
@@ -4971,6 +5014,12 @@ export interface components {
              *     An id that is not a service of this organization is a `422` (field `serviceIds`).
              */
             serviceIds?: string[];
+            /**
+             * Format: date
+             * @description When a vendor (type `vendor`) is next reviewed. Kept only for a vendor: for any other type it is
+             *     dropped and read back as null. Omitted or null means no date.
+             */
+            nextReviewOn?: string | null;
         };
         AssetUpdate: components["schemas"]["AssetInput"] & {
             /**
@@ -4997,6 +5046,11 @@ export interface components {
             version: number;
             /** @description Always present; null when there is none. */
             description: string | null;
+            /**
+             * Format: date
+             * @description Always present; null when there is none or the asset is not a vendor.
+             */
+            nextReviewOn: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -5613,6 +5667,18 @@ export interface components {
             validated: boolean;
             /** Format: date-time */
             generatedAt: string;
+        };
+        /** @description One page of members (optional paging of `GET /members`). */
+        MemberPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["Member"][];
+        };
+        /** @description One page of tasks (optional paging of `GET /tasks` and `/tasks/mine`). */
+        TaskPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["Task"][];
+        };
+        /** @description A `PortfolioSummary` with the paging fields (optional paging of `GET /portfolio`). */
+        PortfolioPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["PortfolioClientSummary"][];
         };
         RiskPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["Risk"][];
@@ -6293,6 +6359,10 @@ export interface components {
         Page: number;
         /** @description Items per page. */
         PageSize: number;
+        /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+        OptionalPage: number;
+        /** @description Items per page (default 20 when only `page` is given). */
+        OptionalPageSize: number;
         AssessmentId: string;
         /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
         QuestionId: string;
@@ -6625,7 +6695,12 @@ export interface operations {
     };
     listMembers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+                page?: components["parameters"]["OptionalPage"];
+                /** @description Items per page (default 20 when only `page` is given). */
+                pageSize?: components["parameters"]["OptionalPageSize"];
+            };
             header?: {
                 /**
                  * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
@@ -6645,7 +6720,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Member"][];
+                    "application/json": components["schemas"]["Member"][] | components["schemas"]["MemberPage"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -6990,7 +7065,12 @@ export interface operations {
     };
     listMyTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+                page?: components["parameters"]["OptionalPage"];
+                /** @description Items per page (default 20 when only `page` is given). */
+                pageSize?: components["parameters"]["OptionalPageSize"];
+            };
             header?: {
                 /**
                  * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
@@ -7010,7 +7090,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Task"][];
+                    "application/json": components["schemas"]["Task"][] | components["schemas"]["TaskPage"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -7020,7 +7100,12 @@ export interface operations {
     };
     listTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+                page?: components["parameters"]["OptionalPage"];
+                /** @description Items per page (default 20 when only `page` is given). */
+                pageSize?: components["parameters"]["OptionalPageSize"];
+            };
             header?: {
                 /**
                  * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
@@ -7040,7 +7125,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Task"][];
+                    "application/json": components["schemas"]["Task"][] | components["schemas"]["TaskPage"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -9157,22 +9242,28 @@ export interface operations {
     };
     getPortfolioSummary: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+                page?: components["parameters"]["OptionalPage"];
+                /** @description Items per page (default 20 when only `page` is given). */
+                pageSize?: components["parameters"]["OptionalPageSize"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The summary, one entry per client that has data. */
+            /** @description The summary, one entry per client that has data (a page of them when paging). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PortfolioSummary"];
+                    "application/json": components["schemas"]["PortfolioSummary"] | components["schemas"]["PortfolioPage"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };

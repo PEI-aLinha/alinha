@@ -61,6 +61,7 @@ class CatalogueRegistry(
     private val frameworksPath = Path.of(frameworksDir).toAbsolutePath().normalize()
     private val loader = CatalogueLoader(Path.of(frameworksDir))
     private val evidenceMaps = EvidenceMapLoader(Path.of(frameworksDir))
+    private val areaMaps = AreaMapLoader(Path.of(frameworksDir))
 
     @Volatile
     private var catalogues = Catalogues()
@@ -88,6 +89,7 @@ class CatalogueRegistry(
             loaded.associateBy { CatalogueKey(it.framework, it.version) },
             offered,
             maps.associateBy { CatalogueKey(it.framework, it.catalogueVersion) },
+            areaMaps.loadAll(loaded).associateBy { CatalogueKey(it.framework, it.catalogueVersion) },
         )
     }
 
@@ -171,6 +173,12 @@ class CatalogueRegistry(
         return loaded.offered.sumOf { loaded.evidenceMaps[CatalogueKey(it.framework, it.version)]?.mappingVersion ?: 0 }
     }
 
+    /**
+     * Which area (people, technology, processes) each control of this catalogue version belongs to, or null when the
+     * version has no `areas-v<n>.yaml`: then [AreaScoring] scores no area for it.
+     */
+    fun areaMap(framework: String, version: Int): AreaMap? = catalogues.areaMaps[CatalogueKey(framework, version)]
+
     private data class CatalogueKey(val framework: String, val version: Int)
 
     /** Replaced as a whole, so a reader never sees half of a load. */
@@ -178,6 +186,7 @@ class CatalogueRegistry(
         val byKey: Map<CatalogueKey, Catalogue> = emptyMap(),
         val offered: List<Catalogue> = emptyList(),
         val evidenceMaps: Map<CatalogueKey, EvidenceMap> = emptyMap(),
+        val areaMaps: Map<CatalogueKey, AreaMap> = emptyMap(),
     )
 
     private companion object {
