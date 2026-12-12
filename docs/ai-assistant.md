@@ -298,8 +298,9 @@ The rules are in the interface's KDoc: read-only, current tenant, same permissio
 endpoint, facts and no people. The model's arguments reach `call` already checked against the spec.
 
 The plugins' tools of the MVP (`list_assets`, `get_asset`, `list_critical_services`, `list_risks`, `get_assessment_status`,
-`list_assessment_results`, `get_roadmap`, `get_regulatory_scope`, `list_my_tasks`) are listed in ADR 0023 ("more read
-tools"). A tool that shows only the caller's own data (`list_my_tasks`) reads `AssistantCaller.subject`, the token's `sub`.
+`list_assessment_results`, `get_roadmap`, `get_regulatory_scope`, `list_my_tasks`, `list_my_notifications`,
+`get_code_repository_status`, `get_external_surface_status`) are listed in ADR 0023 ("more read
+tools"). A tool that shows only the caller's own data (`list_my_tasks`, `list_my_notifications`) reads `AssistantCaller.subject`, the token's `sub`.
 
 **One turn.** The context is the one a question sends (redacted), the same on every step. Only the tools the caller has
 the permission for are offered (at most 24). Each call runs in a read-only transaction (5 s) and comes back as a result

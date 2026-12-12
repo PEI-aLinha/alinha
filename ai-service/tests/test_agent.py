@@ -209,6 +209,72 @@ def test_an_uncited_legal_claim_is_not_answered():
     assert draft["handoff"] == {"suggested": True, "reason": "out_of_scope"}
 
 
+UNCITED = "Neste momento a ligação é obrigatória e o repositório não está ligado."
+
+
+def test_an_uncited_answer_built_on_tool_results_is_repaired_once(caplog):
+    provider = FakeProvider(steps=[says(UNCITED), says("Tem 3 ativos críticos [org:assets].")])
+
+    with caplog.at_level("WARNING"):
+        draft = final(turn(provider, steps=[PAST]))
+
+    assert draft["notAnswered"] is False
+    assert draft["organizationSources"] == [{"kind": "organization", "id": "org:assets", "label": "Ativos"}]
+    assert len(provider.step_calls) == 2
+    repair = provider.step_calls[1]
+    assert repair["answer_only"] is True
+    notice = json.loads(repair["turns"][-1].text)["service_notice"]
+    assert notice["citableSections"] == ["org:assets"]
+    assert repair["turns"][-1].role == "user"
+    assert "refused by rule uncited_legal_claim" in caplog.text
+    assert "obrigatória" not in caplog.text
+
+
+def test_an_answer_still_uncited_after_the_repair_is_the_refusal():
+    provider = FakeProvider(steps=[says(UNCITED), says(UNCITED), says("Nunca pedido [org:assets].")])
+
+    draft = final(turn(provider, steps=[PAST]))
+
+    assert draft["notAnswered"] is True
+    assert draft["text"] == drafts.NOT_ANSWERED_TEXT
+    assert len(provider.step_calls) == 2
+
+
+@pytest.mark.parametrize("invented", ["A lei obriga [org:risks].", "A lei obriga [Lei 99/2099]."])
+def test_an_invented_citation_is_not_repaired(invented):
+    provider = FakeProvider(steps=[says(invented), says("Tem 3 ativos críticos [org:assets].")])
+
+    draft = final(turn(provider, steps=[PAST]))
+
+    assert draft["notAnswered"] is True
+    assert len(provider.step_calls) == 1
+
+
+def test_an_uncited_answer_without_tool_results_is_not_repaired():
+    provider = FakeProvider(steps=[says(UNCITED), says("Tem 3 ativos críticos [org:assets].")])
+
+    draft = final(turn(provider))
+
+    assert draft["notAnswered"] is True
+    assert len(provider.step_calls) == 1
+
+
+def test_a_failing_repair_gives_the_refusal():
+    provider = FakeProvider(steps=[says(UNCITED)])
+    original = provider.step
+
+    async def step(**kwargs):
+        if provider.step_calls:
+            raise ProviderError("down")
+        return await original(**kwargs)
+
+    provider.step = step
+
+    draft = final(turn(provider, steps=[PAST]))
+
+    assert draft["notAnswered"] is True
+
+
 def test_calls_to_tools_that_were_not_offered_are_dropped():
     provider = FakeProvider(steps=[asks(call("delete_everything", "x"), call(), opaque="state")])
 
