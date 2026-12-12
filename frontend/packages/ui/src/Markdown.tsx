@@ -42,7 +42,15 @@ function parse(text: string): Block[] {
       blocks.push({ kind: 'p', lines: [line] })
     }
   }
-  return blocks.filter((b) => b.kind !== 'p' || b.lines.length > 0)
+  return blocks
+    .filter((b) => b.kind !== 'p' || b.lines.length > 0)
+    .reduce<Block[]>((merged, block) => {
+      // Blank lines between the items of a list do not end it: the numbers would start again at 1.
+      const before = merged.at(-1)
+      if (block.kind !== 'p' && before?.kind === block.kind) before.items.push(...block.items)
+      else merged.push(block)
+      return merged
+    }, [])
 }
 
 export function Markdown({ text }: { text: string }) {

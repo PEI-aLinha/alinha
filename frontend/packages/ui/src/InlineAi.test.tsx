@@ -26,7 +26,7 @@ describe('InlineAi', () => {
     render(<InlineAi label="Resumir com IA" question="q" onAsk={async () => answer()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Resumir com IA' }))
 
-    await waitFor(() => expect(screen.getByText(/gerado por IA|Gerado por IA|IA/i)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/apenas informativo/)).toBeTruthy())
     expect(screen.getByText(/A decisão é sua|não altera/i)).toBeTruthy()
   })
 
@@ -65,8 +65,24 @@ describe('InlineAi', () => {
     expect(screen.queryByText(/3 verificações/)).toBeNull()
   })
 
-  it('keeps the button disabled while the page says so', () => {
-    render(<InlineAi label="Explicar" question="" disabled onAsk={async () => answer()} />)
-    expect((screen.getByRole('button', { name: 'Explicar' }) as HTMLButtonElement).disabled).toBe(true)
+  it('says what it is doing while it waits, and keeps the button out of the way', async () => {
+    let finish: (a: AssistantAnswer) => void = () => undefined
+    render(<InlineAi label="Explicar" question="q" onAsk={() => new Promise<AssistantAnswer>((resolve) => { finish = resolve })} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+
+    expect(await screen.findByText('A ler os dados da organização…')).toBeTruthy()
+    expect(screen.getByRole('status').getAttribute('aria-busy')).toBe('true')
+    expect(screen.queryByRole('button', { name: 'Explicar' })).toBeNull()
+    finish(answer())
+    await waitFor(() => expect(screen.getByText(/3 verificações/)).toBeTruthy())
+  })
+
+  it('shows each source as its own chip, under a label', async () => {
+    render(<InlineAi label="Explicar" question="q" onAsk={async () => answer({ sources: ['NIS2 art. 21', 'Dados da organização: Riscos'] })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Explicar' }))
+
+    const list = await screen.findByRole('list', { name: 'Fontes da resposta' })
+    expect(list.querySelectorAll('li')).toHaveLength(2)
   })
 })

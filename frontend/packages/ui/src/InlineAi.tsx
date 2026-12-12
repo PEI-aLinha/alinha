@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Sparkles } from 'lucide-react'
-import { AnswerSources, type AssistantAnswer } from './Assistant'
+import { Sparkles, X } from 'lucide-react'
+import type { AssistantAnswer } from './Assistant'
 import { AIBadge } from './Badge'
 import { Button } from './Button'
+import { cn } from './cn'
 import { Markdown } from './Markdown'
 
 const FAILED = 'Não foi possível obter uma resposta agora. Tente de novo dentro de instantes.'
@@ -15,13 +16,11 @@ const NOT_ANSWERED = 'Não foi possível responder a isto com os dados que a pla
  * Compliance Engine's and the decision stays with the person. Presentational: the host page passes `onAsk`
  * (`POST /api/ai/assistant/ask`), and a page whose person may not ask simply does not render it.
  */
-export function InlineAi({ label, question, onAsk, className, disabled = false }: {
+export function InlineAi({ label, question, onAsk, className }: {
   label: string
   question: string
   onAsk: (question: string) => Promise<AssistantAnswer>
   className?: string
-  /** The button waits until the page has what it must ask (e.g. text the person is still typing). */
-  disabled?: boolean
 }) {
   const [answer, setAnswer] = useState<AssistantAnswer | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -42,34 +41,54 @@ export function InlineAi({ label, question, onAsk, className, disabled = false }
   }
 
   return (
-    <div className={className}>
-      {!answer && !error && (
-        <Button variant="secondary" size="sm" onClick={ask} loading={asking} disabled={asking || disabled}>
+    <div className={cn('inline-ai', className)}>
+      {!answer && !error && !asking && (
+        <button type="button" className="inline-ai-trigger" onClick={ask}>
           <Sparkles className="size-4" aria-hidden />{label}
-        </Button>
+        </button>
       )}
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-[0.8125rem] font-semibold text-danger">
           <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={ask} loading={asking}>Tentar de novo</Button>
+          <Button variant="secondary" size="sm" onClick={ask}>Tentar de novo</Button>
         </div>
       )}
       {/* Mounted from the start: a live region that appears with its content is often not announced. */}
-      <section aria-live="polite" className={answer ? 'mt-3 flex flex-col gap-3 rounded-[14px] border border-line-soft bg-paper-soft p-4' : undefined}>
+      <section aria-live="polite" aria-busy={asking} role="status">
+        {asking && (
+          <p className="inline-ai-busy">
+            <Sparkles className="size-4" aria-hidden /><span className="inline-ai-shimmer">A ler os dados da organização…</span>
+          </p>
+        )}
         {answer && (
-          <>
+          <div className="inline-ai-panel">
             <div className="flex items-center justify-between gap-3">
               <AIBadge kind="info" />
-              <Button variant="secondary" size="sm" onClick={() => setAnswer(null)}>Fechar</Button>
+              <button type="button" className="inline-ai-close" aria-label="Fechar" onClick={() => setAnswer(null)}>
+                <X className="size-4" aria-hidden />
+              </button>
             </div>
             {answer.notAnswered
               ? <p className="text-[0.9375rem] text-ink-soft">{NOT_ANSWERED}</p>
-              : <div className="text-[0.9375rem] leading-relaxed"><Markdown text={answer.text} /></div>}
-            <AnswerSources sources={answer.sources} />
+              : <div className="inline-ai-body"><Markdown text={answer.text} /></div>}
+            <Sources sources={answer.sources} />
             <p className="text-[0.75rem] text-muted">Gerado por IA a partir dos dados da organização. Não altera nada: a decisão é sua.</p>
-          </>
+          </div>
         )}
       </section>
+    </div>
+  )
+}
+
+/** The sources as chips under a short label, so they read as references and not as part of the answer. */
+function Sources({ sources }: { sources: readonly string[] }) {
+  if (sources.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="text-[0.75rem] font-semibold uppercase tracking-wide text-ink-soft">Fontes</p>
+      <ul aria-label="Fontes da resposta" className="inline-ai-sources">
+        {sources.map((source) => <li key={source} className="inline-ai-source">{source}</li>)}
+      </ul>
     </div>
   )
 }

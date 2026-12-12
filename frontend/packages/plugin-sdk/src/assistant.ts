@@ -57,11 +57,19 @@ export function useAskAssistant(): (question: string) => Promise<AssistantReply>
   }, [api])
 }
 
+/** The `[org:<section>]` marks of the organization's own data: the sources list them already (as the chat does). */
+const ORG_CITATION = /[ \t]*\[org:[a-z0-9_-]+(?:\s*;\s*org:[a-z0-9_-]+)*\]/gi
+
+/** The citation marks the sources list already shows: `[org:...]` ones, and `[<source>]` for each listed source. */
+function withoutCitations(text: string, sources: readonly string[]): string {
+  return sources.reduce((acc, source) => acc.split(` [${source}]`).join('').split(`[${source}]`).join(''), text.replace(ORG_CITATION, ''))
+}
+
 function toReply(conversation: Conversation): AssistantReply {
   const last = [...conversation.messages].reverse().find((m) => m.role !== 'user')
   const usable = last !== undefined && last.role === 'assistant' && !last.heldForReview && !last.notAnswered
   return {
-    text: usable ? last.text : '',
+    text: usable ? withoutCitations(last.text, last.sources) : '',
     sources: usable ? [...last.sources, ...last.organizationSources.map((s) => `Dados da organização: ${s.label}`)] : [],
     notAnswered: !usable,
     aiGenerated: true,

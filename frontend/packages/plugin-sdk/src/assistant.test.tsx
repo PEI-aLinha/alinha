@@ -45,6 +45,31 @@ describe('useAskAssistant', () => {
     expect(JSON.parse(String(calls[1][1]?.body))).toEqual({ text: 'Resume o estado.' })
   })
 
+  it('leaves out the [org:section] marks: the sources already list them', async () => {
+    const { wrapper } = setup({ id: CONVERSATION, messages: [message('assistant', { text: 'Há 72 lacunas [org:get-audit-readiness].\n2. Corrigir [org:risks] primeiro.' })] })
+    const { result } = renderHook(() => useAskAssistant(), { wrapper })
+
+    const reply = await result.current('Resume.')
+
+    expect(reply.text).toBe('Há 72 lacunas.\n2. Corrigir primeiro.')
+  })
+
+  it('leaves out a bracketed citation that repeats one of the listed sources, and keeps other brackets', async () => {
+    const { wrapper } = setup({ id: CONVERSATION, messages: [message('assistant', {
+      text: 'Use MFA [Regulamento 756/2026, anexo IV, O.PSF]. Marque [x] quando fizer.', sources: ['Regulamento 756/2026, anexo IV, O.PSF'],
+    })] })
+    const { result } = renderHook(() => useAskAssistant(), { wrapper })
+
+    expect((await result.current('Resume.')).text).toBe('Use MFA. Marque [x] quando fizer.')
+  })
+
+  it('also leaves out a mark that names several sections', async () => {
+    const { wrapper } = setup({ id: CONVERSATION, messages: [message('assistant', { text: 'Em atraso [org:list-my-tasks; org:get-roadmap]. Fim [org:risks;org:assessment].' })] })
+    const { result } = renderHook(() => useAskAssistant(), { wrapper })
+
+    expect((await result.current('Resume.')).text).toBe('Em atraso. Fim.')
+  })
+
   it('names the organization data the reply used among its sources', async () => {
     const { wrapper } = setup({ id: CONVERSATION, messages: [message('assistant', { organizationSources: [{ id: 'assets', label: 'Ativos' }] })] })
     const { result } = renderHook(() => useAskAssistant(), { wrapper })
