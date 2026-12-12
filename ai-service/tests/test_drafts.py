@@ -588,3 +588,16 @@ def test_warning_names_only_platform_shaped_section_ids(caplog):
     assert "org:assets" in logged
     assert "<malformed>" in logged
     assert "joão" not in logged and "123456789" not in logged
+
+
+def test_a_trailing_self_correction_note_is_removed_from_the_answer():
+    from ai_service.drafts import strip_self_correction
+
+    answer = "Deve identificar os ativos [ID.AR-5].\n\nNota: onde o texto acima cita ID.AR-5, deve ler-se ID.AR-6."
+
+    assert strip_self_correction(answer) == "Deve identificar os ativos [ID.AR-5]."
+    assert strip_self_correction("Texto.\n\n**Nota:** corrige isto.") == "Texto."
+    # Only a final paragraph that opens with "Nota:" goes; the same word elsewhere stays.
+    assert strip_self_correction("Nota: leia com atenção.\n\nResto do texto.") == "Nota: leia com atenção.\n\nResto do texto."
+    assert strip_self_correction("Uma nota sobre o artigo 5.") == "Uma nota sobre o artigo 5."
+    assert strip_self_correction("Sem nota.") == "Sem nota."

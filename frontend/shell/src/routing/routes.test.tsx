@@ -70,6 +70,10 @@ describe('checkPortfolioRoutes', () => {
     expect(() => checkPortfolioRoutes([definePlugin({ id: 'q', name: 'Q', routes: {} })])).not.toThrow()
   })
 
+  it('reserves the shell\'s own assistant page, so no plugin takes it (ADR 0028)', () => {
+    expect(() => checkPortfolioRoutes(withPortfolio([{ path: 'assistant/x', Component: Page }]))).toThrow(/reserved.*ADR 0028/)
+  })
+
   it.each([
     ['an index route, which would replace the client list', { index: true, Component: Page }],
     ['a dynamic first segment, which would swallow every client', { path: ':id', Component: Page }],
@@ -116,5 +120,24 @@ describe('ResumeRedirect', () => {
   it('goes home without a remembered page', () => {
     at('/resume?installation_id=7')
     expect(screen.getByText('/')).toBeInTheDocument()
+  })
+})
+
+describe('assistant route titles', () => {
+  const titles = (routes: readonly import('react-router').RouteObject[]): Record<string, unknown> => {
+    const found: Record<string, unknown> = {}
+    const walk = (list: readonly import('react-router').RouteObject[]) => list.forEach((r) => {
+      if (r.path?.startsWith('assistant') && (r.handle as { title?: string } | undefined)?.title) {
+        found[`${r.path}#${Object.keys(found).length}`] = (r.handle as { title: string }).title
+      }
+      if (r.children) walk(r.children)
+    })
+    walk(routes)
+    return found
+  }
+
+  it('titles the portfolio assistant «Assistente da carteira» and the client one «Assistente»', async () => {
+    const { createRoutes } = await import('./routes')
+    expect(Object.values(titles(createRoutes([])))).toEqual(expect.arrayContaining(['Assistente', 'Assistente da carteira']))
   })
 })

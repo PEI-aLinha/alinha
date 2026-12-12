@@ -1,7 +1,10 @@
 package pt.alinha.core.aigateway.internal.conversation
 
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 import pt.alinha.core.access.Permissions
+import pt.alinha.core.aigateway.ActiveHandoff
+import pt.alinha.core.aigateway.ActiveHandoffLookup
 import pt.alinha.core.aigateway.AssistantCaller
 import pt.alinha.core.aigateway.AssistantContextProvider
 import pt.alinha.core.aigateway.HandoffReason
@@ -80,4 +83,14 @@ class OrganizationNames(
         const val FALLBACK = "Organização"
         private const val MAX_NAME = 200
     }
+}
+
+/** The current organization's active handoff, in a read-only transaction with the ordinary tenant filter. */
+@Component
+class ConversationActiveHandoffLookup(private val conversations: ConversationRepository) : ActiveHandoffLookup {
+    @Transactional(readOnly = true)
+    override fun current(): ActiveHandoff? =
+        conversations.findFirstByStatusAndHandoffActiveTrueOrderByHandoffAtDescIdDesc(ConversationStatus.HANDED_OFF)?.let {
+            ActiveHandoff(it.id, (it.handoffReason ?: HandoffReason.REQUESTED).wireName, it.handoffAt ?: it.updatedAt)
+        }
 }

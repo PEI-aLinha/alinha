@@ -29,7 +29,7 @@ function render(url: string) {
     me: meFor('consultant', { permissions: ['plugins:read', 'session:read', 'conversation:read', 'conversation:write'] }),
     api: async (path, init) => {
       const method = init.method ?? 'GET'
-      if (path === BASE && method === 'GET') return json({ consultantEmail: null, conversations: [] })
+      if (path === BASE && method === 'GET') return json({ conversations: [] })
       if (path === BASE && method === 'POST') return new Promise<Response>((resolve) => { create = resolve })
       return json({}, 404)
     },

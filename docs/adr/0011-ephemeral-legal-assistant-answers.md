@@ -19,8 +19,8 @@ the platform's data.
   - The answer is labelled `aiGenerated` (AI Act) and always carries its sources: the excerpts of the reference
     legislation it cites. The output checks refuse an answer with no sources or with a source that does not match.
   - The answer is ephemeral: nothing is stored, there is no history and no follow-up memory. The client cannot act on
-    it inside the platform; it is advice to read, and the consultant is one click away.
-  - A question the legislation does not cover gets the platform's own text and the organization's consultant, never
+    it inside the platform; it is advice to read, and the consulting team can be reached in the chat.
+  - A question the legislation does not cover gets the platform's own text, pointing to the team in the chat, never
     the model's guess.
   - One audit event records the provenance (model, prompt version, sources, date) and never the question (RNF14).
 - **Every other AI output keeps the rule.** Roadmap drafts still need `RoadmapValidated`, and any future AI artefact

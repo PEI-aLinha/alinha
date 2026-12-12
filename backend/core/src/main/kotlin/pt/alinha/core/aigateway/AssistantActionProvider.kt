@@ -6,7 +6,7 @@ package pt.alinha.core.aigateway
  * calls [AssistantActionSpec.request] with the person's own session, so the plugin's endpoint applies its own
  * `@RequiresPermission`, tenant filter and audit as for any click in the UI.
  *
- * The core's catalogue (`contracts/assistant/actions.v1.yaml`) covers the MVP plugins. A plugin that needs context ids
+ * The core's catalogue (`contracts/assistant/actions.v2.yaml`) covers the MVP plugins. A plugin that needs context ids
  * (an assessment id, say) or has operations of its own contributes a bean of this type instead; no core code changes.
  *
  * Rules for an implementation:

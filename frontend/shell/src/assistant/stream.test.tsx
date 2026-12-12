@@ -84,6 +84,22 @@ describe('streamMessage', () => {
     expect(stages).toEqual([{ consulting: 'A consultar: Ativos' }])
   })
 
+  it('keeps the step of a tool run, and drops a step that is not a positive integer', async () => {
+    const stages: Stage[] = []
+    const fetchFn = vi.fn(async () => textStream(
+      sse('status', { stage: 'consulting', label: 'A ver os seus riscos mais altos…', step: 2 }) +
+      sse('status', { stage: 'consulting', label: 'A confirmar os controlos em lacuna…', step: 'x' }) +
+      sse('message', answered('c1')),
+    ))
+
+    await streamMessage({ tenantId: 't1', conversationId: 'c1', body: { text: 'Olá' }, onStage: (s) => stages.push(s), fetchFn })
+
+    expect(stages).toEqual([
+      { consulting: 'A ver os seus riscos mais altos…', step: 2 },
+      { consulting: 'A confirmar os controlos em lacuna…' },
+    ])
+  })
+
   it('reads events split across chunks', async () => {
     const stream = controlledStream()
     const stages: Stage[] = []
@@ -141,7 +157,7 @@ describe('ChatWidget with the message stream', () => {
   }
 
   const routes = (extra: Record<string, unknown> = {}) => fakeApi({
-    [`GET ${BASE}`]: { consultantEmail: null, conversations: [answered('c9')].map((c) => ({ ...c, messages: [] })) },
+    [`GET ${BASE}`]: { conversations: [answered('c9')].map((c) => ({ ...c, messages: [] })) },
     ...extra,
   })
 
@@ -158,7 +174,7 @@ describe('ChatWidget with the message stream', () => {
     stream.push(sse('status', { stage: 'drafting' }))
     expect(await screen.findByText('A redigir a resposta…')).toBeInTheDocument()
     stream.push(sse('status', { stage: 'consulting', label: 'A consultar: Ativos' }))
-    expect(await screen.findByText('A consultar: Ativos')).toHaveAttribute('aria-live', 'polite')
+    expect((await screen.findByText('A consultar: Ativos')).closest('p')).toHaveAttribute('aria-live', 'polite')
     stream.push(sse('status', { stage: 'verifying' }))
     expect(await screen.findByText('A verificar as fontes…')).toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Resposta do assistente' })).not.toBeInTheDocument()
@@ -171,6 +187,31 @@ describe('ChatWidget with the message stream', () => {
     expect(screen.queryByText('A verificar as fontes…')).not.toBeInTheDocument()
     // The plain endpoint was not used.
     expect(api).not.toHaveBeenCalledWith(`${BASE}/c9/messages`, expect.anything())
+  })
+
+  it('ticks the steps already done and shimmers only the one in progress', async () => {
+    const stream = controlledStream()
+    vi.stubGlobal('fetch', vi.fn(async () => stream.response()))
+
+    await ask(routes())
+    stream.push(sse('status', { stage: 'consulting', label: 'A ver os seus riscos mais altos…', step: 1 }))
+    stream.push(sse('status', { stage: 'consulting', label: 'A confirmar os controlos em lacuna…', step: 2 }))
+
+    const active = await screen.findByText('A confirmar os controlos em lacuna…')
+    expect(active).toHaveClass('shimmer-text')
+    expect(active.closest('p')).toHaveAttribute('aria-live', 'polite')
+    const done = within(screen.getByRole('list', { name: 'Passos concluídos' }))
+    expect(done.getByText('A ver os seus riscos mais altos…')).not.toHaveClass('shimmer-text')
+    // Only the step in progress is a live region: the ticked ones are not announced again.
+    expect(screen.getByRole('list', { name: 'Passos concluídos' })).not.toHaveAttribute('aria-live')
+
+    stream.push(sse('status', { stage: 'verifying' }))
+    expect(await screen.findByText('A verificar as fontes…')).toHaveClass('shimmer-text')
+    expect(within(screen.getByRole('list', { name: 'Passos concluídos' })).getAllByRole('listitem')).toHaveLength(2)
+    stream.push(sse('message', answered('c9')))
+    stream.close()
+    await screen.findByRole('article', { name: 'Resposta do assistente' })
+    expect(screen.queryByRole('list', { name: 'Passos concluídos' })).not.toBeInTheDocument()
   })
 
   it('falls back to the plain endpoint when the stream fails before any event', async () => {
@@ -248,7 +289,7 @@ describe('ChatWidget after a confirmed card', () => {
     const fetchFn = vi.fn(async () => stream.response())
     vi.stubGlobal('fetch', fetchFn)
     const api = fakeApi({
-      [`GET ${BASE}`]: { consultantEmail: null, conversations: [withCard()] },
+      [`GET ${BASE}`]: { conversations: [withCard()] },
       'POST /risk-assets/assets': { id: NEW_ID },
       [`POST ${BASE}/c9/actions/a1/result`]: { ...withCard(), messages: continued().messages.slice(0, 2) },
     })
@@ -261,7 +302,7 @@ describe('ChatWidget after a confirmed card', () => {
     expect(url).toBe(`/api${BASE}/c9/actions/a1/continue/stream`)
     expect(JSON.parse(init.body as string)).toEqual({ recordId: NEW_ID })
     stream.push(sse('status', { stage: 'consulting', label: 'A consultar: Ativos' }))
-    expect(await screen.findByText('A consultar: Ativos')).toHaveAttribute('aria-live', 'polite')
+    expect((await screen.findByText('A consultar: Ativos')).closest('p')).toHaveAttribute('aria-live', 'polite')
     // No bubble of the person's: nothing of theirs was sent.
     expect(screen.queryByText('Confirmei')).not.toBeInTheDocument()
 
@@ -275,7 +316,7 @@ describe('ChatWidget after a confirmed card', () => {
   it('says so plainly when it cannot go on, and leaves the done card as it is', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => textStream(sse('error', { status: 503, code: 'AI_UNAVAILABLE' }))))
     const api = fakeApi({
-      [`GET ${BASE}`]: { consultantEmail: null, conversations: [withCard()] },
+      [`GET ${BASE}`]: { conversations: [withCard()] },
       'POST /risk-assets/assets': { id: NEW_ID },
       [`POST ${BASE}/c9/actions/a1/result`]: { ...withCard() },
     })

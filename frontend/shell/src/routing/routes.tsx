@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useParams, useSearchParams, type RouteObject } from 'react-router'
 import { forgetReturnPath, peekReturnPath, type FrontendPlugin, type NavArea } from '@alinha/plugin-sdk'
 import { AssistantPage } from '../assistant/AssistantPage'
+import { PortfolioAssistantPage } from '../assistant/portfolio/PortfolioAssistantPage'
 import { CHAT_PARAM } from '../assistant/useAssistantChat'
 import { ClientLayout } from '../layouts/ClientLayout'
 import { ConsultantLayout, PortfolioPage } from '../layouts/ConsultantLayout'
@@ -27,6 +28,10 @@ export function checkPortfolioRoutes(plugins: readonly FrontendPlugin[]): void {
   for (const plugin of plugins) {
     for (const route of plugin.routes.portfolio ?? []) {
       const first = route.path?.split('/').find((s) => s !== '')
+      // The shell's own portfolio page (ADR 0028) lives there.
+      if (first === ASSISTANT_PATH) {
+        throw new Error(`Plugin "${plugin.id}": '${ASSISTANT_PATH}' is reserved at /portfolio for the shell's portfolio assistant. See ADR 0028.`)
+      }
       if (route.index || !first || first.startsWith(':') || first.includes('*')) {
         throw new Error(
           `Plugin "${plugin.id}": a portfolio route needs a fixed first path segment (e.g. 'overview'), got ` +
@@ -174,7 +179,16 @@ export function createRoutes(plugins: readonly FrontendPlugin[]): RouteObject[] 
           element: <ConsultantLayout plugins={plugins} />,
           errorElement: <RouteErrorPage />,
           // No '*' here: an unknown /portfolio/<x> is a client slug and goes to `portfolio/:org` below.
-          children: [{ index: true, element: <PortfolioPage /> }, ...pluginRoutes(plugins, 'portfolio')],
+          children: [
+            { index: true, element: <PortfolioPage /> },
+            {
+              // Fixed word, so it wins over `:org`; the consultant's read-only assistant across all clients (ADR 0028).
+              path: `${ASSISTANT_PATH}/:conversationId?`,
+              element: <RequirePermission resource="portfolio" action="read"><PortfolioAssistantPage /></RequirePermission>,
+              handle: { title: 'Assistente da carteira' },
+            },
+            ...pluginRoutes(plugins, 'portfolio'),
+          ],
         },
         {
           path: 'portfolio/:org',

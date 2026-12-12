@@ -21,7 +21,7 @@ reference legislation. This is an extension, and this ADR says so.
   writes platform data (RNF11). The shell reports the outcome (`POST .../actions/{actionId}/result`: `executed`,
   `dismissed`, `failed`); the core stores it, audits `assistant.action-<outcome>` (action id and conversation id) and
   refuses a second report.
-- **A catalogue as data, and a hook for plugins.** `contracts/assistant/actions.v1.yaml` lists the operations (id, kind
+- **A catalogue as data, and a hook for plugins.** `contracts/assistant/actions.v1.yaml` (since the chat improvements, `actions.v2.yaml`: the same plus the pages `assessment/review` and `roadmap` and the action `request-ai-roadmap`, which the assessment plugin implements; the core loads v2 and v1 stays unchanged) lists the operations (id, kind
   `navigate` or `write`, label, description, permission, request with optional `{param}` placeholders, typed params).
   It is read at runtime from the core jar and is immutable once published (a change is `actions.v2.yaml`). A plugin
   contributes its own operations with an `AssistantActionProvider` bean (`core.aigateway`, the same spec shape), which

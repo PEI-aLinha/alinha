@@ -48,6 +48,8 @@ class HandoffInboxTest {
     private val reads = object : AssignedTenantReads {
         override fun <T> readEach(block: () -> T): Map<TenantId, T> =
             listOf(acme, beta).associateWith { tenant -> current = tenant; block() }
+
+        override fun <T> readOne(tenant: TenantId, block: () -> T): T = error("not used")
     }
 
     private fun organization(names: Map<TenantId, String?>) = object : AssistantContextProvider {
@@ -91,7 +93,10 @@ class HandoffInboxTest {
 
     @Test
     fun `nobody assigned means an empty inbox`() {
-        val none = object : AssignedTenantReads { override fun <T> readEach(block: () -> T): Map<TenantId, T> = emptyMap() }
+        val none = object : AssignedTenantReads {
+            override fun <T> readEach(block: () -> T): Map<TenantId, T> = emptyMap()
+            override fun <T> readOne(tenant: TenantId, block: () -> T): T = error("not used")
+        }
 
         assertThat(HandoffInbox(none, repository, OrganizationNames(emptyList(), tenants, permissions)).waiting()).isEmpty()
     }

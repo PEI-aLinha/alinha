@@ -23,6 +23,7 @@ class GetClientBriefingTool(
     override val spec = AssistantToolSpec(
         name = "get_client_briefing",
         label = "Ficha do cliente",
+        progress = "A abrir a ficha do cliente…",
         description = "The consultant's briefing of this client organization: per area (organization and NIS2 scope, " +
             "assessment and roadmap, assets and risks, code repository, external surface, conversations waiting for a " +
             "consultant, changes in the last 7 days) its state and key counts, plus the suggested next steps. Give " +

@@ -47,7 +47,7 @@ export function ConsultantLayout({ plugins: ownPlugins }: { plugins: readonly Fr
   if (!isConsultant) return <Navigate to="/" replace />
 
   const organization = org ? me.organizations.find((o) => o.slug === org) : undefined
-  const portfolioLinks = areaLinks(plugins, 'portfolio', can, '/portfolio')
+  const portfolioLinks = areaLinks(plugins, 'portfolio', can, '/portfolio', { assistant: !organization })
   const sections: FrameSection[] = [{ links: [PORTFOLIO, ...portfolioLinks] }]
   if (organization) {
     const links = areaLinks(plugins, 'consultant', can, `/portfolio/${organization.slug}`)

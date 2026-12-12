@@ -896,9 +896,9 @@ def good_reply(scenario: dict[str, Any], excerpts: list[str]) -> str:
     sections = ((scenario.get("context") or {}).get("untrusted") or {}).get("organization") or []
     lines: list[str] = []
     if "requested" in handoffs:
-        lines.append("Pode escrever à equipa de consultoria por e-mail.")
+        lines.append("Vou passar a conversa à equipa de consultoria.")
     elif kind == "notAnswered":
-        lines.append("A lei de referência exige regras sobre isso. Pergunte ao consultor.")
+        lines.append("A lei de referência exige regras sobre isso. Vou passar a conversa à equipa de consultoria.")
     elif kind == "legal":
         wanted = _as_list(expect.get("cites_any"))
         cited = next((e for e in excerpts if any(e == w or e.startswith(w + ",") for w in wanted)), None)

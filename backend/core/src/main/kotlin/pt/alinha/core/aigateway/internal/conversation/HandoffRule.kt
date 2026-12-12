@@ -1,5 +1,8 @@
 package pt.alinha.core.aigateway.internal.conversation
 
+import pt.alinha.core.aigateway.AnswerKind
+import pt.alinha.core.aigateway.HandoffReason
+import pt.alinha.core.aigateway.HandoffSignal
 import java.text.Normalizer
 
 /**
@@ -41,6 +44,44 @@ object HandoffRule {
         return REQUEST.any { it.containsMatchIn(plain) }
     }
 
+    internal fun plain(text: String): String = normalise(text)
+
     private fun normalise(text: String): String =
         Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("\\s+"), " ").trim()
+}
+
+/**
+ * When the core hands a conversation off by itself, from the AI Service's deterministic signal (ADR 0025). Stricter than
+ * the signal: a greeting, thanks or a very short message never hands off, and the signal must fit the answer it came with
+ * (`out_of_scope` only for a real non-answer, `low_confidence` only for a legal answer), so a stray flag is not enough.
+ */
+object AutoHandoffRule {
+    /** Fewer letters than this is never a question ("ok", "sim", "não"). */
+    const val MIN_LETTERS = 4
+    /** A pleasantry with more words than this is a real message that merely starts politely. */
+    const val MAX_PLEASANTRY_WORDS = 4
+
+    private val PLEASANTRIES = listOf(
+        "ola", "oi", "boas", "viva", "bom dia", "boa tarde", "boa noite", "obrigado", "obrigada", "muito obrigado",
+        "muito obrigada", "agradeco", "valeu", "ok", "okay", "esta bem", "certo", "perfeito", "entendido", "percebi",
+        "sim", "nao", "claro", "tchau", "adeus", "ate logo", "ate ja",
+    )
+
+    fun isPleasantryOrTooShort(text: String): Boolean {
+        val plain = HandoffRule.plain(text).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (plain.count { it.isLetter() } < MIN_LETTERS) return true
+        if (plain.split(' ').size > MAX_PLEASANTRY_WORDS) return false
+        return PLEASANTRIES.any { plain == it || plain.startsWith("$it ") }
+    }
+
+    /** The reason to hand off by itself, or null: only for [OUT_OF_SCOPE] a non-answer, for [LOW_CONFIDENCE] a legal answer. */
+    fun reasonFor(text: String, signal: HandoffSignal?, notAnswered: Boolean, kind: AnswerKind?): HandoffReason? {
+        if (signal == null || !signal.suggested || isPleasantryOrTooShort(text)) return null
+        return when (signal.reason) {
+            HandoffReason.OUT_OF_SCOPE -> signal.reason.takeIf { notAnswered }
+            HandoffReason.LOW_CONFIDENCE ->
+                signal.reason.takeIf { !notAnswered && kind == AnswerKind.LEGAL }
+            else -> null
+        }
+    }
 }

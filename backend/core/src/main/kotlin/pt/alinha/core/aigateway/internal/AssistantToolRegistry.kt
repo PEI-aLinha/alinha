@@ -45,6 +45,9 @@ class AssistantToolRegistry(private val tools: List<AssistantTool>) {
 
     fun find(name: String): RegisteredTool? = registered[name]
 
+    /** Every valid tool, in name order, whatever the caller may do: for the portfolio assistant, which checks per client. */
+    fun all(): List<RegisteredTool> = registered.values.sortedBy { it.spec.name }
+
     fun isSectionId(id: String): Boolean = registered.values.any { it.sectionId == id }
 
     /** The label of the tool a stored `org:<id>` came from, numbered (`org:list-assets-2`) or not; null for none. */
@@ -77,6 +80,7 @@ class AssistantToolRegistry(private val tools: List<AssistantTool>) {
     private fun valid(spec: AssistantToolSpec): Boolean =
         NAME.matches(spec.name) &&
             spec.label.isNotBlank() && spec.label.length <= MAX_LABEL &&
+            (spec.progress == null || (spec.progress.isNotBlank() && spec.progress.length <= MAX_LABEL)) &&
             spec.description.isNotBlank() && spec.description.length <= MAX_DESCRIPTION &&
             spec.permission.resource.isNotBlank() && spec.permission.action.isNotBlank() &&
             spec.params.size <= MAX_PARAMS && spec.params.map { it.name }.toSet().size == spec.params.size &&

@@ -22,7 +22,7 @@ const message = (o: Partial<Message> = {}): Message => ({
 const conversation = (o: Partial<Conversation> = {}): Conversation => ({
   id: 'c1', kind: 'question', topic: 'Sobre ativos', status: 'open', mine: true, createdAt: NOW, updatedAt: NOW, messages: [], ...o,
 })
-const listOf = (...conversations: Conversation[]) => ({ consultantEmail: 'ana@consultora.pt', conversations })
+const listOf = (...conversations: Conversation[]) => ({ conversations })
 const action = (o: Partial<ProposedAction> = {}): ProposedAction => ({
   id: 'a1', actionId: 'create-asset', kind: 'write', title: 'Registar o ativo Servidor', summary: 'Vou registar o ativo «Servidor».',
   params: { name: 'Servidor', criticality: 'high' }, personalParams: [], route: null,
@@ -226,31 +226,39 @@ describe('handoff', () => {
 
   const CONSULTANT = 'Falar com a equipa de consultoria'
 
-  it('offers the consultant once, as an e-mail with the last question, whatever the assistant suggested', async () => {
+  it('offers the team once as a button that hands the conversation off, whatever the assistant suggested', async () => {
     const asked = conversation({ messages: [
       message({ text: 'Primeira' }),
       message({ id: 'm2', role: 'assistant', text: 'Não sei.', aiGenerated: true, notAnswered: true, handoffSuggested: true }),
       message({ id: 'm3', text: 'Pergunta difícil' }),
       message({ id: 'm4', role: 'assistant', text: 'Também não.', aiGenerated: true, notAnswered: true, handoffSuggested: true }),
     ] })
-    renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf(asked) }) } })
+    const api = fakeApi({
+      [`GET ${BASE}`]: listOf(asked),
+      [`POST ${BASE}/c1/handoff`]: { ...asked, status: 'handed_off', handoff: { reason: 'requested', at: NOW, active: true } },
+    })
+    renderWithHost(<Harness />, { host: { ...client, api } })
 
-    const link = await screen.findByRole('link', { name: CONSULTANT })
-    expect(screen.getAllByRole('link', { name: CONSULTANT })).toHaveLength(1)
-    expect(link).toHaveAttribute('href', expect.stringContaining('mailto:ana@consultora.pt'))
-    expect(link.getAttribute('href')).toContain(encodeURIComponent('Pergunta difícil'))
-    expect(screen.queryByRole('button', { name: CONSULTANT })).not.toBeInTheDocument()
+    const button = await screen.findByRole('button', { name: CONSULTANT })
+    expect(screen.getAllByRole('button', { name: CONSULTANT })).toHaveLength(1)
+    expect(screen.queryByRole('link', { name: CONSULTANT })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Sugestão do assistente' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Precisa de mais ajuda?' })).not.toBeInTheDocument()
+    fireEvent.click(button)
+    expect(callsTo(api, `${BASE}/c1/handoff`)).toBe(0)
+    expect(screen.getByText(/Passar a conversa à equipa\?/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Passar à equipa' }))
+    await waitFor(() => expect(callsTo(api, `${BASE}/c1/handoff`)).toBe(1))
+    await waitFor(() => expect(screen.queryByRole('button', { name: CONSULTANT })).not.toBeInTheDocument())
   })
 
-  it('offers the e-mail before the person has written', async () => {
+  it('does not offer the team before there is anything to hand off', async () => {
     renderWithHost(<Harness />, { host: { ...client, api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
-    const link = await screen.findByRole('link', { name: CONSULTANT })
-    expect(link).toHaveAttribute('href', expect.stringContaining('mailto:ana@consultora.pt'))
+    await screen.findByText('Respostas geradas por IA, podem ter erros.')
+    expect(screen.queryByRole('button', { name: CONSULTANT })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: CONSULTANT })).not.toBeInTheDocument()
   })
 
-  it('keeps writing to the team while handed off, with no assistant typing', async () => {
+  it('keeps writing to the team while handed off, and the wait for the answer still shows', async () => {
     let answer: (c: Conversation) => void = () => {}
     const api = fakeApi({ [`GET ${BASE}`]: listOf(handedOff()), [`POST ${BASE}/c1/messages`]: () => new Promise((r) => { answer = r }) })
     renderWithHost(<Harness />, { host: { ...client, api } })
@@ -258,7 +266,7 @@ describe('handoff', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'A sua pergunta' }), { target: { value: 'Obrigado' } })
     fireEvent.click(screen.getByRole('button', { name: 'Enviar mensagem' }))
     await waitFor(() => expect(callsTo(api, `${BASE}/c1/messages`)).toBe(1))
-    expect(screen.queryByRole('status', { name: 'O assistente está a escrever' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'O assistente está a escrever' })).toBeInTheDocument()
     answer(handedOff())
   })
 

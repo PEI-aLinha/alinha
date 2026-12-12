@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, errorMessage, isAiUnavailable, useHost } from '@alinha/plugin-sdk'
 import { ErrorState, SkeletonRows, useToast } from '@alinha/ui'
 import {
-  activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback,
+  activeConversation, useConsultantReply, useConversations, useCreateConversation, useDeleteConversation, useHandback, useHandoff,
   useDraftPolicy, useRenameConversation, useReviewConversation, useStoreConversation, type Conversation,
   type PolicyDraftBody, type ReviewBody,
 } from './api'
@@ -23,7 +23,7 @@ const NEW = 'new'
 const COULD_NOT_CONTINUE = 'O assistente não conseguiu continuar. Pode pedir-lhe o passo seguinte.'
 const UNAVAILABLE = 'O assistente não está disponível neste momento. A sua pergunta não foi enviada: tente de novo daqui a pouco.'
 
-function Failure({ error }: { error: unknown }) {
+export function Failure({ error }: { error: unknown }) {
   const unavailable = isAiUnavailable(error) || (error instanceof ApiError && error.status === 503)
   return (
     <p role="alert" className="rounded-[10px] border border-line bg-paper-soft px-3 py-2 text-[0.8125rem] font-semibold text-ink-soft">
@@ -40,8 +40,8 @@ export function ConversationsError({ error, onRetry }: { error: unknown; onRetry
   return <div className="flex flex-1 items-center justify-center p-6"><ErrorState error={error} onRetry={onRetry} /></div>
 }
 
-interface DeepLinkList {
-  data?: { conversations: readonly Conversation[] }
+export interface DeepLinkList {
+  data?: { conversations: readonly { id: string }[] }
   dataUpdatedAt: number
   errorUpdatedAt: number
   isFetching: boolean
@@ -113,6 +113,7 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
   const review = useReviewConversation()
   const consultantReply = useConsultantReply()
   const handback = useHandback()
+  const handoff = useHandoff()
   const draftPolicy = useDraftPolicy()
 
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
@@ -195,6 +196,7 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
   }
 
   const reply = (text: string) => consultantReply.mutateAsync({ id: (active as Conversation).id, text })
+  const askForTeam = () => handoff.mutateAsync({ id: (active as Conversation).id })
   const giveBack = () => handback.mutateAsync({ id: (active as Conversation).id })
   const submitPolicy = (draft: PolicyDraftBody) => draftPolicy.mutateAsync({ id: (active as Conversation).id, draft })
   const approve = (body: ReviewBody) => review.mutateAsync({ id: (active as Conversation).id, review: body })
@@ -202,7 +204,6 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
   /** Everything the thread needs but its layout. */
   const thread: Omit<ChatThreadProps, 'layout'> = {
     conversation: active,
-    consultantEmail: list.data?.consultantEmail ?? null,
     canReview,
     suggestions: suggestionsFor(audience),
     greeting: greetingFor(audience),
@@ -216,8 +217,10 @@ export function useAssistantChat({ enabled, choice, setChoice, route }: Assistan
     startingPolicy: create.isPending,
     onReply: reply,
     onHandback: giveBack,
+    onHandoff: askForTeam,
     pendingText: pending?.keys.includes(key) ? pending.text : null,
     stage: pending?.keys.includes(key) ? sendMessage.stage : null,
+    done: pending?.keys.includes(key) ? sendMessage.done : [],
     failure: failure?.key === key ? <Failure error={failure.error} /> : null,
   }
 

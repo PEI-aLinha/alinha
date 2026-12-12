@@ -140,20 +140,25 @@ class AssistantHandoffIntegrationTest {
     )
 
     @Test
-    fun `asking for a person points to the consultant's e-mail, without the AI or a handoff`() {
+    fun `asking for a person hands the conversation off at once, without the AI or an e-mail`() {
         val id = create()
 
         send(id, "Quero falar com um consultor", page = "risks").andExpect {
             status { isOk() }
-            jsonPath("$.status") { value("open") }
-            jsonPath("$.handoff") { value(null) }
+            jsonPath("$.status") { value("handed_off") }
+            jsonPath("$.handoff.active") { value(true) }
+            jsonPath("$.handoff.reason") { value("requested") }
             jsonPath("$.messages.length()") { value(2) }
             jsonPath("$.messages[1].role") { value("notice") }
-            jsonPath("$.messages[1].text") { value(Conversations.CONTACT_NOTICE) }
+            jsonPath("$.messages[1].text") { value(Conversations.REQUESTED_NOTICE) }
         }
 
         assertThat(ai.asked).isEmpty()
-        assertThat(handedOffEvents(id)).isEmpty()
+        assertThat(handedOffEvents(id)).hasSize(1)
+        assertThat(actionsOf(id)).contains("assistant.message-sent", "assistant.conversation-handed-off")
+        // The consultant sees what the person typed.
+        assertThat(conversationAs(id, marta, "consultant").get("messages").first().get("text").asString())
+            .isEqualTo("Quero falar com um consultor")
     }
 
     @Test
@@ -203,21 +208,77 @@ class AssistantHandoffIntegrationTest {
     }
 
     @Test
-    fun `no signal of the AI hands the conversation off, it only suggests the consultant`() {
-        val id = create()
-        listOf(HandoffReason.LOW_CONFIDENCE, HandoffReason.REQUESTED, HandoffReason.OUT_OF_SCOPE, HandoffReason.OUT_OF_SCOPE)
-            .forEach { reason ->
-                ai.next = draft("Resposta.", AnswerKind.GUIDANCE, HandoffSignal(true, reason))
+    fun `an out of scope non-answer or a low confidence legal answer hands the conversation off by itself`() {
+        listOf(
+            HandoffReason.OUT_OF_SCOPE to draft("Sem resposta.", null, HandoffSignal(true, HandoffReason.OUT_OF_SCOPE), notAnswered = true),
+            HandoffReason.LOW_CONFIDENCE to draft("Resposta [NIS2 art. 21].", AnswerKind.LEGAL, HandoffSignal(true, HandoffReason.LOW_CONFIDENCE)),
+        ).forEach { (reason, answer) ->
+            val id = create()
+            ai.next = answer
 
-                send(id, "Quais são os meus maiores riscos?").andExpect {
-                    status { isOk() }
-                    jsonPath("$.status") { value("open") }
-                    jsonPath("$.handoff") { value(null) }
-                    jsonPath("$.messages[-1:].heldForReview") { value(false) }
-                    jsonPath("$.messages[-1:].handoffSuggested") { value(true) }
-                }
+            send(id, "Quais são os meus maiores riscos?").andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("handed_off") }
+                jsonPath("$.handoff.active") { value(true) }
+                jsonPath("$.handoff.reason") { value(reason.wireName) }
+                jsonPath("$.messages[-1:].role") { value("notice") }
+                jsonPath("$.messages[-1:].text") { value(Conversations.AUTO_NOTICE) }
             }
 
+            assertThat(handedOffEvents(id)).hasSize(1)
+            val details = jdbc.queryForList(
+                "select details::text from audit.audit_event where tenant_id = ? and entity_id = ? and action = 'assistant.conversation-handed-off'",
+                String::class.java, tenant.value, id,
+            ).single()
+            assertThat(details).contains("\"auto\"", reason.wireName)
+        }
+    }
+
+    @Test
+    fun `a signal that does not fit the answer, or a pleasantry, never hands off`() {
+        listOf(
+            "Quais são os meus maiores riscos?" to draft("Resposta.", AnswerKind.GUIDANCE, HandoffSignal(true, HandoffReason.OUT_OF_SCOPE)),
+            "Quais são os meus maiores riscos?" to draft("Resposta.", AnswerKind.GUIDANCE, HandoffSignal(true, HandoffReason.LOW_CONFIDENCE)),
+            "ok" to draft("Resposta [NIS2 art. 21].", AnswerKind.LEGAL, HandoffSignal(true, HandoffReason.LOW_CONFIDENCE)),
+            "obrigado" to draft("Sem resposta.", null, HandoffSignal(true, HandoffReason.OUT_OF_SCOPE), notAnswered = true),
+            "Olá" to draft("Resposta [NIS2 art. 21].", AnswerKind.LEGAL, HandoffSignal(true, HandoffReason.LOW_CONFIDENCE)),
+        ).forEach { (text, answer) ->
+            val id = create()
+            ai.next = answer
+
+            send(id, text).andExpect {
+                status { isOk() }
+                jsonPath("$.status") { value("open") }
+                jsonPath("$.handoff") { value(null) }
+            }
+
+            assertThat(handedOffEvents(id)).isEmpty()
+        }
+    }
+
+    @Test
+    fun `an automatic handoff while a consultant is already in the thread adds no second notice or event`() {
+        val id = create()
+        handoff(id).andExpect { status { isOk() } }
+        ai.next = draft("Sem resposta.", null, HandoffSignal(true, HandoffReason.OUT_OF_SCOPE), notAnswered = true)
+
+        send(id, "Quais são os meus maiores riscos?").andExpect { status { isOk() } }
+
+        assertThat(handedOffEvents(id)).hasSize(1)
+        val notices = conversationAs(id, rui, "analyst").get("messages").filter { it.get("role").asString() == "notice" }
+        assertThat(notices).hasSize(1)
+    }
+
+    @Test
+    fun `a requested signal alone only suggests the consultant`() {
+        val id = create()
+        ai.next = draft("Resposta.", AnswerKind.GUIDANCE, HandoffSignal(true, HandoffReason.REQUESTED))
+
+        send(id, "Quais são os meus maiores riscos?").andExpect {
+            jsonPath("$.status") { value("open") }
+            jsonPath("$.handoff") { value(null) }
+            jsonPath("$.messages[-1:].handoffSuggested") { value(true) }
+        }
         assertThat(handedOffEvents(id)).isEmpty()
     }
 
@@ -499,9 +560,9 @@ class AssistantHandoffIntegrationTest {
         val turns = ai.asked.single().history
         assertThat(turns.map { it.text }).containsExactly("Pergunta antes", "Resposta [NIS2 art. 21]")
         assertThat(actionsOf(id)).contains("assistant.conversation-handed-back")
-        // Asking for a person again points to the e-mail: no second handoff.
-        send(id, "Quero falar com o consultor outra vez").andExpect { jsonPath("$.status") { value("reviewed") } }
-        assertThat(handedOffEvents(id)).hasSize(1)
+        // Asking for a person again hands the conversation off again.
+        send(id, "Quero falar com o consultor outra vez").andExpect { jsonPath("$.status") { value("handed_off") } }
+        assertThat(handedOffEvents(id)).hasSize(2)
     }
 
     @Test

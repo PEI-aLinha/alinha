@@ -25,6 +25,12 @@ MAX_LABEL_CHARS = 120
 MAX_VALUE_CHARS = 300
 DEFAULT_MAX_STRING = 200
 PROPOSAL_PREFIX = "propose_"
+# The first param of every propose tool of the portfolio assistant (ADR 0030).
+CLIENT_PARAM: dict[str, Any] = {
+    "name": "organization_id", "type": "string", "required": True, "maxLength": 36,
+    "description": "The id of the client organization, exactly as the summary tool lists it.",
+}
+CLIENT_INVALID = "organization_id must be the id of one of the consultant's clients, exactly as clients_summary lists it"
 PROPOSAL_SECTION = "org:proposal"
 PROPOSAL_LABEL = "Proposta"
 PROPOSAL_NOTE_LABEL = "Nota"
@@ -121,12 +127,21 @@ def tool_definitions(scenario: dict[str, Any], suite: Any) -> list[dict[str, Any
     for action_id in action_ids(scenario):
         action = suite.actions[action_id]
         required = [p["name"] for p in action["params"] if p.get("required") and not _fillable(action, p)]
-        intro = "Propose this operation for the person to confirm in a card; nothing runs until they do. "
+        schema_params = list(action["params"])
+        if scenario.get("area") == "portfolio":
+            # The portfolio's propose tools take the client first (ADR 0030); the core checks it against the token's claim.
+            schema_params = [CLIENT_PARAM, *schema_params]
+            required = [CLIENT_PARAM["name"], *required]
+        intro = (
+            "Propose this operation in a card; nothing runs until the person confirms. "
+            "Fill every parameter with a sensible value inferred from their words and the tool results; "
+            "they can edit it in the card. "
+        )
         definitions.append(
             {
                 "name": propose_name(action_id),
                 "description": intro + action["description"].strip(),
-                "parameters": _object_schema(action["params"], required),
+                "parameters": _object_schema(schema_params, required),
             }
         )
     return definitions
@@ -137,6 +152,8 @@ def build_context(scenario: dict[str, Any], suite: Any) -> dict[str, Any]:
     assistant: dict[str, Any] = {"actions": [_context_action(suite.actions[a], a) for a in action_ids(scenario)], "canHandoff": True}
     if scenario.get("role"):
         assistant["role"] = scenario["role"]
+    if scenario.get("area"):
+        assistant["area"] = scenario["area"]
     untrusted: dict[str, Any] = {"question": [ec.redact(scenario["question"])]}
     if scenario.get("org"):
         untrusted["organization"] = json.loads(json.dumps(scenario["org"]))
@@ -205,6 +222,8 @@ class Core:
         self.suite = suite
         self.read_tools = offered_tools(scenario, suite)
         self.actions = {propose_name(a): a for a in action_ids(scenario)}
+        self.portfolio = scenario.get("area") == "portfolio"
+        self.clients: set[str] = set(scenario.get("clients") or [])  # the token's claim, in a portfolio scenario
         self.tool_runs = 0
         self.runs: list[ToolRun] = []
         self.proposals: list[dict[str, Any]] = []
@@ -212,7 +231,7 @@ class Core:
         self._cache: dict[tuple[str, str], dict[str, Any]] = {}
         self._taken: set[str] = {s["id"] for s in scenario.get("org") or []}
         self._entities: list[dict[str, str]] = []
-        self._recorded: dict[tuple[str, str], dict[str, Any]] = {}
+        self._recorded: dict[tuple[str, str, str], dict[str, Any]] = {}
 
     def run_calls(self, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """The results of one step's calls, in order, each shaped as AgentToolResult."""
@@ -296,6 +315,9 @@ class Core:
         self.tool_runs += 1
         action_id = self.actions[name]
         action = self.suite.actions[action_id]
+        client = arguments.get(CLIENT_PARAM["name"]) if self.portfolio else None
+        if self.portfolio and (not isinstance(client, str) or client.strip() not in self.clients):
+            return self._proposed("invalid", CLIENT_INVALID)  # the same answer whether or not such a client exists
         values: dict[str, Any] = {}
         labels: dict[str, str] = {}
         problems: list[str] = []
@@ -320,10 +342,10 @@ class Core:
                 problems.append(f"param '{param['name']}' is not valid: expected {expected(param)}")
         if problems:
             return self._proposed("invalid", "; ".join(problems))
-        key = (action_id, self._subject(action, values))
+        key = (client or "", action_id, self._subject(action, values))
         if key not in self._recorded and len(self._recorded) >= MAX_PROPOSALS:
             return self._proposed("invalid", f"at most {MAX_PROPOSALS} proposals per answer: do not propose more")
-        self._recorded[key] = {"actionId": action_id, "params": values, "labels": labels}
+        self._recorded[key] = {"actionId": action_id, "params": values, "labels": labels, "organizationId": client}
         self.proposals = list(self._recorded.values())
         return self._proposed("ok", PROPOSAL_RECORDED)
 

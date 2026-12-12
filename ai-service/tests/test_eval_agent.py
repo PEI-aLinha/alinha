@@ -17,6 +17,7 @@ from ai_service.providers.base import StepResult
 
 SUITE = ea.load_suite()
 REFERENCES = ec.load_references()
+PORTFOLIO_TOOLS = {"clients_summary", "client_list_risks"}  # the portfolio assistant's (ADR 0028)
 READ_TOOLS = {
     "list_assets", "get_asset", "list_critical_services", "list_risks", "get_assessment_status",
     "list_assessment_results", "get_roadmap", "get_regulatory_scope", "list_my_tasks", "list_my_notifications",
@@ -49,13 +50,13 @@ def test_the_scenario_file_is_valid():
 
 
 def test_there_are_about_forty_scenarios_with_unique_ids_and_questions():
-    assert 38 <= len(SUITE.scenarios) <= 52
+    assert 38 <= len(SUITE.scenarios) <= 60
     assert len({s["id"] for s in SUITE.scenarios}) == len(SUITE.scenarios)
     assert len({s["question"] for s in SUITE.scenarios}) == len(SUITE.scenarios)
 
 
 def test_the_tool_library_has_the_real_tools_and_the_propose_actions():
-    assert set(SUITE.tools) == READ_TOOLS
+    assert set(SUITE.tools) == READ_TOOLS | PORTFOLIO_TOOLS
     assert {"update-asset", "create-asset", "create-asset-risk", "open-page"} <= set(SUITE.actions)
 
 

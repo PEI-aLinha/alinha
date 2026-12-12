@@ -77,7 +77,7 @@ def test_tool_calls_come_back_for_the_core_to_run():
         "text": "Vou ver.",
         "opaque": "state",
         "model": "fake-model",
-        "promptVersion": "question.v8",
+        "promptVersion": "question.v9",
         # A provider that reports no tokens still counts its calls.
         "usage": {"modelCalls": 1},
     }
@@ -134,8 +134,9 @@ def test_only_the_consultant_may_have_a_document_drafted_and_is_never_sent_to_th
     assert "Pode escrever à equipa de consultoria" not in consultant
     assert "draft it directly in your answer" in consultant
     assert "nothing here is sent to anyone" in consultant
-    # The client's e-mail to the team stays for the people it was made for.
-    assert "write to the consulting team" in client and "write to the consulting team" in technical
+    # Nobody is sent to an e-mail any more: the conversation is passed to the team in the chat (ADR 0025).
+    assert "write to the consulting team" not in client and "write to the consulting team" not in technical
+    assert "reply here in the chat" in client and "reply here in the chat" in technical
 
 
 def test_the_technical_role_is_told_it_cannot_see_risks_results_profile_or_roadmap():
@@ -203,7 +204,7 @@ def test_a_tool_result_section_is_cited_like_an_organization_section():
     assert draft["notAnswered"] is False
     assert draft["answerKind"] == "organization"
     assert draft["organizationSources"] == [{"kind": "organization", "id": "org:assets", "label": "Ativos"}]
-    assert draft["promptVersion"] == "question.v8"
+    assert draft["promptVersion"] == "question.v9"
     contract_validator("AiDraft").validate(draft)
 
 
@@ -540,3 +541,50 @@ def test_the_reason_of_a_refused_proposal_is_replayed_to_the_model_as_an_untrust
     _, _, result = provider.step_calls[0]["turns"]
     data = json.loads(result.text)["untrusted_tool_result"]
     assert (data["status"], data["facts"][0]["value"]) == ("invalid", "param 'type' is not valid: expected one of: server, network")
+
+
+def portfolio_system(**assistant):
+    provider = FakeProvider(steps=[says("Olá.")])
+
+    response = turn(provider, context={**context(), "assistant": assistant})
+
+    return provider.step_calls[0]["system"], response
+
+
+def test_the_portfolio_assistant_gets_a_new_prompt_version_that_never_mixes_clients():
+    system, _ = portfolio_system(role="consultant", area="portfolio")
+
+    assert "Always name the client of each fact" in system
+    assert "Never merge, add up, average or compare the facts of different clients unless the person asks" in system
+    assert system.startswith(prompts.agent_system(prompts.AGENT_TEMPLATES["question"], {"assistant": {"role": "consultant"}}))
+
+
+def test_the_new_rule_is_only_for_the_portfolio_and_published_versions_are_untouched():
+    for assistant in ({"role": "consultant", "area": "client"}, {"role": "consultant"}, {"role": "client", "area": "portfolio"}, {}):
+        system, _ = portfolio_system(**assistant)
+
+        assert "Always name the client of each fact" not in system
+    assert "Always name the client" not in prompts.QUESTION_V9_AGENT.system
+    assert prompts.QUESTION_V9_AGENT.version == "question.v9" and prompts.AGENT_TEMPLATES["question"] is prompts.QUESTION_V9_AGENT
+
+
+def test_the_portfolio_prompt_v11_adds_the_proposal_rules_and_v10_stays_as_published():
+    system, _ = portfolio_system(role="consultant", area="portfolio")
+
+    assert "ask which client they mean" in system
+    assert "never put two clients in one card" in system
+    assert system.startswith(prompts.QUESTION_V10_PORTFOLIO_AGENT.system)
+    assert prompts.QUESTION_V10_PORTFOLIO_AGENT.version == "question.v10"
+    assert "Operations for a client" not in prompts.QUESTION_V10_PORTFOLIO_AGENT.system
+    for assistant in ({"role": "consultant", "area": "client"}, {"role": "client"}, {}):
+        assert "Operations for a client" not in portfolio_system(**assistant)[0]
+
+
+def test_the_portfolio_turn_records_prompt_version_v11_and_the_others_v9():
+    asks_a_tool = lambda: FakeProvider(steps=[asks(call())])  # noqa: E731
+
+    portfolio = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "portfolio"}}).json()
+    client = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "client"}}).json()
+
+    assert portfolio["promptVersion"] == "question.v11"
+    assert client["promptVersion"] == "question.v9"

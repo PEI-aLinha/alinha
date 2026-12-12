@@ -2,7 +2,7 @@
 
 The panel "Perguntar ao assistente" answers a free-form legal question in plain European Portuguese, using **only**
 the platform's reference legislation for anything it says about the law, marks the answer as AI-generated and lists the
-excerpts it used. When the legislation does not cover the question, it says so and offers to ask the consultant. The
+excerpts it used. When the legislation does not cover the question, it says so and points to the consulting team in the chat. The
 chat adds three things to this (ADR 0018, 0019): labelled answers that are not legal claims ("Answer kinds"), operations
 it proposes and the person confirms ("Actions"), and the way to the consultant ("Contacting the consultant").
 
@@ -49,7 +49,7 @@ A source counts only when a bracketed citation equals an excerpt's reference (ca
 adds or drops a word or a number — `artigo 27.º` against `artigo 27.º, n.º 1` — is not a source, and an answer with no
 source is not answered at all. The matching is shared with the roadmap (#197) and is deliberately not loosened. The
 question prompt (since `question.v1`, with a worked example in `question.v4`) asks the model to copy each reference exactly as printed; that reduces near misses but does not
-guarantee them, so a near miss surfaces as "não tenho essa informação" with the consultant action rather than as a
+guarantee them, so a near miss surfaces as "não tenho essa informação" pointing to the chat rather than as a
 citation nobody can check.
 
 ## Why a not-answered answer carries no sources
@@ -80,7 +80,8 @@ The chat's API is the core's (`core.aigateway.internal.conversation`), under `/a
 `conversation:write` (consultant, responsible, analyst) and `conversation:review` (consultant, which also covers
 `reply` and `handback`). The tables are
 `core.assistant_conversation` and `core.assistant_message`; conversations without activity for
-`alinha.assistant.retention` (180 days) are deleted at `alinha.assistant.retention-cron`. A reply to a request for a
+`alinha.assistant.retention` (180 days) are deleted at `alinha.assistant.retention-cron`. (The portfolio assistant's
+conversations have their own pair, below.) A reply to a request for a
 draft is held for review: the client gets a notice instead, another consultant (never the owner) may edit and approve
 it, and the core publishes `ConversationSubmittedForReview` / `ConversationReviewed`. What is held is decided in layers
 (ADR 0016): every reply of a policy draft; `ReviewRule` on requests to write a document and the question after one,
@@ -88,6 +89,39 @@ and on replies shaped like a document (headings, letter lines, blanks to fill in
 `question.v4` refuses to write documents in a question conversation. A refused answer is audited as
 `ai.assistant-rejected`, like the page assistant's. The question and its reply are stored
 together after the AI answers: when the AI is unavailable nothing is stored. The audit trail never holds the text.
+
+## The portfolio assistant (ADR 0028, ADR 0029, ADR 0030)
+
+A second assistant for the consultant's whole portfolio, at `/portfolio/assistant`. It answers questions
+across the clients in the token's `tenants` claim («que clientes precisam de mim primeiro?»).
+
+- **Endpoints**, under `/api/assistant/portfolio/conversations` and all `portfolio:read` (consultant): `GET`, `POST`,
+  `GET`/`DELETE /{id}`, `POST /{id}/messages`, `POST /{id}/messages/stream` (progress, like ADR 0020) and
+  `POST /{id}/actions/{actionId}/result` (what the consultant did with a card, ADR 0030). They are
+  tenant-agnostic (no `X-Alinha-Tenant`): the conversations belong to the person (`owner_sub`), another person's id is a
+  404, and the tables are `core.portfolio_conversation` and `core.portfolio_message`.
+- **Tools.** `clients_summary` (one line per client, at most 15) and `client_overview`, plus every read-only tool of the
+  core and the plugins as `client_<name>` with a required `organization_id`. The core checks that id against the token's
+  claim (anything else is the same `invalid`) and runs the tool as that client, with the consultant's permissions there,
+  in a read-only transaction. Each result is its own section, labelled with the client's name. The AI Service uses the
+  prompt `question.v11` (v10 plus the rules for proposals), which never merges or compares clients unless asked.
+- **Proposals for a client (ADR 0030).** The assistant has the same `propose_<operation>` tools as a client's own assistant, each
+  with a required `organization_id` first. The core checks it against the token's claim (anything else is `invalid`, with
+  no card and nothing revealed), builds the card as that client (same catalogue, same validated fields, same
+  pre-fill rules), and checks the consultant's permission for the operation there (`denied` otherwise). The card names
+  its client (`organizationId`, `organizationName`), is stored with the answer, and nothing runs until the consultant
+  confirms it: the page makes the card's request with `X-Alinha-Tenant: <organizationId>` (that client's endpoint checks
+  the permission and audits the write in the client's trail), then reports `executed`, `dismissed` or `failed` on
+  `.../actions/{actionId}/result` (once only; `409` after). Without a client named, or when the name fits several, the
+  assistant asks which one. A card never covers two clients. At most three proposals per answer; no continuation after a
+  card, and no `mark-notifications-read` (about the person).
+- **Retention.** Conversations with no activity for `alinha.assistant.portfolio-retention` (180 days) are deleted at
+  `alinha.assistant.portfolio-retention-cron` (03:45 Europe/Lisbon), audited by counts only. Their audit table
+  (`core.portfolio_audit_event`) keeps the entry and pseudonymises the actor after a year.
+- **What it cannot do.** It writes nothing by itself: it only proposes cards (ADR 0030) and never confirms one; it has no handoff, since the person is already the consultant; it never reads another
+  consultant's clients or the tools about the person themselves (`list_my_tasks` and the like); and a client's data
+  never reaches it unredacted (RNF13). Its writes (create, delete, message, the outcome of a card) are audited in `core.portfolio_audit_event`
+  with ids and flags only (RNF04).
 
 ## Where the chat is (ADR 0022)
 
@@ -128,7 +162,7 @@ for it are `DefaultAiGatewayAssistantTest` and `AiContractValidatorTest`.
 
 The chat can **propose** an operation (open a page, register an asset, start an assessment...). It never executes one.
 
-1. **The catalogue.** `contracts/assistant/actions.v1.yaml` (shipped in the core jar, read at runtime, like
+1. **The catalogue.** `contracts/assistant/actions.v2.yaml` (shipped in the core jar, read at runtime, like
    `contracts/ai`) lists the operations: id, kind (`navigate` or `write`), a Portuguese label, an English description for
    the model, the permission, the request the shell will call (`method`, `path` with optional `{param}` placeholders)
    and typed params (`string`, `integer`, `enum`, with limits). A plugin adds its own by contributing an
@@ -175,7 +209,7 @@ or level (Compliance Engine only, RNF05), or see a personal value. A confirmatio
 ## Card details and personal fields (wave 2)
 
 A `ProposedAction` carries what the card lists, built by the core from the catalogue (`label`, `valueLabels` of
-`actions.v1.yaml`), never from AI text: `details` (`[{label, value}]`, one line per validated param) and
+`actions.v2.yaml`), never from AI text: `details` (`[{label, value}]`, one line per validated param) and
 `personalFields` (`[{name, label}]`). A reply stored before this reads with both empty; its `summary` still says what
 it does.
 
@@ -233,15 +267,31 @@ the actions): `[{id, title, description, legislation, questions: [{id, label}]}]
   `ai.assistant-rejected`). Audited as `assistant.policy-drafted` with the message id, policy type, number of answers and
   the provenance, never an answer or the draft.
 
-## Contacting the consultant (ADR 0021, ADR 0018)
+## Contacting the consultant (ADR 0025, ADR 0018)
 
-The client has **one** control, "Falar com a equipa de consultoria" at the bottom of the chat: an e-mail to the
-consultant with their last question. Nothing is handed off by itself: the AI Service's `handoff {suggested, reason}`
-signal (never the model's confidence) only sets `handoffSuggested`. A message that `HandoffRule` recognises («quero falar
-com um consultor») is answered with a notice pointing to the button, without calling the AI.
+The consultant is reached **in the chat**, never by e-mail (ADR 0025, which amends ADR 0021). The core hands the
+conversation off, the consultant answers in the thread, and the person gets one `notice` in plain Portuguese:
+«Passámos a conversa à equipa de consultoria. Um consultor vai responder aqui assim que possível; até lá, o assistente
+não responde.» The handoff happens:
 
-The in-chat handoff of ADR 0018 stays in the API for conversations already handed off
-(`POST /{id}/handoff`, owner, `conversation:write`); the shell no longer calls it. While a conversation is handed off:
+- **When the person types a request** that `HandoffRule` recognises («quero falar com um consultor»): the AI is not
+  called, the message is stored and `ConversationHandoffs.handOff` runs in the same transaction and under the same lock (reason
+  `requested`). `assistant.message-sent` and `assistant.conversation-handed-off` are audited and `ConversationHandedOff`
+  is published.
+- **When the AI Service signals `out_of_scope` or `low_confidence`** (`handoff {suggested, reason}`, from deterministic
+  rules, never the model's confidence) **and the answer fits the signal** (`AutoHandoffRule`): `out_of_scope` only when
+  the answer is an actual non-answer (`notAnswered`), `low_confidence` only for a legal answer (`answerKind: legal`) with
+  weak sources. A greeting, thanks or a very short message (fewer than 4 letters, or a short pleasantry such as «olá»,
+  «ok», «obrigado») never hands off, whatever the signal. Then the core hands off by itself after storing the reply,
+  with that reason; the audit details add `auto: true`, and the notice is the automatic one, not the typed request's:
+  «Não consegui responder a isto com segurança. Passámos a conversa à equipa de consultoria; um consultor responde aqui
+  assim que possível.» A conversation a consultant is already in gets no second notice or event. `sensitive_topic` (and
+  `requested` from the model's tag alone) only sets `handoffSuggested`: the conversation stays open.
+- **When the person clicks** «Falar com a equipa de consultoria» at the bottom of the chat, which calls
+  `POST /{id}/handoff` (owner, `conversation:write`; an optional note).
+
+No e-mail is involved anywhere in the chat: `GET /assistant/conversations` no longer returns `consultantEmail`.
+While a conversation is handed off:
 
 - **What happens.** Status `handed_off` (`handoff {reason, at, active}`), every existing message is marked `shared` (the
   consultant sees the whole thread), a `notice` message tells the person in Portuguese, `ConversationHandedOff` is
@@ -390,20 +440,16 @@ The AI Service unreachable is a `503` (`ASSISTANT_UNAVAILABLE`) with the Portugu
 disponível de momento. Tente mais tarde ou fale com a equipa de consultoria." A request the gateway refuses to build (a
 limit, a contract mismatch) answers the same `503`: the assistant cannot answer it either. The page keeps working:
 the panel shows that message (the host page maps the problem detail with `errorMessage`), the question stays in the
-box and can be sent again. There is no answer, so there is no "ask the consultant" action on this response — that
-action belongs to a not-answered answer, or to the person's own message to their consultant.
+box and can be sent again. There is no answer, so nothing points to the consulting team on this response.
 
 An answer the checks reject (uncited, or citing an unknown source) is not an outage: it is treated as "not covered by
-the reference legislation" and answered with the platform's own text, `notAnswered: true` and the consultant action.
+the reference legislation" and answered with the platform's own text, `notAnswered: true` and a pointer to the consulting team in the chat.
 The refusal is still recorded (`ai.assistant-rejected`, with the reason, model and prompt version and never the
 question): a run of them is a prompt-injection attempt worth seeing. There are no sources, so it carries no
 provenance.
 
 ## Configuration
 
-`alinha.assistant.consultant-email` (from `secret/alinha/app`, optional) is the fallback address behind "Perguntar à
-equipa de consultoria". The tenant's own consultant comes first, read through `ConsultantContacts` (#275): the team
-behind the button is different for each organization. The property covers an organization that has none assigned yet,
-and an identity provider that cannot be read. The panel opens a `mailto:` with the question that was answered in the
-body; without an address the action copies that question and tells the person to send it to the consultancy team. It
-is runtime configuration, not a build-time `VITE_*` value.
+There is no e-mail to the consultant in the FR21 legal assistant either: the `alinha.assistant.consultant-email` property and
+the response field `consultantEmail` were removed (ADR 0025). A not-answered answer says "Pode falar com a equipa de
+consultoria aqui no chat." and the panel offers no mail or copy action.

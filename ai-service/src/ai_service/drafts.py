@@ -12,6 +12,7 @@ action of context.actions, checked by ai_service.structured.
 import json
 import logging
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -72,7 +73,7 @@ _ARTICLE_NUMBER = re.compile(r"(?<!\w)art(?:igos?|s?\.)?\s*(\d{1,3})(?!\d)", re.
 MAX_ARTICLE_LOOKUPS = 3
 
 # The text of a request for a person when the model wrote only the tag: the platform's own sentence.
-HANDOFF_TEXT = "Pode falar com a equipa de consultoria por e-mail, com o botão no fundo desta janela."
+HANDOFF_TEXT = "Vou passar a conversa à equipa de consultoria. Vão responder-lhe aqui no chat."
 # Opens each placeholder of the prompt's worked example (prompts._QUESTION_EXAMPLE_V7); Portuguese quotes with « ».
 EXAMPLE_PLACEHOLDER = "‹"
 CARD_TEXT = "Pode avançar com a sugestão abaixo."
@@ -83,7 +84,7 @@ COURTESY_TEXT = "Estou aqui para ajudar. Se tiver outra pergunta, diga."
 
 # FR21: the platform's own answer when the reference legislation does not cover the question. Produced here, never by
 # the model: a canned text a model could imitate is not a guarantee.
-NOT_ANSWERED_TEXT = "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
+NOT_ANSWERED_TEXT = "Não tenho essa informação na legislação de referência da plataforma."
 # The only task whose empty answer becomes NOT_ANSWERED_TEXT: a roadmap without sources is still a roadmap draft.
 QUESTION_TASK = "question"
 
@@ -550,6 +551,16 @@ def finalize_question(
     return finalize_question_with_reason(context, prompt_version, model, answer, hits, settings)[0]
 
 
+# A last paragraph the model adds to correct its own answer: "Nota: onde o texto acima cita ID.AR-5, deve ler-se ID.AR-6".
+# Only a final paragraph that opens with "Nota" and a colon (optionally in bold or italics) is removed.
+_TRAILING_NOTE = re.compile(r"(?:\n[ \t]*){2,}[*_(\[ \t]*Nota[*_ \t]*:.*\Z", re.DOTALL | re.IGNORECASE)
+
+
+def strip_self_correction(text: str) -> str:
+    """``text`` without a trailing paragraph where the model corrects its own answer ("Nota: ... deve ler-se ...")."""
+    return _TRAILING_NOTE.sub("", text).rstrip()
+
+
 def finalize_question_with_reason(
     context: dict[str, Any],
     prompt_version: str,
@@ -561,6 +572,7 @@ def finalize_question_with_reason(
     """finalize_question and the rule that refused the answer (one of the REJECTED_* names), None when it stands."""
     # The assistant's tags are not part of the answer: out before the citation checks and before the text is returned.
     parsed = parse_answer(answer)
+    parsed = replace(parsed, text=strip_self_correction(parsed.text))
     sources, organization, unsupported = _checked_citations(parsed.text, hits, organization_sections(context))
     return _question_draft(
         context, prompt_version, model, parsed, parsed.text, sources, organization, hits, settings, unsupported

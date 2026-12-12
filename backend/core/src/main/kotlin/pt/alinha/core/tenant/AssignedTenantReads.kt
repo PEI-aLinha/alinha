@@ -18,4 +18,11 @@ interface AssignedTenantReads {
      * transaction. On a thread without an HTTP request (async, scheduled) it is refused. One small query per client: a consultant has tens of clients, not thousands.
      */
     fun <T> readEach(block: () -> T): Map<TenantId, T>
+
+    /**
+     * Runs [block] as the one organization [tenant], read-only like [readEach]. [tenant] must be in
+     * [TenantContext.assignedTenants]: the caller checks it first (and answers its own generic error); here a tenant
+     * outside the token is refused with an [IllegalArgumentException], whatever it is.
+     */
+    fun <T> readOne(tenant: TenantId, block: () -> T): T
 }

@@ -1165,6 +1165,11 @@ export interface paths {
          *     and the transition are one row-locked update, so two consultants never both validate it: exactly one audit
          *     entry and one `RoadmapValidated`. An assessment evaluated before roadmaps existed has no roadmap to
          *     validate: `409` (`code` = `ROADMAP_NOT_PLANNED`).
+         *
+         *     An optional body carries a `note` for the client (at most 1000 characters, trimmed; blank means none). It
+         *     is stored with the roadmap and shown to the client once the roadmap is validated. The audit entry and the
+         *     `RoadmapValidated` event carry only `hasNote`, never the text. A longer note is a `422`
+         *     (`code` = `VALIDATION_FAILED`, `errors[0].field` = `note`) and nothing is validated.
          */
         post: operations["validateAssessment"];
         delete?: never;
@@ -2482,7 +2487,8 @@ export interface paths {
          * @description Answers a legal question about the page the person is on, in European Portuguese, using only the
          *     platform's reference legislation (FR21). The answer is labelled AI-generated and lists the excerpts it
          *     cites. When the reference legislation does not cover the question, `notAnswered` is `true`, `sources`
-         *     is empty and `text` is the platform's own answer: ask the consultant with `consultantEmail`.
+         *     is empty and `text` is the platform's own answer, which points to the consulting team in the assistant chat
+         *     (there is no e-mail to the consultant).
          *
          *     The question is at most 1000 characters. It is searched on its own, ahead of the page's text: only its
          *     first 400 characters reach the retrieval model (its limit), while the model that answers reads it in full.
@@ -2641,8 +2647,10 @@ export interface paths {
          *       moves on (no text). A conversation handed off to a consultant has no AI step, so it may have only
          *       `retrieving`.
          *     * while the assistant looks data up with tools (ADR 0023), `event: status`, `data` =
-         *       `{"stage":"consulting","label":"A consultar: Ativos"}`, once per tool run, between `drafting` and
-         *       `verifying`. A client must ignore a `stage` it does not know.
+         *       `{"stage":"consulting","label":"A ver os seus riscos mais altos…","step":1}`, once per tool run, between
+         *       `drafting` and `verifying`. `label` is the core's own text (the tool's progress text, or «A consultar:
+         *       <tool>»; never the model's); `step` counts the tools of this turn from 1 (ADR 0027). A client must ignore a
+         *       `stage` it does not know, and a field it does not know.
          *     * then exactly ONE of `event: message`, `data` = the `Conversation` JSON `sendConversationMessage` returns, or
          *       `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with (its `status` is the
          *       HTTP status it would have had; the HTTP status of the stream itself is already `200`).
@@ -2790,6 +2798,52 @@ export interface paths {
          */
         post: operations["replyToConversation"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/conversations/{id}/typing": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Who else is writing in this conversation
+         * @description The roles writing now, leaving out the caller's own: `ai` while the assistant answers (set by the server for
+         *     the length of a turn), `client`, `consultant`. Empty when nobody is, or when Redis is unavailable. Polled every
+         *     2 seconds by a client with the conversation open and the tab visible. Permission `conversation:read`, same
+         *     visibility as the conversation.
+         */
+        get: operations["getConversationTyping"];
+        put?: never;
+        /**
+         * Say the caller is writing in this conversation
+         * @description "Is writing..." (ADR 0026). Sets a short-lived marker (about 6 seconds, renewed by each call; a client pings at
+         *     most every 3 seconds) for the caller's role in this conversation: `client` for its owner, `consultant` for anyone else who may see it.
+         *     Never an id or a name. Ephemeral by design: nothing is stored in PostgreSQL or audited, and a Redis outage is
+         *     silent (still `204`). Permission `conversation:write`, same visibility as the conversation itself (a `404` for
+         *     one the caller cannot see). Not counted in the AI assistant's rate buckets.
+         */
+        post: operations["pingConversationTyping"];
+        /**
+         * Say the caller stopped writing in this conversation
+         * @description Clears the caller's own role marker at once (the message was sent, or the box emptied), so the indicator does
+         *     not linger for the rest of its 6 seconds. Same permission (`conversation:write`), visibility and silence on
+         *     a Redis outage as the ping.
+         */
+        delete: operations["stopConversationTyping"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2947,6 +3001,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assistant/conversations/active-handoff": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The conversation of this organization that is waiting for the consultant
+         * @description The most recent conversation of the organization (token tenant, or `X-Alinha-Tenant` for a consultant) that is
+         *     `handed_off` with the handoff still active. Ids and reason only, never any text. A read, not audited.
+         *     Permission `conversation:review`.
+         */
+        get: operations["getActiveAssistantHandoff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assistant/handoffs": {
         parameters: {
             query?: never;
@@ -2963,6 +3046,136 @@ export interface paths {
         get: operations["listAssistantHandoffs"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/portfolio/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The consultant's own conversations with the portfolio assistant
+         * @description Tenant-agnostic (ADR 0028): the portfolio assistant spans the organizations of the token's `tenants` claim, and
+         *     proposes operations that the consultant confirms (ADR 0030). Permission `portfolio:read`. Only the caller's own conversations.
+         */
+        get: operations["listPortfolioConversations"];
+        put?: never;
+        /** Starts a conversation with the portfolio assistant */
+        post: operations["createPortfolioConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/portfolio/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** One of the caller's portfolio conversations */
+        get: operations["getPortfolioConversation"];
+        put?: never;
+        post?: never;
+        /** Deletes one of the caller's portfolio conversations */
+        delete: operations["deletePortfolioConversation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/portfolio/conversations/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks the portfolio assistant a question
+         * @description The assistant looks up the consultant's clients one at a time (each tool names its organization, checked against the
+         *     token's `tenants` claim) and may propose operations for one of them (ADR 0030): `proposedActions` of the answer, each
+         *     card naming its client. It never runs them; the page does, after the consultant's click, with `X-Alinha-Tenant`.
+         *     Answers with the conversation. `503` when the AI Service is unavailable (nothing is stored).
+         */
+        post: operations["sendPortfolioMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/portfolio/conversations/{id}/messages/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks the portfolio assistant, reporting progress as Server-Sent Events
+         * @description The same as `sendPortfolioMessage` (same body, permission `portfolio:read`, audit: it runs the same service code),
+         *     but the response is a stream of Server-Sent Events, like `streamConversationMessage` (ADR 0020). Model tokens are
+         *     NEVER streamed: the reply is validated and stored before any of it is written. The stream is, in order:
+         *
+         *     * while the assistant looks data up with tools, `event: status`, `data` =
+         *       `{"stage":"consulting","label":"A ver os dados do cliente…","step":1}`, once per tool run. `label` is the core's
+         *       own text (the tool's progress text; never the model's); `step` counts the tools of the turn from 1. A client
+         *       must ignore a `stage` it does not know, and a field it does not know.
+         *     * then exactly ONE of `event: message`, `data` = the `PortfolioConversation` JSON `sendPortfolioMessage` returns, or
+         *       `event: error`, `data` = the `Problem` JSON the plain endpoint would have answered with.
+         *
+         *     The stream then closes. Input that is not valid (`422`) is refused before the stream starts, with the plain
+         *     problem response. The plain endpoint stays for clients that cannot read a stream.
+         */
+        post: operations["streamPortfolioMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/portfolio/conversations/{id}/actions/{actionId}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description The `ProposedAction.id` of a card of the portfolio assistant. */
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report what the consultant did with a card proposed for a client
+         * @description ADR 0030. Tenant-agnostic, permission `portfolio:read`. The page reports `executed` after it made the card's `request`
+         *     as the consultant with `X-Alinha-Tenant: <card.organizationId>` (that client's own endpoint checked the permission and
+         *     wrote its own audit entry, RNF04), `dismissed` (cancel) or `failed`. The core stores the state and audits
+         *     `portfolio-assistant.action-<outcome>` in `core.portfolio_audit_event` (action id, operation id and the client's id from
+         *     the stored card, never the params or any text). The core never runs the operation. Only the owner; a state is final
+         *     (`409`, so a second report changes nothing).
+         */
+        post: operations["reportPortfolioActionResult"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4521,6 +4734,8 @@ export interface components {
              *     `planned-order/1`). Optional for compatibility: absent means it was not reported.
              */
             rankingApplied?: boolean;
+            /** @description The consultant's optional message to the client, plain text. Sent only once the roadmap is validated. */
+            note?: string | null;
             /** @description In `rank` order. */
             actions: components["schemas"]["RoadmapAction"][];
         };
@@ -4707,13 +4922,6 @@ export interface components {
             aiGenerated: true;
             /** Format: date-time */
             generatedAt: string;
-            /**
-             * Format: email
-             * @description Who to ask when the person wants to go further: the organization's own consultant, read per tenant
-             *     (`ConsultantContacts`, #275). `alinha.assistant.consultant-email` is the fallback for an organization
-             *     without one, and null when neither exists.
-             */
-            consultantEmail: string | null;
         };
         /** @description One message of a conversation. `notice` stands for a reply the caller may not read yet. */
         ConversationMessage: {
@@ -4751,11 +4959,18 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @description An operation proposed by the AI and validated by the core against contracts/assistant/actions.v1.yaml and the caller's permissions. The person confirms it; the shell then calls `request` with the person's own session and reports the outcome (`POST .../actions/{id}/result`). Nothing runs without that click. */
+        /** @description An operation proposed by the AI and validated by the core against contracts/assistant/actions.v2.yaml and the caller's permissions. The person confirms it; the shell then calls `request` with the person's own session and reports the outcome (`POST .../actions/{id}/result`). Nothing runs without that click. */
         ProposedAction: {
             /** Format: uuid */
             id: string;
-            /** @description Id in actions.v1.yaml, e.g. `create-asset`. */
+            /**
+             * Format: uuid
+             * @description The client the operation is for. Only set in the portfolio assistant (ADR 0030); the shell sends `request` with it in `X-Alinha-Tenant`.
+             */
+            organizationId?: string | null;
+            /** @description Display name of that client, for the card heading. Only set in the portfolio assistant. */
+            organizationName?: string | null;
+            /** @description Id in actions.v2.yaml, e.g. `create-asset`. */
             actionId: string;
             /** @enum {string} */
             kind: "navigate" | "write";
@@ -4836,6 +5051,14 @@ export interface components {
             /** @description The excerpt as it is in the knowledge base (legislation, public text). */
             text: string;
         };
+        ActiveHandoff: {
+            /** Format: uuid */
+            conversationId: string;
+            /** @enum {string} */
+            reason: "requested" | "low_confidence" | "out_of_scope";
+            /** Format: date-time */
+            handedOffAt: string;
+        };
         HandoffInboxItem: {
             /** Format: uuid */
             conversationId: string;
@@ -4846,6 +5069,40 @@ export interface components {
             reason: "requested" | "low_confidence" | "out_of_scope";
             /** Format: date-time */
             handedOffAt: string;
+        };
+        PortfolioSendRequest: {
+            text: string;
+        };
+        PortfolioSource: {
+            id: string;
+            /** @enum {string} */
+            kind: "legislation" | "organization";
+            label?: string | null;
+        };
+        PortfolioMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            role: "user" | "assistant";
+            text: string;
+            sources: components["schemas"]["PortfolioSource"][];
+            notAnswered: boolean;
+            aiGenerated: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Operations the assistant proposes for a client (ADR 0030), each naming it (`organizationId`, `organizationName`); the consultant confirms or dismisses each one. Empty when it proposed none. */
+            proposedActions?: components["schemas"]["ProposedAction"][];
+        };
+        PortfolioConversation: {
+            /** Format: uuid */
+            id: string;
+            topic?: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            messages: components["schemas"]["PortfolioMessage"][];
+        };
+        PortfolioConversationList: {
+            conversations: components["schemas"]["PortfolioConversation"][];
         };
         PolicyType: {
             id: string;
@@ -4943,12 +5200,11 @@ export interface components {
             updatedAt: string;
             messages: components["schemas"]["ConversationMessage"][];
         };
+        ConversationTyping: {
+            /** @description The roles writing now, other than the caller's own. */
+            typing: ("client" | "consultant" | "ai")[];
+        };
         ConversationList: {
-            /**
-             * Format: email
-             * @description The organization's consultant, as in `AssistantAnswer`.
-             */
-            consultantEmail: string | null;
             conversations: components["schemas"]["Conversation"][];
         };
         HandoffRequest: {
@@ -7194,7 +7450,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Plain text for the client (never markdown), optional. */
+                    note?: string | null;
+                };
+            };
+        };
         responses: {
             /** @description The assessment, now `validated`. */
             200: {
@@ -7219,6 +7482,15 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["AssessmentNotValidatableProblem"];
+                };
+            };
+            /** @description The `note` is longer than 1000 characters (`code` = `VALIDATION_FAILED`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -9390,6 +9662,98 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    getConversationTyping: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The roles writing now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationTyping"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    pingConversationTyping: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Noted (or ignored when Redis is unavailable). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    stopConversationTyping: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cleared (or ignored when Redis is unavailable). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     handbackConversation: {
         parameters: {
             query?: never;
@@ -9559,6 +9923,42 @@ export interface operations {
             };
         };
     };
+    getActiveAssistantHandoff: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The active handoff. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveHandoff"];
+                };
+            };
+            /** @description No conversation of this organization is waiting for the consultant. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listAssistantHandoffs: {
         parameters: {
             query?: never;
@@ -9579,6 +9979,212 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listPortfolioConversations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's conversations, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioConversationList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createPortfolioConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new, empty conversation. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioConversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getPortfolioConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioConversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deletePortfolioConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    sendPortfolioMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioSendRequest"];
+            };
+        };
+        responses: {
+            /** @description The conversation with the question and the answer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioConversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            /** @description The assistant is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    streamPortfolioMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioSendRequest"];
+            };
+        };
+        responses: {
+            /** @description The event stream (`status` events, then one `message` or one `error`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example event: status
+                     *     data: {"stage":"consulting","label":"A ver os seus clientes…","step":1}
+                     *
+                     *     event: message
+                     *     data: {"id":"00000000-0000-0000-0000-000000000000","topic":null,"updatedAt":"2026-12-12T10:00:00Z","messages":[]}
+                     */
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            /** @description The assistant is unavailable (inside an open stream this arrives as an `error` event instead). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reportPortfolioActionResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description The `ProposedAction.id` of a card of the portfolio assistant. */
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionResultRequest"];
+            };
+        };
+        responses: {
+            /** @description The conversation with the card's new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioConversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     listAssistantPolicies: {
