@@ -162,7 +162,7 @@ for it are `DefaultAiGatewayAssistantTest` and `AiContractValidatorTest`.
 
 The chat can **propose** an operation (open a page, register an asset, start an assessment...). It never executes one.
 
-1. **The catalogue.** `contracts/assistant/actions.v2.yaml` (shipped in the core jar, read at runtime, like
+1. **The catalogue.** `contracts/assistant/actions.v3.yaml` (shipped in the core jar, read at runtime, like
    `contracts/ai`) lists the operations: id, kind (`navigate` or `write`), a Portuguese label, an English description for
    the model, the permission, the request the shell will call (`method`, `path` with optional `{param}` placeholders)
    and typed params (`string`, `integer`, `enum`, with limits). A plugin adds its own by contributing an
@@ -209,7 +209,7 @@ or level (Compliance Engine only, RNF05), or see a personal value. A confirmatio
 ## Card details and personal fields (wave 2)
 
 A `ProposedAction` carries what the card lists, built by the core from the catalogue (`label`, `valueLabels` of
-`actions.v2.yaml`), never from AI text: `details` (`[{label, value}]`, one line per validated param) and
+`actions.v3.yaml`), never from AI text: `details` (`[{label, value}]`, one line per validated param) and
 `personalFields` (`[{name, label}]`). A reply stored before this reads with both empty; its `summary` still says what
 it does.
 

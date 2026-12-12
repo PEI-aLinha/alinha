@@ -70,6 +70,10 @@ class DemoSeedIntegrationTest {
         const val DEMO_ASSESSMENT = "de330000-0000-4000-8000-000000000001"
         const val VALIDATED_ASSESSMENT = "de330000-0000-4000-8000-000000000002"
         const val AWAITING_ASSESSMENT = "de330000-0000-4000-8000-000000000003"
+        const val LATICINIOS_ASSESSMENT = "de330000-0000-4000-8000-000000000004"
+        const val ELETRO_ASSESSMENT = "de330000-0000-4000-8000-000000000005"
+        const val ANALYST = "5eed0000-0000-4000-8000-000000000002"
+        const val RESPONSIBLE = "5eed0000-0000-4000-8000-000000000001"
     }
 
     @Autowired
@@ -257,7 +261,7 @@ class DemoSeedIntegrationTest {
 
     @Test
     fun `every seeded result and roadmap is what the engine computes from the seeded answers and evidence`() {
-        listOf(VALIDATED_ASSESSMENT, AWAITING_ASSESSMENT).forEach { assessment ->
+        listOf(VALIDATED_ASSESSMENT, AWAITING_ASSESSMENT, LATICINIOS_ASSESSMENT, ELETRO_ASSESSMENT).forEach { assessment ->
             val computed = evaluate(assessment, storedEvidence(assessment))
             val stored = jdbc.queryForMap(
                 "select current_level, coverage, controls::text as controls from assessment.result " +
@@ -364,7 +368,7 @@ class DemoSeedIntegrationTest {
         assertThat(count(results, "$.liveState.controls")).isPositive()
         assertThat(count(read("officer", "/api/assessment/roadmap"), "$.actions[*]")).isGreaterThan(7)
         assertThat(count(read("officer", "/api/risk-assets/risks"), "$.items")).isEqualTo(4)
-        assertThat(count(read("officer", "/api/risk-assets/assets"), "$.items")).isEqualTo(6)
+        assertThat(count(read("officer", "/api/risk-assets/assets"), "$.items")).isEqualTo(8)
         assertThat(count(read("officer", "/api/organization/tasks"), "$[*]")).isPositive()
         assertThat(count(read("analyst", "/api/organization/tasks/mine"), "$[*]")).isPositive()
         assertThat(count(read("officer", "/api/notifications"), "$.items")).isPositive()
@@ -375,6 +379,71 @@ class DemoSeedIntegrationTest {
         assertThat(count(read("consultant", "/api/dashboard-reports/portfolio"), "$.items")).isEqualTo(2)
         read("consultant", "/api/assessment/assessments/$AWAITING_ASSESSMENT/results", DemoPersonas.METAL.toString())
         read("consultant", "/api/assessment/roadmap", factory)
+    }
+
+    @Test
+    fun `three clients wait for the consultant's validation, each with a plan and a notice for Marta`() {
+        val waiting = jdbc.queryForList(
+            "select a.tenant_id::text from assessment.assessment a " +
+                "join dashboardreports.assessment_summary s on s.assessment_id = a.id " +
+                "where a.status = 'EVALUATED' and s.validated_at is null",
+            String::class.java,
+        )
+        assertThat(waiting).hasSize(3).doesNotHaveDuplicates().contains(METALURGICA_AVEIRO)
+        listOf(LATICINIOS_ASSESSMENT, ELETRO_ASSESSMENT).forEach { assessment ->
+            val actions = jdbc.queryForObject(
+                "select count(*) from assessment.roadmap_action a join assessment.roadmap r on r.id = a.roadmap_id " +
+                    "where r.assessment_id = ?::uuid and a.tenant_id = r.tenant_id",
+                Long::class.java, assessment,
+            )
+            val notices = jdbc.queryForObject(
+                "select count(*) from notifications.notification where kind = 'assessment' and recipient = ? " +
+                    "and event_key like ?",
+                Long::class.java, "5eed0000-0000-4000-8000-000000000003", "AssessmentSubmitted:$assessment:%",
+            )
+            assertThat(actions).describedAs(assessment).isPositive()
+            assertThat(notices).describedAs(assessment).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `the factory's open tasks cover overdue, this week and next month for both personas`() {
+        fun dueDays(assignee: String) = jdbc.queryForList(
+            "select due_date - current_date from organization.task where tenant_id = ?::uuid and assignee = ? " +
+                "and status = 'OPEN' and due_date is not null",
+            Int::class.java, COMPONENTES_AGUEDA, assignee,
+        )
+        listOf(ANALYST, RESPONSIBLE).forEach { person ->
+            val days = dueDays(person)
+            assertThat(days).describedAs(person).anyMatch { (it ?: 0) < 0 }.anyMatch { it in 0..7 }.anyMatch { (it ?: 0) >= 20 }
+        }
+        val failedCheckTasks = jdbc.queryForList(
+            "select t.reference from organization.task t join assessment.control_state c " +
+                "on t.reference = 'nis2-qnrcs/' || c.control_id and c.tenant_id = t.tenant_id " +
+                "where t.type = 'assessment-control-fix' and t.due_date is not null and c.status = 'GAP' " +
+                "and c.task_assigned and t.tenant_id = ?::uuid",
+            String::class.java, COMPONENTES_AGUEDA,
+        )
+        assertThat(failedCheckTasks).contains("nis2-qnrcs/PR.SP-1-B", "nis2-qnrcs/ID.AR-7-S")
+    }
+
+    @Test
+    fun `the factory has risks with a mitigation cost and date, and a late and a future supplier review`() {
+        val costed = jdbc.queryForList(
+            "select r.treatment, r.mitigation_due_on is not null as dated, " +
+                "exists (select 1 from riskassets.risk_action ra where ra.risk_id = r.id) as linked " +
+                "from riskassets.risk r where r.mitigation_cost_eur is not null",
+        )
+        assertThat(costed).hasSize(3).allSatisfy { row ->
+            assertThat(row["treatment"]).isEqualTo("MITIGATE")
+            assertThat(row["dated"]).isEqualTo(true)
+            assertThat(row["linked"]).isEqualTo(true)
+        }
+        val reviews = jdbc.queryForList(
+            "select next_review_on - current_date from riskassets.asset where type = 'VENDOR' and tenant_id = ?::uuid",
+            Int::class.java, COMPONENTES_AGUEDA,
+        )
+        assertThat(reviews).hasSize(2).anyMatch { (it ?: 0) < 0 }.anyMatch { (it ?: 0) > 0 }
     }
 
     private fun realmUser(username: String): JsonNode = realm()["users"].first { it["username"].asString() == username }
