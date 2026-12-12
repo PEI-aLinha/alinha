@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 import { BRIEFING_PATH, type ClientBriefing } from './briefing'
+import { BriefingLayout } from './BriefingLayout'
 import { ChatWidget } from './ChatWidget'
 
 const LIST = '/assistant/conversations'
@@ -56,12 +57,12 @@ describe('the briefing in the chat widget', () => {
     expect(api.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0)
   })
 
-  it('shows a column instead of the strip in the expanded assistant on a wide screen', async () => {
+  it('shows a column instead of the strip in the expanded assistant (the page) on a wide screen', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }))
-    renderWidget('/portfolio/acme/risks')
-    fireEvent.click(await screen.findByRole('button', { name: 'Expandir assistente' }))
+    renderWithHost(<BriefingLayout expanded><p>conversa</p></BriefingLayout>, { url: '/portfolio/acme/risks', host: { api: fakeApi(routes), can: reviewer } })
 
     expect(await screen.findByRole('complementary', { name: 'Contexto do cliente' })).toBeInTheDocument()
+    expect(screen.getByText('conversa')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Contexto do cliente:/ })).not.toBeInTheDocument()
   })
 })
