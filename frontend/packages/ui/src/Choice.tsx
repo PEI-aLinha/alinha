@@ -39,6 +39,8 @@ interface RadioGroupProps<T extends string> {
   name: string
   value: T | null
   onChange: (value: T) => void
+  /** The option already chosen was picked again (click or Space): no change, so [onChange] is not called. */
+  onReselect?: (value: T) => void
   options: RadioOption<T>[]
   legend: ReactNode
   columns?: 1 | 2 | 3
@@ -48,8 +50,10 @@ interface RadioGroupProps<T extends string> {
 /**
  * One choice among a few, as option cards (MS3 prototype "OptionGroup"). Native radios inside a fieldset:
  * arrow keys move between options, the legend names the group. Selected: brand-soft + brand border + bold text.
+ * A native radio says nothing when its checked option is picked again; pass [onReselect] to hear it, e.g. to
+ * confirm a choice that may be out of date.
  */
-export function RadioGroup<T extends string>({ name, value, onChange, options, legend, columns = 1, error }: RadioGroupProps<T>) {
+export function RadioGroup<T extends string>({ name, value, onChange, onReselect, options, legend, columns = 1, error }: RadioGroupProps<T>) {
   const id = useId()
   const errorId = error ? `${id}-err` : undefined
   return (
@@ -67,7 +71,9 @@ export function RadioGroup<T extends string>({ name, value, onChange, options, l
                 selected ? 'border-brand bg-brand-soft' : 'border-line bg-paper hover:border-ink-soft',
               )}
             >
-              <input type="radio" name={name} value={o.value} checked={selected} onChange={() => onChange(o.value)} className="sr-only" />
+              <input type="radio" name={name} value={o.value} checked={selected} onChange={() => onChange(o.value)}
+                // `selected` is this render's: a click that checks a new option is a change, not a reselect.
+                onClick={() => { if (selected) onReselect?.(o.value) }} className="sr-only" />
               <span aria-hidden className={cn('mt-[3px] grid size-[18px] shrink-0 place-items-center rounded-full border-2', selected ? 'border-brand' : 'border-line')}>
                 {selected && <span className="size-2 rounded-full bg-brand forced-colors:bg-[CanvasText]" />}
               </span>
