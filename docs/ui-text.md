@@ -164,6 +164,9 @@ explanation next to it the first time.
 | report | relatório | |
 | notification | notificação | |
 | provider, integration (code repository, external surface) | ligação | "Ligar o GitHub", not "Integrar provider". |
+| a provider's check | verificação automática | "A verificação automática (repositório de código) encontrou um problema nesta prática." Name the provider in plain words, never its plugin id. |
+| technically verified (a technical result passed, nothing failed) | verificado tecnicamente | Under the answer: "Verificado tecnicamente (…)"; badge "Verificada" in the question list. Shown beside the answer, never as a control status (RNF05). |
+| conflict (the answer is "Sim" and a provider's check failed) | em conflito | Badge "Em conflito"; the note says "A equipa de consultoria vai rever esta pergunta." The answer stays the person's. |
 | sign in / sign out | entrar / sair | Not "login" or "logout". |
 | upload | carregar ficheiro | |
 | download | transferir | |
