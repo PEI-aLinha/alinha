@@ -2,9 +2,11 @@
 # (item 19, FR37, FR39). Format: contracts/frameworks/evidence-map.v1.schema.json. Only checks that say something
 # honest about a control are listed: the others stay answers. A pass supports the controls; a failure is evidence of a
 # gap, never of compliance (docs/events.md). Every change must raise mappingVersion (CI checks it).
+# The technical controls EP.ACC-2, EP.DEV-2, EP.DAT-1, EP.DAT-2 and EP.NET-1 (access, antivirus, backups, network) have
+# no provider check that says something honest about them yet: they stay answer-only.
 framework: essential-practices
 catalogueVersion: 1
-mappingVersion: 1
+mappingVersion: 2
 providers:
   - provider: code-repository
     checks:
@@ -15,6 +17,9 @@ providers:
         controls: [EP.DEV-4]
       - check: secret_scanning
         controls: [EP.DEV-4]
+      # Known vulnerable dependencies are reported, so the programs the company builds get their fixes (updated software).
+      - check: dependency_alerts
+        controls: [EP.DEV-1]
   - provider: external-surface
     checks:
       # Visitors reach the site over current, verified encryption.

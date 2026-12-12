@@ -78,7 +78,7 @@ def test_tool_calls_come_back_for_the_core_to_run():
         "text": "Vou ver.",
         "opaque": "state",
         "model": "fake-model",
-        "promptVersion": "question.v9",
+        "promptVersion": "question.v10",
         # A provider that reports no tokens still counts its calls.
         "usage": {"modelCalls": 1},
     }
@@ -204,7 +204,7 @@ def test_a_tool_result_section_is_cited_like_an_organization_section():
     assert draft["notAnswered"] is False
     assert draft["answerKind"] == "organization"
     assert draft["organizationSources"] == [{"kind": "organization", "id": "org:assets", "label": "Ativos"}]
-    assert draft["promptVersion"] == "question.v9"
+    assert draft["promptVersion"] == "question.v10"
     contract_validator("AiDraft").validate(draft)
 
 
@@ -543,11 +543,20 @@ def test_the_reason_of_a_refused_proposal_is_replayed_to_the_model_as_an_untrust
     assert (data["status"], data["facts"][0]["value"]) == ("invalid", "param 'type' is not valid: expected one of: server, network")
 
 
-def test_the_agent_prompt_is_v9_and_asks_one_clarifying_question_only_when_the_data_does_not_answer():
+def test_the_agent_prompt_is_v10_and_keeps_v9_byte_identical():
+    v10 = prompts.AGENT_TEMPLATES["question"]
+
+    assert v10.version == "question.v10"
+    assert prompts.QUESTION_V9.version == "question.v9"
+    assert prompts.QUESTION_V9.system.startswith(prompts.QUESTION_V8.system)
+    assert prompts.QUESTION_V9.system.endswith(prompts.CLARIFY_RULES)
+    assert prompts.POLICY_DRAFT_RULES not in prompts.QUESTION_V9.system
+    assert prompts.CLARIFY_RULES in v10.system
+
+
+def test_the_agent_prompt_asks_one_clarifying_question_only_when_the_data_does_not_answer():
     v9 = prompts.AGENT_TEMPLATES["question"]
 
-    assert v9.version == "question.v9"
-    assert v9.system.startswith(prompts.QUESTION_V8.system)
     assert "ask ONE short clarifying question" in v9.system
     assert "Never ask for personal data" in v9.system
     assert "never ask again what the history already answers" in v9.system
@@ -595,3 +604,46 @@ def test_a_draft_on_the_older_prompt_keeps_its_kind_for_a_text_that_asks_a_quest
     draft, _ = drafts.finalize_question_with_reason(context(), "question.v8", "m", text, [], get_settings())
 
     assert draft.answer_kind == "guidance"
+
+
+@pytest.mark.parametrize("role", ["client", "technical", "consultant", None])
+def test_every_role_prompt_carries_the_policy_draft_rule(role):
+    system = system_for(role)
+
+    assert prompts.POLICY_DRAFT_RULES in system
+    for heading in ("Objetivo", "Âmbito", "Responsabilidades", "Regras", "Revisão"):
+        assert heading in system
+    assert "«[a completar:" in system
+    assert "never write a link or an image" in system
+
+
+@pytest.mark.parametrize("role", ["client", "technical", None])
+def test_a_non_consultant_may_get_a_policy_draft_but_other_documents_are_still_refused(role):
+    system = system_for(role)
+
+    assert "do not write it, not even in part or as an outline" in system
+    assert "other than a policy or a procedure" in system
+    assert "Never say a policy was saved, stored, approved, sent or published" in system
+
+
+def test_the_previous_agent_prompt_refuses_every_document_for_the_client():
+    assert "other than a policy or a procedure" not in prompts.QUESTION_V9.system
+
+
+def test_a_long_uncited_policy_draft_is_guidance_with_the_ai_label_and_is_not_refused():
+    text = (
+        "# Política de cópias de segurança (rascunho)\n\n## Objetivo\nProteger os dados de «[a completar: nome da organização]».\n\n"
+        "## Regras\n" + "As cópias são feitas com a frequência definida pela direção. " * 40
+        + "\n\n## Revisão\nRever uma vez por ano.\n\nÉ um rascunho: reveja-o com o consultor."
+    )
+    assert len(text) > 2000  # the 2000-character limit is the interim tool_calls text's, not the final answer's
+    provider = FakeProvider(steps=[says(text)])
+
+    draft = final(turn(provider, context=context(question=["Escreve uma política de cópias de segurança"])))
+
+    assert draft["notAnswered"] is False
+    assert draft["answerKind"] == "guidance"
+    assert draft["aiGenerated"] is True and draft["requiresHumanReview"] is True
+    assert draft["text"] == text
+    assert draft["sources"] == []
+    contract_validator("AiDraft").validate(draft)

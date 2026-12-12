@@ -8,7 +8,7 @@
 # A pass supports the controls; a failure is evidence of a gap, never of compliance (docs/events.md).
 framework: nis2-qnrcs
 catalogueVersion: 1
-mappingVersion: 2
+mappingVersion: 3
 providers:
   - provider: code-repository
     checks:
@@ -53,6 +53,12 @@ providers:
       - check: dkim
         controls: [PR.SP-1-B]
       - check: dmarc
+        controls: [PR.SP-1-B]
+      # Recommendations (informational checks): only a pass is announced as evidence. A failure is shown to the
+      # organization as advice and must never become a compliance gap, so the provider does not publish it.
+      - check: caa
+        controls: [PR.SP-1-B]
+      - check: dnssec
         controls: [PR.SP-1-B]
       # Email to the organization only travels encrypted.
       - check: mta_sts

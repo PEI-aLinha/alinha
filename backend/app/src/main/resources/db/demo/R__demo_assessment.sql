@@ -3,6 +3,7 @@
 --   de330000-...-0002  Componentes Águeda, submitted and validated (70 days ago)
 --   de330000-...-0001  Componentes Águeda, a new draft with every question answered, ready to submit
 --   de330000-...-0003  Metalúrgica de Aveiro, submitted, waiting for the consultant's validation
+--   de330000-...-0004  Cerâmica do Vouga, essential practices, returned to the client by the consultant (see the end)
 --
 -- A draft NIS2 assessment of Componentes Águeda (#42) with every question answered: in the demo Rui (the Designated
 -- Officer) presses "Submeter avaliação" without answering 136 questions first, and the real engine computes the
@@ -222,3 +223,67 @@ cross join (values
 where a.id in ('de330000-0000-4000-8000-000000000001', 'de330000-0000-4000-8000-000000000002',
                'de330000-0000-4000-8000-000000000003')
 on conflict (assessment_id, question_id) do nothing;
+
+-- A returned assessment (consultant review, item 15): Cerâmica do Vouga (85 employees, not covered by NIS2) answered the
+-- essential practices, Marta found two answers that did not match what she saw and sent it back. This is what
+-- ReviewService.giveBack leaves behind: the assessment is a DRAFT again, with its answers, no results, roadmap or
+-- control states (they were discarded), and one RETURNED comment on the whole assessment plus a comment on one
+-- question. Not NIS2, so it does not clash with the open nis2-qnrcs assessments (assessment_open_uq is per framework).
+-- Same RNF04 exception as the rest of this file (fixture data, no actor). author_id is the `sub` of Marta in the
+-- Keycloak realm (deploy/keycloak/alinha-realm.json).
+insert into assessment.assessment (
+    id, tenant_id, framework, catalogue_version, max_level, nis2_classification, nis2_classification_official,
+    rules_version, scope_input, status, created_at, updated_at
+) values (
+    'de330000-0000-4000-8000-000000000004', '33333333-3333-4333-8333-333333333333', 'essential-practices', 1,
+    'recommended', 'NOT_COVERED', false, 'applicability-2026.11-v1',
+    '{"size": {"employees": 85, "annualTurnoverEur": 9200000, "annualBalanceSheetEur": null},
+      "publicBody": false,
+      "nis2": {"entityTypes": [], "criticalEntity": false, "significantImpact": false, "higherEducation": false},
+      "gdpr": {"processesPersonalData": true, "regularOrRiskyProcessing": false, "specialOrCriminalData": false,
+               "largeScaleMonitoring": false, "largeScaleSpecialData": false},
+      "aiAct": {"usesAiSystems": false, "providesAiSystems": false, "highRiskArea": false,
+                "interactsOrGeneratesContent": false}}'::jsonb,
+    'DRAFT', now() - interval '12 days', now() - interval '2 days'
+)
+on conflict (id) do nothing;
+
+insert into assessment.answer (id, tenant_id, assessment_id, question_id, value, answered_at)
+select gen_random_uuid(), a.tenant_id, a.id, q.question_id, q.value, a.created_at + interval '3 days'
+from assessment.assessment a
+cross join (values
+    ('EP.GOV-1-Q1', 'YES'),
+    ('EP.ACC-1-Q1', 'YES'),
+    ('EP.ACC-2-Q1', 'YES'),
+    ('EP.ACC-3-Q1', 'PARTIAL'),
+    ('EP.DEV-1-Q1', 'YES'),
+    ('EP.DEV-2-Q1', 'YES'),
+    ('EP.DAT-1-Q1', 'YES'),
+    ('EP.WEB-1-Q1', 'PARTIAL'),
+    ('EP.EML-1-Q1', 'YES'),
+    ('EP.PEO-1-Q1', 'NO'),
+    ('EP.INC-1-Q1', 'NO'),
+    ('EP.GOV-2-Q1', 'UNKNOWN')
+) as q (question_id, value)
+where a.id = 'de330000-0000-4000-8000-000000000004'
+on conflict (assessment_id, question_id) do nothing;
+
+insert into assessment.review_comment (
+    id, tenant_id, assessment_id, control_id, question_id, kind, side, author_id, body, created_at
+) values
+    ('de3a0000-0000-4000-8000-000000000001', '33333333-3333-4333-8333-333333333333',
+     'de330000-0000-4000-8000-000000000004', null, null, 'RETURNED', 'CONSULTANT',
+     '5eed0000-0000-4000-8000-000000000003',
+     'Obrigada pela avaliação. Voltei a vê-la com o Luís e há duas respostas que não batem com o que me mostraram na visita: as cópias de segurança e a segunda verificação no email. Reveja-as e volte a submeter. As restantes estão boas.',
+     now() - interval '2 days'),
+    ('de3a0000-0000-4000-8000-000000000002', '33333333-3333-4333-8333-333333333333',
+     'de330000-0000-4000-8000-000000000004', 'EP.DAT-1', 'EP.DAT-1-Q1', 'COMMENT', 'CONSULTANT',
+     '5eed0000-0000-4000-8000-000000000003',
+     'Na visita as cópias estavam só no disco ligado ao servidor, na mesma sala. Isso conta como "em parte": falta uma cópia fora do edifício.',
+     now() - interval '2 days' + interval '1 minute'),
+    ('de3a0000-0000-4000-8000-000000000003', '33333333-3333-4333-8333-333333333333',
+     'de330000-0000-4000-8000-000000000004', 'EP.EML-1', 'EP.EML-1-Q1', 'COMMENT', 'CONSULTANT',
+     '5eed0000-0000-4000-8000-000000000003',
+     'O email da administração ainda entra só com palavra-passe. Confirme com quem trata do email e responda de novo.',
+     now() - interval '2 days' + interval '2 minutes')
+on conflict (id) do nothing;

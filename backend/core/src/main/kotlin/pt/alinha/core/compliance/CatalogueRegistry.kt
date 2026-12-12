@@ -149,6 +149,28 @@ class CatalogueRegistry(
     fun evidenceMap(framework: String, version: Int): EvidenceMap? =
         catalogues.evidenceMaps[CatalogueKey(framework, version)]
 
+    /**
+     * The controls [check] of [provider] is evidence for, over every offered catalogue version that has an evidence
+     * map: the union, so one result feeds the same measure in each framework (alinha#29). Empty for a check no map
+     * lists. A provider reads this at runtime instead of keeping its own copy of the mapping.
+     */
+    fun evidenceControlsFor(provider: String, check: String): Set<String> {
+        val loaded = catalogues
+        return loaded.offered
+            .mapNotNull { loaded.evidenceMaps[CatalogueKey(it.framework, it.version)] }
+            .flatMapTo(sortedSetOf()) { it.controlsFor(provider, check) }
+    }
+
+    /**
+     * The mapping version a provider stores with its evidence: the sum of the `mappingVersion` of every offered map.
+     * Each one only goes up (`scripts/check-immutable-frameworks.sh`) and a new map adds to it, so the number rises
+     * whenever what [evidenceControlsFor] can answer changes, and stays the same while it cannot. 0 without any map.
+     */
+    fun evidenceMappingVersion(): Int {
+        val loaded = catalogues
+        return loaded.offered.sumOf { loaded.evidenceMaps[CatalogueKey(it.framework, it.version)]?.mappingVersion ?: 0 }
+    }
+
     private data class CatalogueKey(val framework: String, val version: Int)
 
     /** Replaced as a whole, so a reader never sees half of a load. */

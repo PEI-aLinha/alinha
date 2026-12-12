@@ -449,8 +449,8 @@ class AiDraft(BaseModel):
     usage: UsageReport | None = None
 
 
-# question.v9 may answer with one short clarifying question (rule J); older prompts never do, so they keep their kinds.
-CLARIFYING_PROMPT_VERSIONS = frozenset({"question.v9"})
+# question.v9 and later may answer with one short clarifying question (rule J); older prompts never do, so they keep their kinds.
+CLARIFYING_PROMPT_VERSIONS = frozenset({"question.v9", "question.v10"})
 MAX_CLARIFYING_QUESTION_CHARS = 300
 
 

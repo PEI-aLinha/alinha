@@ -353,9 +353,9 @@ insert into notifications.task_deadline (task_id, tenant_id, task_type, assignee
     ('de3a0000-0000-4000-8000-000000000296', '11111111-1111-4111-8111-111111111111', 'assessment-roadmap-action', '5eed0000-0000-4000-8000-000000000002', null, 'false', now() - interval '22 seconds')
 on conflict do nothing;
 
-insert into dashboardreports.assessment_summary (id, tenant_id, assessment_id, framework, catalogue_version, evaluated_at, validated_at, version, coverage, open_gaps, engine_version, validated_by) values
-    ('de3a0000-0000-4000-8000-000000000316', '11111111-1111-4111-8111-111111111111', 'de330000-0000-4000-8000-000000000002', 'nis2-qnrcs', '1', now() - interval '3888025 seconds', now() - interval '3888024 seconds', '2', '0.29411764705882354', '72', 'controls-2026.12-v4', '5eed0000-0000-4000-8000-000000000003'),
-    ('de3a0000-0000-4000-8000-000000000317', '22222222-2222-4222-8222-222222222222', 'de330000-0000-4000-8000-000000000003', 'nis2-qnrcs', '1', now() - interval '259225 seconds', null, '1', '0.49019607843137253', '52', 'controls-2026.12-v4', NULL)
+insert into dashboardreports.assessment_summary (id, tenant_id, assessment_id, framework, catalogue_version, evaluated_at, validated_at, version, coverage, open_gaps, engine_version, validated_by, evaluated_controls) values
+    ('de3a0000-0000-4000-8000-000000000316', '11111111-1111-4111-8111-111111111111', 'de330000-0000-4000-8000-000000000002', 'nis2-qnrcs', '1', now() - interval '3888025 seconds', now() - interval '3888024 seconds', '2', '0.29411764705882354', '72', 'controls-2026.12-v4', '5eed0000-0000-4000-8000-000000000003', '102'),
+    ('de3a0000-0000-4000-8000-000000000317', '22222222-2222-4222-8222-222222222222', 'de330000-0000-4000-8000-000000000003', 'nis2-qnrcs', '1', now() - interval '259225 seconds', null, '1', '0.49019607843137253', '52', 'controls-2026.12-v4', NULL, '102')
 on conflict do nothing;
 
 insert into dashboardreports.evidence_entry (id, tenant_id, provider, evidence_id, outcome, strength, control_ids, collected_at, version) values

@@ -131,5 +131,14 @@ values
      'risk:code-repository:demo/portal:required_reviews', 'asset:code-repository:demo/portal', 'code-repository',
      'de3a0000-0000-4000-8000-0000000000e2', 'Repositório demo/portal: alterações sem aprovação de outra pessoa', null, null,
      'Uma segunda pessoa a rever apanha erros e falhas de segurança antes de chegarem ao produto.',
-     'Os pedidos de integração podem ser aceites sem a aprovação de outra pessoa.', 3, 3, now() - interval '1 day')
+     'Os pedidos de integração podem ser aceites sem a aprovação de outra pessoa.', 3, 3, now() - interval '1 day'),
+    -- From the organization's profile (sector, size): no evidence behind it.
+    ('de3a0000-0000-4000-8000-000000000003', '11111111-1111-4111-8111-111111111111', 0, 'ASSET', 'PROPOSED',
+     'asset:profile:backups', null, 'organization', null, 'Cópias de segurança',
+     'Sugestão geral para a sua organização. As cópias dos ficheiros e dos dados de que a organização precisa para voltar a trabalhar.',
+     'STORAGE', null, null, null, null, now() - interval '12 hours'),
+    ('de3a0000-0000-4000-8000-000000000004', '11111111-1111-4111-8111-111111111111', 0, 'RISK', 'PROPOSED',
+     'risk:profile:backups', 'asset:profile:backups', 'organization', null, 'Cópias de segurança: risco habitual', null, null,
+     'Um ataque de ransomware cifra os dados e as cópias, e a organização fica parada.',
+     'As cópias estão ligadas à rede principal e nunca se testou recuperá-las.', 2, 3, now() - interval '12 hours')
 on conflict do nothing;

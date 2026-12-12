@@ -61,7 +61,7 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 
 | Event | Published by | Consumed by | Planned consumers | Fields | Issue |
 |---|---|---|---|---|---|
-| `OrganizationRegistered` | organization | organization (automatic consultant assignment) | | `organizationId` | organization #2, #5 |
+| `OrganizationRegistered` | organization | organization (automatic consultant assignment), risk-assets (proposes generic assets and risks for the sector and size, never creates them; reads the profile through plugin-api `OrganizationProfileDescriber`) | | `organizationId` | organization #2, #5 |
 | `ConsultantAssigned` | organization | notifications (e-mail and in-app notice to the consultant and the Designated Officer, notifications #3, #4), dashboard-reports (read models, dashboard-reports #2) | | `organizationId`, `consultantId` | organization #5, notifications #3 |
 | `TaskAssigned` | organization | notifications (e-mail and in-app notice to the assignee only; also on a new due date, notifications #4; the deadline for its reminder, notifications #5) | | `taskId`, `type`, `reference`, `assigneeId`, `dueDate` | organization #7, notifications #3 |
 | `TaskCompleted` | organization | notifications (a done task gets no deadline reminder, notifications #5), assessment (a done `assessment-roadmap-action` task closes the roadmap action) | | `taskId`, `type`, `reference`, `assigneeId` | organization #7 |
@@ -70,12 +70,12 @@ Fields are proposed: the publishing plugin's issue settles them. Every domain ev
 | `AssetRegistered` | risk-assets | none yet | | `assetId` | risk-assets #2 |
 | `RiskRegistered` | risk-assets | dashboard-reports (read models, dashboard-reports #2) | | `riskId` | risk-assets #4, dashboard-reports #2 |
 | `AssessmentSubmitted` | assessment | notifications (e-mail and in-app notice to the organization's consultants, notifications #4) | | `assessmentId` | assessment #5, notifications #4 |
-| `AssessmentEvaluated` | assessment | dashboard-reports (read models, dashboard-reports #2) | | `assessmentId`, `framework`, `catalogueVersion`, `coverage`, `openGaps`, `engineVersion` (`coverage`, `openGaps` and `engineVersion` nullable, each on its own) | assessment #5, assessment #50 (the three figures), dashboard-reports #2 |
+| `AssessmentEvaluated` | assessment | dashboard-reports (read models, dashboard-reports #2) | | `assessmentId`, `framework`, `catalogueVersion`, `coverage`, `openGaps`, `engineVersion`, `evaluatedControls` (the last four nullable, each on its own; `evaluatedControls` is the engine's denominator, for "N of M controls") | assessment #5, assessment #50 (the three figures), dashboard-reports #2 |
 | `RoadmapValidated` | assessment (defined with the roadmap; published by the validation step, assessment #8) | notifications (e-mail and in-app notice to the Designated Officer, notifications #4), dashboard-reports (read models: pending validations in the portfolio, dashboard-reports #31), assessment (re-evaluates the live state) | | `assessmentId`, `roadmapId`, `validatedBy` | assessment #8, notifications #4, dashboard-reports #31 |
 | `AssessmentReturned` | assessment (the consultant gives an evaluated assessment back to the client with a comment; the answers open again) | notifications (one in-app notice to the Designated Officer, no e-mail) | | `assessmentId`, `returnedBy` (consultant `sub`); the reason is a comment of the assessment's review thread, never in the event | assessment (consultant workflow) |
 | `ComplianceStateChanged` | assessment (new evidence makes a control of a validated assessment fail, or recover) | notifications (one in-app notice to the Designated Officer per event, no e-mail), dashboard-reports (a point of the score history, dashboard-reports #12) | | `assessmentId`, `framework`, `newlyFailing`, `recovered` (control ids) | assessment #70 |
 | `EvidenceCollected` | code-repository, external-surface | dashboard-reports (read models and the traceability view's evidence, dashboard-reports #2), assessment (verifies answers, goes to the engine on submit and re-evaluates the live state, assessment #10, #70), risk-assets (proposes assets and risks, never creates them; reads what the evidence is about through plugin-api `EvidenceDescriber`) | | `provider`, `evidenceId`, `controlIds`, `outcome`, `strength` | code-repository #1, external-surface #1, assessment #10 |
-| `EvidenceWithdrawn` | code-repository (disconnect, or every target replaced), external-surface (deactivation, or a new domain authorized) | assessment (drops the provider's earlier evidence and re-evaluates the live state; not a recovery, assessment #70) | | `provider` | assessment #70 |
+| `EvidenceWithdrawn` | code-repository (disconnect, or every target replaced), external-surface (deactivation, or a new domain authorized) | assessment (drops the provider's earlier evidence and re-evaluates the live state; not a recovery, assessment #70), dashboard-reports (stops counting the provider's earlier evidence until it collects again) | | `provider` | assessment #70 |
 | `JobCompleted` / `JobFailed` | core (`core.jobs`) | code-repository, external-surface (each the plugin that dispatched the job: filter by `requestedBy`) | | `jobId`, `type`, `requestedBy`, `attempt` (+ `error` on `JobFailed`) | alinha #13 |
 | `CatalogueVersionPublished` | core (`core.compliance`) | none yet | | `framework`, `version`, `title` | alinha #21 |
 | `ConversationSubmittedForReview` | core (`core.aigateway`, the AI assistant) | notifications (in-app notice and e-mail to the organization's consultants, link `/portfolio/<org>?chat=<id>`; no conversation text) | | `conversationId`, `ownerSub` | alinha #350 |
@@ -96,8 +96,16 @@ not in a provider's `events/` package: every provider publishes the same event, 
 in the provider's schema until the Policy & Evidence plugin exists (post-MVP). `outcome` is
 `SATISFIED` or `NOT_SATISFIED`: a failed check is evidence of a gap, never of compliance. Which check is evidence for
 which control is set in the catalogue's evidence map (`frameworks/<framework>/evidence-vN.yaml`, alinha#29): a
-provider takes `controlIds` from it with `CatalogueRegistry.evidenceMap` (code-repository still has its own copy,
-`ControlMapping`, until it moves). Nothing checks `controlIds` against the map when the event is consumed.
+provider takes `controlIds` from it at runtime (`CatalogueRegistry.evidenceControlsFor(provider, check)`, from
+`core.compliance`): the union over the maps of every offered framework version, so one result reaches the NIS2/QNRCS
+and the essential-practices assessment alike. The `mappingVersion` stored with the evidence (and audited) is the sum of
+the offered maps' `mappingVersion`: each one only goes up, so the sum goes up whenever a mapping changes. Nothing checks
+`controlIds` against the map when the event is consumed.
+
+Technical essential-practices controls that no provider check says anything honest about stay answer-only: `EP.ACC-2`,
+`EP.DEV-2`, `EP.DAT-1`, `EP.DAT-2` and `EP.NET-1`. External-surface's informational checks (`caa`, `dnssec`, advice,
+not a requirement) are mapped to `PR.SP-1-B` but announced only when they pass: a failed one is stored and shown as a
+recommendation, never published, because any `NOT_SATISFIED` becomes a gap in the engine.
 
 A provider announces `SATISFIED` for a control only when everything that feeds it was checked in that run: with a
 check or target it could not read (or a truncated list) it announces the failures only, so a partial run never answers

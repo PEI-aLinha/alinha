@@ -708,7 +708,8 @@ export interface paths {
         };
         /**
          * Assets and risks proposed from the integrations
-         * @description Pending proposals derived from provider evidence (alinha#17): never created on their own, a person accepts
+         * @description Pending proposals derived from provider evidence (alinha#17) and, when the organization registers, from its
+         *     profile (source `organization`, no evidence): never created on their own, a person accepts
          *     or dismisses each one. Risk proposals are listed only to who holds `risk:read-draft` (the consultant).
          *     Permission `asset:read`.
          */
@@ -3965,6 +3966,11 @@ export interface components {
             coverage: number | null;
             /** @description Controls that are a gap or partial; null when not known. */
             openGaps: number | null;
+            /**
+             * @description How many controls the Compliance Engine evaluated, the denominator of `coverage` ("N of M controls").
+             *     Optional: absent or null when not known (an evaluation projected before `AssessmentEvaluated` carried it).
+             */
+            evaluatedControls?: number | null;
             /** Format: date-time */
             validatedAt: string;
         };
@@ -4049,9 +4055,21 @@ export interface components {
              */
             scoreDeltaPoints?: number | null;
             /**
-             * @description Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
-             *     (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
-             *     models through no event yet (ADR 0010). Absent or empty when every figure is known.
+             * Format: date
+             * @description The earliest date among the client's validated roadmap actions that are not done and have one (late ones
+             *     included): the most urgent action's date. Null when there is none, or when `overdueActions` is unavailable.
+             *     Optional.
+             */
+            nextDueOn?: string | null;
+            /**
+             * @description Display name (never an e-mail) of the person who has that most urgent action. Null when it has nobody, when
+             *     the account is gone or when the identity provider did not answer. Optional.
+             */
+            ownerName?: string | null;
+            /**
+             * @description Figures of this entry that cannot be known right now, so the page shows "—" instead of their value (which
+             *     is then 0 and means nothing). `overdueActions` when the Assessment plugin is absent or did not answer: the
+             *     count and the date are read through its api (ADR 0010, ADR 0012). Absent or empty when every figure is known.
              */
             unavailable?: ("coverage" | "openGaps" | "pendingValidations" | "overdueActions")[];
         };
@@ -4661,7 +4679,10 @@ export interface components {
             /** @description Who will own the new asset; "A definir" when left out. */
             owner?: string | null;
         };
-        /** @description An asset or risk proposed from provider evidence. Nothing exists in the inventory until it is accepted. */
+        /**
+         * @description An asset or risk proposed from provider evidence or from the organization's profile (sector and size; a general
+         *     suggestion, not a finding). Nothing exists in the inventory until it is accepted.
+         */
         IntegrationSuggestion: {
             /** Format: uuid */
             id: string;
@@ -4683,9 +4704,13 @@ export interface components {
              */
             assetSuggestionId?: string | null;
             source: {
+                /** @description The plugin id of the provider, or `organization` for a proposal from the organization's profile. */
                 provider: string;
-                /** Format: uuid */
-                evidenceId: string;
+                /**
+                 * Format: uuid
+                 * @description The evidence the proposal comes from; null for a proposal from the organization's profile.
+                 */
+                evidenceId?: string | null;
             };
             /** Format: date-time */
             createdAt: string;
