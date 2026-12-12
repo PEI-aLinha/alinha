@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from './errors'
 import { useHost } from './index'
 
@@ -30,7 +30,14 @@ interface Conversation { id: string; messages: ConversationMessage[] }
 /** What a page may ask the assistant: a first question, or a follow-up in the conversation the first one opened. */
 export type AskAssistant = (question: string, conversationId?: string) => Promise<AssistantReply>
 
-const conversationPath = (id: string) => `/assistant/conversations/${encodeURIComponent(id)}`
+/**
+ * Whose assistant: one organization's (`/assistant/conversations`, tenant from the area) or the consultant's across
+ * their portfolio (`/assistant/portfolio/conversations`, ADR 0028), which names the client of every fact it gives.
+ */
+export type AssistantScope = 'organization' | 'portfolio'
+
+const BASE: Record<AssistantScope, string> = { organization: '/assistant/conversations', portfolio: '/assistant/portfolio/conversations' }
+const conversationPath = (scope: AssistantScope, id: string) => `${BASE[scope]}/${encodeURIComponent(id)}`
 
 /**
  * Asks the assistant (the agent with the platform's read tools, ADR 0023) a question written by the page, the way a
@@ -44,16 +51,16 @@ const conversationPath = (id: string) => `/assistant/conversations/${encodeURICo
  * A reply the assistant held back (a notice, or kept for the consultant's review) or could not answer comes back as
  * `notAnswered`: the page never shows it as an answer.
  */
-export function useAskAssistant(): AskAssistant {
+export function useAskAssistant(scope: AssistantScope = 'organization'): AskAssistant {
   const { api } = useHost()
   return useCallback(async (question: string, conversationId?: string) => {
     let created: string | null = null
     try {
       if (!conversationId) {
-        created = (await api<Conversation>('/assistant/conversations', { method: 'POST' })).id
+        created = (await api<Conversation>(BASE[scope], { method: 'POST' })).id
       }
       const id = conversationId ?? created!
-      const conversation = await api<Conversation>(`${conversationPath(id)}/messages`, {
+      const conversation = await api<Conversation>(`${conversationPath(scope, id)}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: question }),
@@ -62,35 +69,43 @@ export function useAskAssistant(): AskAssistant {
       return toReply(conversation)
     } catch (error) {
       // A conversation this call opened and could not use is only history: best effort, never hiding the error.
-      if (created) await api(conversationPath(created), { method: 'DELETE' }).catch(() => undefined)
+      if (created) await api(conversationPath(scope, created), { method: 'DELETE' }).catch(() => undefined)
       throw new Error(errorMessage(error), { cause: error })
     }
-  }, [api])
+  }, [api, scope])
 }
 
 /** Deletes a conversation `useAskAssistant` opened, when its answer is closed. Best effort: it never throws. */
-export function useDiscardConversation(): (conversationId: string) => Promise<void> {
+export function useDiscardConversation(scope: AssistantScope = 'organization'): (conversationId: string) => Promise<void> {
   const { api } = useHost()
   return useCallback(async (conversationId: string) => {
-    await api(conversationPath(conversationId), { method: 'DELETE' }).catch(() => undefined)
-  }, [api])
+    await api(conversationPath(scope, conversationId), { method: 'DELETE' }).catch(() => undefined)
+  }, [api, scope])
 }
 
-/** Opens the assistant's chat on a conversation, on the page the person is on (`?chat=<id>`, the same link notifications use). */
-export function useContinueInChat(): (conversationId: string) => void {
+/**
+ * Opens the assistant's chat on a conversation: an organization's on the page the person is on (`?chat=<id>`, the same
+ * link notifications use), the portfolio's on its own page (`/portfolio/assistant/<id>`, which is a page, not a panel).
+ */
+export function useContinueInChat(scope: AssistantScope = 'organization'): (conversationId: string) => void {
   const [, setParams] = useSearchParams()
+  const navigate = useNavigate()
   return useCallback((conversationId: string) => {
+    if (scope === 'portfolio') {
+      navigate(`/portfolio/assistant/${encodeURIComponent(conversationId)}`)
+      return
+    }
     setParams((current) => {
       const next = new URLSearchParams(current)
       next.set('chat', conversationId)
       return next
     })
-  }, [setParams])
+  }, [setParams, navigate, scope])
 }
 
 /** The three handlers `InlineAi` takes, wired to the assistant: ask (and follow up), take it to the chat, discard. */
-export function useInlineAssistant() {
-  return { onAsk: useAskAssistant(), onContinue: useContinueInChat(), onDiscard: useDiscardConversation() }
+export function useInlineAssistant(scope: AssistantScope = 'organization') {
+  return { onAsk: useAskAssistant(scope), onContinue: useContinueInChat(scope), onDiscard: useDiscardConversation(scope) }
 }
 
 /** The `[org:<section>]` marks of the organization's own data: the sources list them already (as the chat does). */

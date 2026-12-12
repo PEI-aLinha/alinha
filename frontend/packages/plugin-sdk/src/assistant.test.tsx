@@ -136,3 +136,28 @@ describe('useContinueInChat', () => {
     expect(new URLSearchParams(result.current.location.search).get('vista')).toBe('calendario')
   })
 })
+
+describe('the portfolio assistant', () => {
+  it('asks in the portfolio\'s conversations, not an organization\'s', async () => {
+    const calls: string[] = []
+    const api = vi.fn(async (path: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${path}`)
+      if (path === '/assistant/portfolio/conversations') return { id: CONVERSATION }
+      return { id: CONVERSATION, messages: [message('assistant', { text: 'Acme: 3 por rever.' })] }
+    }) as unknown as PluginHost['api']
+    const host = { tenantId: null, organization: null, user: null, can: () => true, api, reauthenticate: async () => {} } as unknown as PluginHost
+    const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter><PluginHostContext.Provider value={host}>{children}</PluginHostContext.Provider></MemoryRouter>
+    const { result } = renderHook(() => ({ ask: useAskAssistant('portfolio'), discard: useDiscardConversation('portfolio'), go: useContinueInChat('portfolio'), location: useLocation() }), { wrapper })
+
+    expect((await result.current.ask('Quem precisa de mim?')).text).toBe('Acme: 3 por rever.')
+    await result.current.discard(CONVERSATION)
+    act(() => result.current.go(CONVERSATION))
+
+    expect(calls).toEqual([
+      'POST /assistant/portfolio/conversations',
+      `POST /assistant/portfolio/conversations/${CONVERSATION}/messages`,
+      `DELETE /assistant/portfolio/conversations/${CONVERSATION}`,
+    ])
+    expect(result.current.location.pathname).toBe(`/portfolio/assistant/${CONVERSATION}`)
+  })
+})
