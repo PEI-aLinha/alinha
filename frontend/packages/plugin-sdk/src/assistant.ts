@@ -1,7 +1,8 @@
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from './errors'
-import { useHost } from './index'
+import { ApiError, useHost, type PluginHost } from './index'
+import { withTenant } from './tenant'
 
 /** A reply from the assistant, shaped for a page that shows it once (`InlineAi`). */
 export interface AssistantReply {
@@ -41,6 +42,26 @@ export type AssistantScope = 'organization' | 'portfolio'
 const BASE: Record<AssistantScope, string> = { organization: '/assistant/conversations', portfolio: '/assistant/portfolio/conversations' }
 const conversationPath = (scope: AssistantScope, id: string) => `${BASE[scope]}/${encodeURIComponent(id)}`
 
+const NOT_IN_PORTFOLIO = 'Esta organização não faz parte da sua carteira.'
+
+/**
+ * `host.api` for one client's conversation: with a `tenantId`, every call carries that organization in
+ * `X-Alinha-Tenant` (the organization assistant of that client, whose tools read only its data), instead of the
+ * portfolio's none. The id must be one of the session's own `organizations`: anything else fails before a request
+ * is made, so an id from text, a URL or a response can never pick the tenant. Without `tenantId` it is `host.api`.
+ */
+function useConversationApi(tenantId: string | undefined): PluginHost['api'] {
+  const { api, organizations } = useHost()
+  return useMemo(() => {
+    if (tenantId === undefined) return api
+    const allowed = organizations?.some((o) => o.id === tenantId) ?? false
+    return (<T,>(path: string, init: RequestInit = {}) =>
+      allowed
+        ? api<T>(path, withTenant(init, tenantId))
+        : Promise.reject(new ApiError(403, path, undefined, { code: 'TENANT_FORBIDDEN', detail: NOT_IN_PORTFOLIO }))) as PluginHost['api']
+  }, [api, organizations, tenantId])
+}
+
 /**
  * Asks the assistant (the agent with the platform's read tools, ADR 0023) a question written by the page, the way a
  * page puts AI where the work is, e.g. with `InlineAi`. The first question opens a conversation; a follow-up passes its
@@ -52,9 +73,12 @@ const conversationPath = (scope: AssistantScope, id: string) => `${BASE[scope]}/
  *
  * A reply the assistant held back (a notice, or kept for the consultant's review) or could not answer comes back as
  * `notAnswered`: the page never shows it as an answer.
+ *
+ * `tenantId` asks in one client's own conversation from a page that has no active organization (the consultant's
+ * portfolio): it is the `id` of one of `useHost().organizations`, with the `organization` scope.
  */
-export function useAskAssistant(scope: AssistantScope = 'organization'): AskAssistant {
-  const { api } = useHost()
+export function useAskAssistant(scope: AssistantScope = 'organization', tenantId?: string): AskAssistant {
+  const api = useConversationApi(tenantId)
   return useCallback(async (question: string, conversationId?: string) => {
     let created: string | null = null
     try {
@@ -78,8 +102,8 @@ export function useAskAssistant(scope: AssistantScope = 'organization'): AskAssi
 }
 
 /** Deletes a conversation `useAskAssistant` opened, when its answer is closed. Best effort: it never throws. */
-export function useDiscardConversation(scope: AssistantScope = 'organization'): (conversationId: string) => Promise<void> {
-  const { api } = useHost()
+export function useDiscardConversation(scope: AssistantScope = 'organization', tenantId?: string): (conversationId: string) => Promise<void> {
+  const api = useConversationApi(tenantId)
   return useCallback(async (conversationId: string) => {
     await api(conversationPath(scope, conversationId), { method: 'DELETE' }).catch(() => undefined)
   }, [api, scope])
@@ -105,9 +129,16 @@ export function useContinueInChat(scope: AssistantScope = 'organization'): (conv
   }, [setParams, navigate, scope])
 }
 
-/** The three handlers `InlineAi` takes, wired to the assistant: ask (and follow up), take it to the chat, discard. */
-export function useInlineAssistant(scope: AssistantScope = 'organization') {
-  return { onAsk: useAskAssistant(scope), onContinue: useContinueInChat(scope), onDiscard: useDiscardConversation(scope) }
+/**
+ * The three handlers `InlineAi` takes, wired to the assistant: ask (and follow up), take it to the chat, discard.
+ * With `tenantId` (one client, from the portfolio) there is no «Continuar no chat»: the chat opens on the client's own
+ * pages, so `onContinue` is left out and the answer stays ephemeral.
+ */
+export function useInlineAssistant(scope: AssistantScope = 'organization', tenantId?: string) {
+  const onAsk = useAskAssistant(scope, tenantId)
+  const onDiscard = useDiscardConversation(scope, tenantId)
+  const onContinue = useContinueInChat(scope)
+  return tenantId === undefined ? { onAsk, onContinue, onDiscard } : { onAsk, onDiscard }
 }
 
 /** The `[org:<section>]` marks of the organization's own data: the sources list them already (as the chat does). */

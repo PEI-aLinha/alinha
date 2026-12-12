@@ -224,6 +224,7 @@ export function useHost(): PluginHost {
   return host
 }
 
+export { TENANT_OVERRIDE, withTenant } from './tenant'
 export { useApiQuery, useApiMutation, type ApiMethod, type UseApiMutationOptions } from './query'
 export { useAskAssistant, useContinueInChat, useDiscardConversation, useInlineAssistant, type AskAssistant, type AssistantReply, type AssistantScope } from './assistant'
 export {

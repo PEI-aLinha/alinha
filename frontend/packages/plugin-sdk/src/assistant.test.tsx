@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import type { ReactNode } from 'react'
 import { ApiError, PluginHostContext, type PluginHost } from './index'
-import { useAskAssistant, useContinueInChat, useDiscardConversation } from './assistant'
+import { useAskAssistant, useContinueInChat, useDiscardConversation, useInlineAssistant } from './assistant'
 
 afterEach(cleanup)
 
@@ -177,5 +177,62 @@ describe('a portfolio reply', () => {
     const reply = await result.current('Quem primeiro?')
     expect(reply.text).toBe('Acme primeiro.')
     expect(reply.sources).toEqual(['Acme, Lda.'])
+  })
+})
+
+describe('a client tenant from the portfolio', () => {
+  const ACME = { id: 'tenant-acme', slug: 'acme', name: 'Acme' }
+  function setupPortfolio() {
+    const calls: Array<[string, RequestInit | undefined]> = []
+    const api = vi.fn(async (path: string, init?: RequestInit) => {
+      calls.push([path, init])
+      if (path === '/assistant/conversations' && init?.method === 'POST') return { id: CONVERSATION }
+      if (path.endsWith('/messages')) return { id: CONVERSATION, messages: [message('assistant', { text: 'Resumo.' })] }
+      return undefined
+    }) as unknown as PluginHost['api']
+    const host = { tenantId: null, organization: null, organizations: [ACME], user: null, can: () => true, api, reauthenticate: async () => {} } as PluginHost
+    const wrapper = ({ children }: { children: ReactNode }) => <PluginHostContext.Provider value={host}>{children}</PluginHostContext.Provider>
+    return { wrapper, calls }
+  }
+  const tenantOf = (init?: RequestInit) => new Headers(init?.headers).get('X-Alinha-Tenant')
+
+  it('asks and discards in the client conversation, with that tenant on every call', async () => {
+    const { wrapper, calls } = setupPortfolio()
+    const { result } = renderHook(() => ({ ask: useAskAssistant('organization', ACME.id), discard: useDiscardConversation('organization', ACME.id) }), { wrapper })
+
+    const reply = await result.current.ask('Resume.')
+    await result.current.discard(reply.conversationId)
+
+    expect(reply.text).toBe('Resumo.')
+    expect(calls.map(([path]) => path)).toEqual([
+      '/assistant/conversations', `/assistant/conversations/${CONVERSATION}/messages`, `/assistant/conversations/${CONVERSATION}`,
+    ])
+    expect(calls.map(([, init]) => tenantOf(init))).toEqual([ACME.id, ACME.id, ACME.id])
+  })
+
+  it('refuses a tenant that is not one of the session organizations, before any request', async () => {
+    const { wrapper, calls } = setupPortfolio()
+    const { result } = renderHook(() => useAskAssistant('organization', 'someone-else'), { wrapper })
+
+    await expect(result.current('Resume.')).rejects.toThrow('Esta organização não faz parte da sua carteira.')
+    expect(calls).toEqual([])
+  })
+
+  it('sends no tenant when none is asked for', async () => {
+    const { wrapper, calls } = setupPortfolio()
+    const { result } = renderHook(() => useAskAssistant(), { wrapper })
+
+    await result.current('Resume.')
+
+    expect(calls.map(([, init]) => tenantOf(init))).toEqual([null, null])
+  })
+
+  it('has no way to continue in the chat for a client, but keeps it without a tenant', () => {
+    const { wrapper } = setupPortfolio()
+    const client = renderHook(() => useInlineAssistant('organization', ACME.id), { wrapper: ({ children }) => <MemoryRouter>{wrapper({ children })}</MemoryRouter> })
+    const own = renderHook(() => useInlineAssistant(), { wrapper: ({ children }) => <MemoryRouter>{wrapper({ children })}</MemoryRouter> })
+
+    expect(client.result.current).not.toHaveProperty('onContinue')
+    expect(own.result.current).toHaveProperty('onContinue')
   })
 })
