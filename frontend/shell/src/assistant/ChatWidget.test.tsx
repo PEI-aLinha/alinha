@@ -46,13 +46,23 @@ function Harness({ initiallyOpen = true }: { initiallyOpen?: boolean }) {
 const bodyOf = (api: ReturnType<typeof fakeApi>, path: string) =>
   JSON.parse(api.mock.calls.find(([p, init]) => p === path && init?.body)?.[1]?.body as string)
 
+/** Opens «Histórico», the list of conversations. */
+async function openHistory() {
+  await screen.findByRole('log', { name: 'Mensagens' }) // the composer takes the focus when the thread appears
+  fireEvent.click(await screen.findByRole('button', { name: 'Histórico' }))
+  return screen.findByRole('dialog', { name: 'Histórico de conversas' })
+}
+const entry = (history: HTMLElement, name: RegExp) => within(history).getByRole('button', { name })
+
+const showSources = async () => fireEvent.click(await screen.findByRole('button', { name: /^\d+ fontes?$/ }))
+
 describe('ChatWidget', () => {
   it('opens from the launcher, closes with the button and with Esc', async () => {
     renderWithHost(<Harness initiallyOpen={false} />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf() }) } })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Assistente IA' }))
-    expect(await screen.findByText(/Olá! Sou o assistente da aLinha/)).toBeInTheDocument()
+    expect(await screen.findByText('Olá, Rui. Em que posso ajudar?')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Fechar assistente' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
@@ -73,14 +83,27 @@ describe('ChatWidget', () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith(BASE, expect.anything()))
   })
 
-  it('switches between the compact panel and the full screen with the conversation list', async () => {
+  it.each([
+    ['the open conversation', [conversation()], '/org/acme/assistant/c1'],
+    ['a new one', [], '/org/acme/assistant'],
+  ])('expands into the page, on %s', async (_, conversations, expected) => {
+    const { router } = renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(...conversations) }) } })
+    await screen.findByRole('textbox', { name: 'A sua pergunta' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir o assistente em página inteira' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(expected))
+    expect(screen.queryByRole('dialog', { name: 'Assistente da aLinha' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the panel open when Esc only closes the history', async () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(conversation()) }) } })
-    await screen.findByRole('tab', { name: /Sobre a NIS2/ })
+    const history = await openHistory()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Expandir assistente' }))
+    fireEvent.keyDown(history, { key: 'Escape' })
 
-    expect(screen.getByRole('complementary', { name: 'Lista de conversas' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Reduzir assistente' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Histórico de conversas' })).not.toBeInTheDocument())
+    expect(screen.getByRole('dialog', { name: 'Assistente da aLinha' })).toBeInTheDocument()
   })
 
   it('sends a question: shows it at once, then the AI reply with its badge and sources', async () => {
@@ -110,7 +133,8 @@ describe('ChatWidget', () => {
     answer(reply('c9', 'O que é a NIS2?'))
 
     const article = await screen.findByRole('article', { name: 'Resposta do assistente' })
-    expect(within(article).getByText(/Gerado por IA/)).toBeInTheDocument()
+    expect(screen.getByText(/Respostas geradas por IA, podem ter erros\./)).toBeInTheDocument()
+    await showSources()
     expect(within(article).getByRole('list', { name: 'Fontes da resposta' })).toHaveTextContent('art. 21.º')
     expect(screen.queryByRole('status', { name: 'O assistente está a escrever' })).not.toBeInTheDocument()
   })
@@ -119,7 +143,8 @@ describe('ChatWidget', () => {
     const used = reply('c1', 'Que riscos tenho?', { organizationSources: [{ id: 'org:risks', label: 'Riscos' }] })
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(used) }) } })
 
-    const sources = await screen.findByRole('list', { name: 'Fontes da resposta' })
+    await showSources()
+    const sources = screen.getByRole('list', { name: 'Fontes da resposta' })
     const items = within(sources).getAllByRole('listitem')
     expect(items[0]).toHaveTextContent('art. 21.º')
     expect(items[1]).toHaveTextContent('Dados da organização: Riscos')
@@ -134,10 +159,12 @@ describe('ChatWidget', () => {
     renderWithHost(<Harness />, { host: { api: fakeApi({ [`GET ${BASE}`]: listOf(used) }) } })
 
     const article = await screen.findByRole('article', { name: 'Resposta do assistente' })
+    // The organization's data is listed under «fontes», never as a bracket in the sentence; the law stays cited.
     expect(article).toHaveTextContent(
-      'Tem dois riscos altos [Dados da organização: Riscos] e um ativo [Dados da organização], segundo a lei [Diretiva (UE) 2022/2555, art. 21.º].',
+      'Tem dois riscos altos e um ativo, segundo a lei [Diretiva (UE) 2022/2555, art. 21.º].',
     )
     expect(article).not.toHaveTextContent('[org:')
+    expect(article).not.toHaveTextContent('[Dados da organização')
   })
 
   it('puts the question of the open conversation in the e-mail to the consultant', async () => {
@@ -148,7 +175,7 @@ describe('ChatWidget', () => {
     await screen.findByRole('link', { name: 'Falar com a equipa de consultoria' })
     expect(href()).toContain(encodeURIComponent('Pergunta difícil'))
 
-    fireEvent.click(screen.getByRole('tab', { name: /Sobre a NIS2/, selected: false }))
+    fireEvent.click(within(await openHistory()).getAllByRole('button', { name: /^Sobre a NIS2/ })[1])
     expect(href()).toContain(encodeURIComponent('Outra'))
   })
 
@@ -208,7 +235,7 @@ describe('ChatWidget', () => {
 
     await waitFor(() => expect(api).toHaveBeenCalledWith(`${BASE}/c1/review`, expect.anything()))
     expect(bodyOf(api, `${BASE}/c1/review`)).toEqual({ editedText: 'Até 10 milhões de euros ou 2% do volume de negócios.', message: 'Revi os valores.' })
-    expect(await screen.findByText('Revista')).toBeInTheDocument()
+    expect(within(await openHistory()).getByText('Revista')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Aprovar e enviar ao cliente' })).not.toBeInTheDocument()
   })
 
@@ -260,20 +287,25 @@ describe('ChatWidget', () => {
     const api = fakeApi({ [`GET ${BASE}`]: listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap' })) })
     renderWithHost(<Harness initiallyOpen={false} />, { host: { api }, url: '/org/acme/dashboard?chat=c2' })
 
-    expect(await screen.findByRole('tab', { name: /Roadmap/ })).toHaveAttribute('aria-selected', 'true')
+    await screen.findByRole('dialog', { name: 'Assistente da aLinha' })
+    await waitFor(async () => expect(screen.queryByRole('status', { name: 'A carregar as conversas…' })).not.toBeInTheDocument())
+    expect(entry(await openHistory(), /^Roadmap/)).toHaveAttribute('aria-current', 'true')
   })
 
   it('?chat=<id> refetches a stale list and opens a conversation it did not have yet', async () => {
     let calls = 0
     const api = fakeApi({
-      [`GET ${BASE}`]: () => (++calls === 1 ? listOf(conversation()) : listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap' }))),
+      [`GET ${BASE}`]: () => (++calls === 1 ? listOf(conversation()) : listOf(conversation(), conversation({ id: 'c2', topic: 'Roadmap', messages: [message({ text: 'E o roadmap?' })] }))),
     })
     const { router } = renderWithHost(<Harness />, { host: { api } })
-    await screen.findByRole('tab', { name: /Sobre a NIS2/ })
+    await screen.findByRole('textbox', { name: 'A sua pergunta' })
 
     await router.navigate('/org/acme/dashboard?chat=c2')
 
-    expect(await screen.findByRole('tab', { name: /Roadmap/ })).toHaveAttribute('aria-selected', 'true')
+    await screen.findByRole('dialog', { name: 'Assistente da aLinha' })
+    // The panel was already open on the cached list: wait for the linked conversation itself, which comes with the refetch.
+    expect(await screen.findByText('E o roadmap?')).toBeInTheDocument()
+    expect(entry(await openHistory(), /^Roadmap/)).toHaveAttribute('aria-current', 'true')
   })
 
   it('?chat=<id> shows the reviewed reply, not the cached awaiting one', async () => {
@@ -301,10 +333,11 @@ describe('ChatWidget', () => {
     const api = fakeApi({ [`GET ${BASE}`]: listOf(conversation()) })
     renderWithHost(<Harness />, { host: { api } })
 
+    await openHistory()
     fireEvent.click(await screen.findByRole('button', { name: 'Apagar a conversa Sobre a NIS2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
-    expect(screen.getByRole('tab', { name: /Sobre a NIS2/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Sobre a NIS2/ })).toBeInTheDocument()
     expect(api).not.toHaveBeenCalledWith(`${BASE}/c1`, { method: 'DELETE' })
   })
 
@@ -316,20 +349,21 @@ describe('ChatWidget', () => {
     })
     renderWithHost(<Harness />, { host: { api } })
 
+    await openHistory()
     fireEvent.click(await screen.findByRole('button', { name: 'Mudar o nome da conversa Sobre a NIS2' }))
     const name = screen.getByRole('textbox', { name: 'Nome da conversa' })
     fireEvent.change(name, { target: { value: 'Coimas' } })
     fireEvent.keyDown(name, { key: 'Enter' })
-    expect(await screen.findByRole('tab', { name: /Coimas/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Coimas/ })).toBeInTheDocument()
     expect(bodyOf(api, `${BASE}/c1`)).toEqual({ topic: 'Coimas' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Apagar a conversa Coimas' }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar apagar' }))
-    await waitFor(() => expect(screen.queryByRole('tab', { name: /Coimas/ })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Coimas/ })).not.toBeInTheDocument())
     expect(api).toHaveBeenCalledWith(`${BASE}/c1`, { method: 'DELETE' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Nova conversa' }))
-    expect(screen.getByRole('tab', { name: 'Nova conversa' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(screen.getByRole('dialog', { name: 'Assistente da aLinha' })).queryByRole('article')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'O que é a NIS2?' })).toBeInTheDocument()
   })
 
