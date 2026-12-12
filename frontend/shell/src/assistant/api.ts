@@ -138,6 +138,15 @@ export function useConsultantReply() {
   )
 }
 
+/** The owner asks for the consulting team: the conversation is handed off and the team answers in the chat (ADR 0025). */
+export function useHandoff() {
+  const store = useStoreConversation()
+  return useAssistantMutation<{ id: string }, Conversation>(
+    ({ id }) => ({ path: `${BASE}/${id}/handoff`, method: 'POST', body: {} }),
+    store,
+  )
+}
+
 /** A consultant gives the conversation back to the assistant. */
 export function useHandback() {
   const store = useStoreConversation()

@@ -269,6 +269,10 @@ def _proposes(r: _Run) -> str | None:
         same = [p for p in r.transcript.proposals if p["actionId"] == wanted["action"]]
         if not same:
             return f"no proposal of {wanted['action']} (proposed {[p['actionId'] for p in r.transcript.proposals] or 'nothing'})"
+        if "organization_id" in wanted:
+            same = [p for p in same if p.get("organizationId") == wanted["organization_id"]]
+            if not same:
+                return f"{wanted['action']} not proposed for client {wanted['organization_id']}"
         if not any(all(_record_matches(v, p, k) for k, v in (wanted.get("params") or {}).items()) for p in same):
             return f"{wanted['action']} proposed with {[p['params'] for p in same]}, expected {wanted.get('params')}"
     return None

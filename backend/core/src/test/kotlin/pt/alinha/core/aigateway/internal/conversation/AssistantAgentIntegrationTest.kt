@@ -219,7 +219,7 @@ class AssistantAgentIntegrationTest {
     fun `the stream says which data is being consulted`() {
         val body = send(create(), "messages/stream")
 
-        assertThat(body).contains("""data: {"stage":"consulting","label":"A consultar: Conversas"}""")
+        assertThat(body).contains("""data: {"stage":"consulting","label":"A consultar: Conversas","step":1}""")
         assertThat(body.indexOf("consulting")).isBetween(body.indexOf("drafting"), body.indexOf("verifying"))
         assertThat(body).contains("event: message")
     }
@@ -469,7 +469,7 @@ class AssistantAgentIntegrationTest {
     RolePermissionRegistry::class, PluginRegistry::class,
     TenantWebConfig::class, TenantResolutionInterceptor::class, JwtTenantContext::class,
     HibernateTenantResolver::class, CorrelationIdFilter::class, ScopedCorrelationContext::class, AuditActor::class, JpaAuditTrail::class,
-    Conversations::class, AssistantController::class, AssistantProblems::class, OrganizationSourceLabels::class,
+    Conversations::class, AssistantController::class, TypingStore::class, AssistantProblems::class, OrganizationSourceLabels::class,
     DefaultAiGateway::class, AiContextBuilder::class, QuestionContextBuilder::class, OrganizationContextCollector::class,
     Redactor::class, AiContractValidator::class, AiOutputChecks::class, AssistantActions::class,
     AssistantAgent::class, AssistantToolRegistry::class,

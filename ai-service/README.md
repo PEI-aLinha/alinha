@@ -270,7 +270,7 @@ handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the a
   case); an article the question names ("artigo 27", "art. 27.º", at most 3) is looked up directly in every document and goes first.
   The `assistant` key of the context is not part of the search query.
 
-### Tool calling (`POST /v1/agent/turns`, `question.v10`)
+### Tool calling (`POST /v1/agent/turns`, `question.v12`)
 
 The core runs the loop: it offers read tools, runs the ones the model asks for and calls again with the results. This
 service stays stateless and never reaches platform data (RNF11). Each call is the same retrieval as `/v1/drafts` (from
@@ -298,7 +298,7 @@ draft. `timeoutSeconds` (5..120) is the deadline of the model call, never longer
 Forced to answer, Claude still gets the tools, with `tool_choice: none`: its thinking blocks are only valid with the same
 tools and earlier turns. `openai_compat` sends no tools and replays the results as plain text, as the Claude adapters do
 for a request that has none (the API refuses `tool_use` blocks without tools). A step whose `opaque` is missing or over
-16,384 characters is rebuilt without its thinking blocks. Prompt `question.v10` is `question.v7` plus the tool rules, rule J (ask ONE short clarifying question when the data
+16,384 characters is rebuilt without its thinking blocks. Prompt `question.v12` is `question.v7` plus the tool rules, rule J (ask ONE short clarifying question when the data
 and the tools do not say how the company works; `answerKind` `conversation`) and rule K (draft a security policy or procedure as an ephemeral, labelled chat answer, with `«[a completar: ...]»` placeholders; nothing is stored); `question.v8` and `question.v9` stay as published. It lives in
 `prompts.AGENT_TEMPLATES`, so `/v1/drafts` keeps v7.
 
@@ -447,6 +447,7 @@ give, cost. `uv run python eval/eval_agent.py` is offline (a scripted fake model
 | `ALLOW_LOCAL_LLM` | no, dev only | `false` |
 | `ALLOW_NON_EU_LLM` | with `anthropic` (demo data only) | `false`; without it `LLM_PROVIDER=anthropic` stops startup |
 | `ALLOW_FAKE_LLM` | with `fake` (dev and tests only) | `false`; without it `LLM_PROVIDER=fake` stops startup |
+| `STACK_FAKE_LLM_DELAY_MS` | no, demo only, with `fake` | `0`; milliseconds the fake provider waits before each answer (max `60000`), so the chat's progress effects are visible. Other providers ignore it |
 | `LLM_MAX_OUTPUT_TOKENS` | no | `24576` (max `32768`); a completion cut at this limit returns 502 `draft_truncated` |
 | `LLM_PROMPT_CACHE` | no | `true`: Claude (`anthropic`, `anthropic_vertex`) caches the tools, system prompt and question context across the model calls of one question; `false` sends no `cache_control` (see "Usage and prompt caching") |
 | `MAX_REQUEST_BYTES` | no | `262144` (256 KiB); larger bodies get 413. `context` is also capped at 20 levels of nesting (422) |

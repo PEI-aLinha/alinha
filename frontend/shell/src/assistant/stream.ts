@@ -10,8 +10,11 @@ import { useContinueAction, useSendMessage, type Conversation } from './api'
  */
 type FixedStage = 'retrieving' | 'drafting' | 'verifying'
 
-/** `consulting` is a tool running (ADR 0023): the core writes its text, «A consultar: <tool>». */
-export type Stage = FixedStage | { readonly consulting: string }
+/**
+ * `consulting` is a tool running (ADR 0023, 0027): the core writes its text (the tool's own progress text, or «A consultar:
+ * <tool>»), never the model. `step` counts the tools of the turn from 1.
+ */
+export type Stage = FixedStage | { readonly consulting: string; readonly step?: number }
 
 /** What the person reads while they wait (European Portuguese, plain). */
 const STAGE_LABEL: Readonly<Record<FixedStage, string>> = {
@@ -23,9 +26,10 @@ const STAGE_LABEL: Readonly<Record<FixedStage, string>> = {
 export const stageLabel = (stage: Stage): string => (typeof stage === 'string' ? STAGE_LABEL[stage] : stage.consulting)
 
 /** The stage of a `status` event, or null for one this shell does not know. */
-function toStage({ stage, label }: Record<string, unknown>): Stage | null {
+function toStage({ stage, label, step }: Record<string, unknown>): Stage | null {
   if (stage === 'retrieving' || stage === 'drafting' || stage === 'verifying') return stage
-  return stage === 'consulting' && typeof label === 'string' && label ? { consulting: label } : null
+  if (stage !== 'consulting' || typeof label !== 'string' || !label) return null
+  return typeof step === 'number' && Number.isInteger(step) && step > 0 ? { consulting: label, step } : { consulting: label }
 }
 
 /** The stream could not be used before any event arrived: the plain endpoint answers instead. */
@@ -108,7 +112,8 @@ export function streamContinue({ conversationId, actionId, recordId, ...rest }: 
   })
 }
 
-async function streamPost({ tenantId, path, body, onStage, fetchFn = fetch, signal }: StreamBase & { path: string; body: unknown }): Promise<Conversation> {
+/** The shared SSE reader: any endpoint that sends `status` events and ends with one `message` or `error` (ADR 0020). */
+export async function streamPost<T = Conversation>({ tenantId, path, body, onStage, fetchFn = fetch, signal }: StreamBase & { path: string; body: unknown }): Promise<T> {
   const headers = new Headers({
     Accept: 'text/event-stream, application/problem+json, application/json',
     'Content-Type': 'application/json',
@@ -158,7 +163,7 @@ async function streamPost({ tenantId, path, body, onStage, fetchFn = fetch, sign
           const stage = isRecord(value) ? toStage(value) : null
           if (stage) onStage(stage)
         } else if (event === 'message') {
-          return value as Conversation
+          return value as T
         } else if (event === 'error') {
           throw toApiError(path, value)
         }
@@ -174,31 +179,54 @@ async function streamPost({ tenantId, path, body, onStage, fetchFn = fetch, sign
 }
 
 /**
- * Sends a message, or lets the assistant go on after a confirmed card, and reports progress: the stream first, the plain
- * endpoint when the stream cannot be used before its first event. `stage` is null when nothing is going on (or the
- * stream sends no progress).
+ * Runs a streamed call and reports its progress: the stream first, the plain endpoint when the stream cannot be used
+ * before its first event. `stage` is null when nothing is going on (or the stream sends no progress); `done` are the
+ * texts of the tools already finished in this turn, in order: the progress shows them ticked.
  */
-export function useStreamedSend() {
-  const { tenantId } = useHost()
-  const plain = useSendMessage()
-  const plainContinue = useContinueAction()
+export function useStreamRunner() {
   const [stage, setStage] = useState<Stage | null>(null)
+  const [done, setDone] = useState<readonly string[]>([])
+  const active = useRef<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
 
-  const run = useCallback(async (stream: (onStage: (s: Stage) => void) => Promise<Conversation>, fallback: () => Promise<Conversation>) => {
+  const run = useCallback(async <T,>(stream: (onStage: (s: Stage) => void) => Promise<T>, fallback: () => Promise<T>): Promise<T> => {
     try {
-      return await stream((s) => { if (mounted.current) setStage(s) })
+      return await stream((s) => {
+        if (!mounted.current) return
+        // The tool that was running is finished as soon as the core reports anything else.
+        const finished = active.current
+        const next = stageLabel(s)
+        active.current = next
+        if (finished !== null && finished !== next) setDone((d) => [...d, finished])
+        setStage(s)
+      })
     } catch (error) {
       if (!(error instanceof StreamUnavailableError)) throw error
       return await fallback()
     } finally {
-      if (mounted.current) setStage(null)
+      active.current = null
+      if (mounted.current) {
+        setStage(null)
+        setDone([])
+      }
     }
   }, [])
+
+  return { run, stage, done }
+}
+
+/**
+ * Sends a message, or lets the assistant go on after a confirmed card, and reports progress (see [useStreamRunner]).
+ */
+export function useStreamedSend() {
+  const { tenantId } = useHost()
+  const plain = useSendMessage()
+  const plainContinue = useContinueAction()
+  const { run, stage, done } = useStreamRunner()
 
   const send = useCallback((vars: { id: string; text: string; route?: string }): Promise<Conversation> => run(
     (onStage) => streamMessage({
@@ -215,5 +243,5 @@ export function useStreamedSend() {
     () => plainContinue.mutateAsync(vars),
   ), [tenantId, plainContinue, run])
 
-  return { send, continueAfter, stage }
+  return { send, continueAfter, stage, done }
 }

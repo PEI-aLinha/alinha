@@ -134,7 +134,7 @@ describe('AppFrame header badge', () => {
 
 describe('AppFrame AI assistant (#350)', () => {
   const ASSISTANT = ['plugins:read', 'session:read', 'conversation:read', 'conversation:write']
-  const EMPTY_LIST = { consultantEmail: null, conversations: [] }
+  const EMPTY_LIST = { conversations: [] }
 
   function renderWithAssistant(url: string, role: 'responsible' | 'consultant', permissions: string[]) {
     return renderApp({
@@ -198,5 +198,21 @@ describe('AppFrame AI assistant (#350)', () => {
     })
     expect(await screen.findByRole('region', { name: 'Conversas à espera da equipa' })).toBeInTheDocument()
     expect(screen.getByText('Cliente X')).toBeInTheDocument()
+  })
+})
+
+describe('AppFrame emphasised entry', () => {
+  it('marks only «Assistente» in the side menu as emphasised, and it stays a link with the current page marked', async () => {
+    renderApp({
+      url: '/org/acme/assistant',
+      plugins: [],
+      me: meFor('responsible', { permissions: [...PERMISSIONS, 'conversation:read'] }),
+      api: async () => json({ status: 'UP' }),
+    })
+
+    const link = (await screen.findAllByRole('link', { name: 'Assistente' }))[0]
+    expect(link).toHaveAttribute('data-emphasis', 'assistant')
+    expect(link).toHaveAttribute('aria-current', 'page')
+    expect(link).toHaveClass('nav-glow')
   })
 })

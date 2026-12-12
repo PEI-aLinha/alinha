@@ -1,6 +1,6 @@
 # ADR 0021 — The client reaches the consultant by e-mail, not through the chat
 
-- **Status:** accepted
+- **Status:** accepted; amended by ADR 0025 (the consultant is reached in the chat, no e-mail)
 - **Date:** 2026-12-10
 - **Supersedes:** the parts of ADR 0018 that hand a conversation off from the client's side or by itself
 - **Refs:** technical report RF21, US03; ADR 0011, 0018; `docs/ai-assistant.md`

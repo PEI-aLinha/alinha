@@ -5,7 +5,7 @@ Run from ai-service/ (see eval/README.md):
     uv run python eval/eval_agent.py                                  # offline, scripted fake model: tests the harness
     LLM_API_KEY=... uv run python eval/eval_agent.py --provider anthropic --price-in 1 --price-out 5
 
-Every scenario of eval/agent_scenarios.yaml is sent through the real in-process service (agent.py: prompt question.v10,
+Every scenario of eval/agent_scenarios.yaml is sent through the real in-process service (agent.py: prompt question.v12,
 retrieval, the answer checks and the repair step). The harness plays the core (agent_core.py): it runs the tools the model
 asks for with canned results, enforces the loop's limits and builds `steps` as the real core does. The answer is scored by
 deterministic checks (agent_checks.py), no LLM judge, and written as JSON and Markdown (agent_report.py).
@@ -61,11 +61,12 @@ DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
 CHARS_PER_TOKEN = 4
 ROLES = ("client", "technical", "consultant")
+AREAS = ("client", "portfolio")
 PROVIDERS = ("fake", "anthropic", "openai_compat")
 EXIT_CONFIG = 2
 EXIT_BUDGET = 3
 SCENARIO_KEYS = frozenset(
-    {"id", "category", "role", "question", "tools", "actions", "org", "results", "fake", "expect", "notes"}
+    {"id", "category", "role", "area", "clients", "question", "tools", "actions", "org", "results", "fake", "expect", "notes"}
 )
 
 
@@ -113,6 +114,8 @@ def validate_suite(suite: Suite, references: set[str]) -> list[str]:
         seen_questions.add(s.get("question"))
         if s.get("role") not in (None, *ROLES):
             problems.append(f"{name}: unknown role {s.get('role')!r}")
+        if s.get("area") not in (None, *AREAS):
+            problems.append(f"{name}: unknown area {s.get('area')!r}")
         problems += _scenario_problems(name, s, suite, references)
     return problems
 

@@ -79,6 +79,10 @@ data class ProposedAction(
     val continuation: ProposedContinuation = ProposedContinuation.NONE,
     /** When the current [ProposedContinuation.IN_PROGRESS] claim was taken; a claim older than the lease is void. */
     val continuationClaimedAt: java.time.Instant? = null,
+    /** The client organization a portfolio proposal is about (ADR 0030); null in an organization's own assistant. */
+    val organizationId: UUID? = null,
+    /** That client's name, as the core knows it, for the card's title («Águeda: Registar um ativo»). */
+    val organizationName: String? = null,
 )
 
 /** What an answer is (RF21 as amended, ADR 0019): derived by the services from the sources it cites. */

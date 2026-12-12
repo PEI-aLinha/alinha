@@ -50,7 +50,7 @@ function render({ url, role = 'responsible', permissions = PERMISSIONS, conversa
     me: meFor(role, { permissions }),
     api: async (path, init) => {
       const method = init.method ?? 'GET'
-      if (path === BASE && method === 'GET') return json({ consultantEmail: 'ana@consultora.pt', conversations: stored })
+      if (path === BASE && method === 'GET') return json({ conversations: stored })
       if (path === BASE && method === 'POST') {
         const created = conversation({ id: 'c9', topic: null, messages: [] })
         stored = [created, ...stored]
@@ -101,7 +101,7 @@ describe('AssistantPage', () => {
     }
     expect(composer()).toBeInTheDocument()
     expect(screen.getByText(/Respostas geradas por IA, podem ter erros\./)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Falar com a equipa de consultoria' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Falar com a equipa de consultoria' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Assistente IA' })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     const menu = screen.getByRole('navigation', { name: 'Navegação principal' })

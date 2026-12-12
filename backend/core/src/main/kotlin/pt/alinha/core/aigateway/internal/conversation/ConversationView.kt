@@ -64,6 +64,9 @@ data class ProposedActionView(
     val resultRoute: String?,
     /** The assistant may go on by itself once this card is confirmed (`POST .../continue`): at most once. */
     val canContinue: Boolean,
+    /** The client the card is about, in the portfolio assistant (ADR 0030); null in an organization's own assistant. */
+    val organizationId: UUID? = null,
+    val organizationName: String? = null,
 ) {
     companion object {
         fun of(action: ProposedAction) = ProposedActionView(
@@ -82,6 +85,7 @@ data class ProposedActionView(
             },
             RESULT_ROUTES[action.actionId],
             action.continuation == ProposedContinuation.AVAILABLE,
+            action.organizationId, action.organizationName,
         )
     }
 }
@@ -135,7 +139,7 @@ data class ConversationView(
 /** Counts of ratings in the organization: no text, no person. [reasons] has every reason (and `none`), 0 when unused. */
 data class AssistantFeedbackSummary(val up: Int, val down: Int, val reasons: Map<String, Int>)
 
-data class ConversationList(val consultantEmail: String?, val conversations: List<ConversationView>)
+data class ConversationList(val conversations: List<ConversationView>)
 
 internal object Views {
     const val HELD_NOTICE = "A aguardar que a equipa de consultoria verifique e aprove."

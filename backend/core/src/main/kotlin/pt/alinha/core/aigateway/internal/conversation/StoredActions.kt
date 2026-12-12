@@ -9,9 +9,25 @@ import pt.alinha.core.aigateway.ProposedPersonalField
 import pt.alinha.core.aigateway.ProposedActionState
 import pt.alinha.core.aigateway.ProposedContinuation
 import pt.alinha.core.aigateway.ProposedRequest
+import pt.alinha.core.aigateway.internal.changesARecord
+import pt.alinha.core.aigateway.internal.subject
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
+
+/**
+ * Whether this (new) proposal replaces the pending [old] one: the same `write` about the same subject, for the same
+ * client in the portfolio assistant (ADR 0030), or [old] names none yet.
+ */
+internal fun ProposedAction.replaces(old: ProposedAction): Boolean {
+    if (kind != AssistantActionKind.WRITE || actionId != old.actionId || organizationId != old.organizationId) return false
+    // A change of an existing record: the same record, whatever the values.
+    if (changesARecord()) return subject() == old.subject()
+    // No required value to compare (an invitation's e-mail is typed in the card): only an exact repeat replaces.
+    if (old.fields.none { it.required }) return old.personalParams.isEmpty() && params == old.params
+    val theirs = old.subject()
+    return theirs == null || theirs == subject()
+}
 
 /**
  * `assistant_message.actions`: the validated [ProposedAction]s of a reply, as JSON written and read by hand so the
@@ -36,6 +52,8 @@ internal object StoredActions {
                 "state" to action.state.wireName,
                 "continuation" to action.continuation.wireName,
                 "continuationClaimedAt" to action.continuationClaimedAt?.toString(),
+                "organizationId" to action.organizationId?.toString(),
+                "organizationName" to action.organizationName,
                 "details" to action.details.map { mapOf("label" to it.label, "value" to it.value) },
                 "personalFields" to action.personalFields.map { mapOf("name" to it.name, "label" to it.label) },
                 "fields" to action.fields.map { field ->
@@ -76,6 +94,8 @@ internal object StoredActions {
             continuation = ProposedContinuation.of(node.get("continuation")?.takeIf { it.isString }?.asString()),
             continuationClaimedAt = node.get("continuationClaimedAt")?.takeIf { it.isString }
                 ?.let { runCatching { java.time.Instant.parse(it.asString()) }.getOrNull() },
+            organizationId = node.get("organizationId")?.takeIf { it.isString }?.let { runCatching { UUID.fromString(it.asString()) }.getOrNull() },
+            organizationName = node.get("organizationName")?.takeIf { it.isString }?.asString(),
         )
     }
 

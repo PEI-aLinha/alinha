@@ -1,5 +1,6 @@
 package pt.alinha.core.aigateway.internal.conversation
 
+import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -10,6 +11,8 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import pt.alinha.core.access.Permissions
 import pt.alinha.core.access.RequiresPermission
+import pt.alinha.core.aigateway.ActiveHandoff
+import pt.alinha.core.aigateway.ActiveHandoffLookup
 import pt.alinha.core.aigateway.AiGateway
 import pt.alinha.core.aigateway.AiServiceUnavailableException
 import pt.alinha.core.aigateway.PolicyAnswer
@@ -51,6 +54,7 @@ class AssistantInsightsController(
     private val permissions: Permissions,
     private val gateway: AiGateway,
     private val inbox: HandoffInbox,
+    private val activeHandoff: ActiveHandoffLookup,
     private val policies: PolicyCatalogue,
 ) {
     @RequiresPermission("conversation", "write")
@@ -87,6 +91,15 @@ class AssistantInsightsController(
     @RequiresPermission("conversation", "review")
     @GetMapping("/handoffs")
     fun handoffs(): List<HandoffInboxItem> = inbox.waiting()
+
+    /**
+     * The conversation of the token's organization (or the one picked with `X-Alinha-Tenant`) that is waiting for the
+     * consultant: ids and reason only, 204 when there is none. A read, so no audit.
+     */
+    @RequiresPermission("conversation", "review")
+    @GetMapping("/conversations/active-handoff")
+    fun activeHandoff(): ResponseEntity<ActiveHandoff> =
+        activeHandoff.current()?.let { ResponseEntity.ok(it) } ?: ResponseEntity.noContent().build()
 
     @RequiresPermission("assistant", "ask")
     @GetMapping("/policies")

@@ -12,7 +12,7 @@ const BRIEFING: ClientBriefing = {
   sections: [{ id: 'assessment', title: 'Avaliação', status: 'attention', items: [{ label: 'Lacunas', value: '4', route: 'assessment' }] }],
   nextActions: [],
 }
-const routes = { [`GET ${LIST}`]: { consultantEmail: null, conversations: [] }, [`GET ${BRIEFING_PATH}`]: BRIEFING }
+const routes = { [`GET ${LIST}`]: { conversations: [] }, [`GET ${BRIEFING_PATH}`]: BRIEFING }
 const reviewer = (resource: string, action?: string) => resource === 'conversation' && action === 'review'
 
 function renderWidget(url: string, can: (r: string, a?: string) => boolean = reviewer) {
@@ -33,14 +33,14 @@ describe('the briefing in the chat widget', () => {
 
   it('does not show it, nor fetch it, to a client of the platform', async () => {
     const api = renderWidget('/org/acme/risks', () => false)
-    await screen.findByText(/Olá! Sou o assistente/)
+    await screen.findByText(/Sou o assistente da aLinha/)
     expect(screen.queryByText(/Contexto do cliente/)).not.toBeInTheDocument()
     expect(api.mock.calls.some(([path]) => path === BRIEFING_PATH)).toBe(false)
   })
 
   it('does not show it to a consultant on the portfolio list', async () => {
     renderWidget('/portfolio')
-    await screen.findByText(/Olá! Sou o assistente/)
+    await screen.findByText(/Sou o assistente da aLinha/)
     expect(screen.queryByText(/Contexto do cliente/)).not.toBeInTheDocument()
   })
 

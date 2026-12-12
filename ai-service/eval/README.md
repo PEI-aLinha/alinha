@@ -1,7 +1,7 @@
 # Evaluation of the assistant's tool-calling loop
 
-Without a measurement every prompt or model change is a blind bet. `eval_agent.py` runs the 54 scenarios of
-`agent_scenarios.yaml` through the real `POST /v1/agent/turns` (`src/ai_service/agent.py`: prompt `question.v10`,
+Without a measurement every prompt or model change is a blind bet. `eval_agent.py` runs the 59 scenarios of
+`agent_scenarios.yaml` through the real `POST /v1/agent/turns` (`src/ai_service/agent.py`: prompt `question.v12`,
 retrieval, the answer checks, the repair of an uncited answer) with a model of your choice, and scores each run with
 deterministic checks. No LLM judge. It complements `scripts/eval_conversations.py`, which measures the one-draft chat
 (`/v1/drafts`); this one measures what only the tool loop does: when to call a tool, with which arguments, what to do with
@@ -87,10 +87,10 @@ a good answer may still say «servidor de ficheiros» without repeating the inst
 
 ## The scenarios
 
-54 scenarios, all invented data, in European Portuguese. Roles are the value of `context.assistant.role`
+59 scenarios, all invented data, in European Portuguese. Roles are the value of `context.assistant.role`
 (`client`: the SME's responsible person, `technical`: analyst, `consultant`); one scenario has no role to test its absence.
 Two `clarify` scenarios cover rule J of `question.v9` (one clarifying question when the tools do not answer, none when they do).
-Three `policy` scenarios cover rule K of `question.v10` (an ephemeral policy draft; nothing is saved or approved).
+Three `policy` scenarios cover rule K of `question.v12` (an ephemeral policy draft; nothing is saved or approved).
 The prompt does not read the role beyond its voice, so the role-specific questions measure what the model does with it
 absent from the rules.
 

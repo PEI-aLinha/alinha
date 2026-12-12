@@ -161,10 +161,6 @@ alinha:
     # Per job type; a name with dots needs brackets, in quotes in YAML. Example: "[evidence.collect]": 2h
     timeouts: {}
     default-max-attempts: 3
-  # FR21 legal assistant: the mailbox the "ask the consultant" action writes to. Blank: the panel copies the question
-  # and tells the user to send it to their consultant.
-  assistant:
-    consultant-email: ${assistant.consultant-email:}
   identity:
     # Admin access to Keycloak for tenant provisioning (ADR 0004). The secret comes from OpenBao.
     base-url: ${KEYCLOAK_URL:http://localhost:8180}
@@ -182,6 +178,14 @@ alinha:
     # "unreachable", not its 504). Change both. The proxies wait 135 s on the AI suggestions route
     # (deploy/nginx/alinha.conf.template, and the VM's proxy, deploy/DEPLOYMENT.md): keep them above this.
     read-timeout: 125s
+  assistant:
+    # Conversations without activity are deleted after this long (GDPR storage limitation, ADR 0016), at this cron
+    # (Europe/Lisbon). The portfolio assistant's own conversations have their own pair (ADR 0029). Overridable
+    # through ALINHA_ASSISTANT_RETENTION, ALINHA_ASSISTANT_PORTFOLIO_RETENTION and the *_CRON variants.
+    retention: 180d
+    retention-cron: "0 30 3 * * *"
+    portfolio-retention: 180d
+    portfolio-retention-cron: "0 45 3 * * *"
 
 server:
   # Behind the BFF: take the client IP from X-Forwarded-For only when the request comes from a trusted proxy, so a

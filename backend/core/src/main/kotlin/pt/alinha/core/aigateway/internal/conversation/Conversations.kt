@@ -1,15 +1,11 @@
 package pt.alinha.core.aigateway.internal.conversation
 
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionOperations
 import pt.alinha.core.aigateway.ConversationConsultantReplied
-import pt.alinha.core.aigateway.ConversationHandedBack
-import pt.alinha.core.aigateway.ConversationHandedOff
 import pt.alinha.core.aigateway.ConversationReviewed
-import pt.alinha.core.aigateway.HandoffReason
 import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.AssistantActionKind
 import pt.alinha.core.aigateway.AssistantEntity
@@ -31,11 +27,9 @@ import pt.alinha.core.aigateway.internal.AgentResult
 import pt.alinha.core.aigateway.internal.AiRejections
 import pt.alinha.core.aigateway.internal.AssistantAgent
 import pt.alinha.core.audit.AuditTrail
-import pt.alinha.core.tenant.ConsultantContacts
 import pt.alinha.core.tenant.CorrelationContext
 import pt.alinha.core.tenant.TenantContext
 import java.time.Clock
-import java.time.Instant
 import java.util.UUID
 
 /** The steps of [Conversations.send] a progress listener hears about (ADR 0020). Never carries any text. */
@@ -61,17 +55,15 @@ class Conversations(
     private val tenants: TenantContext,
     private val correlation: CorrelationContext,
     private val events: ApplicationEventPublisher,
-    private val contacts: ConsultantContacts,
     private val tx: TransactionOperations,
     private val assistantActions: AssistantActions,
-    @Value("\${alinha.assistant.consultant-email:}") consultantEmail: String,
     private val organizationLabels: OrganizationSourceLabels = OrganizationSourceLabels.NONE,
     /** The tool loop (ADR 0023); without it, or switched off, a question is answered by one draft. */
     private val agent: AssistantAgent? = null,
     private val clock: Clock = Clock.systemUTC(),
 ) {
-    private val platformConsultant = consultantEmail.ifBlank { null }
     private val log = LoggerFactory.getLogger(javaClass)
+    private val handoffs = ConversationHandoffs(messages, audit, tenants, correlation, events)
 
     fun list(caller: Caller): ConversationList {
         val views = tx.execute {
@@ -87,11 +79,11 @@ class Conversations(
                 Views.of(organizationLabels, it, shared, caller.sub, caller.reviewer)
             }
         }.orEmpty()
-        return ConversationList(consultantEmail(), views)
+        return ConversationList(views)
     }
 
     fun create(caller: Caller, kind: ConversationKind): ConversationView = tx.execute {
-        val now = clock.instant()
+        val now = clock.now()
         val saved = conversations.save(Conversation(UUID.randomUUID(), caller.sub, kind, now))
         audit.record(CREATED, ENTITY, saved.id.toString(), mapOf("kind" to kind.value))
         Views.of(organizationLabels, saved, emptyList(), caller.sub, caller.reviewer)
@@ -99,7 +91,7 @@ class Conversations(
 
     fun rename(caller: Caller, id: UUID, topic: String): ConversationView = tx.execute {
         val conversation = owned(caller, id)
-        conversation.rename(topic, clock.instant())
+        conversation.rename(topic, clock.now())
         audit.record(RENAMED, ENTITY, id.toString())
         view(conversation, caller)
     }!!
@@ -118,7 +110,7 @@ class Conversations(
      * never holds a question without its answer.
      *
      * The AI is not called when a consultant is in the thread (the message is stored for them), or when the person asks
-     * for one ([HandoffRule]): they are pointed to the consultant's e-mail (ADR 0021). [route] is the page the
+     * for one ([HandoffRule]): the conversation is handed off at once, so the consultant answers in the chat (ADR 0025). [route] is the page the
      * person is on; the AI also gets the operations it may propose, filtered by the caller's permissions (ADR 0019),
      * and may look data up with tools first (ADR 0023): [consulting] hears the label of each one run.
      */
@@ -166,11 +158,11 @@ class Conversations(
     fun handoff(caller: Caller, id: UUID, note: String?): ConversationView = tx.execute {
         val conversation = owned(caller, id, lock = true)
         if (!(conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive)) {
-            val now = clock.instant()
+            val now = clock.now()
             note?.let {
                 messages.save(Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, it, createdAt = now, shared = true))
             }
-            handOffNow(conversation, now.plusNanos(1_000), withNote = note != null)
+            handoffs.handOff(conversation, now.tick(), withNote = note != null)
         }
         view(conversation, caller)
     }!!
@@ -183,7 +175,7 @@ class Conversations(
         val conversation = visible(caller, id, lock = true)
         if (conversation.ownerSub == caller.sub) throw SelfReviewException()
         if (!(conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive)) throw NotHandedOffException()
-        val now = clock.instant()
+        val now = clock.now()
         val saved = messages.save(
             Message(UUID.randomUUID(), id, MessageRole.CONSULTANT, caller.sub, text, createdAt = now, shared = true),
         )
@@ -201,16 +193,7 @@ class Conversations(
         val conversation = visible(caller, id, lock = true)
         if (conversation.ownerSub == caller.sub) throw SelfReviewException()
         if (!(conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive)) throw NotHandedOffException()
-        val now = clock.instant()
-        val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
-        val held = all.any { it.heldForReview }
-        // Everything the consultant saw stays theirs to see; what the person asks from now on is private again.
-        all.forEach { it.share() }
-        conversation.handBack(now, held)
-        messages.save(notice(id, HANDBACK_NOTICE, now))
-        conversation.touch(now)
-        audit.record(HANDED_BACK, ENTITY, id.toString(), mapOf("heldReplies" to held))
-        events.publishEvent(ConversationHandedBack(tenants.current(), correlation.current(), now, id, conversation.ownerSub))
+        handoffs.handBack(conversation, clock.now())
         view(conversation, caller)
     }!!
 
@@ -244,7 +227,7 @@ class Conversations(
             }
         }
         if (!settled) throw ActionNotFoundException()
-        conversation.touch(clock.instant())
+        conversation.touch(clock.now())
         audit.record(
             ACTION_PREFIX + outcome.wireName, ENTITY, id.toString(),
             mapOf("actionId" to actionId.toString(), "conversationId" to id.toString()),
@@ -271,7 +254,7 @@ class Conversations(
         val latest = held.lastOrNull()
         held.forEach { it.release(if (it === latest) editedText else null) }
         held.forEach { released -> supersedeEarlier(all.subList(0, all.indexOf(released)), released) }
-        val now = clock.instant()
+        val now = clock.now()
         message?.let {
             messages.save(Message(UUID.randomUUID(), id, MessageRole.CONSULTANT, caller.sub, it, createdAt = now, shared = true))
         }
@@ -307,7 +290,7 @@ class Conversations(
         val message = messages.findById(messageId)?.takeIf { it.conversationId == conversation.id && !it.heldForReview }
             ?: throw MessageNotFoundException()
         if (message.role != MessageRole.ASSISTANT) throw MessageNotRatableException()
-        message.rate(rating, reason, clock.instant())
+        message.rate(rating, reason, clock.now())
         val details = linkedMapOf<String, Any?>("messageId" to messageId.toString(), "rating" to rating.wireName)
         message.feedbackReason?.let { details["reason"] = it }
         audit.record(FEEDBACK_GIVEN, ENTITY, id.toString(), details)
@@ -353,7 +336,7 @@ class Conversations(
         return tx.execute {
             val conversation = owned(caller, id, lock = true)
             requirePolicyDraft(conversation)
-            val now = clock.instant()
+            val now = clock.now()
             // A consultant drafting in their own conversation reviews nothing for a client (as for any of their replies).
             val held = !caller.reviewer
             messages.save(
@@ -364,7 +347,7 @@ class Conversations(
                     id = UUID.randomUUID(), conversationId = id, role = MessageRole.ASSISTANT, authorSub = null,
                     text = draft.text, sources = draft.sources.toTypedArray(),
                     heldForReview = held,
-                    createdAt = now.plusNanos(1_000),
+                    createdAt = now.tick(),
                     shared = held,
                 ),
             )
@@ -421,38 +404,20 @@ class Conversations(
     }
 
     /**
-     * The person's message while a consultant is in the thread, stored for the consultant, or asking for one, answered
-     * with the platform's pointer to their e-mail (ADR 0021). No AI reply in either case. Checked under the lock.
+     * The person's message while a consultant is in the thread, stored for the consultant, or asking for one, which
+     * hands the conversation off at once (ADR 0025). No AI reply in either case. Checked under the lock.
      */
     private fun storeWithoutAi(caller: Caller, id: UUID, text: String): ConversationView {
         val conversation = owned(caller, id, lock = true)
-        val now = clock.instant()
+        val now = clock.now()
         val paused = conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive
         val saved = messages.save(Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now, shared = paused))
         conversation.nameAfter(text)
         audit.record(MESSAGE_SENT, ENTITY, id.toString(), mapOf("messageId" to saved.id.toString(), "withoutAi" to true))
-        if (!paused) messages.save(notice(id, CONTACT_NOTICE, now.plusNanos(1_000)))
+        if (!paused) handoffs.handOff(conversation, now.tick(), withNote = false)
         conversation.touch(now)
         return view(conversation, caller)
     }
-
-    /**
-     * Hands [conversation] off because its owner asked to (ADR 0018): everything said so far becomes visible to the
-     * consultant, the person is told in the thread, and the event goes out after the state change. Audited with ids and
-     * flags only.
-     */
-    private fun handOffNow(conversation: Conversation, now: Instant, withNote: Boolean) {
-        val reason = HandoffReason.REQUESTED
-        messages.findByConversationIdOrderByCreatedAtAscIdAsc(conversation.id).forEach { it.share() }
-        if (!conversation.handOff(reason, now)) return
-        messages.save(notice(conversation.id, REQUESTED_NOTICE, now))
-        conversation.touch(now)
-        audit.record(HANDED_OFF, ENTITY, conversation.id.toString(), mapOf("reason" to reason.wireName, "withNote" to withNote))
-        events.publishEvent(ConversationHandedOff(tenants.current(), correlation.current(), now, conversation.id, conversation.ownerSub, reason))
-    }
-
-    private fun notice(conversationId: UUID, text: String, now: Instant) =
-        Message(UUID.randomUUID(), conversationId, MessageRole.NOTICE, null, text, createdAt = now, shared = true)
 
     /**
      * Whether the reply to [text] waits for review. A reviewer's own conversation never does: the person drafting is
@@ -479,7 +444,7 @@ class Conversations(
         val conversation = owned(caller, id, lock = true)
         // A consultant joined meanwhile (another tab): the question is for them, and the assistant stays quiet.
         if (conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive) {
-            val now = clock.instant()
+            val now = clock.now()
             val saved = messages.save(Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now, shared = true))
             audit.record(MESSAGE_SENT, ENTITY, id.toString(), mapOf("messageId" to saved.id.toString(), "withoutAi" to true))
             conversation.touch(now)
@@ -490,13 +455,16 @@ class Conversations(
         // Checked again under the lock: a draft request stored meanwhile (another tab) holds this reply too. And a
         // reply shaped like a document is held whatever was asked: the question rule fails open on unknown wording.
         val before = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
-        // The AI Service's signal only suggests the consultant (ADR 0021): nothing is handed off by itself, and a
-        // consultant's own conversation gets no suggestion.
+        // The AI Service's deterministic signal (never the model's confidence, ADR 0018): out of scope or low confidence
+        // hands off by itself (ADR 0025); a sensitive topic only suggests the consultant. A consultant's own
+        // conversation gets neither.
         val suggested = !caller.reviewer && draft?.handoff?.suggested == true
+        val autoReason = if (caller.reviewer) null
+        else AutoHandoffRule.reasonFor(text, draft?.handoff, notAnswered, draft?.answerKind)
         val held = prepared ||
             holds(caller, conversation, text, before) ||
             (!caller.reviewer && !notAnswered && ReviewRule.looksLikeDocument(draft!!.text))
-        val now = clock.instant()
+        val now = clock.now()
         val question = messages.save(
             Message(UUID.randomUUID(), id, MessageRole.USER, caller.sub, text, createdAt = now, shared = held),
         )
@@ -516,7 +484,7 @@ class Conversations(
                 notAnswered = notAnswered,
                 heldForReview = held,
                 // After the question, so both sort in the order they were written.
-                createdAt = now.plusNanos(1_000),
+                createdAt = now.tick(),
                 shared = held,
                 answerKind = if (notAnswered) null else draft!!.answerKind?.wireName,
                 handoffSuggested = suggested,
@@ -536,6 +504,7 @@ class Conversations(
             ),
             draft?.provenance(),
         )
+        autoReason?.let { handoffs.handOff(conversation, now.tick(2), withNote = false, reason = it, auto = true) }
         // A run of refusals is the signal of a prompt-injection attempt: recorded like the core's assistant, no text.
         answer.rejected?.let {
             audit.record(AiRejections.ASSISTANT_REJECTED, ENTITY, id.toString(), AiRejections.details(it), null)
@@ -607,7 +576,7 @@ class Conversations(
                     .firstOrNull { it.role == MessageRole.ASSISTANT && it.card(actionId) != null } ?: return@executeWithoutResult
                 if (holder.card(actionId)!!.continuation == ProposedContinuation.IN_PROGRESS) {
                     holder.setContinuation(actionId, ProposedContinuation.AVAILABLE)
-                    conversation.touch(clock.instant())
+                    conversation.touch(clock.now())
                 }
             }
         } catch (error: RuntimeException) {
@@ -625,7 +594,7 @@ class Conversations(
         val all = messages.findByConversationIdOrderByCreatedAtAscIdAsc(id)
         val card = cardOf(all, actionId)
         if (card.state != ProposedActionState.EXECUTED || card.continuation == ProposedContinuation.DONE) throw ActionNotContinuableException()
-        val now = clock.instant()
+        val now = clock.now()
         if (card.continuation == ProposedContinuation.IN_PROGRESS && !claimExpired(card, now)) throw ActionNotContinuableException()
         val takeable = card.continuation == ProposedContinuation.AVAILABLE || card.continuation == ProposedContinuation.IN_PROGRESS
         val paused = conversation.status == ConversationStatus.HANDED_OFF && conversation.handoffActive
@@ -667,7 +636,7 @@ class Conversations(
         val draft = answer.draft
         val usable = draft != null && !draft.notAnswered && draft.text.length <= MAX_MESSAGE_CHARS &&
             (caller.reviewer || !ReviewRule.looksLikeDocument(draft.text))
-        val now = clock.instant()
+        val now = clock.now()
         val reply = if (usable) messages.save(
             Message(
                 id = UUID.randomUUID(), conversationId = id, role = MessageRole.ASSISTANT, authorSub = null,
@@ -746,14 +715,6 @@ class Conversations(
 
     private fun find(id: UUID, lock: Boolean) = if (lock) conversations.findLockedById(id) else conversations.findById(id)
 
-    /** A hint for "ask the consultant": an answer must not fail because the identity provider cannot be read. */
-    private fun consultantEmail(): String? = try {
-        contacts.consultantEmails().values.sorted().firstOrNull() ?: platformConsultant
-    } catch (error: RuntimeException) {
-        log.warn("Cannot read the organization's consultant email, using the platform address ({})", error.javaClass.simpleName)
-        platformConsultant
-    }
-
     companion object {
         const val ENTITY = "conversation"
         const val CREATED = "assistant.conversation-created"
@@ -777,14 +738,11 @@ class Conversations(
         const val MODE_AGENT = "agent"
         const val MODE_TEXT = "text"
         const val MODE_TEXT_FALLBACK = "text-fallback"
-        const val REQUESTED_NOTICE =
-            "Passámos a conversa à equipa de consultoria. Um consultor vai responder aqui assim que possível; até lá, o assistente não responde."
-        const val CONTACT_NOTICE =
-            "Para falar com a equipa de consultoria, envie um e-mail pelo botão «Falar com a equipa de consultoria», no fundo desta janela."
-        const val HANDBACK_NOTICE = "A equipa de consultoria devolveu a conversa ao assistente. Pode continuar a perguntar."
+        const val REQUESTED_NOTICE = ConversationHandoffs.REQUESTED_NOTICE
+        const val AUTO_NOTICE = ConversationHandoffs.AUTO_NOTICE
         const val EXPIRED = "assistant.conversations-expired"
         const val NOT_ANSWERED_TEXT =
-            "Não tenho essa informação na legislação de referência da plataforma. Pergunte à equipa de consultoria."
+            "Não tenho essa informação na legislação de referência da plataforma."
         /** `assistant_message.text`'s check constraint. */
         const val MAX_MESSAGE_CHARS = 20_000
         /** The question endpoints' limit: what a suggested reply answers is cut to it. */

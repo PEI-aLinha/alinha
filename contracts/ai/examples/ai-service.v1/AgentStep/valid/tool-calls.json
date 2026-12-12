@@ -10,7 +10,7 @@
     }
   ],
   "model": "fake-model",
-  "promptVersion": "question.v10",
+  "promptVersion": "question.v12",
   "text": "Vou ver os ativos.",
   "opaque": "state"
 }

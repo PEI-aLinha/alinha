@@ -33,6 +33,9 @@ interface ConversationRepository : Repository<Conversation, UUID> {
     /** The consultant's inbox for the current organization (ADR 0018): the ones a consultant is called to, oldest first. */
     fun findByStatusAndHandoffActiveTrueOrderByHandoffAtAscIdAsc(status: ConversationStatus): List<Conversation>
 
+    /** The most recent conversation of the current organization in [status] still waiting for the consultant. */
+    fun findFirstByStatusAndHandoffActiveTrueOrderByHandoffAtDescIdDesc(status: ConversationStatus): Conversation?
+
     /** The conversations of the current organization in [status]: counted by the consultant's briefing, never read. */
     fun findByStatus(status: ConversationStatus): List<Conversation>
 
