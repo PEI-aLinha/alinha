@@ -122,6 +122,10 @@ class HttpAiServiceClient internal constructor(
      * loop's turn given less time is the exception, see [createAgentTurn]). A
      * single tenant whose context is too large is the cost of that: three such calls in a row close AI for 60 s, and
      * the page carries on without AI meanwhile, which is the documented fallback.
+     *
+     * One batched draft (more than 25 actions) makes up to 8 calls at once, so a single draft whose batches all time
+     * out can open the shared breaker by itself. While it is half open only one batch gets the probe: the others fail
+     * with `circuit_open`, and the queued path (`AiRequestRetrier`) tries the whole draft again later.
      */
     private fun isOutage(e: AiServiceUnavailableException) =
         e.status == null || (e.status in OUTAGE_STATUSES && e.code !in ONE_REQUEST_CODES)

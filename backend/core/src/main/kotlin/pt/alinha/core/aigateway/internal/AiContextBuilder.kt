@@ -10,6 +10,9 @@ import pt.alinha.core.tenant.TenantContext
  * - `assessment`, `gaps` and `actions` (the gaps as the tasks read them): platform data, from the catalogue and the Compliance Engine (read-only, RNF05);
  * - `untrusted`: everything the client wrote, grouped by kind. Only data, never instructions (prompt injection).
  *
+ * `gaps` and `actions` follow the catalogue's level order (lowest level first), then the catalogue's order inside a
+ * level; the gateway splits a large draft into batches in this order.
+ *
  * The AI Service searches the legislation once per item of `gaps` and ranks/explains `actions`: both key names are part of the format.
  * Client data of any tenant other than the current one is refused.
  */
@@ -31,6 +34,8 @@ class AiContextBuilder(private val tenants: TenantContext) {
         val gaps = catalogue.controls
             .mapNotNull { control -> evaluated[control.id]?.let { control to it } }
             .filter { (_, result) -> result.status != ControlStatus.COMPLIANT }
+            // Lowest level first; the sort is stable, so the catalogue's order holds inside a level, and an off-scale level (index -1) sorts last.
+            .sortedWith(compareBy { (control, _) -> catalogue.levelIndex(control.level).takeIf { it >= 0 } ?: Int.MAX_VALUE })
             .map { (control, result) ->
                 mapOf(
                     "controlId" to control.id,
