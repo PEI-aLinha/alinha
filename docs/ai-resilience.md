@@ -13,10 +13,12 @@ order), so when the AI Service is slow or down the page shows that result and ca
 
 **Batches.** A roadmap or explanation over 25 actions is sent in parallel batches of at most 25 actions (at most 200
 actions, so 8 batches), all at once, so the whole draft still fits one read timeout. The AI only ranks within a batch;
-the batches follow the Compliance Engine's level order and the core offsets the ranks. One draft can therefore make up
+the batches follow the Compliance Engine's level order and the core offsets the ranks, so the AI never compares
+actions of different batches: its ranking and rationales are valid within each batch only. One draft can therefore make up
 to 8 calls at once: if all of them time out, that single draft can open the shared circuit. While the circuit is half
-open only one batch gets the probe and the others fail with `circuit_open`, so the draft fails as a whole and the queued
-path retries it later. `AiTimeoutChainTest` keeps the chain LLM timeout (120 s) < core read timeout (125 s) < Nginx
+open only one batch gets the probe and the others fail with `circuit_open`, so the draft fails as a whole. A synchronous draft
+(the assessment plugin's) then gets `unavailable` and the consultant asks again; only a queued draft is retried later
+by the retrier. `AiTimeoutChainTest` keeps the chain LLM timeout (120 s) < core read timeout (125 s) < Nginx
 (135 s) in order.
 
 Settings live under `alinha.ai-service.*` (`AiServiceProperties`): `connect-timeout`, `read-timeout`, `failure-threshold`,

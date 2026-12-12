@@ -358,7 +358,7 @@ class DefaultAiGateway(
             }
         }
         // The first failed batch's exception is the one thrown; the later ones ride along as suppressed, so a mixed
-        // failure (a 504 here, a rejected answer there) can be diagnosed from the log.
+        // failure (a 504 here, a rejected answer there) stays visible on the exception that is thrown.
         val failures = results.mapNotNull { it.exceptionOrNull() }
         if (failures.isNotEmpty()) {
             throw failures.first().also { first -> failures.drop(1).forEach { if (it !== first) first.addSuppressed(it) } }

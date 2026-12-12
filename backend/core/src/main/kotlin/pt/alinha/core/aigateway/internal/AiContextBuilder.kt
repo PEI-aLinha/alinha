@@ -34,8 +34,8 @@ class AiContextBuilder(private val tenants: TenantContext) {
         val gaps = catalogue.controls
             .mapNotNull { control -> evaluated[control.id]?.let { control to it } }
             .filter { (_, result) -> result.status != ControlStatus.COMPLIANT }
-            // Lowest level first; the sort is stable, so the catalogue's order holds inside a level.
-            .sortedWith(compareBy { (control, _) -> catalogue.levelIndex(control.level) })
+            // Lowest level first; the sort is stable, so the catalogue's order holds inside a level, and an off-scale level (index -1) sorts last.
+            .sortedWith(compareBy { (control, _) -> catalogue.levelIndex(control.level).takeIf { it >= 0 } ?: Int.MAX_VALUE })
             .map { (control, result) ->
                 mapOf(
                     "controlId" to control.id,

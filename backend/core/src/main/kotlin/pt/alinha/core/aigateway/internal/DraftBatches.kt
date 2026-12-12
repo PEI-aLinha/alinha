@@ -4,7 +4,9 @@ import pt.alinha.core.aigateway.AiDraft
 
 /**
  * The most actions one request to the AI Service carries when the gateway splits a draft. Well under the AI Service's
- * [MAX_ACTIONS]: the LLM's time grows with the actions, and a batch of 25 answers within its timeout.
+ * [MAX_ACTIONS]: the LLM's time grows with the actions, and a batch of 25 answers within its timeout. The AI ranks
+ * within a batch only: the order across batches is the input order (catalogue level, then catalogue order), not the
+ * AI's.
  */
 internal const val ACTIONS_PER_BATCH = 25
 
@@ -49,6 +51,10 @@ internal fun batchesOf(body: Map<String, Any?>): List<Map<String, Any?>> {
  * The checked drafts of one request's batches, in batch order, as one draft: the items in that order, the ranks of a
  * [ranked] task offset by the items of the batches before (batch 1 gets 1..k, batch 2 k+1..), the texts one after the
  * other, every source once, and the latest generation time. A single draft is returned as is.
+ *
+ * The AI ranks within each batch only; the order across batches is the input order (level, then catalogue). For a ranked
+ * task the joined `text` numbers each batch from 1 again, so `items` (with the offset ranks) are the authoritative
+ * order, not the text.
  */
 internal fun merged(drafts: List<AiDraft>, ranked: Boolean): AiDraft {
     require(drafts.isNotEmpty()) { "no drafts to merge" }
