@@ -5328,6 +5328,18 @@ export interface components {
              * @description The upper end of the estimated exposure, in whole euros; see `exposureMinEur`.
              */
             exposureMaxEur?: number | null;
+            /**
+             * Format: int32
+             * @description What the mitigation is expected to cost, in whole euros, as the organization gave it (never calculated).
+             *     Kept only with the `mitigate` treatment: with another one it is dropped. A value outside 0 to
+             *     1 000 000 000 is a `422` field `mitigationCostEur`. Changing it is audited as `mitigation`, without the amount.
+             */
+            mitigationCostEur?: number | null;
+            /**
+             * Format: date
+             * @description The date the mitigation is expected to be done by; kept only with the `mitigate` treatment.
+             */
+            mitigationDueOn?: string | null;
         };
         RiskExposureSummary: {
             /**
@@ -5344,6 +5356,13 @@ export interface components {
             withEstimate: number;
             /** @description How many risks are open (neither `treated` nor `archived`), with or without an estimate. */
             openRisks: number;
+            /**
+             * Format: int64
+             * @description Sum of `mitigationCostEur` over the open risks that give one; 0 when none does.
+             */
+            mitigationTotalEur: number;
+            /** @description How many open risks give an expected mitigation cost. */
+            withMitigationCost: number;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -5401,6 +5420,16 @@ export interface components {
              * @description Upper end of the estimate; null without one.
              */
             exposureMaxEur: number | null;
+            /**
+             * Format: int32
+             * @description Expected cost of the mitigation, in euros; null without one or for another treatment.
+             */
+            mitigationCostEur: number | null;
+            /**
+             * Format: date
+             * @description Date the mitigation is expected to be done by; null without one or for another treatment.
+             */
+            mitigationDueOn: string | null;
             status: components["schemas"]["RiskStatus"];
             /** @description Why the risk was archived; set only when `status` is `archived`. */
             archivedReason: string | null;

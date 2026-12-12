@@ -7885,10 +7885,23 @@ components:
           minimum: 0
           maximum: 1000000000
           description: The upper end of the estimated exposure, in whole euros; see `exposureMinEur`.
+        mitigationCostEur:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          maximum: 1000000000
+          description: |
+            What the mitigation is expected to cost, in whole euros, as the organization gave it (never calculated).
+            Kept only with the `mitigate` treatment: with another one it is dropped. A value outside 0 to
+            1 000 000 000 is a `422` field `mitigationCostEur`. Changing it is audited as `mitigation`, without the amount.
+        mitigationDueOn:
+          type: [string, 'null']
+          format: date
+          description: The date the mitigation is expected to be done by; kept only with the `mitigate` treatment.
 
     RiskExposureSummary:
       type: object
-      required: [minTotalEur, maxTotalEur, withEstimate, openRisks]
+      required: [minTotalEur, maxTotalEur, withEstimate, openRisks, mitigationTotalEur, withMitigationCost]
       properties:
         minTotalEur:
           type: integer
@@ -7908,6 +7921,15 @@ components:
           type: integer
           minimum: 0
           description: How many risks are open (neither `treated` nor `archived`), with or without an estimate.
+        mitigationTotalEur:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Sum of `mitigationCostEur` over the open risks that give one; 0 when none does.
+        withMitigationCost:
+          type: integer
+          minimum: 0
+          description: How many open risks give an expected mitigation cost.
 
     RiskUpdate:
       allOf:
@@ -7925,7 +7947,7 @@ components:
       required: [id, version, assetId, threat, vulnerability, likelihood, impact, score, level, treatment, ownerId,
                  acceptanceJustification, plainLanguage, actionIds, description, reviewMonths, nextReviewAt,
                  reviewOverdue, residualLikelihood, residualImpact, residualScore, residualLevel, exposureMinEur,
-                 exposureMaxEur, status, archivedReason, createdAt, updatedAt]
+                 exposureMaxEur, mitigationCostEur, mitigationDueOn, status, archivedReason, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -8009,6 +8031,14 @@ components:
           type: [integer, 'null']
           format: int32
           description: Upper end of the estimate; null without one.
+        mitigationCostEur:
+          type: [integer, 'null']
+          format: int32
+          description: Expected cost of the mitigation, in euros; null without one or for another treatment.
+        mitigationDueOn:
+          type: [string, 'null']
+          format: date
+          description: Date the mitigation is expected to be done by; null without one or for another treatment.
         status:
           $ref: '#/components/schemas/RiskStatus'
         archivedReason:
