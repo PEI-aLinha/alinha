@@ -4,6 +4,7 @@ import { History, SquarePen } from 'lucide-react'
 import { useToast } from '@alinha/ui'
 import { ASSISTANT_PATH } from '../routing/plugins'
 import { areaBase } from './area'
+import { BriefingLayout, askAboutFor } from './BriefingLayout'
 import { ChatThread } from './ChatThread'
 import { HistoryMenu } from './ConversationNav'
 import { ConversationsError, ConversationsLoading, GONE, useAssistantChat, useDeepLink, type Choice } from './useAssistantChat'
@@ -74,7 +75,7 @@ function AssistantPageBody() {
   let body: ReactNode
   if (list.isPending || (current && !active && list.isFetching)) body = <ConversationsLoading />
   else if (list.isError) body = <ConversationsError error={list.error} onRetry={retry} />
-  else body = <ChatThread {...thread} layout="page" />
+  else body = <BriefingLayout expanded onAsk={askAboutFor(thread)}><ChatThread {...thread} layout="page" /></BriefingLayout>
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

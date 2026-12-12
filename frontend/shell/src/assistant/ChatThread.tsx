@@ -153,7 +153,7 @@ export function ChatThread(props: ChatThreadProps) {
             {failure}
             {reviewing ? (
               handedOff && conversation
-                ? <HandoffPanel key={conversation.id} onReply={onReply} onHandback={onHandback} />
+                ? <HandoffPanel key={conversation.id} conversationId={conversation.id} onReply={onReply} onHandback={onHandback} />
                 : awaiting && conversation
                   ? <ReviewPanel key={conversation.updatedAt} conversation={conversation} onApprove={onApprove} />
                   : null

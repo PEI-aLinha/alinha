@@ -6,6 +6,7 @@ import { useToast } from '@alinha/ui'
 import { ASSISTANT_PATH } from '../routing/plugins'
 import { areaPath, pageRoute } from './area'
 import { AssistantMark } from './AssistantMark'
+import { BriefingLayout, askAboutFor } from './BriefingLayout'
 import { ChatThread } from './ChatThread'
 import { HistoryMenu } from './ConversationNav'
 import { CHAT_PARAM, ConversationsError, ConversationsLoading, GONE, useAssistantChat, useDeepLink, type Choice } from './useAssistantChat'
@@ -70,7 +71,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
   let body: ReactNode
   if (list.isPending) body = <ConversationsLoading />
   else if (list.isError) body = <ConversationsError error={list.error} onRetry={() => void list.refetch()} />
-  else body = <ChatThread {...thread} layout="compact" />
+  else body = <BriefingLayout expanded={false} onAsk={askAboutFor(thread)}><ChatThread {...thread} layout="compact" /></BriefingLayout>
 
   return (
     <section
