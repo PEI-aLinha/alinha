@@ -22,6 +22,8 @@ class PortfolioAudit(private val events: PortfolioAuditRepository, private val c
         const val DELETED = "portfolio-assistant.conversation-deleted"
         const val EXPIRED = "portfolio-assistant.conversations-expired"
         const val SYSTEM = "system"
+        /** `portfolio-assistant.action-executed`, `-dismissed` or `-failed`: what the consultant did with a proposed card (ADR 0030). */
+        const val ACTION_PREFIX = "portfolio-assistant.action-"
         const val MESSAGE_SENT = "portfolio-assistant.message-sent"
     }
 }

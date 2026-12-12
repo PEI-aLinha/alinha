@@ -11,7 +11,13 @@ import pt.alinha.core.aigateway.AssistantContextSection
 import pt.alinha.core.aigateway.AssistantFact
 import pt.alinha.core.aigateway.internal.AgentResult
 import pt.alinha.core.aigateway.internal.AssistantAgentProperties
+import pt.alinha.core.aigateway.internal.AssistantActions
 import pt.alinha.core.aigateway.internal.AssistantParams
+import pt.alinha.core.aigateway.internal.ProposalCheck
+import pt.alinha.core.aigateway.internal.ProposalTool
+import pt.alinha.core.aigateway.internal.subject
+import pt.alinha.core.aigateway.AssistantEntity
+import pt.alinha.core.aigateway.ProposedAction
 import pt.alinha.core.aigateway.internal.DefaultAiGateway
 import pt.alinha.core.aigateway.internal.MAX_TURN_TIMEOUT_SECONDS
 import pt.alinha.core.aigateway.internal.OrganizationContextCollector
@@ -25,13 +31,15 @@ import java.util.UUID
  * The tool loop of the portfolio assistant (ADR 0028): [pt.alinha.core.aigateway.internal.AssistantAgent] without a
  * tenant. The context carries no organization data (the tools fetch it, one client at a time); each result becomes its own
  * `org:<tool>` section, labelled with the client it is about, so a citation never hides which client it came from. The
- * answer is checked like any other. There are no proposals: a write happens in the client's own page (ADR 0019).
+ * answer is checked like any other. It may propose operations for a client (ADR 0030): `propose_<id>` tools with the client
+ * (`organization_id`) first, which the core checks like a read tool's; a card is never executed here, the consultant confirms it.
  * Call it outside a transaction, on the request thread of a `@TenantAgnostic` endpoint.
  */
 @Component
 class PortfolioAssistantAgent(
     private val gateway: DefaultAiGateway,
     private val tools: PortfolioTools,
+    private val actions: AssistantActions,
     private val redactor: Redactor,
     private val properties: AssistantAgentProperties,
     private val clock: Clock = Clock.systemUTC(),
@@ -45,14 +53,20 @@ class PortfolioAssistantAgent(
         }
         if (!properties.enabled) return AgentResult.NotUsed(fallback = false)
         // The AI Service reads the area to answer with the prompt that never mixes clients (ADR 0029): trusted, from the core.
-        val context = gateway.questionContext(AiQuestionRequest(question = question, history = history)) + ("assistant" to PORTFOLIO_AUDIENCE)
+        val audience = PORTFOLIO_AUDIENCE + ("actions" to actions.portfolioContextActions())
+        val context = gateway.questionContext(AiQuestionRequest(question = question, history = history)) + ("assistant" to audience)
         return Turn(TenantId(UUID.nameUUIDFromBytes("portfolio:$owner".toByteArray())), context, consulting)
             .run(clock.instant().plus(properties.deadline))
     }
 
     private inner class Turn(private val pacing: TenantId, private val context: Map<String, Any?>, private val consulting: (String) -> Unit) {
-        private val definitions = tools.definitions.map { it.toMap() }
+        private val definitions = tools.definitions.map { it.toMap() } + tools.proposalDefinitions
         private val sections = LinkedHashMap<String, String>()
+        /** The proposals the model made and the core accepted, one per operation, client and subject (ADR 0030). */
+        private val recorded = LinkedHashMap<Triple<java.util.UUID?, String, Any>, ProposedAction>()
+        /** The records each client's tools showed in this turn: a proposal may name only its own client's. */
+        private val entities = HashMap<TenantId, MutableList<AssistantEntity>>()
+        private var proposalSections = 0
         private val trace = mutableListOf<String>()
         private var past: List<Map<String, Any?>> = emptyList()
         private var toolRuns = 0
@@ -92,8 +106,8 @@ class PortfolioAssistantAgent(
             @Suppress("UNCHECKED_CAST")
             val body = draft as Map<String, Any?>
             return try {
-                // `recorded = emptyList()`: this assistant proposes nothing, so nothing the model wrote as a card is read.
-                answered(gateway.checkAnswer(body, context, sections.toMap(), emptyList(), recorded = emptyList(), issueToTenant = false), null, modelCalls)
+                // `recorded`: only the cards the model made through its propose tools and the core accepted; no tag in the text is read.
+                answered(gateway.checkAnswer(body, context, sections.toMap(), emptyList(), recorded = recorded.values.toList(), issueToTenant = false), null, modelCalls)
             } catch (rejected: AiDraftRejectedException) {
                 answered(null, rejected, modelCalls)
             }
@@ -113,6 +127,7 @@ class PortfolioAssistantAgent(
 
         private fun resultOf(index: Int, call: Map<*, *>): Map<String, Any?> {
             val name = call["name"] as String
+            tools.proposalTools[name]?.let { return proposalResult(index, call, it) }
             val definition = tools.definition(name)
             val sectionId = newSectionId(OrganizationContextCollector.SOURCE_PREFIX + (definition?.name ?: UNKNOWN).replace('_', '-'))
             val outcome = outcomeOf(index, definition, call["arguments"] as Map<*, *>)
@@ -128,13 +143,54 @@ class PortfolioAssistantAgent(
             )
         }
 
+        /**
+         * A `propose_*` call (ADR 0030), handled here and never by plugin code. It counts towards the turn's limits. A valid one
+         * is kept for the answer's cards; an invalid one is answered with the reason, so the model can correct it. Its result
+         * is the core's note, never a source to cite.
+         */
+        private fun proposalResult(index: Int, call: Map<*, *>, tool: ProposalTool): Map<String, Any?> {
+            val outcome = proposalOutcome(index, tool, call["arguments"] as Map<*, *>)
+            trace += "${tool.name}:${outcome.first}"
+            proposalSections++
+            val note = outcome.second?.let { listOf(mapOf("label" to PROPOSAL_NOTE, "value" to cut(it, OrganizationContextCollector.MAX_VALUE_CHARS))) }.orEmpty()
+            return mapOf(
+                "callId" to call["id"] as String,
+                "sectionId" to if (proposalSections == 1) PROPOSAL_SECTION else "$PROPOSAL_SECTION-$proposalSections",
+                "label" to PROPOSAL_LABEL,
+                "status" to outcome.first,
+                "facts" to if (outcome.first == PortfolioTools.OK || outcome.first == PortfolioTools.INVALID) note else emptyList<Any>(),
+            )
+        }
+
+        private fun proposalOutcome(index: Int, tool: ProposalTool, arguments: Map<*, *>): Pair<String, String?> {
+            if (index >= properties.maxCallsPerStep || toolRuns >= properties.maxCallsPerTurn) return LIMIT to null
+            toolRuns++
+            consulting(PREPARING_PROPOSAL)
+            return when (val check = tools.propose(tool, arguments, entities)) {
+                is ProposalCheck.Rejected -> (if (check.denied) DENIED else PortfolioTools.INVALID) to check.reason.takeUnless { check.denied }
+                is ProposalCheck.Accepted -> {
+                    val card = check.action
+                    val key = Triple(card.organizationId, card.actionId, card.subject() ?: card.params)
+                    if (key !in recorded && recorded.size >= AssistantActions.MAX_PROPOSALS) {
+                        PortfolioTools.INVALID to "at most ${AssistantActions.MAX_PROPOSALS} proposals per answer: do not propose more"
+                    } else {
+                        // The same operation on the same subject for the same client again replaces the earlier proposal.
+                        recorded[key] = card
+                        PortfolioTools.OK to "proposal recorded for ${card.organizationName}; the person will confirm it on a card. Do not say it was done."
+                    }
+                }
+            }
+        }
+
         private fun outcomeOf(index: Int, definition: PortfolioTools.Definition?, arguments: Map<*, *>): PortfolioToolResult {
             if (definition == null) return PortfolioToolResult(DENIED)
             if (index >= properties.maxCallsPerStep || toolRuns >= properties.maxCallsPerTurn) return PortfolioToolResult(LIMIT)
             val args = argumentsOf(definition, arguments) ?: return PortfolioToolResult(PortfolioTools.INVALID)
             toolRuns++
             consulting(definition.progress)
-            return tools.run(definition.name, args)
+            return tools.run(definition.name, args).also { result ->
+                result.organization?.let { entities.getOrPut(it) { mutableListOf() } += result.entities.take(AssistantContextSection.MAX_FACTS).filter { e -> e.id.isNotBlank() && e.label.isNotBlank() } }
+            }
         }
 
         private fun argumentsOf(definition: PortfolioTools.Definition, arguments: Map<*, *>): Map<String, Any?>? {
@@ -187,12 +243,16 @@ class PortfolioAssistantAgent(
     }
 
     private companion object {
-        /** Who is asking: the consultant, across several clients, with no operation to propose and no handoff. */
-        val PORTFOLIO_AUDIENCE: Map<String, Any?> = mapOf("role" to "consultant", "area" to "portfolio", "actions" to emptyList<Any>(), "canHandoff" to false)
+        /** Who is asking: the consultant, across several clients, with the operations a client's page offers (proposed, never run) and no handoff. */
+        val PORTFOLIO_AUDIENCE: Map<String, Any?> = mapOf("role" to "consultant", "area" to "portfolio", "canHandoff" to false)
         const val FINAL = "final"
         const val DENIED = "denied"
         const val LIMIT = "limit"
         const val UNKNOWN = "unknown"
+        const val PREPARING_PROPOSAL = "A preparar a proposta para si…"
+        const val PROPOSAL_SECTION = OrganizationContextCollector.SOURCE_PREFIX + "proposal"
+        const val PROPOSAL_LABEL = "Proposta"
+        const val PROPOSAL_NOTE = "Result"
         const val UNKNOWN_LABEL = "Dados do portfolio"
         const val BEFORE_REDACTION = 2_000
         const val ANSWER_MARGIN_SECONDS = 10

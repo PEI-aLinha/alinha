@@ -9,6 +9,7 @@ import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
@@ -60,6 +61,32 @@ class TypingControllerTest {
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNoContent)
 
         verify(store).mark(tenant, id, TypingRole.CONSULTANT)
+    }
+
+    @Test
+    fun `a reviewer in their own conversation is its client, not a consultant`() {
+        `when`(permissions.has("conversation", "review")).thenReturn(true)
+
+        mvc.perform(post("/api/assistant/conversations/$id/typing").principal(asPerson("ana")))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNoContent)
+
+        verify(store).mark(tenant, id, TypingRole.CLIENT)
+    }
+
+    @Test
+    fun `stopping clears the caller's own role marker and answers 204`() {
+        mvc.perform(delete("/api/assistant/conversations/$id/typing").principal(asPerson("ana")))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNoContent)
+
+        verify(store).clear(tenant, id, TypingRole.CLIENT)
+    }
+
+    @Test
+    fun `stopping in someone else's conversation is a 404 and clears nothing`() {
+        mvc.perform(delete("/api/assistant/conversations/$id/typing").principal(asPerson("rui")))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound)
+
+        verifyNoInteractions(store)
     }
 
     @Test

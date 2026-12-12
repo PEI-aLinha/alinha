@@ -84,7 +84,7 @@ describe('each persona sees the menu of the prototype', () => {
     // Prototype: Visão geral, Resultados e roadmap, Ativos, Riscos, Evidências automáticas, Histórico.
     // "Revisão" is the consultant's review of the assessment: the AI's roadmap suggestions (assessment FR21, FR22).
     expect(await navLabels()).toEqual([
-      'Carteira de clientes', 'Painel da carteira', 'Assistente', 'Visão geral', 'Assistente', 'Revisão', 'Roadmap', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
+      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Assistente', 'Revisão', 'Roadmap', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
     ])
   })
 })

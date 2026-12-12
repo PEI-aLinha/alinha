@@ -1,6 +1,6 @@
-# 0028. The consultant's portfolio assistant
+# ADR 0028 — The consultant's portfolio assistant
 
-Status: accepted. Amended by [0029](0029-portfolio-assistant-retention-and-per-client-tools.md) (retention, per-client tools, source labels, streaming).
+- **Status:** accepted; amended by ADR 0029 (retention, per-client tools, source labels, streaming) and ADR 0030 (it may propose actions)
 
 ## Context
 

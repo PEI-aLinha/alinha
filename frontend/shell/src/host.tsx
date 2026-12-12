@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import type { MeDto } from '@alinha/api-client'
 import { ApiError, NetworkError, PluginHostContext, type HostOrganization, type PluginHost } from '@alinha/plugin-sdk'
-import { API_REQUEST, isUnauthenticatedResponse, NotJsonError, readJson, withCsrf } from './http'
+import { API_REQUEST, isUnauthenticatedResponse, NotJsonError, readJson, TENANT_OVERRIDE, withCsrf } from './http'
 import { isSafeReturnPath, login, reauthentication } from './session/login'
 import { ME_QUERY_KEY, useSession } from './session/SessionGate'
 import { createSessionRefresh, isTenantForbidden } from './session/refresh'
@@ -33,10 +33,12 @@ interface ApiOptions {
  */
 export function createApi({ tenantId, onUnauthenticated, onTenantForbidden, fetchFn = fetch }: ApiOptions): PluginHost['api'] {
   return async <T,>(path: string, init?: RequestInit): Promise<T> => {
+    const override = (init as { [TENANT_OVERRIDE]?: string } | undefined)?.[TENANT_OVERRIDE]
+    const callTenant = override ?? tenantId
     const normalized = path.startsWith('/') ? path : `/${path}`
     const headers = new Headers(init?.headers)
     if (!headers.has('Accept')) headers.set('Accept', 'application/json')
-    if (tenantId) headers.set(TENANT_HEADER, tenantId)
+    if (callTenant) headers.set(TENANT_HEADER, callTenant)
     else headers.delete(TENANT_HEADER)
     withCsrf(headers)
     let res: Response
@@ -52,7 +54,7 @@ export function createApi({ tenantId, onUnauthenticated, onTenantForbidden, fetc
       return await readJson<T>(res, normalized)
     } catch (error) {
       // The refresh's own failure must not replace the refusal the page is waiting for.
-      if (tenantId && isTenantForbidden(error)) await Promise.resolve(onTenantForbidden?.()).catch(() => {})
+      if (!override && tenantId && isTenantForbidden(error)) await Promise.resolve(onTenantForbidden?.()).catch(() => {})
       throw error
     }
   }

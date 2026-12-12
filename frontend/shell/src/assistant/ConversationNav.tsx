@@ -14,7 +14,8 @@ export interface ConversationNavProps {
   activeId: string | null
   onSelect: (id: string) => void
   onAdd: () => void
-  onRename: (id: string, topic: string) => void
+  /** Absent: the conversations cannot be renamed (the portfolio assistant). */
+  onRename?: (id: string, topic: string) => void
   onDelete: (id: string) => void
 }
 
@@ -67,19 +68,19 @@ function RenameField({ initial, onDone, className }: { initial: string; onDone: 
   )
 }
 
-function useRename(onRename: (id: string, topic: string) => void) {
+function useRename(onRename: ConversationNavProps['onRename']) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const done = (c: Conversation) => (name: string | null) => {
     setEditingId(null)
     const topic = name?.replace(/\s+/g, ' ').trim()
-    if (topic && topic !== c.topic) onRename(c.id, topic)
+    if (topic && topic !== c.topic) onRename?.(c.id, topic)
   }
   return { editingId, start: setEditingId, done }
 }
 
 const iconBtn = 'flex size-8 flex-none items-center justify-center rounded-[8px] text-ink-soft hover:bg-paper-deep/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-signal'
 
-function ItemActions({ conversation: c, onRename, onDelete }: { conversation: Conversation; onRename: () => void; onDelete: () => void }) {
+function ItemActions({ conversation: c, onRename, onDelete }: { conversation: Conversation; onRename?: () => void; onDelete: () => void }) {
   // Deleting cannot be undone: a second, explicit click confirms it.
   const [confirming, setConfirming] = useState(false)
   if (!c.mine) return null
@@ -95,9 +96,11 @@ function ItemActions({ conversation: c, onRename, onDelete }: { conversation: Co
   // Shown on hover and on keyboard focus; always where there is no pointer to hover with.
   return (
     <span className="hidden flex-none group-focus-within:flex group-hover:flex [@media(hover:none)]:flex">
-      <button type="button" onClick={onRename} aria-label={`Mudar o nome da conversa ${label}`} title="Mudar o nome" className={iconBtn}>
-        <Pencil className="size-3.5" aria-hidden />
-      </button>
+      {onRename && (
+        <button type="button" onClick={onRename} aria-label={`Mudar o nome da conversa ${label}`} title="Mudar o nome" className={iconBtn}>
+          <Pencil className="size-3.5" aria-hidden />
+        </button>
+      )}
       <button type="button" onClick={() => setConfirming(true)} aria-label={`Apagar a conversa ${label}`} title="Apagar" className={iconBtn}>
         <X className="size-3.5" aria-hidden />
       </button>
@@ -153,7 +156,7 @@ export function HistoryMenu({ conversations, activeId, onSelect, onRename, onDel
                             <span className="truncate">{labelOf(c)}</span>
                             <StatusMarks conversation={c} />
                           </button>
-                          <ItemActions conversation={c} onRename={() => rename.start(c.id)} onDelete={() => onDelete(c.id)} />
+                          <ItemActions conversation={c} onRename={onRename && (() => rename.start(c.id))} onDelete={() => onDelete(c.id)} />
                         </>
                       )}
                     </li>

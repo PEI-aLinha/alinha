@@ -15,7 +15,7 @@ export function SuggestionButton({ suggestion, disabled, onPick, className }: {
   const Icon = suggestion.icon
   return (
     <button type="button" disabled={disabled} onClick={() => onPick(suggestion)}
-      className={cn('flex items-center gap-3 text-left font-bold text-ink hover:bg-paper-soft focus-visible:outline-2 focus-visible:outline-signal disabled:opacity-50', className)}>
+      className={cn('lift flex items-center gap-3 text-left font-bold text-ink hover:bg-paper-soft focus-visible:outline-2 focus-visible:outline-signal disabled:opacity-50', className)}>
       <Icon className="size-[19px] flex-none text-brand" aria-hidden />
       <span>{suggestion.label}</span>
     </button>
@@ -69,7 +69,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
 ) {
   return (
     <form noValidate aria-label="Escrever ao assistente" onSubmit={(e) => { e.preventDefault(); onSubmit() }}
-      className="flex items-end gap-2 rounded-[16px] border border-line-soft bg-paper p-2.5 shadow-[0_6px_24px_rgb(var(--shadow-rgb)/0.07)] focus-within:border-brand">
+      data-busy={busy} className="composer-glow flex items-end gap-2 rounded-[16px] border border-line-soft bg-paper p-2.5 shadow-[0_6px_24px_rgb(var(--shadow-rgb)/0.07)] focus-within:border-brand">
       <Shortcuts suggestions={suggestions} disabledFor={disabledFor} onPick={onPick} />
       <textarea
         ref={ref}
@@ -86,7 +86,7 @@ export const Composer = forwardRef<HTMLTextAreaElement, ComposerProps>(function 
         className="max-h-32 min-w-0 flex-1 resize-none self-center bg-transparent py-1 text-[0.9375rem] leading-normal text-ink outline-none [field-sizing:content] placeholder:text-muted"
       />
       <button type="submit" disabled={!draft.trim() || busy} aria-label="Enviar mensagem" title="Enviar"
-        className={cn('grid size-[38px] flex-none place-items-center rounded-full bg-brand text-white enabled:hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', busy && 'opacity-50')}>
+        className={cn('send-btn grid size-[38px] flex-none place-items-center rounded-full bg-brand text-white enabled:hover:bg-brand-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', busy && 'opacity-50')}>
         <ArrowUp className="size-[19px]" strokeWidth={2.2} aria-hidden />
       </button>
     </form>

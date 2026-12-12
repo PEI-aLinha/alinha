@@ -34,3 +34,7 @@ own citation also made answers look unreliable.
   change:** `AssistantAnswer.consultantEmail` is gone (consumers must ignore unknown fields, but a client that read it
   must stop). The not-answered text now says «Pode falar com a equipa de consultoria aqui no chat.». The legal
   assistant remains an ephemeral widget (ADR 0011) with no conversation, so it has no handoff button.
+
+## Amendment: when the core hands off by itself
+
+The automatic handoff needs the answer to fit the AI Service's signal (`AutoHandoffRule`): `out_of_scope` only for a real non-answer, `low_confidence` only for a legal answer, and never for a greeting, thanks or a very short message. It writes its own notice («Não consegui responder a isto com segurança. ...»), distinct from the one for a typed request.

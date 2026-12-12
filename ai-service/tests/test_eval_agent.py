@@ -50,7 +50,7 @@ def test_the_scenario_file_is_valid():
 
 
 def test_there_are_about_forty_scenarios_with_unique_ids_and_questions():
-    assert 38 <= len(SUITE.scenarios) <= 52
+    assert 38 <= len(SUITE.scenarios) <= 60
     assert len({s["id"] for s in SUITE.scenarios}) == len(SUITE.scenarios)
     assert len({s["question"] for s in SUITE.scenarios}) == len(SUITE.scenarios)
 

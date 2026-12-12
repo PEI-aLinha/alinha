@@ -4,7 +4,13 @@ import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.ColumnTransformer
+import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.internal.conversation.Message
+import pt.alinha.core.aigateway.internal.conversation.StoredActions
 import pt.alinha.core.aigateway.internal.conversation.Topics
+import pt.alinha.core.aigateway.internal.conversation.replaces
 import java.time.Instant
 import java.util.UUID
 
@@ -52,7 +58,39 @@ class PortfolioMessage(
     @Column(name = "source_labels", nullable = false, updatable = false) val sourceLabels: Array<String> = emptyArray(),
     @Column(name = "not_answered", nullable = false, updatable = false) val notAnswered: Boolean = false,
     @Column(name = "created_at", nullable = false, updatable = false) val createdAt: Instant,
+    actions: List<ProposedAction> = emptyList(),
 ) {
+    /**
+     * The operations proposed with this answer, each naming its client (ADR 0030), as the per-client assistant stores them
+     * (`jsonb`, written with a cast) with the state the consultant gave them.
+     */
+    @Column(name = "actions", nullable = false, columnDefinition = "jsonb")
+    @ColumnTransformer(read = "actions::text", write = "cast(? as jsonb)")
+    var actionsJson: String = StoredActions.write(actions)
+        protected set
+
+    val actions: List<ProposedAction> get() = StoredActions.read(actionsJson)
+
+    /** Records what the consultant did with card [actionId]; a card that is no longer pending is [Message.Settled.FINAL]. */
+    fun settle(actionId: UUID, state: ProposedActionState, amend: (ProposedAction) -> ProposedAction = { it }): Message.Settled {
+        val all = actions
+        val found = all.firstOrNull { it.id == actionId } ?: return Message.Settled.NOT_HERE
+        // A card replaced while the person was confirming it: the write happened, so it is still recorded.
+        val lateWrite = found.state == ProposedActionState.SUPERSEDED && state == ProposedActionState.EXECUTED
+        if (found.state != ProposedActionState.PENDING && !lateWrite) return Message.Settled.FINAL
+        actionsJson = StoredActions.write(all.map { if (it.id == actionId) amend(it).copy(state = state) else it })
+        return Message.Settled.DONE
+    }
+
+    /** Replaces the pending operations [newer] proposes again, so only the latest card can be confirmed. */
+    fun supersede(newer: List<ProposedAction>) {
+        val all = actions
+        val updated = all.map { old ->
+            if (old.state == ProposedActionState.PENDING && newer.any { it.replaces(old) }) old.copy(state = ProposedActionState.SUPERSEDED) else old
+        }
+        if (updated != all) actionsJson = StoredActions.write(updated)
+    }
+
     companion object {
         const val USER = "user"
         const val ASSISTANT = "assistant"

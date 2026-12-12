@@ -74,7 +74,19 @@ class AssistantActions(
      * `context.assistant.actions`: the allowed specs shaped as the AI contract wants them. [withReferences] is true only
      * for the tool loop: without tools no record can be looked up, so an operation on one is not offered at all.
      */
-    fun contextActions(withReferences: Boolean = false): List<Map<String, Any?>> = allowed()
+    fun contextActions(withReferences: Boolean = false): List<Map<String, Any?>> = contextActionsOf(allowed(), withReferences)
+
+    /**
+     * The operations the portfolio assistant may propose for a client (ADR 0030), whatever the consultant may do in any
+     * one of them: that is checked per client when a proposal is made. Every operation but those about the signed-in
+     * person themselves ([PORTFOLIO_EXCLUDED]).
+     */
+    fun portfolioSpecs(): List<AssistantActionSpec> = specs.filter { it.id !in PORTFOLIO_EXCLUDED }
+
+    /** [portfolioSpecs] as `context.assistant.actions` of the portfolio's turn (the tool loop: records can be looked up). */
+    fun portfolioContextActions(): List<Map<String, Any?>> = contextActionsOf(portfolioSpecs(), withReferences = true)
+
+    private fun contextActionsOf(specs: List<AssistantActionSpec>, withReferences: Boolean): List<Map<String, Any?>> = specs
         .filter { spec -> withReferences || spec.params.none { it.entity != null } }
         .take(MAX_CONTEXT_ACTIONS)
         .map { spec ->
@@ -125,7 +137,12 @@ class AssistantActions(
     }
 
     /** One `propose_<id>` tool per operation the caller may confirm (ADR 0023, amendment), in the catalogue's order. */
-    internal fun proposalTools(): List<ProposalTool> = allowed().mapNotNull { spec ->
+    internal fun proposalTools(): List<ProposalTool> = proposalToolsOf(allowed())
+
+    /** One `propose_<id>` tool per [portfolioSpecs] operation: the portfolio assistant adds the client (`organization_id`). */
+    internal fun portfolioProposalTools(): List<ProposalTool> = proposalToolsOf(portfolioSpecs())
+
+    private fun proposalToolsOf(specs: List<AssistantActionSpec>): List<ProposalTool> = specs.mapNotNull { spec ->
         val name = PROPOSAL_PREFIX + spec.id.replace('-', '_')
         if (name.length > MAX_TOOL_NAME) {
             log.warn("Assistant action {} has no propose tool: its name is longer than {}", spec.id, MAX_TOOL_NAME)
@@ -458,6 +475,8 @@ class AssistantActions(
 
     companion object {
         const val MAX_PROPOSALS = 3
+        /** Operations about the signed-in person's own data: meaningless for a client (ADR 0030). */
+        val PORTFOLIO_EXCLUDED = setOf("mark-notifications-read")
         const val PROPOSAL_PREFIX = "propose_"
         private const val MAX_TOOL_NAME = 64
         private const val UNAVAILABLE = "this operation is not available"

@@ -62,7 +62,7 @@ describe('ChatWidget', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Assistente IA' }))
-    expect(await screen.findByText('Olá, Rui. Em que posso ajudar?')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Olá, Rui. Em que posso ajudar?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Fechar assistente' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 

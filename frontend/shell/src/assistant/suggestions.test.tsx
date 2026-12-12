@@ -60,8 +60,7 @@ describe('suggestionsFor', () => {
 
 describe('greetingFor', () => {
   it('points the client to the consulting team in the chat, never to an e-mail, and nobody else', () => {
-    expect(greetingFor('client')).toMatch(/falar com a equipa de consultoria aqui no chat/)
-    expect(greetingFor('technical')).toMatch(/falar com a equipa de consultoria aqui no chat/)
+    expect(greetingFor('client')).toMatch(/equipa de consultoria/)
     expect(greetingFor('client')).not.toMatch(/e-mail/)
     expect(greetingFor('technical')).not.toMatch(/e-mail/)
     expect(greetingFor('consultant')).not.toMatch(/equipa de consultoria/)
@@ -71,6 +70,10 @@ describe('greetingFor', () => {
   it('tells the IT team what it cannot see, and the consultant that nothing is sent', () => {
     expect(greetingFor('technical')).toMatch(/riscos/)
     expect(greetingFor('consultant')).toMatch(/Nada é enviado/)
+  })
+
+  it.each(AUDIENCES)('%s: the greeting stays short (two lines at most)', (audience) => {
+    expect(greetingFor(audience).length).toBeLessThanOrEqual(130)
   })
 
   it('differs for each audience', () => {

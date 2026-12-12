@@ -104,12 +104,16 @@ class PortfolioToolsTest {
         override fun call(caller: AssistantCaller, args: Map<String, Any?>) = AssistantToolResult(listOf(AssistantFact("x", "y")))
     }
 
-    private fun tools() = PortfolioTools(
-        reads, tenants, object : Permissions { override fun has(resource: String, action: String) = allowed && !(denyTool && resource == "asset") },
-        repository, OrganizationNames(providers, tenants, permissions),
-        OrganizationContextCollector(providers, tenants, permissions),
-        AssistantToolRegistry(listOf(assetsTool, ownTool)),
-    )
+    private fun tools(): PortfolioTools {
+        val current = object : Permissions { override fun has(resource: String, action: String) = allowed && !(denyTool && resource == "asset") }
+        return PortfolioTools(
+            reads, tenants, current,
+            repository, OrganizationNames(providers, tenants, permissions),
+            OrganizationContextCollector(providers, tenants, permissions),
+            AssistantToolRegistry(listOf(assetsTool, ownTool)),
+            pt.alinha.core.aigateway.internal.AssistantActions(emptyList(), current),
+        )
+    }
 
     private fun clientAssets(id: Any?, vararg extra: Pair<String, Any?>) =
         tools().run("client_list_assets", mapOf(PortfolioTools.ORGANIZATION_ID to id) + extra)

@@ -7,6 +7,12 @@ describe('areaLinks, portfolio assistant (ADR 0028)', () => {
     expect(areaLinks([], 'portfolio', can, '/portfolio').map((l) => [l.label, l.to])).toEqual([['Assistente', '/portfolio/assistant']])
   })
 
+  it('leaves it out inside a client, where the client\'s own «Assistente» is the only one', () => {
+    const can = () => true
+    expect(areaLinks([], 'portfolio', can, '/portfolio', { assistant: false })).toEqual([])
+    expect(areaLinks([], 'consultant', can, '/portfolio/acme').map((l) => l.to)).toEqual(['/portfolio/acme/assistant'])
+  })
+
   it('leaves it out without portfolio:read, even with conversation:read', () => {
     const can = (resource: string) => resource === 'conversation'
     expect(areaLinks([], 'portfolio', can, '/portfolio')).toEqual([])

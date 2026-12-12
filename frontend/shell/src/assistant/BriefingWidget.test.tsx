@@ -33,14 +33,14 @@ describe('the briefing in the chat widget', () => {
 
   it('does not show it, nor fetch it, to a client of the platform', async () => {
     const api = renderWidget('/org/acme/risks', () => false)
-    await screen.findByText(/Olá! Sou o assistente/)
+    await screen.findByText(/Sou o assistente da aLinha/)
     expect(screen.queryByText(/Contexto do cliente/)).not.toBeInTheDocument()
     expect(api.mock.calls.some(([path]) => path === BRIEFING_PATH)).toBe(false)
   })
 
   it('does not show it to a consultant on the portfolio list', async () => {
     renderWidget('/portfolio')
-    await screen.findByText(/Olá! Sou o assistente/)
+    await screen.findByText(/Sou o assistente da aLinha/)
     expect(screen.queryByText(/Contexto do cliente/)).not.toBeInTheDocument()
   })
 

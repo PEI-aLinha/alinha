@@ -358,6 +358,142 @@ class PortfolioAssistantIntegrationTest {
         assertThat(entry["d"].toString()).contains("\"conversations\"").contains("\"messages\"").doesNotContain("antiga").doesNotContain(marta)
     }
 
+    private fun proposal(client: TenantId?, name: String = "SRV01") = mapOf(
+        "organization_id" to client?.value?.toString(), "name" to name, "type" to "server", "owner" to "TI", "criticality" to "high",
+    ).filterValues { it != null }
+
+    private fun proposeThen(tool: String, args: Map<String, Any?>): List<Map<String, Any?>> {
+        ai.turn = { body ->
+            if ((body["steps"] as List<*>).isEmpty()) StubAiService.toolStep(tool to args)
+            else StubAiService.finalStep("Proponho no cartão. Confirme.", kind = "guidance")
+        }
+        return emptyList()
+    }
+
+    private fun result(): Map<*, *> =
+        (ai.turns.last()["steps"] as List<*>).flatMap { (it as Map<*, *>)["results"] as List<*> }.single() as Map<*, *>
+
+    private fun cardsOf(view: JsonNode): JsonNode = view.get("messages").get(1).get("proposedActions")
+
+    @Test
+    fun `a proposal for a client of the portfolio becomes a card naming that client, and its outcome is audited once`() {
+        val id = create()
+        proposeThen("propose_create_asset", proposal(acme))
+
+        val sent = json(ask(id, "Regista o SRV01 na Acme").andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+        assertThat(result()["status"]).isEqualTo("ok")
+        val card = cardsOf(sent).single()
+        assertThat(card.get("actionId").asString()).isEqualTo("create-asset")
+        assertThat(card.get("organizationId").asString()).isEqualTo(acme.value.toString())
+        assertThat(card.get("organizationName").asString()).isEqualTo("Acme, Lda.")
+        assertThat(card.get("state").asString()).isEqualTo("pending")
+        assertThat(card.get("request").get("method").asString()).isEqualTo("POST")
+        assertThat(ai.turns.last().toString()).contains("propose_create_asset")
+        val offered = ((ai.turns.last()["context"] as Map<*, *>)["assistant"] as Map<*, *>)["actions"] as List<*>
+        assertThat(offered.map { (it as Map<*, *>)["id"] }).contains("create-asset").doesNotContain("mark-notifications-read")
+
+        val done = json(report(id, card.get("id").asString(), "executed").andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+        assertThat(cardsOf(done).single().get("state").asString()).isEqualTo("executed")
+        val audit = jdbc.queryForList("select details::text as d from core.portfolio_audit_event where action = 'portfolio-assistant.action-executed' and entity_id = ?", id)
+        assertThat(audit).hasSize(1)
+        assertThat(audit.single()["d"].toString()).contains(acme.value.toString()).contains("create-asset").doesNotContain("SRV01")
+        report(id, card.get("id").asString(), "executed").andExpect { status { isConflict() } }
+        report(id, card.get("id").asString(), "dismissed").andExpect { status { isConflict() } }
+        assertThat(jdbc.queryForObject("select count(*) from core.portfolio_audit_event where action like 'portfolio-assistant.action-%' and entity_id = ?", Long::class.java, id)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a proposal for an organization outside the portfolio is invalid, with no card and nothing revealed`() {
+        val id = create()
+        proposeThen("propose_create_asset", proposal(stranger))
+
+        val sent = json(ask(id).andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+        assertThat(result()["status"]).isEqualTo("invalid")
+        assertThat(result().toString()).doesNotContain(stranger.value.toString())
+        assertThat(cardsOf(sent)).isEmpty()
+    }
+
+    @Test
+    fun `a proposal with no client, or a client that is not an id, gets no card`() {
+        for (organization in listOf(null, "Acme", "")) {
+            val id = create()
+            proposeThen("propose_create_asset", proposal(null) + if (organization == null) emptyMap() else mapOf("organization_id" to organization))
+
+            val sent = json(ask(id).andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+            assertThat(result()["status"]).isEqualTo("invalid")
+            assertThat(cardsOf(sent)).isEmpty()
+        }
+    }
+
+    @Test
+    fun `an operation the consultant may not do is refused whatever the client`() {
+        val id = create()
+        proposeThen("propose_create_risk", mapOf("organization_id" to acme.value.toString(), "threat" to "Ransomware", "likelihood" to 3, "impact" to 4))
+
+        val sent = json(ask(id).andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+        assertThat(result()["status"]).isEqualTo("denied")
+        assertThat(cardsOf(sent)).isEmpty()
+    }
+
+    @Test
+    fun `two clients get two cards that never mix, and cancelling one leaves the other pending`() {
+        val id = create()
+        ai.turn = { body ->
+            if ((body["steps"] as List<*>).isEmpty()) {
+                StubAiService.toolStep("propose_create_asset" to proposal(acme, "SRV-A"), "propose_create_asset" to proposal(beta, "SRV-B"))
+            } else {
+                StubAiService.finalStep("Proponho um ativo em cada cliente.", kind = "guidance")
+            }
+        }
+
+        val sent = json(ask(id).andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+        val cards = cardsOf(sent).toList()
+        assertThat(cards).hasSize(2)
+        assertThat(cards.map { it.get("organizationId").asString() }).containsExactlyInAnyOrder(acme.value.toString(), beta.value.toString())
+        val forAcme = cards.single { it.get("organizationId").asString() == acme.value.toString() }
+        assertThat(forAcme.get("details").toString()).contains("SRV-A").doesNotContain("SRV-B")
+        assertThat(forAcme.get("organizationName").asString()).isEqualTo("Acme, Lda.")
+
+        val after = json(report(id, forAcme.get("id").asString(), "dismissed").andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+        assertThat(cardsOf(after).toList().map { it.get("state").asString() }).containsExactlyInAnyOrder("dismissed", "pending")
+    }
+
+    @Test
+    fun `the same proposal again for the same client replaces the pending card`() {
+        val id = create()
+        proposeThen("propose_create_asset", proposal(acme))
+        ask(id, "Regista o SRV01 na Acme").andExpect { status { isOk() } }
+
+        val second = json(ask(id, "Regista o SRV01 na Acme, por favor").andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+        val states = second.get("messages").flatMap { it.get("proposedActions").toList() }.map { it.get("state").asString() }
+        assertThat(states).containsExactly("superseded", "pending")
+    }
+
+    @Test
+    fun `a card of another consultant's conversation cannot be settled, and an unknown card is a 404`() {
+        val id = create()
+        proposeThen("propose_create_asset", proposal(acme))
+        val card = cardsOf(json(ask(id).andReturn().response.contentAsString)).single().get("id").asString()
+
+        report(id, card, "executed", consultant(outra)).andExpect { status { isNotFound() } }
+        report(id, UUID.randomUUID().toString(), "executed").andExpect { status { isNotFound() } }
+        report(id, card, "pending").andExpect { status { isUnprocessableContent() } }
+    }
+
+    private fun report(id: String, card: String, outcome: String, auth: String = consultant()) = mvc.post("$PORTFOLIO/$id/actions/$card/result") {
+        header("Authorization", auth)
+        contentType = MediaType.APPLICATION_JSON
+        content = JsonMapper().writeValueAsString(mapOf("outcome" to outcome))
+    }
+
     @Test
     fun `a question with no letters is refused before anything is asked`() {
         val id = create()
@@ -405,7 +541,9 @@ class PortfolioAssistantTestApplication {
     fun portfolioPlugin(): AlinhaPlugin = object : AlinhaPlugin {
         override val manifest = PluginManifest(
             id = "fixture", name = "Fixture", kind = PluginKind.FEATURE, version = "1.0.0",
-            permissions = setOf("portfolio:read"), rolePermissions = mapOf("consultant" to setOf("portfolio:read")),
+            permissions = setOf("portfolio:read", "asset:create", "risk:edit"),
+            // The consultant may register assets but not risks in this fixture: the permission a proposal is checked against.
+            rolePermissions = mapOf("consultant" to setOf("portfolio:read", "asset:create"), "analyst" to setOf("risk:edit")),
         )
     }
 

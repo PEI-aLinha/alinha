@@ -34,3 +34,5 @@ export { RiskMatrix, levelForScore, type ScaleStep, type RiskBand, type MatrixCe
 export { CommandPalette, Kbd, matchesQuery, fold, type PaletteEntry } from './CommandPalette'
 export { Markdown } from './Markdown'
 export { AnswerSources, LegalAssistant, type AnswerOrganizationSource, type AssistantAnswer, type LegalAssistantProps } from './Assistant'
+export { MessageBubble, type BubbleVariant } from './MessageBubble'
+export { ChatComposer } from './ChatComposer'

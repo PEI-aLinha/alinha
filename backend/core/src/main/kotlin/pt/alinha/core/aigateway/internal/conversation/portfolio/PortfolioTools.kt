@@ -4,6 +4,11 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import pt.alinha.core.access.Permissions
 import pt.alinha.core.aigateway.AssistantCaller
+import pt.alinha.core.aigateway.AssistantEntity
+import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.internal.AssistantActions
+import pt.alinha.core.aigateway.internal.ProposalCheck
+import pt.alinha.core.aigateway.internal.ProposalTool
 import pt.alinha.core.aigateway.AssistantFact
 import pt.alinha.core.aigateway.AssistantParamSpec
 import pt.alinha.core.aigateway.AssistantParamType
@@ -20,7 +25,14 @@ import pt.alinha.pluginapi.TenantId
 import java.util.UUID
 
 /** What a portfolio tool found. [status] is `ok`, `not_found`, `invalid`, `denied` or `error`. */
-data class PortfolioToolResult(val status: String, val facts: List<AssistantFact> = emptyList(), val subject: String? = null)
+data class PortfolioToolResult(
+    val status: String,
+    val facts: List<AssistantFact> = emptyList(),
+    val subject: String? = null,
+    /** The records the tool showed and the client they belong to: a later proposal may name them, for that client only. */
+    val organization: TenantId? = null,
+    val entities: List<AssistantEntity> = emptyList(),
+)
 
 /**
  * The portfolio assistant's tools (ADR 0028): read-only, run on the request thread outside a transaction, because each
@@ -43,6 +55,7 @@ class PortfolioTools(
     private val names: OrganizationNames,
     private val collector: OrganizationContextCollector,
     private val registry: AssistantToolRegistry,
+    private val actions: AssistantActions,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -80,7 +93,33 @@ class PortfolioTools(
     )
 
     /** The two tools of the portfolio and one per client tool of the registry, at most [MAX_DEFINITIONS] (the AI contract's limit). */
-    val definitions: List<Definition> by lazy { (base + perClient.values.map { it.definition }).take(MAX_DEFINITIONS) }
+    val definitions: List<Definition> by lazy {
+        (base + perClient.values.map { it.definition }).take((MAX_DEFINITIONS - proposalTools.size).coerceAtLeast(base.size))
+    }
+
+    /**
+     * One `propose_<id>` tool per operation of the catalogue and the plugins that means something for a client (ADR 0030),
+     * with the client (`organization_id`) first and required. The model proposes; the core checks the client against the
+     * token and the operation against the consultant's permissions in THAT client; the person confirms on a card.
+     */
+    internal val proposalTools: Map<String, ProposalTool> by lazy {
+        actions.portfolioProposalTools().filter { registry.find(it.name) == null && !it.name.startsWith(CLIENT_PREFIX) }.associateBy { it.name }
+    }
+
+    /** What `POST /v1/agent/turns` is offered for the proposal tools: the catalogue's definition with `organization_id` in front. */
+    val proposalDefinitions: List<Map<String, Any?>> by lazy { proposalTools.values.map { withClient(it.definition) } }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun withClient(definition: Map<String, Any?>): Map<String, Any?> {
+        val parameters = definition["parameters"] as Map<String, Any?>
+        val properties = LinkedHashMap<String, Any?>()
+        properties[ORGANIZATION_ID] = AssistantParams.schema(organizationId)
+        properties.putAll(parameters["properties"] as Map<String, Any?>)
+        return definition + mapOf(
+            "description" to (PROPOSE_NOTE + definition["description"]).take(MAX_DESCRIPTION),
+            "parameters" to parameters + mapOf("properties" to properties, "required" to listOf(ORGANIZATION_ID) + (parameters["required"] as List<String>)),
+        )
+    }
 
     private class PerClient(val tool: RegisteredTool, val definition: Definition)
 
@@ -121,6 +160,33 @@ class PortfolioTools(
             PortfolioToolResult(ERROR)
         }
     }
+
+    /**
+     * The proposal `tool` the model made for the client `organization_id` names (ADR 0030). The client is checked against the
+     * token's `tenants` claim (anything else is refused with the same reason, whether it exists or not); the operation is
+     * then checked as that client, with the consultant's permissions there, in a read-only transaction: nothing is written,
+     * the card only says what the consultant may confirm. [known] are the records the tools showed for each client in this
+     * turn: a proposal may name only the records of its own client. The card carries the client's id and name.
+     */
+    internal fun propose(tool: ProposalTool, arguments: Map<*, *>, known: Map<TenantId, List<AssistantEntity>>): ProposalCheck {
+        if (!permissions.has("portfolio", "read")) return ProposalCheck.Rejected(UNAVAILABLE, denied = true)
+        val tenant = assigned(arguments[ORGANIZATION_ID]) ?: return ProposalCheck.Rejected(UNKNOWN_CLIENT)
+        val given = arguments.filterKeys { it != ORGANIZATION_ID }
+        return try {
+            reads.readOne(tenant) {
+                val name = names.current()
+                when (val check = actions.propose(tool.actionId, given, known[tenant].orEmpty())) {
+                    is ProposalCheck.Accepted -> ProposalCheck.Accepted(check.action.forClient(tenant, name))
+                    is ProposalCheck.Rejected -> check
+                }
+            }
+        } catch (error: Exception) {
+            log.warn("Portfolio proposal {} failed ({})", tool.name, error.javaClass.simpleName)
+            ProposalCheck.Rejected(UNAVAILABLE, denied = true)
+        }
+    }
+
+    private fun ProposedAction.forClient(tenant: TenantId, name: String) = copy(organizationId = tenant.value, organizationName = name)
 
     private fun summary(): PortfolioToolResult {
         val lines = reads.readEach {
@@ -165,14 +231,15 @@ class PortfolioTools(
         val found = reads.readOne(tenant) {
             val caller = AssistantCaller(tenant, permissions)
             if (!caller.can(tool.spec.permission.resource, tool.spec.permission.action)) return@readOne null
-            Found(names.current(), tool.call(caller, toolArgs)?.facts.orEmpty())
+            val result = tool.call(caller, toolArgs)
+            Found(names.current(), result?.facts.orEmpty(), result?.entities.orEmpty())
         } ?: return PortfolioToolResult(DENIED)
         if (found.facts.isEmpty()) return PortfolioToolResult(NOT_FOUND)
         val facts = listOf(AssistantFact("Cliente", "${found.name}. Todos os factos abaixo são só deste cliente: não os misturar com os de outro.")) + found.facts
-        return PortfolioToolResult(OK, facts, found.name)
+        return PortfolioToolResult(OK, facts, found.name, tenant, found.entities)
     }
 
-    private data class Found(val name: String, val facts: List<AssistantFact>)
+    private data class Found(val name: String, val facts: List<AssistantFact>, val entities: List<AssistantEntity>)
 
     /** The organization [raw] names, only when it is one of the token's own (`tenants` claim); null otherwise, for any reason. */
     private fun assigned(raw: Any?): TenantId? {
@@ -197,6 +264,9 @@ class PortfolioTools(
         private val NUMBERED = Regex("-\\d+$")
         /** Tools about the signed-in person, which a portfolio (no person's own data) cannot answer. */
         private val OWN_DATA_TOOLS = setOf("get_task", "list_my_tasks", "list_assigned_questions", "explain_assigned_question", "list_my_notifications")
+        private const val UNAVAILABLE = "this operation is not available"
+        private const val UNKNOWN_CLIENT = "organization_id must be the id of one of the consultant's clients, exactly as clients_summary lists it"
+        private const val PROPOSE_NOTE = "For ONE client: organization_id from clients_summary; ask which client first if none was named or several fit. "
         private const val PER_CLIENT_NOTE = "For ONE client (organization_id). Its facts are that client's alone: never combine or compare them with another's. "
         private const val MAX_DEFINITIONS = AssistantToolRegistry.MAX_TOOLS
         private const val MAX_PARAMS = 12

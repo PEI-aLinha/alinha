@@ -185,7 +185,7 @@ export function createRoutes(plugins: readonly FrontendPlugin[]): RouteObject[] 
               // Fixed word, so it wins over `:org`; the consultant's read-only assistant across all clients (ADR 0028).
               path: `${ASSISTANT_PATH}/:conversationId?`,
               element: <RequirePermission resource="portfolio" action="read"><PortfolioAssistantPage /></RequirePermission>,
-              handle: { title: 'Assistente' },
+              handle: { title: 'Assistente da carteira' },
             },
             ...pluginRoutes(plugins, 'portfolio'),
           ],

@@ -568,11 +568,23 @@ def test_the_new_rule_is_only_for_the_portfolio_and_published_versions_are_untou
     assert prompts.QUESTION_V9_AGENT.version == "question.v9" and prompts.AGENT_TEMPLATES["question"] is prompts.QUESTION_V9_AGENT
 
 
-def test_the_portfolio_turn_records_prompt_version_v10_and_the_others_v9():
+def test_the_portfolio_prompt_v11_adds_the_proposal_rules_and_v10_stays_as_published():
+    system, _ = portfolio_system(role="consultant", area="portfolio")
+
+    assert "ask which client they mean" in system
+    assert "never put two clients in one card" in system
+    assert system.startswith(prompts.QUESTION_V10_PORTFOLIO_AGENT.system)
+    assert prompts.QUESTION_V10_PORTFOLIO_AGENT.version == "question.v10"
+    assert "Operations for a client" not in prompts.QUESTION_V10_PORTFOLIO_AGENT.system
+    for assistant in ({"role": "consultant", "area": "client"}, {"role": "client"}, {}):
+        assert "Operations for a client" not in portfolio_system(**assistant)[0]
+
+
+def test_the_portfolio_turn_records_prompt_version_v11_and_the_others_v9():
     asks_a_tool = lambda: FakeProvider(steps=[asks(call())])  # noqa: E731
 
     portfolio = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "portfolio"}}).json()
     client = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "client"}}).json()
 
-    assert portfolio["promptVersion"] == "question.v10"
+    assert portfolio["promptVersion"] == "question.v11"
     assert client["promptVersion"] == "question.v9"

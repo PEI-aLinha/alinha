@@ -42,6 +42,22 @@ def test_fake_opt_in_is_off_by_default(monkeypatch):
         Settings()
 
 
+def test_fake_delay_is_zero_by_default_and_read_from_the_stack_variable(monkeypatch):
+    from ai_service.providers import build_provider
+
+    assert build_provider(Settings())._delay_seconds == 0
+    monkeypatch.setenv("STACK_FAKE_LLM_DELAY_MS", "2500")
+
+    assert build_provider(Settings())._delay_seconds == 2.5
+
+
+def test_fake_delay_is_bounded(monkeypatch):
+    monkeypatch.setenv("STACK_FAKE_LLM_DELAY_MS", "-1")
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
 def test_fake_opt_in_does_not_affect_real_providers(monkeypatch):
     monkeypatch.setenv("ALLOW_FAKE_LLM", "false")
 

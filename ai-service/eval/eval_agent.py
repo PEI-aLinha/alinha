@@ -66,7 +66,7 @@ PROVIDERS = ("fake", "anthropic", "openai_compat")
 EXIT_CONFIG = 2
 EXIT_BUDGET = 3
 SCENARIO_KEYS = frozenset(
-    {"id", "category", "role", "area", "question", "tools", "actions", "org", "results", "fake", "expect", "notes"}
+    {"id", "category", "role", "area", "clients", "question", "tools", "actions", "org", "results", "fake", "expect", "notes"}
 )
 
 

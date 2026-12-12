@@ -2823,7 +2823,7 @@ export interface paths {
          * Who else is writing in this conversation
          * @description The roles writing now, leaving out the caller's own: `ai` while the assistant answers (set by the server for
          *     the length of a turn), `client`, `consultant`. Empty when nobody is, or when Redis is unavailable. Polled every
-         *     2 seconds by a client with the conversation open and the tab visible. Permission `conversation:write`, same
+         *     2 seconds by a client with the conversation open and the tab visible. Permission `conversation:read`, same
          *     visibility as the conversation.
          */
         get: operations["getConversationTyping"];
@@ -2831,13 +2831,19 @@ export interface paths {
         /**
          * Say the caller is writing in this conversation
          * @description "Is writing..." (ADR 0026). Sets a short-lived marker (about 6 seconds, renewed by each call; a client pings at
-         *     most every 3 seconds) for the caller's role: `client`, or `consultant` for a caller with `conversation:review`.
+         *     most every 3 seconds) for the caller's role in this conversation: `client` for its owner, `consultant` for anyone else who may see it.
          *     Never an id or a name. Ephemeral by design: nothing is stored in PostgreSQL or audited, and a Redis outage is
          *     silent (still `204`). Permission `conversation:write`, same visibility as the conversation itself (a `404` for
          *     one the caller cannot see). Not counted in the AI assistant's rate buckets.
          */
         post: operations["pingConversationTyping"];
-        delete?: never;
+        /**
+         * Say the caller stopped writing in this conversation
+         * @description Clears the caller's own role marker at once (the message was sent, or the box emptied), so the indicator does
+         *     not linger for the rest of its 6 seconds. Same permission (`conversation:write`), visibility and silence on
+         *     a Redis outage as the ping.
+         */
+        delete: operations["stopConversationTyping"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3055,8 +3061,8 @@ export interface paths {
         };
         /**
          * The consultant's own conversations with the portfolio assistant
-         * @description Tenant-agnostic (ADR 0028): the portfolio assistant is read-only and spans the organizations of the token's
-         *     `tenants` claim. Permission `portfolio:read`. Only the caller's own conversations.
+         * @description Tenant-agnostic (ADR 0028): the portfolio assistant spans the organizations of the token's `tenants` claim, and
+         *     proposes operations that the consultant confirms (ADR 0030). Permission `portfolio:read`. Only the caller's own conversations.
          */
         get: operations["listPortfolioConversations"];
         put?: never;
@@ -3101,9 +3107,10 @@ export interface paths {
         put?: never;
         /**
          * Asks the portfolio assistant a question
-         * @description Read-only: the assistant looks up the consultant's clients one at a time (each tool names its organization, checked
-         *     against the token's `tenants` claim) and never proposes an action. Answers with the conversation. `503` when the AI
-         *     Service is unavailable (nothing is stored).
+         * @description The assistant looks up the consultant's clients one at a time (each tool names its organization, checked against the
+         *     token's `tenants` claim) and may propose operations for one of them (ADR 0030): `proposedActions` of the answer, each
+         *     card naming its client. It never runs them; the page does, after the consultant's click, with `X-Alinha-Tenant`.
+         *     Answers with the conversation. `503` when the AI Service is unavailable (nothing is stored).
          */
         post: operations["sendPortfolioMessage"];
         delete?: never;
@@ -3140,6 +3147,35 @@ export interface paths {
          *     problem response. The plain endpoint stays for clients that cannot read a stream.
          */
         post: operations["streamPortfolioMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assistant/portfolio/conversations/{id}/actions/{actionId}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description The `ProposedAction.id` of a card of the portfolio assistant. */
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report what the consultant did with a card proposed for a client
+         * @description ADR 0030. Tenant-agnostic, permission `portfolio:read`. The page reports `executed` after it made the card's `request`
+         *     as the consultant with `X-Alinha-Tenant: <card.organizationId>` (that client's own endpoint checked the permission and
+         *     wrote its own audit entry, RNF04), `dismissed` (cancel) or `failed`. The core stores the state and audits
+         *     `portfolio-assistant.action-<outcome>` in `core.portfolio_audit_event` (action id, operation id and the client's id from
+         *     the stored card, never the params or any text). The core never runs the operation. Only the owner; a state is final
+         *     (`409`, so a second report changes nothing).
+         */
+        post: operations["reportPortfolioActionResult"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4927,6 +4963,13 @@ export interface components {
         ProposedAction: {
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description The client the operation is for. Only set in the portfolio assistant (ADR 0030); the shell sends `request` with it in `X-Alinha-Tenant`.
+             */
+            organizationId?: string | null;
+            /** @description Display name of that client, for the card heading. Only set in the portfolio assistant. */
+            organizationName?: string | null;
             /** @description Id in actions.v2.yaml, e.g. `create-asset`. */
             actionId: string;
             /** @enum {string} */
@@ -5047,6 +5090,8 @@ export interface components {
             aiGenerated: boolean;
             /** Format: date-time */
             createdAt: string;
+            /** @description Operations the assistant proposes for a client (ADR 0030), each naming it (`organizationId`, `organizationName`); the consultant confirms or dismisses each one. Empty when it proposed none. */
+            proposedActions?: components["schemas"]["ProposedAction"][];
         };
         PortfolioConversation: {
             /** Format: uuid */
@@ -9679,6 +9724,36 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    stopConversationTyping: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cleared (or ignored when Redis is unavailable). */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     handbackConversation: {
         parameters: {
             query?: never;
@@ -10077,6 +10152,39 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    reportPortfolioActionResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description The `ProposedAction.id` of a card of the portfolio assistant. */
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionResultRequest"];
+            };
+        };
+        responses: {
+            /** @description The conversation with the card's new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioConversation"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
         };
     };
     listAssistantPolicies: {

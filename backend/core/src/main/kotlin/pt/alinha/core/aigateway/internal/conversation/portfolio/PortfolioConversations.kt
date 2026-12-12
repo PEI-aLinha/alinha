@@ -8,7 +8,14 @@ import pt.alinha.core.aigateway.AiTurn
 import pt.alinha.core.aigateway.AiTurnRole
 import pt.alinha.core.aigateway.internal.AgentResult
 import pt.alinha.core.aigateway.internal.AiRejections
+import pt.alinha.core.aigateway.ProposedAction
+import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.internal.AssistantActions
+import pt.alinha.core.aigateway.internal.conversation.ActionNotFoundException
+import pt.alinha.core.aigateway.internal.conversation.ActionResultFinalException
 import pt.alinha.core.aigateway.internal.conversation.ConversationNotFoundException
+import pt.alinha.core.aigateway.internal.conversation.Message
+import pt.alinha.core.aigateway.internal.conversation.ProposedActionView
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -23,6 +30,8 @@ data class PortfolioMessageView(
     val notAnswered: Boolean,
     val aiGenerated: Boolean,
     val createdAt: Instant,
+    /** The operations the assistant proposes for a client (ADR 0030): each names its client and waits for the consultant. */
+    val proposedActions: List<ProposedActionView> = emptyList(),
 )
 
 data class PortfolioConversationView(
@@ -46,6 +55,7 @@ class PortfolioConversations(
     private val audit: PortfolioAudit,
     private val agent: PortfolioAssistantAgent,
     private val tools: PortfolioTools,
+    private val assistantActions: AssistantActions,
     private val tx: TransactionOperations,
     private val clock: Clock = Clock.systemUTC(),
 ) {
@@ -81,6 +91,7 @@ class PortfolioConversations(
         if (looked is AgentResult.NotUsed) throw AiServiceUnavailableException(null, AiServiceUnavailableException.UNREACHABLE)
         answered?.rejected?.let { log.info("Portfolio assistant reply rejected ({}): stored as not answered", it.reason) }
         val draft = answered?.draft
+        val proposals = draft?.proposedActions.orEmpty()
         return tx.execute {
             val conversation = owned(owner, id)
             val now = clock.instant()
@@ -93,17 +104,51 @@ class PortfolioConversations(
                     sourceLabels = draft?.let { (it.sources.map { _ -> "" } + it.organizationSources.map { source -> source.label }).toTypedArray() } ?: emptyArray(),
                     notAnswered = draft == null || draft.notAnswered,
                     createdAt = now.plusNanos(NANOS_AFTER),
+                    actions = proposals,
                 ),
             )
+            // Only the latest card of an operation about the same thing for the same client can be confirmed.
+            if (proposals.isNotEmpty()) messages.findByConversationIdOrderByCreatedAtAscIdAsc(id).filter { it.id != reply.id }.forEach { it.supersede(proposals) }
             conversation.nameAfter(text)
             conversation.touch(now)
             audit.record(
                 owner, PortfolioAudit.MESSAGE_SENT, id,
                 mapOf(
                     "messageId" to question.id.toString(), "replyId" to reply.id.toString(),
-                    "steps" to answered?.steps, "tools" to answered?.tools.orEmpty(),
+                    "steps" to answered?.steps, "tools" to answered?.tools.orEmpty(), "proposals" to proposals.size,
                     "rejected" to (answered?.rejected?.let { AiRejections.details(it) }),
                 ),
+            )
+            view(conversation)
+        }!!
+    }
+
+    /**
+     * What the consultant did with a card, reported by the page (ADR 0030): `executed` after the page made the card's request for
+     * its client (with `X-Alinha-Tenant`, so that client's own endpoint checked the permission and wrote its own audit entry),
+     * `dismissed` or `failed`. Stored once (a second report is [ActionResultFinalException]), audited in the portfolio's trail with
+     * the client's id taken from the stored card, never from the request. [values] are what the consultant typed in the card.
+     */
+    fun reportActionResult(owner: String, id: UUID, actionId: UUID, outcome: ProposedActionState, values: Map<String, Any?>? = null): PortfolioConversationView {
+        require(outcome != ProposedActionState.PENDING) { "an outcome is a final state" }
+        return tx.execute {
+            val conversation = owned(owner, id)
+            val amend: (ProposedAction) -> ProposedAction =
+                if (outcome == ProposedActionState.EXECUTED && values != null) { card -> assistantActions.amend(card, values) } else { card -> card }
+            var card: ProposedAction? = null
+            for (message in messages.findByConversationIdOrderByCreatedAtAscIdAsc(id).filter { it.role == PortfolioMessage.ASSISTANT }) {
+                val held = message.actions.firstOrNull { it.id == actionId }
+                when (message.settle(actionId, outcome, amend)) {
+                    Message.Settled.DONE -> { card = held; break }
+                    Message.Settled.FINAL -> throw ActionResultFinalException()
+                    Message.Settled.NOT_HERE -> Unit
+                }
+            }
+            val settled = card ?: throw ActionNotFoundException()
+            conversation.touch(clock.instant())
+            audit.record(
+                owner, PortfolioAudit.ACTION_PREFIX + outcome.wireName, id,
+                mapOf("actionId" to actionId.toString(), "operation" to settled.actionId, "organizationId" to settled.organizationId?.toString()),
             )
             view(conversation)
         }!!
@@ -127,6 +172,7 @@ class PortfolioConversations(
                     else PortfolioSourceView(source, "legislation", null)
                 },
                 message.notAnswered, aiGenerated = message.role == PortfolioMessage.ASSISTANT, message.createdAt,
+                proposedActions = message.actions.map(ProposedActionView::of),
             )
         },
     )

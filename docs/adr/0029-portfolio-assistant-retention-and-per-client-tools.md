@@ -1,6 +1,6 @@
-# 0029. The portfolio assistant: retention, per-client tools and never mixing clients
+# ADR 0029 — The portfolio assistant: retention, per-client tools and never mixing clients
 
-Status: accepted. Amends [0028](0028-portfolio-assistant.md).
+- **Status:** accepted; amends ADR 0028
 
 ## Context
 

@@ -80,7 +80,8 @@ The chat's API is the core's (`core.aigateway.internal.conversation`), under `/a
 `conversation:write` (consultant, responsible, analyst) and `conversation:review` (consultant, which also covers
 `reply` and `handback`). The tables are
 `core.assistant_conversation` and `core.assistant_message`; conversations without activity for
-`alinha.assistant.retention` (180 days) are deleted at `alinha.assistant.retention-cron` (the portfolio assistant's: `alinha.assistant.portfolio-retention`, ADR 0029). A reply to a request for a
+`alinha.assistant.retention` (180 days) are deleted at `alinha.assistant.retention-cron`. (The portfolio assistant's
+conversations have their own pair, below.) A reply to a request for a
 draft is held for review: the client gets a notice instead, another consultant (never the owner) may edit and approve
 it, and the core publishes `ConversationSubmittedForReview` / `ConversationReviewed`. What is held is decided in layers
 (ADR 0016): every reply of a policy draft; `ReviewRule` on requests to write a document and the question after one,
@@ -88,6 +89,39 @@ and on replies shaped like a document (headings, letter lines, blanks to fill in
 `question.v4` refuses to write documents in a question conversation. A refused answer is audited as
 `ai.assistant-rejected`, like the page assistant's. The question and its reply are stored
 together after the AI answers: when the AI is unavailable nothing is stored. The audit trail never holds the text.
+
+## The portfolio assistant (ADR 0028, ADR 0029, ADR 0030)
+
+A second assistant for the consultant's whole portfolio, at `/portfolio/assistant`. It answers questions
+across the clients in the token's `tenants` claim («que clientes precisam de mim primeiro?»).
+
+- **Endpoints**, under `/api/assistant/portfolio/conversations` and all `portfolio:read` (consultant): `GET`, `POST`,
+  `GET`/`DELETE /{id}`, `POST /{id}/messages`, `POST /{id}/messages/stream` (progress, like ADR 0020) and
+  `POST /{id}/actions/{actionId}/result` (what the consultant did with a card, ADR 0030). They are
+  tenant-agnostic (no `X-Alinha-Tenant`): the conversations belong to the person (`owner_sub`), another person's id is a
+  404, and the tables are `core.portfolio_conversation` and `core.portfolio_message`.
+- **Tools.** `clients_summary` (one line per client, at most 15) and `client_overview`, plus every read-only tool of the
+  core and the plugins as `client_<name>` with a required `organization_id`. The core checks that id against the token's
+  claim (anything else is the same `invalid`) and runs the tool as that client, with the consultant's permissions there,
+  in a read-only transaction. Each result is its own section, labelled with the client's name. The AI Service uses the
+  prompt `question.v11` (v10 plus the rules for proposals), which never merges or compares clients unless asked.
+- **Proposals for a client (ADR 0030).** The assistant has the same `propose_<operation>` tools as a client's own assistant, each
+  with a required `organization_id` first. The core checks it against the token's claim (anything else is `invalid`, with
+  no card and nothing revealed), builds the card as that client (same catalogue, same validated fields, same
+  pre-fill rules), and checks the consultant's permission for the operation there (`denied` otherwise). The card names
+  its client (`organizationId`, `organizationName`), is stored with the answer, and nothing runs until the consultant
+  confirms it: the page makes the card's request with `X-Alinha-Tenant: <organizationId>` (that client's endpoint checks
+  the permission and audits the write in the client's trail), then reports `executed`, `dismissed` or `failed` on
+  `.../actions/{actionId}/result` (once only; `409` after). Without a client named, or when the name fits several, the
+  assistant asks which one. A card never covers two clients. At most three proposals per answer; no continuation after a
+  card, and no `mark-notifications-read` (about the person).
+- **Retention.** Conversations with no activity for `alinha.assistant.portfolio-retention` (180 days) are deleted at
+  `alinha.assistant.portfolio-retention-cron` (03:45 Europe/Lisbon), audited by counts only. Their audit table
+  (`core.portfolio_audit_event`) keeps the entry and pseudonymises the actor after a year.
+- **What it cannot do.** It writes nothing by itself: it only proposes cards (ADR 0030) and never confirms one; it has no handoff, since the person is already the consultant; it never reads another
+  consultant's clients or the tools about the person themselves (`list_my_tasks` and the like); and a client's data
+  never reaches it unredacted (RNF13). Its writes (create, delete, message, the outcome of a card) are audited in `core.portfolio_audit_event`
+  with ids and flags only (RNF04).
 
 ## Where the chat is (ADR 0022)
 
@@ -241,13 +275,18 @@ conversation off, the consultant answers in the thread, and the person gets one 
 não responde.» The handoff happens:
 
 - **When the person types a request** that `HandoffRule` recognises («quero falar com um consultor»): the AI is not
-  called, the message is stored and `handOffNow` runs in the same transaction and under the same lock (reason
+  called, the message is stored and `ConversationHandoffs.handOff` runs in the same transaction and under the same lock (reason
   `requested`). `assistant.message-sent` and `assistant.conversation-handed-off` are audited and `ConversationHandedOff`
   is published.
 - **When the AI Service signals `out_of_scope` or `low_confidence`** (`handoff {suggested, reason}`, from deterministic
-  rules, never the model's confidence): the core hands off by itself after storing the reply, with that reason; the
-  audit details add `auto: true`. `sensitive_topic` (and `requested` from the model's tag alone) only sets
-  `handoffSuggested`: the conversation stays open.
+  rules, never the model's confidence) **and the answer fits the signal** (`AutoHandoffRule`): `out_of_scope` only when
+  the answer is an actual non-answer (`notAnswered`), `low_confidence` only for a legal answer (`answerKind: legal`) with
+  weak sources. A greeting, thanks or a very short message (fewer than 4 letters, or a short pleasantry such as «olá»,
+  «ok», «obrigado») never hands off, whatever the signal. Then the core hands off by itself after storing the reply,
+  with that reason; the audit details add `auto: true`, and the notice is the automatic one, not the typed request's:
+  «Não consegui responder a isto com segurança. Passámos a conversa à equipa de consultoria; um consultor responde aqui
+  assim que possível.» A conversation a consultant is already in gets no second notice or event. `sensitive_topic` (and
+  `requested` from the model's tag alone) only sets `handoffSuggested`: the conversation stays open.
 - **When the person clicks** «Falar com a equipa de consultoria» at the bottom of the chat, which calls
   `POST /{id}/handoff` (owner, `conversation:write`; an optional note).
 

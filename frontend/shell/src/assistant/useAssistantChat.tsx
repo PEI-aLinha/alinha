@@ -23,7 +23,7 @@ const NEW = 'new'
 const COULD_NOT_CONTINUE = 'O assistente não conseguiu continuar. Pode pedir-lhe o passo seguinte.'
 const UNAVAILABLE = 'O assistente não está disponível neste momento. A sua pergunta não foi enviada: tente de novo daqui a pouco.'
 
-function Failure({ error }: { error: unknown }) {
+export function Failure({ error }: { error: unknown }) {
   const unavailable = isAiUnavailable(error) || (error instanceof ApiError && error.status === 503)
   return (
     <p role="alert" className="rounded-[10px] border border-line bg-paper-soft px-3 py-2 text-[0.8125rem] font-semibold text-ink-soft">
@@ -40,8 +40,8 @@ export function ConversationsError({ error, onRetry }: { error: unknown; onRetry
   return <div className="flex flex-1 items-center justify-center p-6"><ErrorState error={error} onRetry={onRetry} /></div>
 }
 
-interface DeepLinkList {
-  data?: { conversations: readonly Conversation[] }
+export interface DeepLinkList {
+  data?: { conversations: readonly { id: string }[] }
   dataUpdatedAt: number
   errorUpdatedAt: number
   isFetching: boolean

@@ -2,6 +2,7 @@ package pt.alinha.core.aigateway.internal.conversation
 
 import org.springframework.http.HttpStatus
 import org.springframework.transaction.support.TransactionOperations
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -39,7 +40,17 @@ class TypingController(
         store.mark(tenants.current().value, id, role)
     }
 
+    /** The caller stopped typing (sent, or cleared the box): their own role's marker goes at once. */
     @RequiresPermission("conversation", "write")
+    @DeleteMapping
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun stop(principal: Principal, @PathVariable id: UUID) {
+        val role = roleOf(principal, id)
+        store.clear(tenants.current().value, id, role)
+    }
+
+    /** Reading needs only `conversation:read`: a viewer who can see the conversation sees who is typing. */
+    @RequiresPermission("conversation", "read")
     @GetMapping
     fun typing(principal: Principal, @PathVariable id: UUID): TypingView {
         val role = roleOf(principal, id)
@@ -54,6 +65,7 @@ class TypingController(
                 (conversation.ownerSub == principal.name || (reviewer && conversation.status in Conversations.REVIEWABLE))
         } == true
         if (!allowed) throw ConversationNotFoundException()
-        return if (reviewer) TypingRole.CONSULTANT else TypingRole.CLIENT
+        // By who they are in this conversation, not by permission: a consultant in their own conversation is its client.
+        return if (tx.execute { conversations.findById(id)?.ownerSub } == principal.name) TypingRole.CLIENT else TypingRole.CONSULTANT
     }
 }

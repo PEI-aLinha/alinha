@@ -611,15 +611,36 @@ QUESTION_V10_PORTFOLIO_AGENT = PromptTemplate(
 )
 
 
+# question.v11 (ADR 0030): the portfolio assistant may now PROPOSE operations for a client. v10 stays as published; v11 is v10
+# plus the rules for the `propose_*` tools of the portfolio, whose first parameter is the client. The core checks the client
+# and the permission; the service only says how to ask for them and never writes anything.
+_PORTFOLIO_PROPOSAL_RULES = """\
+Operations for a client: the "propose_..." tools prepare ONE card for ONE client, which the person confirms; nothing runs \
+until they do, so never say it was done. Every propose tool needs "organization_id": the id of the client the person \
+means, exactly as clients_summary lists it. If the person did not say which client, or the name fits more than one \
+client (or none you have seen), do NOT call any propose tool: ask which client they mean, naming the candidates, and \
+wait for the answer. Never guess a client, never reuse another client's id, and never put two clients in one card: for \
+two clients, make two proposals, each naming its own client. To change an existing record, look it up for THAT client \
+first (its client_... tool), then propose. When a proposal comes back invalid or denied, tell the person plainly that it \
+could not be prepared for that client and why, without inventing a reason. After a proposal is recorded, say in one \
+sentence which operation you prepared for which client (by name) and ask them to confirm on the card. Operations that \
+are not in the list cannot be proposed: say so."""
+QUESTION_V11_PORTFOLIO_AGENT = PromptTemplate(
+    task="question",
+    version="question.v11",
+    system=f"{QUESTION_V10_PORTFOLIO_AGENT.system}\n\n{_PORTFOLIO_PROPOSAL_RULES}",
+)
+
+
 def _is_portfolio(context: dict) -> bool:
     assistant = context.get("assistant")
     return isinstance(assistant, dict) and assistant.get("role") == "consultant" and assistant.get("area") == "portfolio"
 
 
 def agent_template(template: PromptTemplate, context: dict) -> PromptTemplate:
-    """The template of the turn: the portfolio's own (question.v10) when the core says the consultant works across clients."""
+    """The template of the turn: the portfolio's own (question.v11) when the core says the consultant works across clients."""
     if template is QUESTION_V9_AGENT and _is_portfolio(context):
-        return QUESTION_V10_PORTFOLIO_AGENT
+        return QUESTION_V11_PORTFOLIO_AGENT
     return template
 
 

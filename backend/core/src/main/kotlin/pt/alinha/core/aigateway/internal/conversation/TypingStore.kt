@@ -54,6 +54,6 @@ class TypingStore(private val redis: ObjectProvider<StringRedisTemplate>) {
         /** Longer than the client's 3 s ping, so one lost ping does not blink the indicator. */
         val HUMAN_TTL: Duration = Duration.ofSeconds(6)
         /** The AI's own mark is cleared when the turn ends; this only bounds a crashed one. */
-        val AI_TTL: Duration = Duration.ofSeconds(150)
+        val AI_TTL: Duration = Duration.ofSeconds(60)
     }
 }

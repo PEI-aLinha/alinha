@@ -16,8 +16,12 @@ type MenuEntry = Pick<NavItem, 'label' | 'path' | 'icon' | 'order' | 'shortLabel
 /**
  * Side menu of an organization area, under `base` (e.g. /org/acme): the plugins' entries, one "Integrações" entry
  * when the user can see at least one evidence provider, and "Assistente" for whoever may read conversations.
+ * `assistant: false` leaves «Assistente» out: inside a client, the portfolio one gives way to the client's own.
  */
-export function areaLinks(plugins: readonly FrontendPlugin[], area: NavArea, can: Can, base: string): FrameLink[] {
+export function areaLinks(
+  plugins: readonly FrontendPlugin[], area: NavArea, can: Can, base: string,
+  { assistant: withAssistant = true }: { assistant?: boolean } = {},
+): FrameLink[] {
   const hub: MenuEntry = { label: 'Integrações', path: INTEGRATIONS_PATH, icon: Plug, order: INTEGRATIONS_ORDER }
   // No mobile position: it goes under "Mais" when the tab bar is full. 
   const assistant: MenuEntry = { label: 'Assistente', path: ASSISTANT_PATH, icon: MessageCircle, order: ASSISTANT_ORDER }
@@ -25,7 +29,7 @@ export function areaLinks(plugins: readonly FrontendPlugin[], area: NavArea, can
     ...pluginNav(plugins, area, can),
     ...(integrationNav(plugins, area, can).length > 0 ? [hub] : []),
     // In the portfolio it is the read-only one across all clients (ADR 0028): `portfolio:read`, not a conversation of one.
-    ...((area === 'portfolio' ? can('portfolio', 'read') : can('conversation', 'read')) ? [assistant] : []),
+    ...(withAssistant && (area === 'portfolio' ? can('portfolio', 'read') : can('conversation', 'read')) ? [assistant] : []),
   ].sort((a, b) => (a.order ?? DEFAULT_ORDER) - (b.order ?? DEFAULT_ORDER)) // stable: equal positions keep their order
   return entries.map((n) => ({ to: `${base}/${n.path}`, label: n.label, icon: n.icon, shortLabel: n.shortLabel, mobileOrder: n.mobileOrder }))
 }

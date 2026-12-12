@@ -22,6 +22,8 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import pt.alinha.core.access.RequiresPermission
+import pt.alinha.core.aigateway.ProposedActionState
+import pt.alinha.core.aigateway.internal.conversation.ActionResultRequest
 import pt.alinha.core.aigateway.internal.conversation.InvalidConversationInputException
 import pt.alinha.core.tenant.TenantAgnostic
 import java.security.Principal
@@ -32,7 +34,7 @@ data class PortfolioSendRequest(val text: String? = null)
 /**
  * The consultant's portfolio assistant (ADR 0028), under `/api/assistant/portfolio/conversations`. Tenant-agnostic like
  * the handoff inbox (ADR 0010): the organizations are those of the token's `tenants` claim, never the request's, and
- * the tools check that. Read-only: there is nothing here that changes a client's data.
+ * the tools check that. It never changes a client's data: it proposes cards, and the page makes the request as the consultant (ADR 0030).
  */
 @TenantAgnostic
 @RestController
@@ -101,6 +103,25 @@ class PortfolioAssistantController(
         } catch (e: Exception) {
             stream.send("error", problemOf(e, servletRequest))
         }
+    }
+
+    /**
+     * The page reports what the consultant did with a card (ADR 0030): `executed` once it made the card's request for the card's
+     * client (with `X-Alinha-Tenant: <organizationId>`, as the consultant, so that client's endpoint checked the permission and
+     * wrote its own audit entry), `dismissed` or `failed`. `params` are the values the consultant typed in the card. Recorded
+     * once: a second report is `409`. The core never runs the operation.
+     */
+    @RequiresPermission("portfolio", "read")
+    @PostMapping("/{id}/actions/{actionId}/result")
+    fun actionResult(
+        principal: Principal,
+        @PathVariable id: UUID,
+        @PathVariable actionId: UUID,
+        @RequestBody request: ActionResultRequest,
+    ): PortfolioConversationView {
+        val outcome = ProposedActionState.of(request.outcome ?: "")?.takeIf { it != ProposedActionState.PENDING && it != ProposedActionState.SUPERSEDED }
+            ?: throw InvalidConversationInputException("outcome", "O resultado indicado não é válido.")
+        return conversations.reportActionResult(principal.name, id, actionId, outcome, request.params)
     }
 
     private fun validated(request: PortfolioSendRequest): String {

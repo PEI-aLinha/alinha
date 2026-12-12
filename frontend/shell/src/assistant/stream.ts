@@ -199,8 +199,9 @@ export function useStreamRunner() {
         if (!mounted.current) return
         // The tool that was running is finished as soon as the core reports anything else.
         const finished = active.current
-        active.current = typeof s === 'string' ? null : s.consulting
-        if (finished !== null) setDone((d) => [...d, finished])
+        const next = stageLabel(s)
+        active.current = next
+        if (finished !== null && finished !== next) setDone((d) => [...d, finished])
         setStage(s)
       })
     } catch (error) {
