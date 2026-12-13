@@ -19,7 +19,7 @@ describe('assistant visual effects', () => {
   it('keeps the aurora and the composer halo calm while idle', () => {
     renderWithHost(<ChatThread {...base} />)
     expect(screen.getByTestId('aurora')).toHaveAttribute('data-busy', 'false')
-    expect(screen.getByTestId('aurora').querySelectorAll('b')).toHaveLength(5)
+    expect(screen.getByTestId('aurora').querySelectorAll('i')).toHaveLength(4)
     expect(screen.getByRole('form', { name: 'Escrever ao assistente' })).toHaveAttribute('data-busy', 'false')
   })
 
@@ -42,19 +42,16 @@ describe('assistant visual effects', () => {
     const reduced = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'))
     for (const rule of ['.aurora > i', '.composer-glow', '.shimmer-text', '.tick-pop', '.ai-orb::before', '.reveal-in']) expect(reduced).toContain(rule)
     expect(reduced).toMatch(/\.aurora\[data-busy='true'\] \{ opacity/)
-    expect(reduced).toContain(".aurora[data-busy='true'] > b { opacity: 0.45 }")
     const forced = css.slice(css.lastIndexOf('@media (forced-colors: active)'))
     expect(forced).toContain('.aurora { display: none }')
   })
 
-  it('fades the vivid busy layers in over 0.8s, only with GPU-friendly properties', () => {
-    expect(css).toMatch(/\.aurora > b \{[^}]*opacity: 0;[^}]*transition: opacity 0\.8s/)
-    expect(css).toContain(".aurora[data-busy='true'] > b { opacity: var(--aurora-vivid, 0.85) }")
-    for (const kf of ['aurora-spin', 'aurora-roam-a', 'aurora-roam-b']) {
-      const body = css.slice(css.indexOf(`@keyframes ${kf}`), css.indexOf(`@keyframes ${kf}`) + 300)
-      expect(body).toContain('transform')
-      expect(body).not.toMatch(/\b(left|top|width|height|margin)\s*:/)
-    }
+  it('makes the green blobs surge further and faster while working, with transform-only keyframes', () => {
+    expect(css).toContain(".aurora[data-busy='true'] > i { animation-name: aurora-surge")
+    const body = css.slice(css.indexOf('@keyframes aurora-surge'), css.indexOf('@keyframes aurora-surge') + 400)
+    expect(body).toContain('transform')
+    expect(body).not.toMatch(/\b(left|top|width|height|margin)\s*:/)
+    expect(css).not.toContain('.aurora > b')
   })
 
   it('defines the tuning properties and no hard-coded colour outside the token blocks', () => {

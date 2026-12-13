@@ -30,10 +30,6 @@
   --color-aurora-teal: #2fa89a;
   --color-aurora-aqua: #8fe0e6;
   /* Busy-only extras: vivid enough to read on white. */
-  --color-aurora-blue: #4f8cff;
-  --color-aurora-violet: #9b6bff;
-  --color-aurora-pink: #ff5fb0;
-  --color-aurora-peach: #ffa36b;
   --color-silver: #747b82;
   --color-silver-soft: #d9dde0;
   --color-line: #858b90;
@@ -97,10 +93,6 @@
   --color-aurora-mint: #3fbf9f;
   --color-aurora-teal: #1f8f86;
   --color-aurora-aqua: #2a8fa0;
-  --color-aurora-blue: #3b6fe0;
-  --color-aurora-violet: #7c4fe0;
-  --color-aurora-pink: #d9408f;
-  --color-aurora-peach: #e0804d;
   --color-silver: #8f969c;
   --color-silver-soft: #343a3f;
   --color-line: #7b8288;
@@ -303,7 +295,7 @@
     --aurora-calm: 0.55;
     --aurora-busy: 1;
     --aurora-slow: 22s;
-    --aurora-fast: 7s;
+    --aurora-fast: 4.5s;
     position: absolute;
     inset: 0 0 auto 0;
     /* At least the chat column, and down to the viewport bottom (--chat-top is set by the thread). */
@@ -328,7 +320,11 @@
     will-change: transform;
     animation: aurora-drift var(--aurora-slow) ease-in-out infinite alternate;
   }
-  .aurora[data-busy='true'] > i { animation-duration: var(--aurora-fast) }
+  /* Working: same greens, but the blobs travel much further, faster and breathe, each on its own period. */
+  .aurora[data-busy='true'] > i { animation-name: aurora-surge; animation-duration: var(--aurora-fast) }
+  .aurora[data-busy='true'] > i:nth-child(2) { animation-duration: calc(var(--aurora-fast) * 1.3) }
+  .aurora[data-busy='true'] > i:nth-child(3) { animation-duration: calc(var(--aurora-fast) * 0.8) }
+  .aurora[data-busy='true'] > i:nth-child(4) { animation-duration: calc(var(--aurora-fast) * 1.6) }
   .aurora > i:nth-child(1) {
     width: 70%; height: 60%; left: -15%; top: -18%;
     background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-mint) 62%, transparent), transparent);
@@ -348,53 +344,17 @@
     background: radial-gradient(closest-side, color-mix(in srgb, color-mix(in srgb, var(--color-brand) 30%, var(--color-aurora-mint)) 55%, transparent), transparent);
     animation-delay: -4s; animation-direction: alternate-reverse;
   }
+  @keyframes aurora-surge {
+    0% { transform: translate3d(-22%, -16%, 0) scale(0.85) }
+    35% { transform: translate3d(26%, 8%, 0) scale(1.3) }
+    70% { transform: translate3d(-8%, 30%, 0) scale(0.95) }
+    100% { transform: translate3d(20%, -10%, 0) scale(1.2) }
+  }
   @keyframes aurora-drift {
     0% { transform: translate3d(-9%, -6%, 0) scale(0.92) }
     50% { transform: translate3d(8%, 9%, 0) scale(1.12) }
     100% { transform: translate3d(-3%, 12%, 0) scale(1) }
   }
-
-  /*
-   * Busy-only layers (the <b> children): vivid, multi-colour and much livelier, fading in over 0.8s while the assistant
-   * works and back out when the answer arrives, which leaves exactly the calm look above. A rotating conic wash plus four
-   * big blurred blobs (blue, violet, pink, peach) on different periods. transform/opacity only; saturated enough to show on white.
-   */
-  .aurora > b {
-    position: absolute;
-    border-radius: 50%;
-    opacity: 0;
-    transition: opacity 0.8s ease;
-    will-change: transform;
-    pointer-events: none;
-  }
-  .aurora[data-busy='true'] > b { opacity: var(--aurora-vivid, 0.85) }
-  .aurora > b:nth-of-type(1) {
-    width: 140%; aspect-ratio: 1; left: -20%; top: -30%;
-    background: conic-gradient(from 0deg, var(--color-aurora-blue), var(--color-aurora-violet), var(--color-aurora-pink), var(--color-aurora-peach), var(--color-aurora-mint), var(--color-aurora-teal), var(--color-aurora-blue));
-    filter: blur(70px);
-    --aurora-vivid: 0.5;
-  }
-  .aurora[data-busy='true'] > b:nth-of-type(1) { animation: aurora-spin 14s linear infinite }
-  .aurora > b:nth-of-type(2) { width: 62%; height: 58%; left: -12%; top: 0; background: radial-gradient(closest-side, var(--color-aurora-blue), transparent); filter: blur(34px) }
-  .aurora > b:nth-of-type(3) { width: 58%; height: 56%; right: -10%; top: -10%; background: radial-gradient(closest-side, var(--color-aurora-violet), transparent); filter: blur(34px) }
-  .aurora > b:nth-of-type(4) { width: 60%; height: 52%; right: 4%; bottom: -14%; background: radial-gradient(closest-side, var(--color-aurora-pink), transparent); filter: blur(34px) }
-  .aurora > b:nth-of-type(5) { width: 55%; height: 50%; left: 6%; bottom: -12%; background: radial-gradient(closest-side, var(--color-aurora-peach), transparent); filter: blur(34px) }
-  .aurora[data-busy='true'] > b:nth-of-type(2) { animation: aurora-roam-a 9s ease-in-out infinite alternate }
-  .aurora[data-busy='true'] > b:nth-of-type(3) { animation: aurora-roam-b 11s ease-in-out infinite alternate }
-  .aurora[data-busy='true'] > b:nth-of-type(4) { animation: aurora-roam-a 13s ease-in-out -5s infinite alternate-reverse }
-  .aurora[data-busy='true'] > b:nth-of-type(5) { animation: aurora-roam-b 8s ease-in-out -3s infinite alternate-reverse }
-  @keyframes aurora-spin { to { transform: rotate(360deg) } }
-  @keyframes aurora-roam-a {
-    0% { transform: translate3d(-12%, -10%, 0) scale(0.9) }
-    50% { transform: translate3d(30%, 22%, 0) scale(1.25) }
-    100% { transform: translate3d(8%, 34%, 0) scale(1) }
-  }
-  @keyframes aurora-roam-b {
-    0% { transform: translate3d(10%, 14%, 0) scale(1.15) }
-    50% { transform: translate3d(-34%, -8%, 0) scale(0.85) }
-    100% { transform: translate3d(-10%, 26%, 0) scale(1.2) }
-  }
-  :root[data-theme='dark'] .aurora > b:nth-of-type(n+2) { filter: blur(40px) }
 
   /* The composer's halo: a conic ring flowing around it plus a soft outer glow, only while the assistant is working. */
   @property --halo-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg }
@@ -680,8 +640,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .aurora, .aurora[data-busy='true'] { transition: none; filter: none }
-    .aurora > i, .aurora[data-busy='true'] > i, .aurora > b, .aurora[data-busy='true'] > b { animation: none; will-change: auto; transition: none }
-    .aurora[data-busy='true'] > b { opacity: 0.45 }
+    .aurora > i, .aurora[data-busy='true'] > i { animation: none; will-change: auto; transition: none }
     .aurora[data-busy='true'] { opacity: var(--aurora-busy) }
     .composer-glow[data-busy='true']::before, .composer-glow[data-busy='true']::after { animation: none }
     .composer-glow::before, .composer-glow::after { transition: none }

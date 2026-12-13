@@ -47,10 +47,4 @@ describe('AI colours in light mode', () => {
     expect(inlineAi).toContain("forced-colors: active) {\n  .inline-ai-panel")
     expect(theme).toContain('.shimmer-text { background-image: none')
   })
-
-  it('gives the busy aurora saturated blue, violet, pink and peach tokens in both themes', () => {
-    for (const name of ['blue', 'violet', 'pink', 'peach']) {
-      expect([...theme.matchAll(new RegExp(`--color-aurora-${name}: #[0-9a-f]{6};`, 'g'))]).toHaveLength(2)
-    }
-  })
 })
