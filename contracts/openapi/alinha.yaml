@@ -2676,6 +2676,44 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
 
+    patch:
+      tags: [risk-assets]
+      operationId: patchRisk
+      summary: Change some fields of a risk
+      description: |
+        Like `updateRisk` but only the fields sent change (the assistant proposes single-field changes). Same validation,
+        audit (`risk.updated`) and rules as `updateRisk`: an archived risk is a `409` (`code` = `INVALID_RISK_STATUS`).
+        An empty body is a `422`. `version` is optional. Permission `risk:edit` (consultant).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskPatch'
+      responses:
+        '200':
+          description: The updated risk.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Risk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Stale `version` (`code` = `VERSION_CONFLICT`) or archived risk (`code` = `INVALID_RISK_STATUS`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
   /api/risk-assets/risks/{riskId}/treated:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2688,10 +2726,10 @@ paths:
         The linked actions are done (risk-assets#19). Needs a `treatment`; a risk without one, already treated or archived is a
         `409` (`code` = `INVALID_RISK_STATUS`). The risk stays treated when saved with the same treatment.
         Counts as a review: with `reviewMonths`, `nextReviewAt` becomes today plus that period.
-        A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+        `version` is optional. Audited as `risk.status-changed` with the
         status before and after. Permission `risk:edit` (consultant).
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -2734,7 +2772,7 @@ paths:
         The risk no longer exists (e.g. the equipment was retired). `reason` needs 10 to 500 characters, counted
         after trimming whitespace (`422` field `reason`). An archived risk leaves `listRisks` unless `includeArchived` is set, and is never
         overdue for review. Archiving an archived risk is a `409` (`code` = `INVALID_RISK_STATUS`).
-        A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+        `version` is optional. Audited as `risk.status-changed` with the
         status before and after. Permission `risk:edit` (consultant).
       requestBody:
         required: true
@@ -2780,10 +2818,10 @@ paths:
         Reopens a treated or archived risk: its `status` follows its `treatment` again and `archivedReason` is
         cleared. Any other status is a `409` (`code` = `INVALID_RISK_STATUS`). Counts as a review: with
         `reviewMonths`, `nextReviewAt` becomes today plus that period.
-        A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+        `version` is optional. Audited as `risk.status-changed` with the
         status before and after. Permission `risk:edit` (consultant).
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
@@ -6837,14 +6875,15 @@ components:
     RiskStatusChange:
       type: object
       description: |
-        Body of `/treated` and `/reopen`. A `reason` belongs to `/archive` only: sent here it is a `422` field
+        Body of `/treated` and `/reopen`, which may be sent without a body. A `reason` belongs to `/archive` only: sent here it is a `422` field
         `reason`.
-      required: [version]
       properties:
         version:
           type: integer
           minimum: 0
-          description: The `version` that was read.
+          description: |
+            The `version` that was read. Optional: when absent the change applies to the current version (the assistant
+            proposes the change without having read it); when present and stale, `409` (`code` = `VERSION_CONFLICT`).
     RiskArchive:
       allOf:
         - $ref: '#/components/schemas/RiskStatusChange'
@@ -7029,6 +7068,40 @@ components:
           type: [integer, 'null']
           minimum: 1
           description: Impact expected after the treatment; see `residualLikelihood`.
+
+    RiskPatch:
+      type: object
+      description: |
+        Body of `PATCH /risks/{riskId}`: only the fields sent change, the rest keep their value. At least one field is
+        needed (`422` otherwise). `version` is optional: when sent and stale, `409` (`code` = `VERSION_CONFLICT`).
+      properties:
+        version:
+          type: integer
+          minimum: 0
+        threat:
+          type: string
+          maxLength: 200
+        vulnerability:
+          type: [string, 'null']
+          maxLength: 500
+        likelihood:
+          type: integer
+          minimum: 1
+        impact:
+          type: integer
+          minimum: 1
+        treatment:
+          oneOf:
+            - $ref: '#/components/schemas/RiskTreatment'
+            - type: 'null'
+        plainLanguage:
+          type: [string, 'null']
+          maxLength: 300
+        description:
+          type: [string, 'null']
+        acceptanceJustification:
+          type: [string, 'null']
+          maxLength: 1000
 
     RiskUpdate:
       allOf:

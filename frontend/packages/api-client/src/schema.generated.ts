@@ -1811,7 +1811,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change some fields of a risk
+         * @description Like `updateRisk` but only the fields sent change (the assistant proposes single-field changes). Same validation,
+         *     audit (`risk.updated`) and rules as `updateRisk`: an archived risk is a `409` (`code` = `INVALID_RISK_STATUS`).
+         *     An empty body is a `422`. `version` is optional. Permission `risk:edit` (consultant).
+         */
+        patch: operations["patchRisk"];
         trace?: never;
     };
     "/api/risk-assets/risks/{riskId}/treated": {
@@ -1837,7 +1843,7 @@ export interface paths {
          * @description The linked actions are done (risk-assets#19). Needs a `treatment`; a risk without one, already treated or archived is a
          *     `409` (`code` = `INVALID_RISK_STATUS`). The risk stays treated when saved with the same treatment.
          *     Counts as a review: with `reviewMonths`, `nextReviewAt` becomes today plus that period.
-         *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+         *     `version` is optional. Audited as `risk.status-changed` with the
          *     status before and after. Permission `risk:edit` (consultant).
          */
         post: operations["markRiskTreated"];
@@ -1870,7 +1876,7 @@ export interface paths {
          * @description The risk no longer exists (e.g. the equipment was retired). `reason` needs 10 to 500 characters, counted
          *     after trimming whitespace (`422` field `reason`). An archived risk leaves `listRisks` unless `includeArchived` is set, and is never
          *     overdue for review. Archiving an archived risk is a `409` (`code` = `INVALID_RISK_STATUS`).
-         *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+         *     `version` is optional. Audited as `risk.status-changed` with the
          *     status before and after. Permission `risk:edit` (consultant).
          */
         post: operations["archiveRisk"];
@@ -1903,7 +1909,7 @@ export interface paths {
          * @description Reopens a treated or archived risk: its `status` follows its `treatment` again and `archivedReason` is
          *     cleared. Any other status is a `409` (`code` = `INVALID_RISK_STATUS`). Counts as a review: with
          *     `reviewMonths`, `nextReviewAt` becomes today plus that period.
-         *     A missing `version` is a `422` with `errors` field `version`. Audited as `risk.status-changed` with the
+         *     `version` is optional. Audited as `risk.status-changed` with the
          *     status before and after. Permission `risk:edit` (consultant).
          */
         post: operations["reopenRisk"];
@@ -4529,12 +4535,15 @@ export interface components {
          */
         RiskReviewMonths: 3 | 6 | 12;
         /**
-         * @description Body of `/treated` and `/reopen`. A `reason` belongs to `/archive` only: sent here it is a `422` field
+         * @description Body of `/treated` and `/reopen`, which may be sent without a body. A `reason` belongs to `/archive` only: sent here it is a `422` field
          *     `reason`.
          */
         RiskStatusChange: {
-            /** @description The `version` that was read. */
-            version: number;
+            /**
+             * @description The `version` that was read. Optional: when absent the change applies to the current version (the assistant
+             *     proposes the change without having read it); when present and stale, `409` (`code` = `VERSION_CONFLICT`).
+             */
+            version?: number;
         };
         RiskArchive: components["schemas"]["RiskStatusChange"] & {
             /** @description Why the risk is archived (e.g. `Servidor desativado em novembro`). */
@@ -4650,6 +4659,21 @@ export interface components {
             residualLikelihood?: number | null;
             /** @description Impact expected after the treatment; see `residualLikelihood`. */
             residualImpact?: number | null;
+        };
+        /**
+         * @description Body of `PATCH /risks/{riskId}`: only the fields sent change, the rest keep their value. At least one field is
+         *     needed (`422` otherwise). `version` is optional: when sent and stale, `409` (`code` = `VERSION_CONFLICT`).
+         */
+        RiskPatch: {
+            version?: number;
+            threat?: string;
+            vulnerability?: string | null;
+            likelihood?: number;
+            impact?: number;
+            treatment?: components["schemas"]["RiskTreatment"] | null;
+            plainLanguage?: string | null;
+            description?: string | null;
+            acceptanceJustification?: string | null;
         };
         RiskUpdate: components["schemas"]["RiskInput"] & {
             /** @description The `version` that was read. */
@@ -8238,7 +8262,7 @@ export interface operations {
             };
         };
     };
-    markRiskTreated: {
+    patchRisk: {
         parameters: {
             query?: never;
             header?: {
@@ -8255,6 +8279,53 @@ export interface operations {
             cookie?: never;
         };
         requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskPatch"];
+            };
+        };
+        responses: {
+            /** @description The updated risk. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Risk"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Stale `version` (`code` = `VERSION_CONFLICT`) or archived risk (`code` = `INVALID_RISK_STATUS`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    markRiskTreated: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["RiskStatusChange"];
             };
@@ -8354,7 +8425,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["RiskStatusChange"];
             };

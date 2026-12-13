@@ -43,7 +43,7 @@ private val RESULT_ROUTES = mapOf(
     "undelegate-question" to "assessment", "create-roadmap-action" to "roadmap", "assign-roadmap-action" to "roadmap",
     "update-roadmap-progress" to "roadmap", "remind-roadmap-action" to "roadmap",
     "update-risk" to "risks", "mark-risk-treated" to "risks", "archive-risk" to "risks", "reopen-risk" to "risks",
-    "draft-risk-scenario" to "risks", "delete-asset" to "assets", "delete-service" to "assets",
+    "delete-asset" to "assets", "delete-service" to "assets",
     "update-organization-profile" to "organization", "answer-scope-question" to "organization/scope",
     "set-task-due-date" to "tasks", "cancel-task" to "tasks", "remove-member" to "team", "revoke-invitation" to "team",
     "mark-notification-read" to "notifications",
