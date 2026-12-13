@@ -14,7 +14,6 @@ import { RouteAnnouncer } from './RouteAnnouncer'
 import { plugins } from '../plugins.generated'
 import { signOut } from '../session/signOut'
 import { CommandMenu } from '../search/CommandMenu'
-import { HelpMenu } from '../search/HelpMenu'
 import { MOD_KEY, useCommandMenu } from '../search/useCommandMenu'
 
 export type { FrameLink, FrameSection } from './frameLinks'
@@ -106,7 +105,6 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           </Link>
           <div className="flex items-center gap-0.5">
             {headerLinks}
-            <HelpMenu />
             <AppearanceMenu />
           </div>
         </div>
@@ -151,7 +149,6 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           </button>
           {hasWidget && <AssistantButton open={chatOpen} onToggle={toggleChat} />}
           {headerLinks}
-          <HelpMenu compact />
           <AppearanceMenu account={{ initials, name: me.user.name, subtitle }} onSignOut={() => signOut(plugins)} />
         </div>
       </header>

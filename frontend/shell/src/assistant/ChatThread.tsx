@@ -174,7 +174,7 @@ export function ChatThread(props: ChatThreadProps) {
     <ContinuationProvider value={onContinue ?? null}>
       <div ref={rootRef} data-layout={layout} className="group/thread @container relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
         {/* Decorative, behind the thread: it drifts, and works harder while the assistant does (CSS only). */}
-        <div aria-hidden data-testid="aurora" data-busy={working} data-welcome={welcoming} className="aurora"><i /><i /><i /><i /></div>
+        <div aria-hidden data-testid="aurora" data-busy={working} data-welcome={welcoming} className="aurora"><i /><i /><i /><i /><b /><b /><b /><b /><b /></div>
         {welcoming && layout === 'page' && <LandingCards suggestions={cardsOf(suggestions)} disabledFor={disabledFor} onPick={pick} />}
         {reviewing && <ReviewBanner awaiting={awaiting} handedOff={handedOff} />}
         {!reviewing && withTeam && <HandoffBanner />}

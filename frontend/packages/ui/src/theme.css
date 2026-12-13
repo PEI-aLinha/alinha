@@ -29,6 +29,11 @@
   --color-aurora-mint: #6fd6bf;
   --color-aurora-teal: #2fa89a;
   --color-aurora-aqua: #8fe0e6;
+  /* Busy-only extras: vivid enough to read on white. */
+  --color-aurora-blue: #4f8cff;
+  --color-aurora-violet: #9b6bff;
+  --color-aurora-pink: #ff5fb0;
+  --color-aurora-peach: #ffa36b;
   --color-silver: #747b82;
   --color-silver-soft: #d9dde0;
   --color-line: #858b90;
@@ -92,6 +97,10 @@
   --color-aurora-mint: #3fbf9f;
   --color-aurora-teal: #1f8f86;
   --color-aurora-aqua: #2a8fa0;
+  --color-aurora-blue: #3b6fe0;
+  --color-aurora-violet: #7c4fe0;
+  --color-aurora-pink: #d9408f;
+  --color-aurora-peach: #e0804d;
   --color-silver: #8f969c;
   --color-silver-soft: #343a3f;
   --color-line: #7b8288;
@@ -344,6 +353,48 @@
     50% { transform: translate3d(8%, 9%, 0) scale(1.12) }
     100% { transform: translate3d(-3%, 12%, 0) scale(1) }
   }
+
+  /*
+   * Busy-only layers (the <b> children): vivid, multi-colour and much livelier, fading in over 0.8s while the assistant
+   * works and back out when the answer arrives, which leaves exactly the calm look above. A rotating conic wash plus four
+   * big blurred blobs (blue, violet, pink, peach) on different periods. transform/opacity only; saturated enough to show on white.
+   */
+  .aurora > b {
+    position: absolute;
+    border-radius: 50%;
+    opacity: 0;
+    transition: opacity 0.8s ease;
+    will-change: transform;
+    pointer-events: none;
+  }
+  .aurora[data-busy='true'] > b { opacity: var(--aurora-vivid, 0.85) }
+  .aurora > b:nth-of-type(1) {
+    width: 140%; aspect-ratio: 1; left: -20%; top: -30%;
+    background: conic-gradient(from 0deg, var(--color-aurora-blue), var(--color-aurora-violet), var(--color-aurora-pink), var(--color-aurora-peach), var(--color-aurora-mint), var(--color-aurora-teal), var(--color-aurora-blue));
+    filter: blur(70px);
+    --aurora-vivid: 0.5;
+  }
+  .aurora[data-busy='true'] > b:nth-of-type(1) { animation: aurora-spin 14s linear infinite }
+  .aurora > b:nth-of-type(2) { width: 62%; height: 58%; left: -12%; top: 0; background: radial-gradient(closest-side, var(--color-aurora-blue), transparent); filter: blur(34px) }
+  .aurora > b:nth-of-type(3) { width: 58%; height: 56%; right: -10%; top: -10%; background: radial-gradient(closest-side, var(--color-aurora-violet), transparent); filter: blur(34px) }
+  .aurora > b:nth-of-type(4) { width: 60%; height: 52%; right: 4%; bottom: -14%; background: radial-gradient(closest-side, var(--color-aurora-pink), transparent); filter: blur(34px) }
+  .aurora > b:nth-of-type(5) { width: 55%; height: 50%; left: 6%; bottom: -12%; background: radial-gradient(closest-side, var(--color-aurora-peach), transparent); filter: blur(34px) }
+  .aurora[data-busy='true'] > b:nth-of-type(2) { animation: aurora-roam-a 9s ease-in-out infinite alternate }
+  .aurora[data-busy='true'] > b:nth-of-type(3) { animation: aurora-roam-b 11s ease-in-out infinite alternate }
+  .aurora[data-busy='true'] > b:nth-of-type(4) { animation: aurora-roam-a 13s ease-in-out -5s infinite alternate-reverse }
+  .aurora[data-busy='true'] > b:nth-of-type(5) { animation: aurora-roam-b 8s ease-in-out -3s infinite alternate-reverse }
+  @keyframes aurora-spin { to { transform: rotate(360deg) } }
+  @keyframes aurora-roam-a {
+    0% { transform: translate3d(-12%, -10%, 0) scale(0.9) }
+    50% { transform: translate3d(30%, 22%, 0) scale(1.25) }
+    100% { transform: translate3d(8%, 34%, 0) scale(1) }
+  }
+  @keyframes aurora-roam-b {
+    0% { transform: translate3d(10%, 14%, 0) scale(1.15) }
+    50% { transform: translate3d(-34%, -8%, 0) scale(0.85) }
+    100% { transform: translate3d(-10%, 26%, 0) scale(1.2) }
+  }
+  :root[data-theme='dark'] .aurora > b:nth-of-type(n+2) { filter: blur(40px) }
 
   /* The composer's halo: a conic ring flowing around it plus a soft outer glow, only while the assistant is working. */
   @property --halo-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg }
@@ -629,7 +680,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     .aurora, .aurora[data-busy='true'] { transition: none; filter: none }
-    .aurora > i, .aurora[data-busy='true'] > i { animation: none; will-change: auto }
+    .aurora > i, .aurora[data-busy='true'] > i, .aurora > b, .aurora[data-busy='true'] > b { animation: none; will-change: auto; transition: none }
+    .aurora[data-busy='true'] > b { opacity: 0.45 }
     .aurora[data-busy='true'] { opacity: var(--aurora-busy) }
     .composer-glow[data-busy='true']::before, .composer-glow[data-busy='true']::after { animation: none }
     .composer-glow::before, .composer-glow::after { transition: none }
