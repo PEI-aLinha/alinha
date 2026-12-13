@@ -34,6 +34,11 @@ class HandoffRuleTest {
             "passa isto à equipa",
             "transfere-me para um consultor",
             "Transfere a conversa para a equipa",
+            "Quero falar com um consult",
+            "Quero falat com cosultr",
+            "quero falar com um consultro",
+            "preciso de um consultr",
+            "pasa a conversa para o consultor",
         ],
     )
     fun `asking for a person is recognised`(text: String) {
@@ -54,6 +59,8 @@ class HandoffRuleTest {
             "falar com clientes sobre o incidente",
             "falar com a pessoa responsável",
             "passa a pessoa designada",
+            "Quero uma consultoria",
+            "quero um pacote de pessoal",
             "",
         ],
     )

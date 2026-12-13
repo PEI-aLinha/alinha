@@ -30,6 +30,9 @@ _HANDOFF_REASON = re.compile(r"reason\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'/>
 _STRAY_TAG = re.compile(r"</?(?:action|handoff)\b[^<>]*>?", re.IGNORECASE)
 _BLANK_LINES = re.compile(r"\n{3,}")
 _SPACES = re.compile(r"\s+")
+# What the platform's own sentence says ("Vou passar a conversa à equipa de consultoria; vão responder-lhe aqui no chat").
+# An offer ("posso passar a conversa") does not match: only the announcement does. Text without accents.
+_ANNOUNCES_HANDOFF = re.compile(r"\bvou passar (?:a|esta) conversa\b|\bvao responder-lhe aqui no chat\b")
 _TAG_END = re.compile(r"\s*/?>")
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 _UUID_LENGTH = 36
@@ -73,6 +76,8 @@ def parse_answer(raw: str) -> ParsedAnswer:
         reason = ((match.group(1) or match.group(2) or match.group(3)) if match else "") or "requested"
         # Only one reason is the model's to give: the person asked. The others come from the service's own signals.
         requested = requested or reason.strip().casefold() == "requested"
+    # The model said it hands the conversation over but forgot the tag: the person was told, so it must happen.
+    requested = requested or _ANNOUNCES_HANDOFF.search(_plain(remainder)) is not None
     remainder = _HANDOFF.sub("", remainder)
     remainder = _STRAY_TAG.sub("", remainder)
     remainder = _BLANK_LINES.sub("\n\n", remainder).strip()
@@ -295,9 +300,50 @@ _HUMAN = re.compile(
 )
 
 
+# The words the rule above hangs on. A token one or two edits away ("consult", "cosultr", "falat") is read as the word:
+# people type fast, and a request for a person must never be missed over a typo. The core has the same list (HandoffRule.kt).
+_VOCABULARY = (
+    "consultor", "consultora", "consultores", "consultoras", "humano", "humana", "tecnico", "tecnica",
+    "falar", "conversar", "contactar", "contatar", "quero", "queria", "preciso", "precisava", "passar", "transferir",
+)
+# Real words one edit from a vocabulary word: never corrected.
+_KNOWN_WORDS = frozenset({"consultoria", "consultorias", "consultorio", "consultorios", "tecnicas", "humanos", "humanas", "pessoal"})
+_MIN_FUZZY_LENGTH = 4
+_LONG_WORD = 7
+
+
+def _edit_distance(a: str, b: str, limit: int) -> int:
+    """Levenshtein distance, giving up (returning limit + 1) once it must exceed ``limit``."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i]
+        for j, cb in enumerate(b, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (ca != cb)))
+        if min(current) > limit:
+            return limit + 1
+        previous = current
+    return previous[-1]
+
+
+def canonical_words(plain: str) -> str:
+    """``plain`` (no accents, lower case) with each near-miss of a vocabulary word replaced by the word."""
+    out = []
+    for token in plain.split(" "):
+        word = token
+        if len(token) >= _MIN_FUZZY_LENGTH and token not in _VOCABULARY and token not in _KNOWN_WORDS:
+            limit = 2 if len(token) >= _LONG_WORD else 1
+            best = min(((_edit_distance(token, w, limit), w) for w in _VOCABULARY), default=(limit + 1, token))
+            if best[0] <= limit and token[0] == best[1][0]:
+                word = best[1]
+        out.append(word)
+    return " ".join(out)
+
+
 def asks_for_a_person(question: str) -> bool:
     """Whether the question asks to talk to a consultant or a human."""
-    plain = _SPACES.sub(" ", _plain(question)).strip()
+    plain = canonical_words(_SPACES.sub(" ", _plain(question)).strip())
     return _ASKS_ADVICE.search(plain) is None and _HUMAN.search(plain) is not None
 
 
