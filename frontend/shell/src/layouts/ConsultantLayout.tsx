@@ -48,7 +48,9 @@ export function ConsultantLayout({ plugins: ownPlugins }: { plugins: readonly Fr
 
   const organization = org ? me.organizations.find((o) => o.slug === org) : undefined
   const portfolioLinks = areaLinks(plugins, 'portfolio', can, '/portfolio', { assistant: !organization })
-  const sections: FrameSection[] = [{ links: [PORTFOLIO, ...portfolioLinks] }]
+  // «Assistente» always leads the menu: the portfolio's own one too, above «Carteira de clientes».
+  const portfolioAssistant = portfolioLinks.filter((l) => l.emphasis === 'assistant')
+  const sections: FrameSection[] = [{ links: [...portfolioAssistant, PORTFOLIO, ...portfolioLinks.filter((l) => l.emphasis !== 'assistant')] }]
   if (organization) {
     const links = areaLinks(plugins, 'consultant', can, `/portfolio/${organization.slug}`)
     // «Assistente» is the first entry of the whole menu, so the client's own one leads, above the portfolio section.

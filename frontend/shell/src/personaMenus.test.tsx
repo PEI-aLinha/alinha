@@ -78,6 +78,15 @@ describe('each persona sees the menu of the prototype', () => {
     ])
   })
 
+  it('consultant: the assistant leads the portfolio menu, above the client list', async () => {
+    renderApp({ url: '/portfolio', plugins, me: consultant, api: up })
+
+    const labels = await navLabels()
+
+    expect(labels[0]).toBe('Assistente')
+    expect(labels.indexOf('Carteira de clientes')).toBeGreaterThan(0)
+  })
+
   it('consultant: the client pages of the portfolio', async () => {
     const { router } = renderApp({ url: '/portfolio/acme', plugins, me: consultant, api: up })
     await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/dashboard'))
