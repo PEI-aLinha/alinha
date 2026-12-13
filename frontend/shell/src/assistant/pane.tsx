@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, type MouseEvent } from 'react'
 import { Link, matchRoutes, renderMatches, useLocation, useSearchParams, type RouteObject } from 'react-router'
 import { ArrowUpRight, X } from 'lucide-react'
+import { PaneModeContext } from '@alinha/ui'
 import type { FrontendPlugin, NavArea } from '@alinha/plugin-sdk'
 import { INTEGRATIONS_PATH, pluginRoutes } from '../routing/plugins'
 import { IntegrationsPage } from '../pages/IntegrationsPage'
@@ -73,8 +74,11 @@ export function PagePane({ route, base, area, plugins, onNavigate, onClose }: {
           <X className="size-[18px]" aria-hidden />
         </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:p-4" onClickCapture={intercept}>
-        {matches ? renderMatches(matches) : <p className="text-sm text-ink-soft">Esta página não está disponível ao lado do chat.</p>}
+      {/* data-pane: compact, reflowing content (see index.css); the page's own header is left out (PaneModeContext). */}
+      <div data-pane className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-4 max-sm:p-3" onClickCapture={intercept}>
+        <PaneModeContext.Provider value>
+          {matches ? renderMatches(matches) : <p className="text-sm text-ink-soft">Esta página não está disponível ao lado do chat.</p>}
+        </PaneModeContext.Provider>
       </div>
     </aside>
   )

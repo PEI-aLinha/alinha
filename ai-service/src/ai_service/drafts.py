@@ -40,7 +40,13 @@ from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
 from ai_service.knowledge.lexical import has_topic
 from ai_service.policy import POLICY_TASK, check_policy_context, policy_queries
-from ai_service.prompts import get_template
+from ai_service.risk_scenario import (
+    RiskScenario,
+    check_risk_scenario_context,
+    parse_risk_scenario,
+)
+from ai_service.risk_scenario import render_text as render_risk_scenario_text
+from ai_service.prompts import PromptTemplate, get_template
 from ai_service.providers.base import LlmProvider
 from ai_service.question_context import check_question_context
 from ai_service.structured import DraftItem, actions_of, parse_items, render_text
@@ -446,12 +452,14 @@ class AiDraft(BaseModel):
     proposed_actions: list[ProposedAction] | None = Field(default=None, max_length=MAX_PROPOSED_ACTIONS)
     # Question task only: a consultant should take over; left out when no signal applies.
     handoff: Handoff | None = None
+    # Risk-scenario task only: the structured proposal (scenario, impact range, mitigation and its cost); left out otherwise.
+    risk_scenario: RiskScenario | None = None
     # What the model call cost (a /v1/drafts response only); left out when the provider reports none.
     usage: UsageReport | None = None
 
 
 # question.v12 may answer with one short clarifying question (rule J); older prompts never do, so they keep their kinds.
-CLARIFYING_PROMPT_VERSIONS = frozenset({"question.v12"})
+CLARIFYING_PROMPT_VERSIONS = frozenset({"question.v12", "question.v13", "question.v14"})
 MAX_CLARIFYING_QUESTION_CHARS = 300
 
 
@@ -618,6 +626,9 @@ async def create_draft(
     if is_policy:
         check_policy_context(body.context)
 
+    if template.output == "scenario":
+        return await _risk_scenario_draft(body.context, template, provider)
+
     settings = get_settings()
     hits = await search_excerpts(body.task, body.context, actions, knowledge, settings)
 
@@ -654,6 +665,25 @@ async def create_draft(
         items=items,
         organization_sources=organization or None,
         usage=usage,
+    )
+
+
+async def _risk_scenario_draft(context: dict[str, Any], template: PromptTemplate, provider: LlmProvider) -> AiDraft:
+    """A scenario for one risk: no legislation search (it reads the risk's own data), no sources, nothing cited."""
+    check_risk_scenario_context(context)
+    meter = UsageMeter()
+    result = await provider.complete(system=template.system, user=user_message(context, []), json_output=True)
+    meter.add(result.usage)
+    meter.log(endpoint="draft", model=result.model, tools=0)
+    scenario = parse_risk_scenario(result.text)
+    return AiDraft(
+        text=render_risk_scenario_text(scenario),
+        model=result.model,
+        prompt_version=template.version,
+        sources=[],
+        generated_at=datetime.now(UTC),
+        risk_scenario=scenario,
+        usage=meter.report() if result.usage is not None else None,
     )
 
 

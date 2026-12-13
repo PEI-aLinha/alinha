@@ -19,6 +19,7 @@ export { Skeleton, SkeletonRows, EmptyState, NotFoundState, ErrorState } from '.
 export { AiUnavailableNotice } from './AiUnavailableNotice'
 export { ErrorDescriberProvider, type DescribeError, type ErrorDescription } from './ErrorDescriber'
 export { PageHeader } from './PageHeader'
+export { PaneModeContext, usePaneMode } from './PaneMode'
 export { Tabs, type TabDef } from './Tabs'
 export { Modal, Drawer } from './Dialogs'
 export { ToastProvider, useToast } from './Toast'

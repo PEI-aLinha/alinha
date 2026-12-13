@@ -88,7 +88,49 @@ interface AiGateway {
      * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
      */
     fun draftPolicy(request: AiPolicyRequest): AiDraft = throw UnsupportedOperationException("policy drafts are not supported by ${this::class.simpleName}")
+
+    /**
+     * Proposes a scenario, a financial impact range and a mitigation with its cost for one risk of the register, from
+     * the risk's own data (an ephemeral draft: the caller shows it and stores nothing, so there is no consultant
+     * approval to wait for; whoever uses it fills a form and saves it, or does not). Same rules as [ask]: no
+     * transaction, redacted before it leaves the core, the output checked before it is trusted. It cites no
+     * legislation: [AiDraft.sources] is empty and [AiDraft.riskScenario] holds the proposal.
+     * @throws IllegalArgumentException when the request breaks the contract's limits.
+     * @throws AiDraftRejectedException when the AI Service's answer fails the checks.
+     * @throws AiServiceUnavailableException when the AI Service cannot be reached or answers with an error.
+     */
+    fun draftRiskScenario(request: AiRiskScenarioRequest): AiDraft =
+        throw UnsupportedOperationException("risk scenario drafts are not supported by ${this::class.simpleName}")
 }
+
+/**
+ * The risk a scenario is proposed for, as the register has it. Everything here is client text: it travels under
+ * `untrusted` and is redacted (RNF13). [sector], [subsector] and [sizeClass] are codes from the organization's profile,
+ * absent when the organization has none.
+ */
+data class AiRiskScenarioRequest(
+    val threat: String,
+    val vulnerability: String? = null,
+    val description: String? = null,
+    val assetName: String? = null,
+    val assetType: String? = null,
+    val assetCriticality: String? = null,
+    val likelihood: Int? = null,
+    val impact: Int? = null,
+    val sector: String? = null,
+    val subsector: String? = null,
+    val sizeClass: String? = null,
+    val personalData: Set<String> = emptySet(),
+)
+
+/** A proposed scenario (`RiskScenario` in the contract): the model's estimates in whole euros, for a person to check. */
+data class AiRiskScenario(
+    val scenario: String,
+    val impactMinEur: Long,
+    val impactMaxEur: Long,
+    val mitigation: String,
+    val mitigationCostEur: Long,
+)
 
 /** A knowledge-base excerpt as the AI Service holds it: public legislation text. */
 data class SourceExcerpt(val reference: String, val text: String)
@@ -134,6 +176,9 @@ enum class AiTask(val wireName: String, val ranked: Boolean) {
 
     /** A policy document from the person's answers (RF23): free text that cites legislation, no items. */
     POLICY("policy", ranked = false),
+
+    /** A scenario, impact range and mitigation for one risk: structured, but not per action, and cites nothing. */
+    RISK_SCENARIO("risk-scenario", ranked = false),
 }
 
 data class AiRequest(
@@ -256,6 +301,8 @@ data class AiDraft(
     val proposedActions: List<ProposedAction> = emptyList(),
     /** The AI Service's deterministic signal that a consultant should step in (ADR 0018); the core decides. */
     val handoff: HandoffSignal? = null,
+    /** The risk-scenario task only: the structured proposal, checked by the core. Null for every other task. */
+    val riskScenario: AiRiskScenario? = null,
 ) {
     /** The organization sections cited are recorded with the legislation, by id only (RNF14). */
     fun provenance() = AiProvenance(model, promptVersion, sources + organizationSources.map { it.id }, generatedAt)

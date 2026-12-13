@@ -226,6 +226,23 @@ describe('ActionCard beside the chat', () => {
       expect(screen.queryByRole('button', { name: /^Confirmar/ })).toBeNull()
     })
 
+    it('opens the page beside the floating chat without a click', async () => {
+      const beside = vi.fn()
+      renderLive(navigate(), beside, '/org/compagueda/dashboard')
+
+      await waitFor(() => expect(beside).toHaveBeenCalledWith('assets'))
+      expect(screen.queryByRole('button', { name: /^Confirmar/ })).toBeNull()
+    })
+
+    it('goes to the page by itself where nothing can show it beside the chat', async () => {
+      const api = fakeApi({ [`POST ${RESULT}`]: { id: 'c1', messages: [] } })
+      const { router } = renderWithHost(<ActionCard conversationId="c1" action={navigate()} canAct autoOpen />,
+        { url: '/org/compagueda/assistant', host: { api } })
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assets'))
+      expect(screen.queryByRole('button', { name: /^Confirmar/ })).toBeNull()
+    })
+
     it('does not open a page by itself when the reply is not new', () => {
       const beside = vi.fn()
       renderWithHost(<OpenBesideContext.Provider value={beside}><ActionCard conversationId="c1" action={navigate()} canAct /></OpenBesideContext.Provider>,

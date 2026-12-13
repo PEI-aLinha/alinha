@@ -2414,6 +2414,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/risk-assets/risks/{riskId}/scenario-draft": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * An AI proposal of a scenario, an impact range and a mitigation for a risk
+         * @description Asks the AI for a proposal made from the risk's own data (title, vulnerability, description, its asset) and,
+         *     when the organization plugin gives them, the organization's sector and size. An ephemeral draft (ADR 0011):
+         *     nothing is stored, the risk is not changed and the Compliance Engine never reads it. The person reads it and
+         *     chooses what to put in the form, then saves with `PUT /api/risk-assets/risks/{riskId}`. Always labelled
+         *     `aiGenerated`; the amounts are the model's estimates. Audited as `ai.draft.created` with the provenance only
+         *     (never the text). No body. Permission `risk:edit` (consultant).
+         */
+        post: operations["draftRiskScenario"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/code-repository/connection": {
         parameters: {
             query?: never;
@@ -5394,6 +5428,37 @@ export interface components {
              * @description The date the mitigation is expected to be done by; kept only with the `mitigate` treatment.
              */
             mitigationDueOn?: string | null;
+        };
+        /**
+         * @description An AI proposal for one risk, never stored. `aiGenerated` is always true and `requiresHumanReview` too: the person
+         *     checks and edits it before anything is saved. The amounts are whole euros, estimates of the model.
+         */
+        RiskScenarioDraft: {
+            /** @description What could happen */
+            scenario: string;
+            /** Format: int64 */
+            impactMinEur: number;
+            /**
+             * Format: int64
+             * @description Not below `impactMinEur`.
+             */
+            impactMaxEur: number;
+            /** @description One proposed measure. */
+            mitigation: string;
+            /** Format: int64 */
+            mitigationCostEur: number;
+            /** @constant */
+            aiGenerated: true;
+            /** @constant */
+            requiresHumanReview: true;
+            model: string;
+            promptVersion: string;
+            /** Format: date-time */
+            generatedAt: string;
+            /** @description Legislation the proposal cites. Always empty, because it reads the risk's own data. */
+            sources: string[];
+            /** @description What the proposal was made from, in Portuguese, for the person to read. */
+            basedOn: string[];
         };
         RiskExposureSummary: {
             /**
@@ -9879,6 +9944,57 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    draftRiskScenario: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The proposal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskScenarioDraft"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The AI Service's answer failed the checks (`code` = `AI_DRAFT_REJECTED` or `AI_SERVICE_ERROR`). Nothing is stored. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored and the form keeps working. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getCodeRepositoryConnection: {

@@ -7,6 +7,7 @@ import pt.alinha.core.aigateway.AiDraftItem
 import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiOrganizationSource
+import pt.alinha.core.aigateway.AiRiskScenario
 import pt.alinha.core.aigateway.AnswerKind
 import pt.alinha.core.aigateway.HandoffReason
 import pt.alinha.core.aigateway.HandoffSignal
@@ -134,6 +135,46 @@ class AiOutputChecks(
                 else -> uncitedKind
             },
             handoff = handoffOf(body),
+        )
+    }
+
+    /**
+     * The risk-scenario task: a proposal that cites nothing, so none of [check]'s source rules apply. Refused when it is not
+     * labelled AI-generated, breaks the contract, carries sources, items or a citation shaped like a legal reference (the
+     * proposal reads the risk's own data, never legislation), or has no scenario, a minimum above the maximum, or a blank text.
+     * The amounts are the model's estimates: the check is only that they are whole euros in the contract's range.
+     */
+    fun checkRiskScenario(body: Map<String, Any?>): AiDraft {
+        if (body["aiGenerated"] != true) reject(body, AiDraftRejection.NOT_LABELLED)
+        try {
+            validator.validate("AiDraft", body)
+        } catch (_: IllegalArgumentException) {
+            reject(body, AiDraftRejection.INVALID_FORMAT)
+        }
+        val raw = body["riskScenario"] as? Map<*, *> ?: reject(body, AiDraftRejection.INVALID_FORMAT)
+        val proposal = AiRiskScenario(
+            scenario = (raw["scenario"] as String).trim(),
+            impactMinEur = (raw["impactMinEur"] as Number).toLong(),
+            impactMaxEur = (raw["impactMaxEur"] as Number).toLong(),
+            mitigation = (raw["mitigation"] as String).trim(),
+            mitigationCostEur = (raw["mitigationCostEur"] as Number).toLong(),
+        )
+        val uncited = (body["sources"] as List<*>).isEmpty() && organizationIdsOf(body).isEmpty() && itemsOf(body).isEmpty()
+        if (!uncited) reject(body, AiDraftRejection.INVALID_FORMAT)
+        if (proposal.scenario.isEmpty() || proposal.mitigation.isEmpty() || proposal.impactMinEur > proposal.impactMaxEur) {
+            reject(body, AiDraftRejection.INVALID_FORMAT)
+        }
+        val shown = listOf(body["text"] as String, proposal.scenario, proposal.mitigation)
+        if (shown.any { text -> (citations(text) + linkTexts(text)).any(::looksLikeReference) }) {
+            reject(body, AiDraftRejection.CITATION_NOT_A_SOURCE)
+        }
+        return AiDraft(
+            text = body["text"] as String,
+            model = body["model"] as String,
+            promptVersion = body["promptVersion"] as String,
+            sources = emptyList(),
+            generatedAt = Instant.parse(body["generatedAt"] as String),
+            riskScenario = proposal,
         )
     }
 

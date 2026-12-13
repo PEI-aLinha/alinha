@@ -104,7 +104,7 @@ across the clients in the token's `tenants` claim («que clientes precisam de mi
   core and the plugins as `client_<name>` with a required `organization_id`. The core checks that id against the token's
   claim (anything else is the same `invalid`) and runs the tool as that client, with the consultant's permissions there,
   in a read-only transaction. Each result is its own section, labelled with the client's name. The AI Service uses the
-  prompt `question.v11` (v10 plus the rules for proposals), which never merges or compares clients unless asked.
+  prompt `question.v14` (v11's rules for proposals, which never merge or compare clients unless asked, plus rules J and K that v12 gave the other roles; `v10` and `v11` stay as published). It has no rule L (below): the portfolio assistant has no side panel yet.
 - **Proposals for a client (ADR 0030).** The assistant has the same `propose_<operation>` tools as a client's own assistant, each
   with a required `organization_id` first. The core checks it against the token's claim (anything else is `invalid`, with
   no card and nothing revealed), builds the card as that client (same catalogue, same validated fields, same
@@ -426,7 +426,7 @@ The assistant speaks to three kinds of person, and the core tells the AI Service
 field: `conversation:review` is the consultant (area `portfolio`), `audit:read` the Designated Officer (`client`), any
 other caller the IT team's analyst (`technical`, the narrowest voice). Absent, the AI Service uses the client voice.
 
-The agent prompt (`question.v12`) keeps one text per role (`prompts.agent_system`): the client's is the manager voice of
+The agent prompt (`question.v13`) keeps one text per role (`prompts.agent_system`): the client's is the manager voice of
 v7; the analyst's is precise, about their own work, and says it cannot see risks, results, profile or roadmap; the
 consultant's is a colleague's, cites the evidence for each statement, drafts the texts they ask for directly in the
 answer (labelled AI-generated; nothing is sent) and is never sent to "the consulting team", which they are. Every role
@@ -440,6 +440,11 @@ personal data, asks at most one question per turn and does not repeat one the hi
 sets `conversation` for a one-line single question on this prompt only (`drafts.is_clarifying_question`); `question.v8`
 and `/v1/drafts` (v7) are unchanged. Eval: the `clarify` scenarios of `ai-service/eval/agent_scenarios.yaml`. The shell shows a greeting and
 suggested questions by the same audience (`frontend/shell/src/assistant/suggestions.ts`).
+
+**Navigation is not confirmed (`question.v13`, rule L).** A card of the `open-page` action opens the page beside the chat by
+itself (see "A page beside the chat"), so the model must not ask the person to confirm it: it says in one sentence that the
+page is opening beside the chat ("A abrir a página dos Riscos ao lado do chat.") and never "Confirme no cartão" about a
+navigation. Every other operation writes data, and still has its confirmation card. `question.v12` stays as published.
 
 **Ephemeral policy draft (`question.v12`, rule K).** The assistant may draft a security policy or procedure (information
 security, backups, incident response, access control, ...) as an ordinary chat answer, for every role: the client no
@@ -490,4 +495,32 @@ consultoria aqui no chat." and the panel offers no mail or copy action.
 
 ### A page beside the chat
 
-When a card of the assistant points to a page of the area (a `navigate` card, or "Ver ao lado do chat" on a finished one), the page opens to the right of the conversation by itself, with no confirmation (showing a page changes nothing; only a card that writes still asks), and so does the list of what a confirmed card just created, from fresh data, so the list shows the item exists (only on the full-page assistant: the floating chat keeps a "Ver ao lado" button, so it does not leave the conversation mid-way), as Tally and Vanta show what the assistant talks about. In «Assistente» (full page) the address carries it as `?ver=<page>` (`assets`, `assessment/<id>`; lower case, digits and hyphens only), so it survives a reload and can be shared. In the small floating chat the same card grows the chat into the full-page assistant with the page open. The panel renders the plugin's own route with the host the area already provides (`matchRoutes` + `renderMatches`, no iframe, so the framing headers stay as they are): same page, same permissions, a link inside it changes the panel's page, and "Abrir em página inteira" leaves the chat. The portfolio assistant has no panel yet: its cards go to the page.
+When a card of the assistant points to a page of the area (a `navigate` card, or "Ver ao lado do chat" on a finished one), the page opens to the right of the conversation by itself, with no confirmation (showing a page changes nothing; only a card that writes still asks), and so does the list of what a confirmed card just created, from fresh data, so the list shows the item exists (only on the full-page assistant: the floating chat keeps a "Ver ao lado" button, so it does not leave the conversation mid-way), as Tally and Vanta show what the assistant talks about. In «Assistente» (full page) the address carries it as `?ver=<page>` (`assets`, `assessment/<id>`; lower case, digits and hyphens only), so it survives a reload and can be shared. In the small floating chat the same card grows the chat into the full-page assistant with the page open. The panel renders the plugin's own route with the host the area already provides (`matchRoutes` + `renderMatches`, no iframe, so the framing headers stay as they are): same page, same permissions, a link inside it changes the panel's page, and "Abrir em página inteira" leaves the chat. The portfolio assistant has no panel yet: its cards go to the page. A `navigate` card on a fresh live reply (never one reloaded from history) goes to its page by itself in every place it is shown (full page, floating chat, portfolio), whether the chat can show it beside itself or not; the card shows no confirm button. Inside the panel the page is compact: `PaneModeContext` (`usePaneMode()` in `@alinha/ui`) makes the shared `PageHeader` render nothing (no title, subtitle, help or actions; the panel's title bar names the page), and `[data-pane]` rules in the shell's `index.css` hide a raw `h1` and make grids, flex rows, tables and fields fit the narrow width without horizontal overflow. The «Assistente» entry is always the first of the sidebar and of the mobile tab bar, for every persona.
+
+## AI proposal of a risk scenario (issue #420)
+
+On a risk of the register, the consultant can ask for "Sugerir cenário com IA": a scenario, a range of the financial impact in
+euros and one mitigation with its estimated cost, made from the risk's own data (title, vulnerability, description, its
+asset's name, type and criticality, the register's likelihood and impact) and, when the organization plugin gives them
+through the plugin-api `OrganizationProfileDescriber`, the organization's sector and size as codes. It is an ephemeral draft
+like the assistant's answers (ADR 0011), with its own rules:
+
+- **Endpoint.** `POST /api/risk-assets/risks/{riskId}/scenario-draft`, permission `risk:edit` (consultant), tenant from
+  `TenantContext`, no body. The risk is read in a short read transaction, the AI Gateway is called outside any transaction
+  (`AiGateway.draftRiskScenario`, task `risk-scenario`, prompt `risk-scenario.v1`), then one `ai.draft.created` audit entry
+  records the provenance (model, prompt version, date; never the text, RNF14) in a transaction of its own.
+- **Nothing is stored and nothing depends on it.** The Compliance Engine never reads it (RNF05). The answer is labelled
+  `aiGenerated`, cites no legislation (`sources` is empty) and says what it was made from (`basedOn`). The amounts are the
+  model's estimates in whole euros, never a measured loss.
+- **Redaction (RNF13).** The risk's free text travels under `context.untrusted.risk` and is redacted like any client text;
+  the profile is codes. The AI Service cannot write platform data (RNF11).
+- **Checks.** The AI Service refuses (502 `invalid_draft`) an answer that is not one JSON object with a scenario, a mitigation,
+  amounts in 0 to 1 000 000 000 whole euros and a minimum not above the maximum; the core checks it again
+  (`AiOutputChecks.checkRiskScenario`): labelled, valid against the contract, no sources, no legal reference in brackets.
+- **UI.** In the risk's edit drawer, a panel with the AI label, the proposal, its provenance and the basis, and the buttons
+  "Usar estas sugestões" and "Descartar". "Usar" only **fills the form** (description, exposure range, mitigation cost, and the
+  mitigation as one more new roadmap action); the person reviews and saves with the ordinary update. The mitigation is only
+  saved with the `mitigate` treatment. When the AI is down the page shows the "AI unavailable" notice and the form carries on.
+- **Contract.** `contracts/ai/ai-service.v1.yaml` grows only: task `risk-scenario`, `context.untrusted.risk` and
+  `organizationProfile`, the `RiskScenario` schema and the optional `AiDraft.riskScenario`; examples valid and invalid in
+  `contracts/ai/examples`. The plugin endpoint is in `contracts/openapi/alinha.yaml` (`draftRiskScenario`).

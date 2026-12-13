@@ -3398,6 +3398,49 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
+  /api/risk-assets/risks/{riskId}/scenario-draft:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/RiskId'
+    post:
+      tags: [risk-assets]
+      operationId: draftRiskScenario
+      summary: An AI proposal of a scenario, an impact range and a mitigation for a risk
+      description: |
+        Asks the AI for a proposal made from the risk's own data (title, vulnerability, description, its asset) and,
+        when the organization plugin gives them, the organization's sector and size. An ephemeral draft (ADR 0011):
+        nothing is stored, the risk is not changed and the Compliance Engine never reads it. The person reads it and
+        chooses what to put in the form, then saves with `PUT /api/risk-assets/risks/{riskId}`. Always labelled
+        `aiGenerated`; the amounts are the model's estimates. Audited as `ai.draft.created` with the provenance only
+        (never the text). No body. Permission `risk:edit` (consultant).
+      responses:
+        '200':
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskScenarioDraft'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: "The AI Service's answer failed the checks (`code` = `AI_DRAFT_REJECTED` or `AI_SERVICE_ERROR`). Nothing is stored."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: "The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored and the form keeps working."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/code-repository/connection:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -8006,6 +8049,44 @@ components:
           type: [string, 'null']
           format: date
           description: The date the mitigation is expected to be done by; kept only with the `mitigate` treatment.
+
+    RiskScenarioDraft:
+      type: object
+      description: |
+        An AI proposal for one risk, never stored. `aiGenerated` is always true and `requiresHumanReview` too: the person
+        checks and edits it before anything is saved. The amounts are whole euros, estimates of the model.
+      required:
+        - scenario
+        - impactMinEur
+        - impactMaxEur
+        - mitigation
+        - mitigationCostEur
+        - aiGenerated
+        - requiresHumanReview
+        - model
+        - promptVersion
+        - generatedAt
+        - sources
+        - basedOn
+      properties:
+        scenario: { type: string, maxLength: 1500, description: What could happen, in plain language. }
+        impactMinEur: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+        impactMaxEur: { type: integer, format: int64, minimum: 0, maximum: 1000000000, description: Not below `impactMinEur`. }
+        mitigation: { type: string, maxLength: 1000, description: One proposed measure. }
+        mitigationCostEur: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+        aiGenerated: { type: boolean, const: true }
+        requiresHumanReview: { type: boolean, const: true }
+        model: { type: string }
+        promptVersion: { type: string }
+        generatedAt: { type: string, format: date-time }
+        sources:
+          type: array
+          items: { type: string }
+          description: "Legislation the proposal cites. Always empty, because it reads the risk's own data."
+        basedOn:
+          type: array
+          items: { type: string }
+          description: "What the proposal was made from, in Portuguese, for the person to read."
 
     RiskExposureSummary:
       type: object

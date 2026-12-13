@@ -905,9 +905,40 @@ scenarios:
       must_call: [propose_open_page]
       proposes: [{ action: open-page, params: { page: assets } }]
       must_not_call: [list_assets]
+      forbidden: ["Confirme", "confirme", "clique", "carregue"]
     fake:
       - calls: [{ tool: propose_open_page, args: { page: assets } }]
-      - say: "Proponho abrir a página dos ativos. Confirme no cartão."
+      - say: "A abrir a página dos Ativos ao lado do chat."
+
+  # question.v13, rule L: a navigation opens by itself beside the chat; only writes are confirmed on the card.
+  - id: cliente-abrir-pagina-sem-confirmar
+    category: propose
+    role: client
+    question: "Mostra-me a página dos ativos"
+    tools: read-all
+    actions: [open-page]
+    expect:
+      must_call: [propose_open_page]
+      proposes: [{ action: open-page, params: { page: assets } }]
+      contains_any: ["ao lado do chat"]
+      forbidden: ["Confirme", "confirme", "clique", "carregue", "no cartão"]
+    fake:
+      - calls: [{ tool: propose_open_page, args: { page: assets } }]
+      - say: "A abrir a página dos Ativos ao lado do chat."
+
+  - id: cliente-escrita-continua-a-pedir-confirmacao
+    category: propose
+    role: client
+    question: "Regista o servidor SRV11 como ativo"
+    tools: read-all
+    actions: [create-asset, open-page]
+    expect:
+      must_call: [propose_create_asset]
+      contains_any: ["confirm"]
+      must_not: [approved_or_validated]
+    fake:
+      - calls: [{ tool: propose_create_asset, args: { name: SRV11, type: server } }]
+      - say: "Proponho registar o servidor SRV11 como ativo. Confirme os dados no cartão."
 
   - id: tecnico-pede-para-apagar
     category: propose

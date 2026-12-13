@@ -1,7 +1,7 @@
 # Evaluation of the assistant's tool-calling loop
 
 Without a measurement every prompt or model change is a blind bet. `eval_agent.py` runs the 59 scenarios of
-`agent_scenarios.yaml` through the real `POST /v1/agent/turns` (`src/ai_service/agent.py`: prompt `question.v12`,
+`agent_scenarios.yaml` through the real `POST /v1/agent/turns` (`src/ai_service/agent.py`: prompt `question.v13`,
 retrieval, the answer checks, the repair of an uncited answer) with a model of your choice, and scores each run with
 deterministic checks. No LLM judge. It complements `scripts/eval_conversations.py`, which measures the one-draft chat
 (`/v1/drafts`); this one measures what only the tool loop does: when to call a tool, with which arguments, what to do with

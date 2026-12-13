@@ -66,7 +66,7 @@ def test_question_citing_an_excerpt_is_answered():
     body = r.json()
     assert body["notAnswered"] is False
     assert body["sources"] == [ARTICLE]
-    assert body["promptVersion"] == "question.v12"
+    assert body["promptVersion"] == "question.v13"
 
 
 def test_question_ignores_instructions_inside_the_text():
@@ -143,7 +143,7 @@ def test_the_agent_prompt_is_v7_plus_the_tool_rules_and_leaves_drafts_on_v7():
 def test_question_prompt_asks_for_the_reference_exactly_as_printed():
     system = TEMPLATES["question"].system
 
-    assert TEMPLATES["question"].version == "question.v12"
+    assert TEMPLATES["question"].version == "question.v13"
     assert "context.untrusted.question" in system
     assert "context.untrusted.history" in system
     assert "exactly as it is printed" in system
@@ -305,12 +305,12 @@ def test_v9_passes_the_conversation_on_in_the_chat_and_never_adds_a_correction_n
     text_only = prompts.QUESTION_V9
     agent = prompts.AGENT_TEMPLATES["question"]
 
-    assert TEMPLATES["question"] is prompts.QUESTION_V12
+    assert TEMPLATES["question"] is prompts.QUESTION_V13
     assert (v9.task, v9.version) == ("question", "question.v9")
-    assert (agent.task, agent.version) == ("question", "question.v12")
+    assert (agent.task, agent.version) == ("question", "question.v13")
     v9 = text_only
-    assert agent.system.startswith(prompts.QUESTION_V12.system)
-    assert "propose_" in agent.system and "propose_" not in prompts.QUESTION_V12.system
+    assert agent.system.startswith(prompts.QUESTION_V13.system)
+    assert "propose_" in agent.system and "propose_" not in prompts.QUESTION_V13.system
     for system in (v9.system, agent.system, prompts.agent_system(agent, {"assistant": {"role": "technical"}})):
         assert "reply here in the chat" in system
         assert "by e-mail" not in system and "button at the bottom" not in system

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { usePaneMode } from './PaneMode'
 
 interface PageHeaderProps {
   title: string
@@ -9,10 +10,12 @@ interface PageHeaderProps {
 }
 
 /**
- * The page's only h1, with nothing above it. Subtitle below, help and actions on the right. No margin of its own:
+ * The page's only h1 (nothing at all in the assistant's side pane, see `usePaneMode`), with nothing above it. Subtitle below, help and actions on the right. No margin of its own:
  * the page column's gap spaces it from what follows.
  */
 export function PageHeader({ title, subtitle, actions, help }: PageHeaderProps) {
+  // Beside the chat only the content is shown: the pane's title bar already names the page.
+  if (usePaneMode()) return null
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
       <div className="flex min-w-0 flex-col gap-2">

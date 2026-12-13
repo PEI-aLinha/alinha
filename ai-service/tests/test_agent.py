@@ -78,7 +78,7 @@ def test_tool_calls_come_back_for_the_core_to_run():
         "text": "Vou ver.",
         "opaque": "state",
         "model": "fake-model",
-        "promptVersion": "question.v12",
+        "promptVersion": "question.v13",
         # A provider that reports no tokens still counts its calls.
         "usage": {"modelCalls": 1},
     }
@@ -205,7 +205,7 @@ def test_a_tool_result_section_is_cited_like_an_organization_section():
     assert draft["notAnswered"] is False
     assert draft["answerKind"] == "organization"
     assert draft["organizationSources"] == [{"kind": "organization", "id": "org:assets", "label": "Ativos"}]
-    assert draft["promptVersion"] == "question.v12"
+    assert draft["promptVersion"] == "question.v13"
     contract_validator("AiDraft").validate(draft)
 
 
@@ -544,11 +544,14 @@ def test_the_reason_of_a_refused_proposal_is_replayed_to_the_model_as_an_untrust
     assert (data["status"], data["facts"][0]["value"]) == ("invalid", "param 'type' is not valid: expected one of: server, network")
 
 
-def test_the_agent_prompt_is_v12_and_v9_to_v11_stay_as_published():
-    v12 = prompts.AGENT_TEMPLATES["question"]
+def test_the_agent_prompt_is_v13_and_v9_to_v12_stay_as_published():
+    v13 = prompts.AGENT_TEMPLATES["question"]
 
-    assert v12.version == "question.v12"
-    assert prompts.CLARIFY_RULES in v12.system and prompts.POLICY_DRAFT_RULES in v12.system
+    assert v13.version == "question.v13"
+    assert prompts.CLARIFY_RULES in v13.system and prompts.POLICY_DRAFT_RULES in v13.system
+    assert prompts.NAVIGATION_RULES in v13.system
+    assert prompts.QUESTION_V12_AGENT.version == "question.v12"
+    assert prompts.NAVIGATION_RULES not in prompts.QUESTION_V12_AGENT.system
     assert prompts.QUESTION_V9.version == "question.v9"
     assert prompts.CLARIFY_RULES not in prompts.QUESTION_V9_AGENT.system
     assert prompts.POLICY_DRAFT_RULES not in prompts.QUESTION_V9_AGENT.system
@@ -648,6 +651,9 @@ def test_a_long_uncited_policy_draft_is_guidance_with_the_ai_label_and_is_not_re
     assert draft["sources"] == []
     contract_validator("AiDraft").validate(draft)
 
+_PORTFOLIO_BASE = "Several clients: every tool result is about ONE client"
+
+
 def portfolio_system(**assistant):
     provider = FakeProvider(steps=[says("Olá.")])
 
@@ -661,7 +667,7 @@ def test_the_portfolio_assistant_gets_a_new_prompt_version_that_never_mixes_clie
 
     assert "Always name the client of each fact" in system
     assert "Never merge, add up, average or compare the facts of different clients unless the person asks" in system
-    assert system.startswith(prompts.agent_system(prompts.QUESTION_V9_AGENT, {"assistant": {"role": "consultant"}}))
+    assert _PORTFOLIO_BASE in system
 
 
 def test_the_new_rule_is_only_for_the_portfolio_and_published_versions_are_untouched():
@@ -670,7 +676,7 @@ def test_the_new_rule_is_only_for_the_portfolio_and_published_versions_are_untou
 
         assert "Always name the client of each fact" not in system
     assert "Always name the client" not in prompts.QUESTION_V9_AGENT.system
-    assert prompts.QUESTION_V9_AGENT.version == "question.v9" and prompts.AGENT_TEMPLATES["question"] is prompts.QUESTION_V12_AGENT
+    assert prompts.QUESTION_V9_AGENT.version == "question.v9" and prompts.AGENT_TEMPLATES["question"] is prompts.QUESTION_V13_AGENT
 
 
 def test_the_portfolio_prompt_v11_adds_the_proposal_rules_and_v10_stays_as_published():
@@ -678,18 +684,36 @@ def test_the_portfolio_prompt_v11_adds_the_proposal_rules_and_v10_stays_as_publi
 
     assert "ask which client they mean" in system
     assert "never put two clients in one card" in system
-    assert system.startswith(prompts.QUESTION_V10_PORTFOLIO_AGENT.system)
+    assert prompts.QUESTION_V10_PORTFOLIO_AGENT.system.split("Several clients:")[1] in system
     assert prompts.QUESTION_V10_PORTFOLIO_AGENT.version == "question.v10"
     assert "Operations for a client" not in prompts.QUESTION_V10_PORTFOLIO_AGENT.system
     for assistant in ({"role": "consultant", "area": "client"}, {"role": "client"}, {}):
         assert "Operations for a client" not in portfolio_system(**assistant)[0]
 
 
-def test_the_portfolio_turn_records_prompt_version_v11_and_the_others_v12():
+def test_the_portfolio_turn_records_prompt_version_v14_and_the_others_v13():
     asks_a_tool = lambda: FakeProvider(steps=[asks(call())])  # noqa: E731
 
     portfolio = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "portfolio"}}).json()
     client = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "client"}}).json()
 
-    assert portfolio["promptVersion"] == "question.v11"
-    assert client["promptVersion"] == "question.v12"
+    assert portfolio["promptVersion"] == "question.v14"
+    assert client["promptVersion"] == "question.v13"
+
+
+def test_navigation_is_never_confirmed_but_writes_still_are():
+    for role in ("client", "technical", "consultant"):
+        system = prompts.agent_system(prompts.AGENT_TEMPLATES["question"], {"assistant": {"role": role}})
+
+        assert "A abrir a página dos Riscos ao lado do chat." in system
+        assert 'never say "Confirme no cartão" about a navigation' in system
+        assert "the person confirms it on the card" in system
+
+
+def test_the_portfolio_prompt_v14_has_rules_j_and_k_but_not_the_side_panel_rule():
+    system, _ = portfolio_system(role="consultant", area="portfolio")
+
+    assert prompts.CLARIFY_RULES in system and prompts.POLICY_DRAFT_RULES in system
+    assert prompts.NAVIGATION_RULES not in system
+    assert prompts.QUESTION_V11_PORTFOLIO_AGENT.version == "question.v11"
+    assert prompts.CLARIFY_RULES not in prompts.QUESTION_V11_PORTFOLIO_AGENT.system

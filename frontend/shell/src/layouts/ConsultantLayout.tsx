@@ -51,7 +51,10 @@ export function ConsultantLayout({ plugins: ownPlugins }: { plugins: readonly Fr
   const sections: FrameSection[] = [{ links: [PORTFOLIO, ...portfolioLinks] }]
   if (organization) {
     const links = areaLinks(plugins, 'consultant', can, `/portfolio/${organization.slug}`)
-    sections.push({ heading: organization.name, links })
+    // «Assistente» is the first entry of the whole menu, so the client's own one leads, above the portfolio section.
+    const assistant = links.filter((l) => l.emphasis === 'assistant')
+    if (assistant.length > 0) sections.unshift({ links: assistant })
+    sections.push({ heading: organization.name, links: links.filter((l) => l.emphasis !== 'assistant') })
   }
 
   const content = org && !organization

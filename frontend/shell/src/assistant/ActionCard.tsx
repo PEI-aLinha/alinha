@@ -158,9 +158,11 @@ export function ActionCard({ conversationId, action, canAct, client, autoOpen = 
     }
   }
 
-  // Showing a page is not an operation: no confirmation is asked, the page just opens beside the chat (once per card).
+  // Showing a page is not an operation: no confirmation is asked, the page just opens (once per card), beside the chat
+  // when the chat can show it, otherwise by going to it.
   const opened = useRef(false)
-  const showsPage = action.kind === 'navigate' && !client && !!organization && !!openBeside && validPaneRoute(action.route?.replace(/^\/+/, '') ?? null) !== null
+  const showsPage = action.kind === 'navigate' && !!action.route && (!!client || !!organization)
+  const beside = showsPage && !client && !!openBeside && validPaneRoute(action.route?.replace(/^\/+/, '') ?? null) !== null
   useEffect(() => {
     if (!autoOpen || !canAct || !showsPage || state !== 'pending' || opened.current) return
     opened.current = true
@@ -208,7 +210,7 @@ export function ActionCard({ conversationId, action, canAct, client, autoOpen = 
   }
 
   if (autoOpen && showsPage && canAct && !error) {
-    return <p role="status" className="step-in self-start text-[0.8125rem] font-semibold text-ink-soft">A abrir «{action.title}» ao lado do chat…</p>
+    return <p role="status" className="step-in self-start text-[0.8125rem] font-semibold text-ink-soft">A abrir «{action.title}»{beside ? ' ao lado do chat' : ''}…</p>
   }
 
   const button = 'min-h-11 cursor-pointer rounded-[10px] px-3 text-sm font-extrabold disabled:cursor-default disabled:opacity-60'

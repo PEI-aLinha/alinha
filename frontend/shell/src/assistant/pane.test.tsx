@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Link, Route, Routes } from 'react-router'
 import type { FrontendPlugin } from '@alinha/plugin-sdk'
 import { AssistantPage } from './AssistantPage'
+import { PageHeader } from '@alinha/ui'
 import { validPaneRoute } from './pane'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 
@@ -12,6 +13,7 @@ const PLUGINS = [plugin('assets', {
   client: [
     { path: 'assets', handle: { title: 'Ativos' }, element: <section><p>Lista de ativos</p><Link to="../risks">Ver os riscos</Link></section> },
     { path: 'risks', handle: { title: 'Riscos' }, element: <p>Registo de riscos</p> },
+    { path: 'log', handle: { title: 'Registo' }, element: <section><PageHeader title="Registo de atividade" subtitle="Tudo o que aconteceu" actions={<button>Exportar registo</button>} /><p>Entradas do registo</p></section> },
   ],
 })]
 
@@ -24,6 +26,17 @@ function renderAt(url: string) {
 }
 
 describe('a page beside the chat', () => {
+  it('shows only the content: no page title, subtitle or header actions, and the pane keeps its name', async () => {
+    renderAt('/org/acme/assistant?ver=log')
+
+    const pane = await screen.findByRole('complementary', { name: 'Ao lado do chat: Registo' })
+    expect(within(pane).getByText('Entradas do registo')).toBeTruthy()
+    expect(within(pane).queryByText('Registo de atividade')).toBeNull()
+    expect(within(pane).queryByText('Tudo o que aconteceu')).toBeNull()
+    expect(within(pane).queryByRole('button', { name: 'Exportar registo' })).toBeNull()
+    expect(pane.querySelector('[data-pane]')).not.toBeNull()
+  })
+
   it('opens the page the address names next to the conversation, with its title', async () => {
     renderAt('/org/acme/assistant?ver=assets')
 
