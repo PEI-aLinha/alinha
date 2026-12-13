@@ -1,7 +1,7 @@
-import { createContext, useContext, useMemo, type MouseEvent } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Link, matchRoutes, renderMatches, useLocation, useSearchParams, type RouteObject } from 'react-router'
 import { ArrowUpRight, X } from 'lucide-react'
-import { PaneModeContext } from '@alinha/ui'
+import { PANE_COMPACT_BELOW, PaneModeContext, PaneWidthContext } from '@alinha/ui'
 import type { FrontendPlugin, NavArea } from '@alinha/plugin-sdk'
 import { INTEGRATIONS_PATH, pluginRoutes } from '../routing/plugins'
 import { IntegrationsPage } from '../pages/IntegrationsPage'
@@ -23,6 +23,20 @@ export const OpenBesideContext = createContext<((route: string) => void) | null>
 export const useOpenBeside = () => useContext(OpenBesideContext)
 
 const AREA_PATTERN: Record<NavArea, string> = { client: 'org/:org', consultant: 'portfolio/:org', portfolio: 'portfolio' } as Record<NavArea, string>
+
+/** The width of the element, kept up to date while the panel is resized (0 where ResizeObserver does not exist). */
+function useElementWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry?.contentRect.width ?? 0)))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, width] as const
+}
 
 /**
  * A page of the area shown beside the chat, without leaving the conversation (the way Tally and Vanta show what the
@@ -46,6 +60,7 @@ export function PagePane({ route, base, area, plugins, onNavigate, onClose }: {
   const matches = useMemo(() => matchRoutes(routes, `${base}/${route}`), [routes, base, route])
   const title = (matches?.at(-1)?.route.handle as { title?: string } | undefined)?.title ?? 'Página'
   const here = `${base}/${route}`
+  const [bodyRef, width] = useElementWidth<HTMLDivElement>()
 
   // A link in the panel keeps the person in the chat: it changes the panel's page, never the window's.
   const intercept = (event: MouseEvent) => {
@@ -75,9 +90,11 @@ export function PagePane({ route, base, area, plugins, onNavigate, onClose }: {
         </button>
       </header>
       {/* data-pane: compact, reflowing content (see index.css); the page's own header is left out (PaneModeContext). */}
-      <div data-pane className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-4 max-sm:p-3" onClickCapture={intercept}>
+      <div ref={bodyRef} data-pane data-pane-compact={width > 0 && width < PANE_COMPACT_BELOW ? '' : undefined} className="min-h-0 min-w-0 flex-1 scroll-smooth overflow-y-auto overflow-x-hidden overscroll-contain p-4 max-sm:p-3" onClickCapture={intercept}>
         <PaneModeContext.Provider value>
-          {matches ? renderMatches(matches) : <p className="text-sm text-ink-soft">Esta página não está disponível ao lado do chat.</p>}
+          <PaneWidthContext.Provider value={width}>
+            {matches ? renderMatches(matches) : <p className="text-sm text-ink-soft">Esta página não está disponível ao lado do chat.</p>}
+          </PaneWidthContext.Provider>
         </PaneModeContext.Provider>
       </div>
     </aside>

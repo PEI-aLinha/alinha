@@ -15,6 +15,24 @@
 [data-pane] * { overflow-wrap: anywhere; }
 [data-pane] .flex:not(.flex-col):not(.flex-nowrap) { flex-wrap: wrap; }
 [data-pane] [class*="grid-cols-"] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+/* The pane is narrower than a phone's landscape width: grids are one column (the window's md:/lg: breakpoints cannot know). */
+@container (max-width: 40rem) {
+  [data-pane] [class*="grid-cols-"] { grid-template-columns: minmax(0, 1fr); }
+}
 [data-pane] table { display: block; max-width: 100%; overflow-x: auto; }
 [data-pane] img, [data-pane] svg, [data-pane] canvas { max-width: 100%; }
 [data-pane] input, [data-pane] select, [data-pane] textarea { max-width: 100%; min-width: 0; }
+/* Summary cards (StatCard) become one strip that scrolls sideways instead of a stack of tall cards. */
+[data-pane] :has(> [data-stat-card]) {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding-bottom: 0.25rem;
+  scrollbar-width: thin;
+}
+[data-pane] :has(> [data-stat-card]) > [data-stat-card] { flex: 0 0 11rem; scroll-snap-align: start; }
+/* Tabs and chip rows scroll sideways instead of wrapping into several lines. */
+[data-pane] [role="tablist"] { flex-wrap: nowrap !important; overflow-x: auto; }
+/* Empty, error and loading states: less air around them. */
+[data-pane] .border-dashed { padding-block: 1.5rem; }

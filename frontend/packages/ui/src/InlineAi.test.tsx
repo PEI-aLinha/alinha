@@ -22,6 +22,17 @@ describe('InlineAi', () => {
     expect(onAsk).toHaveBeenCalledWith('Resume o estado.', undefined)
   })
 
+  it('offers each extra question as its own button and asks only the one clicked', async () => {
+    const onAsk = vi.fn(async () => answer())
+    render(<InlineAi label="Primeira" question="q1" more={[{ label: 'Segunda', question: 'q2' }]} onAsk={onAsk} />)
+    expect(screen.getByRole('button', { name: 'Primeira' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Segunda' }))
+
+    await waitFor(() => expect(onAsk).toHaveBeenCalledWith('q2', undefined))
+    expect(onAsk).toHaveBeenCalledTimes(1)
+  })
+
   it('labels the answer as AI-generated and never as a decision', async () => {
     render(<InlineAi label="Resumir com IA" question="q" onAsk={async () => answer()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Resumir com IA' }))

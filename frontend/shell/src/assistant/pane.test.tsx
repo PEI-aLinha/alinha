@@ -3,14 +3,17 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Link, Route, Routes } from 'react-router'
 import type { FrontendPlugin } from '@alinha/plugin-sdk'
 import { AssistantPage } from './AssistantPage'
-import { PageHeader } from '@alinha/ui'
+import { PageHeader, usePaneCompact } from '@alinha/ui'
 import { validPaneRoute } from './pane'
 import { fakeApi, renderWithHost } from './test/renderWithHost'
 
 const plugin = (id: string, routes: FrontendPlugin['routes']): FrontendPlugin => ({ id, name: id, routes, nav: [] }) as FrontendPlugin
 
+function Compact() { return <p>{usePaneCompact() ? 'compacto' : 'largo'}</p> }
+
 const PLUGINS = [plugin('assets', {
   client: [
+    { path: 'compact', handle: { title: 'Compacto' }, element: <Compact /> },
     { path: 'assets', handle: { title: 'Ativos' }, element: <section><p>Lista de ativos</p><Link to="../risks">Ver os riscos</Link></section> },
     { path: 'risks', handle: { title: 'Riscos' }, element: <p>Registo de riscos</p> },
     { path: 'log', handle: { title: 'Registo' }, element: <section><PageHeader title="Registo de atividade" subtitle="Tudo o que aconteceu" actions={<button>Exportar registo</button>} /><p>Entradas do registo</p></section> },
@@ -35,6 +38,13 @@ describe('a page beside the chat', () => {
     expect(within(pane).queryByText('Tudo o que aconteceu')).toBeNull()
     expect(within(pane).queryByRole('button', { name: 'Exportar registo' })).toBeNull()
     expect(pane.querySelector('[data-pane]')).not.toBeNull()
+  })
+
+  it('gives the page the compact variants (the panel width is not measurable in jsdom, so it counts as narrow)', async () => {
+    renderAt('/org/acme/assistant?ver=compact')
+
+    const pane = await screen.findByRole('complementary', { name: 'Ao lado do chat: Compacto' })
+    expect(within(pane).getByText('compacto')).toBeTruthy()
   })
 
   it('opens the page the address names next to the conversation, with its title', async () => {

@@ -31,7 +31,7 @@ export function StatCard({ label, value, caption, children, onClick, accent, cla
   const id = useId()
   const cls = cn('relative flex-1 min-w-0 rounded-[14px] border border-line-soft bg-paper px-5 py-[18px] text-left', className)
   return (
-    <div className={cn(cls, onClick && 'transition-[border-color,box-shadow] hover:border-line hover:shadow-[0_2px_10px_rgb(var(--shadow-rgb)/0.06)]')}>
+    <div data-stat-card className={cn(cls, onClick && 'transition-[border-color,box-shadow] hover:border-line hover:shadow-[0_2px_10px_rgb(var(--shadow-rgb)/0.06)]')}>
       <div className="flex items-start justify-between gap-2">
         <Eyebrow as={labelAs} id={`${id}-label`}>{label}</Eyebrow>
         {accent}

@@ -84,7 +84,7 @@ export function ChatWidget({ open, onOpenChange }: ChatWidgetProps) {
     <section
       role="dialog"
       aria-label={TITLE}
-      className="fixed bottom-6 right-6 z-[90] flex h-[610px] max-h-[calc(100vh-48px)] w-[400px] max-w-[calc(100vw-48px)] flex-col overflow-hidden rounded-[18px] border border-line-soft bg-paper shadow-[0_24px_64px_rgb(var(--shadow-rgb)/0.18)] max-sm:bottom-3 max-sm:right-3 max-sm:h-[calc(100dvh-24px)] max-sm:max-h-none max-sm:w-[calc(100vw-24px)] max-sm:max-w-none"
+      className="fixed bottom-6 right-6 z-40 flex h-[610px] max-h-[calc(100vh-48px)] w-[400px] max-w-[calc(100vw-48px)] flex-col overflow-hidden rounded-[18px] border border-line-soft bg-paper shadow-[0_24px_64px_rgb(var(--shadow-rgb)/0.18)] max-sm:bottom-3 max-sm:right-3 max-sm:h-[calc(100dvh-24px)] max-sm:max-h-none max-sm:w-[calc(100vw-24px)] max-sm:max-w-none"
     >
       <header className="flex items-center gap-2.5 border-b border-line-soft py-2 pl-4 pr-2">
         <AssistantMark size="sm" />

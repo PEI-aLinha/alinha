@@ -30,9 +30,11 @@ interface Turn {
  * Only the latest exchange is shown, as in a search: a follow-up replaces what was there (the old answer stays, dimmed,
  * until the new one arrives, so nothing jumps) and the whole block grows and shrinks smoothly (`SmoothHeight`).
  */
-export function InlineAi({ label, question, onAsk, onContinue, onDiscard, className }: {
+export function InlineAi({ label, question, more, onAsk, onContinue, onDiscard, className }: {
   label: string
   question: string
+  /** Other fixed questions the page offers beside the first: each one is its own button, and only one is asked. */
+  more?: readonly { label: string; question: string }[]
   onAsk: (question: string, conversationId?: string) => Promise<AssistantAnswer>
   /** Takes the conversation to the assistant's chat. Without it there is no «Continuar no chat». */
   onContinue?: (conversationId: string) => void
@@ -52,8 +54,11 @@ export function InlineAi({ label, question, onAsk, onContinue, onDiscard, classN
   // Leaving the page with the answer open is closing it.
   useEffect(() => () => { if (kept.current) discard.current?.(kept.current) }, [])
 
+  // The question the open answer (or the one asked a moment ago) started from, so «Tentar de novo» repeats it.
+  const first = useRef(question)
   const send = async (text: string, asFollowUp: boolean) => {
     if (asking) return
+    if (!asFollowUp) first.current = text
     setAsking(true)
     setError(null)
     try {
@@ -86,15 +91,23 @@ export function InlineAi({ label, question, onAsk, onContinue, onDiscard, classN
   const latest = turns[turns.length - 1]
   return (
     <SmoothHeight className={cn('inline-ai', className)}>
-      {!open && !asking && (
+      {!open && !asking && (more && more.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {[{ label, question }, ...more].map((s) => (
+            <button key={s.label} type="button" className="inline-ai-trigger" onClick={() => void send(s.question, false)}>
+              <Sparkles className="size-4" aria-hidden />{s.label}
+            </button>
+          ))}
+        </div>
+      ) : (
         <button type="button" className="inline-ai-trigger" onClick={() => void send(question, false)}>
           <Sparkles className="size-4" aria-hidden />{label}
         </button>
-      )}
+      ))}
       {error && !open && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-[0.8125rem] font-semibold text-danger">
           <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={() => void send(question, false)}>Tentar de novo</Button>
+          <Button variant="secondary" size="sm" onClick={() => void send(first.current, false)}>Tentar de novo</Button>
         </div>
       )}
       {/* Mounted from the start: a live region that appears with its content is often not announced. */}

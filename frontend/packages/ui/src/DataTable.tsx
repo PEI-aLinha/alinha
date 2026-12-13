@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import {
-  flexRender, getCoreRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type ColumnDef, type PaginationState, type SortingState,
+  flexRender, getCoreRowModel, getPaginationRowModel, getSortedRowModel, useReactTable, type ColumnDef, type PaginationState, type Row, type SortingState,
 } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 import { cn } from './cn'
 import { Pager } from './Pager'
+import { usePaneCompact } from './PaneMode'
 
 declare module '@tanstack/react-table' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -49,6 +50,7 @@ interface DataTableProps<T> {
 }
 
 /** Table: radius 16 card, paper-soft header with 11 eyebrows, 14/20 rows with line-soft separator. */
+const KEY_FIELDS = 2
 const boxCls = 'size-4 cursor-pointer rounded accent-[var(--color-brand)]'
 
 export function DataTable<T>({ data, columns, getRowId, onRowClick, rowLabel, renderCard, cardsBelow = 'md', footer, empty, initialSorting = [], caption, highlightId, selected, onSelectedChange, selectLabel, pageSize }: DataTableProps<T>) {
@@ -60,6 +62,8 @@ export function DataTable<T>({ data, columns, getRowId, onRowClick, rowLabel, re
     getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel(),
     ...(pageSize ? { getPaginationRowModel: getPaginationRowModel(), manualPagination: false } : {}),
   })
+  // Beside the chat: a list of cards (two or three key fields, the rest behind «Ver mais»), never a squeezed table.
+  const compact = usePaneCompact()
   const total = data.length
   const pageCount = pageSize ? Math.max(1, Math.ceil(total / pageSize)) : 1
   // The list shrank (filter, refetch) below the current page: go back to the last page that exists.
@@ -78,9 +82,36 @@ export function DataTable<T>({ data, columns, getRowId, onRowClick, rowLabel, re
     <input type="checkbox" className={boxCls} aria-label={`Selecionar ${selectLabel?.(row.original) ?? row.id}`} checked={sel.includes(row.id)} onChange={() => toggle(row.id)} />
   )
 
+  // Without a hand-made card: the first column is the title, the next two are shown, the others open with «Ver mais».
+  const autoCard = (row: Row<T>) => {
+    const cells = row.getVisibleCells()
+    const label = (cell: (typeof cells)[number]) => (typeof cell.column.columnDef.header === 'string' ? cell.column.columnDef.header : cell.column.id)
+    const field = (cell: (typeof cells)[number]) => (
+      <div key={cell.id} className="flex min-w-0 items-baseline justify-between gap-3 text-sm">
+        <dt className="eyebrow shrink-0 text-[0.6875rem] text-muted">{label(cell)}</dt>
+        <dd className="min-w-0 text-right">{flexRender(cell.column.columnDef.cell, cell.getContext())}</dd>
+      </div>
+    )
+    const [title, ...rest] = cells
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        {title && <div className="min-w-0 text-[0.9375rem] font-semibold">{flexRender(title.column.columnDef.cell, title.getContext())}</div>}
+        {rest.length > 0 && <dl className="flex flex-col gap-1">{rest.slice(0, KEY_FIELDS).map(field)}</dl>}
+        {rest.length > KEY_FIELDS && (
+          <details className="group text-[0.8125rem]">
+            <summary className="cursor-pointer font-semibold text-brand marker:content-none [&::-webkit-details-marker]:hidden">
+              <span className="group-open:hidden">Ver mais</span><span className="hidden group-open:inline">Ver menos</span>
+            </summary>
+            <dl className="mt-2 flex flex-col gap-1">{rest.slice(KEY_FIELDS).map(field)}</dl>
+          </details>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="overflow-hidden rounded-[16px] border border-line-soft bg-paper">
-      <table className={cn('w-full table-fixed border-collapse', renderCard && (cardsBelow === 'xl' ? 'max-xl:hidden' : 'max-md:hidden'))}>
+      <table className={cn('w-full table-fixed border-collapse', compact ? 'hidden' : renderCard && (cardsBelow === 'xl' ? 'max-xl:hidden' : 'max-md:hidden'))}>
         <caption className="sr-only">{caption}</caption>
         <thead className="bg-paper-soft">
           {table.getHeaderGroups().map((hg) => (
@@ -148,17 +179,17 @@ export function DataTable<T>({ data, columns, getRowId, onRowClick, rowLabel, re
           ))}
         </tbody>
       </table>
-      {renderCard && (
-        <ul className={cn('divide-y divide-line-soft', cardsBelow === 'xl' ? 'xl:hidden' : 'md:hidden')}>
+      {(renderCard || compact) && (
+        <ul className={cn('divide-y divide-line-soft', !compact && (cardsBelow === 'xl' ? 'xl:hidden' : 'md:hidden'))}>
           {rows.map((row) => (
             <li key={row.id} className={cn('flex items-start', sel.includes(row.id) && 'bg-signal-soft/50')}>
               {selectable && <div className="shrink-0 py-4 pl-4">{rowCheckbox(row)}</div>}
               {onRowClick ? (
                 <button type="button" onClick={() => onRowClick(row.original)} className="block min-w-0 flex-1 px-4 py-3.5 text-left active:bg-paper-soft">
-                  {renderCard(row.original)}
+                  {renderCard ? renderCard(row.original) : autoCard(row)}
                 </button>
               ) : (
-                <div className="min-w-0 flex-1 px-4 py-3.5">{renderCard(row.original)}</div>
+                <div className="min-w-0 flex-1 px-4 py-3.5">{renderCard ? renderCard(row.original) : autoCard(row)}</div>
               )}
             </li>
           ))}

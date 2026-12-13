@@ -477,6 +477,30 @@
     0%, 100% { transform: scale(0.85); opacity: 0.55 }
     50% { transform: scale(1.25); opacity: 1 }
   }
+  /*
+   * Light mode only (dark keeps the values above): the pastel aurora colours are close to white, so on a white page the
+   * blobs, the halo, the orb and the flowing text almost vanish. Here they get more saturation, and the text's stops
+   * stay at 4.5:1 or more against the paper (checked in aiColours.test.ts).
+   */
+  :root:not([data-theme='dark']) .aurora > i:nth-child(1) { background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-mint) 90%, transparent), transparent) }
+  :root:not([data-theme='dark']) .aurora > i:nth-child(2) { background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-aqua) 85%, transparent), transparent) }
+  :root:not([data-theme='dark']) .aurora > i:nth-child(3) { background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-teal) 70%, transparent), transparent) }
+  :root:not([data-theme='dark']) .composer-glow {
+      --halo-glow: 0.95;
+      --halo-ring: conic-gradient(from var(--halo-angle), var(--color-signal), var(--color-aurora-mint), var(--color-aurora-aqua), var(--color-aurora-teal), var(--color-signal));
+    }
+  :root:not([data-theme='dark']) .shimmer-text {
+      background-image: linear-gradient(
+        100deg,
+        var(--color-brand-deep) 0%,
+        color-mix(in srgb, var(--color-aurora-teal) 62%, var(--color-brand-deep)) 25%,
+        color-mix(in srgb, var(--color-aurora-mint) 45%, var(--color-brand-deep)) 50%,
+        color-mix(in srgb, var(--color-aurora-teal) 62%, var(--color-brand-deep)) 75%,
+        var(--color-brand-deep) 100%
+      );
+    }
+  :root:not([data-theme='dark']) .ai-orb::before { background: conic-gradient(var(--color-brand), var(--color-signal), var(--color-aurora-mint), var(--color-aurora-teal), var(--color-brand)) }
+  :root:not([data-theme='dark']) .ai-orb::after { background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-teal) 85%, transparent), transparent) }
   .ai-sparkle { animation: ai-sparkle 2.4s ease-in-out infinite }
   @keyframes ai-sparkle {
     0%, 100% { transform: scale(0.88) rotate(0deg) }

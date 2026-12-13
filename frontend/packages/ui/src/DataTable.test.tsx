@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createColumnHelper } from '@tanstack/react-table'
 import { DataTable, type ColumnDef } from './DataTable'
+import { PaneModeContext, PaneWidthContext } from './PaneMode'
 
 interface Asset { id: string; name: string; owner: string }
 const data: Asset[] = [
@@ -136,5 +137,35 @@ describe('DataTable', () => {
       fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todos' }))
       expect(onSelectedChange.mock.calls[0][0]).toHaveLength(20)
     })
+  })
+})
+
+describe('DataTable beside the chat', () => {
+  interface Wide { id: string; name: string; owner: string; level: string; due: string }
+  const wide: Wide[] = [{ id: 'a', name: 'Servidor', owner: 'Rui', level: 'Alto', due: '2026-12-31' }]
+  const wideColumns: ColumnDef<Wide, unknown>[] = [
+    { accessorKey: 'name', header: 'Nome' }, { accessorKey: 'owner', header: 'Responsável' },
+    { accessorKey: 'level', header: 'Nível' }, { accessorKey: 'due', header: 'Prazo' },
+  ]
+  const inPane = (width: number) => render(
+    <PaneModeContext.Provider value><PaneWidthContext.Provider value={width}>
+      <DataTable data={wide} columns={wideColumns} getRowId={(r) => r.id} caption="Ativos" />
+    </PaneWidthContext.Provider></PaneModeContext.Provider>,
+  )
+
+  it('is a list of cards in a narrow pane: the title and two fields, the rest behind «Ver mais»', () => {
+    inPane(480)
+    const card = screen.getByRole('listitem')
+    expect(card).toHaveTextContent('Servidor')
+    expect(card).toHaveTextContent('Responsável')
+    expect(card).toHaveTextContent('Nível')
+    expect(card.querySelector('details')).toHaveTextContent('Prazo')
+    expect(screen.getByRole('table', { name: 'Ativos', hidden: true })).toHaveClass('hidden')
+  })
+
+  it('stays a table in a pane wide enough for it', () => {
+    inPane(900)
+    expect(screen.getByRole('table', { name: 'Ativos' })).not.toHaveClass('hidden')
+    expect(screen.queryByRole('listitem')).toBeNull()
   })
 })

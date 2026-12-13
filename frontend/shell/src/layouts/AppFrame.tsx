@@ -207,7 +207,7 @@ function AssistantButton({ open, onToggle, floating = false }: { open: boolean; 
       className={cn(
         'grid place-items-center rounded-full bg-brand text-white transition-opacity duration-150 hover:opacity-90',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-        floating ? 'fixed bottom-6 right-6 z-[80] size-12 shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.22)] max-md:hidden' : 'size-10',
+        floating ? 'fixed bottom-6 right-6 z-40 size-12 shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.22)] max-md:hidden' : 'size-10',
       )}
     >
       <Icon className="size-5 shrink-0" aria-hidden />
