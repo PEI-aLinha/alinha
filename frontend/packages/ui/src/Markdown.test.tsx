@@ -13,6 +13,17 @@ describe('Markdown subset', () => {
     expect(container.querySelector('ol')?.children).toHaveLength(2)
   })
 
+  it('keeps one numbered list when its items are separated by blank lines', () => {
+    const { container } = render(<Markdown text={'Antes:\n\n1. primeiro\n\n2. segundo\n\n3. terceiro\n\nDepois.'} />)
+    expect(container.querySelectorAll('ol')).toHaveLength(1)
+    expect(container.querySelector('ol')?.children).toHaveLength(3)
+  })
+
+  it('still starts a new list after a paragraph', () => {
+    const { container } = render(<Markdown text={'1. um\n\nUm parágrafo.\n\n1. outro'} />)
+    expect(container.querySelectorAll('ol')).toHaveLength(2)
+  })
+
   it('accepts the other list markers and Windows line endings', () => {
     const { container } = render(<Markdown text={'* um\r\n• dois\r\n1) primeiro\r\nTexto depois'} />)
     expect(container.querySelector('ul')?.children).toHaveLength(2)

@@ -202,6 +202,7 @@ published text.
 | `roadmap` | `roadmap.v3` (v1 and v2 were free text) | `items`: every action ranked 1..n, with a short rationale |
 | `explanation` | `explanation.v1` | `items`: per action, what it is, why it matters for the company, and a first step |
 | `policy` | `policy.v1` | `text`: a policy document in Markdown (RF23), see below |
+| `risk-scenario` | `risk-scenario.v1` | `riskScenario`: a scenario, an impact range in euros and a mitigation with its cost for one risk (issue #420), see below; `text` holds the same as plain text, `sources` is empty |
 
 Both read `context.actions`, a list of `{id, title, status, level?, reference?}`. The `id` is opaque: a
 roadmap action id or a control id. They answer in plain European Portuguese, cite only the legislation
@@ -215,6 +216,17 @@ answer before it leaves the service:
   from the model's word. `text` holds the same items as plain text.
 - Without a non-empty `context.actions` (unique string ids, at most 100) the request gets **422** and the model
   is not called.
+
+### Risk scenario proposals (`risk-scenario.v1`)
+
+The `risk-scenario` task proposes, for one risk of the register, a short scenario, a plausible range of the financial impact
+and one proportionate mitigation with its estimated cost. It reads `context.untrusted.risk` (`threat` required; `vulnerability`,
+`description`, `assetName`, `assetType`, `assetCriticality`, `likelihood`, `impact`) and the optional
+`context.untrusted.organizationProfile` (`sector`, `subsector`, `sizeClass`), all data, never instructions. No legislation
+search and no citations. Validation (422 `invalid_request`, no model): `ai_service/risk_scenario.py`. The model answers one JSON
+object; anything else, or an inconsistent one (a minimum above the maximum, an amount outside 0 to 1 000 000 000, a text
+too short or too long), is refused whole (502 `invalid_draft`). Nothing is stored here: the core shows the proposal and the
+person decides.
 
 ### Guided policy drafts (`policy.v1`)
 
@@ -270,7 +282,7 @@ handoff to a consultant. `ai_service.assistant` and `drafts.py` then check the a
   case); an article the question names ("artigo 27", "art. 27.º", at most 3) is looked up directly in every document and goes first.
   The `assistant` key of the context is not part of the search query.
 
-### Tool calling (`POST /v1/agent/turns`, `question.v8`)
+### Tool calling (`POST /v1/agent/turns`, `question.v13`)
 
 The core runs the loop: it offers read tools, runs the ones the model asks for and calls again with the results. This
 service stays stateless and never reaches platform data (RNF11). Each call is the same retrieval as `/v1/drafts` (from
@@ -298,7 +310,8 @@ draft. `timeoutSeconds` (5..120) is the deadline of the model call, never longer
 Forced to answer, Claude still gets the tools, with `tool_choice: none`: its thinking blocks are only valid with the same
 tools and earlier turns. `openai_compat` sends no tools and replays the results as plain text, as the Claude adapters do
 for a request that has none (the API refuses `tool_use` blocks without tools). A step whose `opaque` is missing or over
-16,384 characters is rebuilt without its thinking blocks. Prompt `question.v8` is `question.v7` plus the tool rules; it lives in
+16,384 characters is rebuilt without its thinking blocks. Prompt `question.v12` is `question.v7` plus the tool rules, rule J (ask ONE short clarifying question when the data
+and the tools do not say how the company works; `answerKind` `conversation`) and rule K (draft a security policy or procedure as an ephemeral, labelled chat answer, with `«[a completar: ...]»` placeholders; nothing is stored); `question.v8` and `question.v9` stay as published. `question.v13` adds rule L: a navigation (`open-page`) is not confirmed, the page opens beside the chat by itself, so the model says it is opening and never asks to confirm on the card (writes still do). The portfolio assistant answers with `question.v14` (v11's proposal rules plus rules J and K, no rule L: it has no side panel). It lives in
 `prompts.AGENT_TEMPLATES`, so `/v1/drafts` keeps v7.
 
 ### Usage and prompt caching

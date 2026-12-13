@@ -45,7 +45,7 @@ internal sealed interface ProposalCheck {
 internal data class ProposalTool(val name: String, val actionId: String, val label: String, val definition: Map<String, Any?>)
 
 /**
- * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v2.yaml` (shipped in
+ * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v3.yaml` (shipped in
  * the jar) plus every [AssistantActionProvider] bean. It does three things, and never trusts the AI Service:
  *
  * 1. [contextActions]: the specs the caller may use, as `context.assistant.actions` of the AI contract.
@@ -500,9 +500,9 @@ class AssistantActions(
     }
 }
 
-/** Reads `contracts/assistant/actions.v2.yaml` (v1 stays published, unchanged, for reference) from the jar (RNF18: data, not code). */
+/** Reads `contracts/assistant/actions.v3.yaml` (v1 and v2 stay published, unchanged, for reference) from the jar (RNF18: data, not code). */
 internal object ActionCatalogue {
-    private const val RESOURCE = "contracts/assistant/actions.v2.yaml"
+    private const val RESOURCE = "contracts/assistant/actions.v3.yaml"
 
     fun load(): List<AssistantActionSpec> {
         val resource = ClassPathResource(RESOURCE)
@@ -549,7 +549,7 @@ internal object SummaryWords {
         "low" to "baixa", "medium" to "média", "high" to "alta",
         "server" to "servidor", "network" to "rede", "application" to "aplicação", "database" to "base de dados",
         "equipment" to "equipamento", "cloud-service" to "serviço na nuvem", "storage" to "armazenamento",
-        "ot-system" to "sistema industrial (OT)", "other" to "outro",
+        "ot-system" to "sistema industrial (OT)", "vendor" to "fornecedor", "other" to "outro",
         "nis2-qnrcs" to "NIS2/QNRCS", "soc-cmm" to "SOC-CMM",
         "dashboard" to "Painel", "assets" to "Ativos", "risks" to "Riscos", "assessment" to "Avaliação",
         "assessment/results" to "Resultados da avaliação", "tasks" to "Tarefas", "team" to "Equipa",

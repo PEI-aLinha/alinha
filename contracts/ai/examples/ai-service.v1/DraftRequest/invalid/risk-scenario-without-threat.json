@@ -1,0 +1,10 @@
+{
+  "task": "risk-scenario",
+  "context": {
+    "untrusted": {
+      "risk": {
+        "assetName": "Servidor de ficheiros"
+      }
+    }
+  }
+}

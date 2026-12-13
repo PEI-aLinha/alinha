@@ -224,7 +224,9 @@ export function useHost(): PluginHost {
   return host
 }
 
+export { TENANT_OVERRIDE, withTenant } from './tenant'
 export { useApiQuery, useApiMutation, type ApiMethod, type UseApiMutationOptions } from './query'
+export { useAskAssistant, useContinueInChat, useDiscardConversation, useInlineAssistant, type AskAssistant, type AssistantReply, type AssistantScope } from './assistant'
 export {
   useUserNames,
   SYSTEM_SUBJECT,
@@ -252,3 +254,4 @@ export {
   EMPTY_VALUE,
   type DateInput,
 } from './format'
+export { buildCalendar, monthLabel, renewalDate, RENEWAL_MONTHS, type CalendarInput, type CalendarItem, type CalendarKind, type CalendarUrgency } from './calendar'

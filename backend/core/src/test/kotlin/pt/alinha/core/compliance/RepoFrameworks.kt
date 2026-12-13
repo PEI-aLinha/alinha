@@ -21,4 +21,7 @@ object RepoFrameworks {
 
     /** The format of `frameworks/<framework>/evidence-v<n>.yaml` (alinha#29). */
     val evidenceMapSchema: Path = root.resolve("contracts/frameworks/evidence-map.v1.schema.json")
+
+    /** The format of `frameworks/<framework>/areas-v<n>.yaml`. */
+    val areaMapSchema: Path = root.resolve("contracts/frameworks/areas-map.v1.schema.json")
 }

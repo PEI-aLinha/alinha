@@ -48,3 +48,20 @@ for m in "${evidence_maps[@]}"; do
   fi
 done
 [[ ${#evidence_maps[@]} -eq 0 ]] || check-jsonschema --schemafile contracts/frameworks/evidence-map.v1.schema.json "${evidence_maps[@]}"
+
+# Area maps: which of the three areas (people, technology, processes) each control of catalogue version n belongs to, for
+# the per-area score. Same rules as the evidence maps: next to a v<n>/ folder, any areas* file is checked. That its
+# controls exist in that version and none is in two areas is checked by the loader at start-up.
+area_maps=(frameworks/*/areas*)
+for m in "${area_maps[@]}"; do
+  if [[ ! "${m##*/}" =~ ^areas-v[1-9][0-9]{0,8}\.yaml$ ]]; then
+    echo "error: $m is not named areas-v<n>.yaml" >&2
+    exit 1
+  fi
+  n="${m##*/areas-v}"; n="${n%.yaml}"
+  if [[ ! -f "$(dirname "$m")/v$n/catalogue.yaml" ]]; then
+    echo "error: $m points at catalogue version $n, but $(dirname "$m")/v$n/catalogue.yaml does not exist" >&2
+    exit 1
+  fi
+done
+[[ ${#area_maps[@]} -eq 0 ]] || check-jsonschema --schemafile contracts/frameworks/areas-map.v1.schema.json "${area_maps[@]}"

@@ -33,6 +33,13 @@ interface EvaluationResults {
      * use `runAs` outside a request), or null when there is none.
      */
     fun latest(framework: String): Evaluation?
+
+    /**
+     * The stored evaluation of exactly [assessmentId] (an evaluated or validated assessment of [framework] of the
+     * current tenant), or null when there is none or it is not that tenant's. For a reader that shows what was
+     * validated and must never mix in a newer, not yet validated evaluation of the same framework.
+     */
+    fun of(framework: String, assessmentId: java.util.UUID): Evaluation?
 }
 
 /**

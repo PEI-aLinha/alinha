@@ -14,7 +14,6 @@ import { RouteAnnouncer } from './RouteAnnouncer'
 import { plugins } from '../plugins.generated'
 import { signOut } from '../session/signOut'
 import { CommandMenu } from '../search/CommandMenu'
-import { HelpMenu } from '../search/HelpMenu'
 import { MOD_KEY, useCommandMenu } from '../search/useCommandMenu'
 
 export type { FrameLink, FrameSection } from './frameLinks'
@@ -106,7 +105,6 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           </Link>
           <div className="flex items-center gap-0.5">
             {headerLinks}
-            <HelpMenu />
             <AppearanceMenu />
           </div>
         </div>
@@ -151,7 +149,6 @@ function FrameLayout({ sections, subtitle, actions, badges, tools, children }: O
           </button>
           {hasWidget && <AssistantButton open={chatOpen} onToggle={toggleChat} />}
           {headerLinks}
-          <HelpMenu compact />
           <AppearanceMenu account={{ initials, name: me.user.name, subtitle }} onSignOut={() => signOut(plugins)} />
         </div>
       </header>
@@ -207,7 +204,7 @@ function AssistantButton({ open, onToggle, floating = false }: { open: boolean; 
       className={cn(
         'grid place-items-center rounded-full bg-brand text-white transition-opacity duration-150 hover:opacity-90',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand',
-        floating ? 'fixed bottom-6 right-6 z-[80] size-12 shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.22)] max-md:hidden' : 'size-10',
+        floating ? 'fixed bottom-6 right-6 z-40 size-12 shadow-[0_8px_24px_rgb(var(--shadow-rgb)/0.22)] max-md:hidden' : 'size-10',
       )}
     >
       <Icon className="size-5 shrink-0" aria-hidden />

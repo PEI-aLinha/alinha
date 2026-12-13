@@ -11,6 +11,7 @@ import pt.alinha.core.aigateway.AiDraftRejectedException
 import pt.alinha.core.aigateway.AiDraftRejection
 import pt.alinha.core.aigateway.AiGateway
 import pt.alinha.core.aigateway.AiPolicyRequest
+import pt.alinha.core.aigateway.AiRiskScenarioRequest
 import pt.alinha.core.aigateway.SourceExcerpt
 import pt.alinha.core.aigateway.UnknownSourceException
 import pt.alinha.core.aigateway.AiQuestionRequest
@@ -125,6 +126,7 @@ class DefaultAiGateway(
      */
     internal fun prepare(request: AiRequest): Map<String, Any?> {
         require(request.task != AiTask.POLICY) { "a policy draft is made with draftPolicy()" }
+        require(request.task != AiTask.RISK_SCENARIO) { "a risk scenario is made with draftRiskScenario()" }
         val context = contextBuilder.build(request)
         require((context["gaps"] as? List<*>).orEmpty().isNotEmpty()) { "nothing to draft: the evaluation has no gaps" }
         // The limits on context.actions, for the whole draft: refused here, before any call or queueing.
@@ -282,6 +284,39 @@ class DefaultAiGateway(
         ),
     )
 
+    override fun draftRiskScenario(request: AiRiskScenarioRequest): AiDraft {
+        check(!TransactionSynchronizationManager.isActualTransactionActive()) {
+            "call AiGateway.draftRiskScenario() outside a transaction: it holds the database connection while the LLM runs"
+        }
+        val body = try {
+            checked(AiTask.RISK_SCENARIO, riskScenarioContext(request), request.personalData)
+        } catch (refused: IllegalArgumentException) {
+            throw InvalidAiRequestException(refused.message ?: "invalid AI request")
+        }
+        val draft = send(body, tenants.current())
+        markIssued(draft)
+        return draft
+    }
+
+    /**
+     * The risk is what people wrote in the register, so it travels under `untrusted` and is redacted with the rest of the
+     * context (RNF13); only fields that are set are sent. The profile is codes, never the organization's name.
+     */
+    private fun riskScenarioContext(request: AiRiskScenarioRequest): Map<String, Any?> {
+        val risk = linkedMapOf<String, Any?>("threat" to request.threat)
+        listOf(
+            "vulnerability" to request.vulnerability, "description" to request.description,
+            "assetName" to request.assetName, "assetType" to request.assetType,
+            "assetCriticality" to request.assetCriticality, "likelihood" to request.likelihood, "impact" to request.impact,
+        ).forEach { (key, value) -> if (value != null) risk[key] = value }
+        val profile = listOf("sector" to request.sector, "subsector" to request.subsector, "sizeClass" to request.sizeClass)
+            .filter { it.second != null }.toMap()
+        return mapOf("untrusted" to buildMap {
+            put("risk", risk)
+            if (profile.isNotEmpty()) put("organizationProfile", profile)
+        })
+    }
+
     override fun excerpt(reference: String): SourceExcerpt {
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
             "call AiGateway.excerpt() outside a transaction: it holds the database connection while the AI Service answers"
@@ -335,6 +370,7 @@ class DefaultAiGateway(
         if (batches.size > 1) return merged(sentInBatches(batches, task, tenant), task.ranked)
         val answer = paced(tenant) { client.createDraft(body) }
         if (task == AiTask.QUESTION) return checkedQuestion(answer, context, organizationSectionsOf(context))
+        if (task == AiTask.RISK_SCENARIO) return checks.checkRiskScenario(answer)
         return checks.check(
             answer,
             actionIds,
@@ -444,7 +480,7 @@ class DefaultAiGateway(
 }
 
 /** A structured task (roadmap, explanation): its context carries `actions`, which the answer's items follow. */
-private val AiTask.sendsActions: Boolean get() = this != AiTask.QUESTION && this != AiTask.POLICY
+private val AiTask.sendsActions: Boolean get() = this != AiTask.QUESTION && this != AiTask.POLICY && this != AiTask.RISK_SCENARIO
 
 /**
  * A request the gateway will not send: a stored body that is not one [DefaultAiGateway.prepare] makes now. The

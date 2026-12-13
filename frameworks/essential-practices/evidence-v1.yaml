@@ -1,0 +1,47 @@
+# Which provider check is technical evidence for which control of frameworks/essential-practices/v1/catalogue.yaml
+# (item 19, FR37, FR39). Format: contracts/frameworks/evidence-map.v1.schema.json. Only checks that say something
+# honest about a control are listed: the others stay answers. A pass supports the controls; a failure is evidence of a
+# gap, never of compliance (docs/events.md). Every change must raise mappingVersion (CI checks it).
+# The technical controls EP.ACC-2, EP.DEV-2, EP.DAT-1, EP.DAT-2 and EP.NET-1 (access, antivirus, backups, network) have
+# no provider check that says something honest about them yet: they stay answer-only.
+framework: essential-practices
+catalogueVersion: 1
+mappingVersion: 2
+providers:
+  - provider: code-repository
+    checks:
+      # Changes reach the code only through review, and secrets pushed by mistake are detected.
+      - check: branch_protection
+        controls: [EP.DEV-4]
+      - check: required_reviews
+        controls: [EP.DEV-4]
+      - check: secret_scanning
+        controls: [EP.DEV-4]
+      # Known vulnerable dependencies are reported, so the programs the company builds get their fixes (updated software).
+      - check: dependency_alerts
+        controls: [EP.DEV-1]
+  - provider: external-surface
+    checks:
+      # Visitors reach the site over current, verified encryption.
+      - check: tls_version
+        controls: [EP.WEB-1]
+      - check: tls_certificate
+        controls: [EP.WEB-1]
+      - check: https_redirect
+        controls: [EP.WEB-1]
+      - check: tls_legacy
+        controls: [EP.WEB-1]
+      - check: hsts
+        controls: [EP.WEB-1]
+      # Email that pretends to come from the organization is refused, and email to it travels encrypted.
+      - check: spf
+        controls: [EP.EML-1]
+      - check: dkim
+        controls: [EP.EML-1]
+      - check: dmarc
+        controls: [EP.EML-1]
+      - check: mta_sts
+        controls: [EP.EML-1]
+      # Outsiders know where to report a vulnerability.
+      - check: security_txt
+        controls: [EP.WEB-2]

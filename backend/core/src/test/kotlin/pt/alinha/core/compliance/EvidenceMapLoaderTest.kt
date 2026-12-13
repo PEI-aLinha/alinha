@@ -39,12 +39,22 @@ class EvidenceMapLoaderTest {
     fun `the nis2-qnrcs v1 map gives the code-repository checks their technical controls`() {
         val map = repoMaps().single { it.framework == "nis2-qnrcs" && it.catalogueVersion == 1 }
 
-        assertThat(map.mappingVersion).isEqualTo(1)
+        assertThat(map.mappingVersion).isEqualTo(3)
+        assertThat(map.controlsFor("external-surface", "caa")).containsExactly("PR.SP-1-B")
+        assertThat(map.controlsFor("external-surface", "dnssec")).containsExactly("PR.SP-1-B")
         assertThat(map.controlsFor("code-repository", "branch_protection")).containsExactlyInAnyOrder("PR.SP-4-S", "ID.GA-9-E")
         assertThat(map.controlsFor("code-repository", "required_reviews")).containsExactlyInAnyOrder("PR.SP-4-S", "PR.SP-4-E")
         assertThat(map.controlsFor("code-repository", "dependency_alerts"))
             .containsExactlyInAnyOrder("ID.AR-1-B", "ID.AR-7-B", "ID.AR-7-E")
         assertThat(map.controlsFor("code-repository", "secret_scanning")).containsExactlyInAnyOrder("PR.SP-4-S", "PR.SP-4-E")
+    }
+
+    @Test
+    fun `the essential-practices v1 map gives dependency alerts to updated software`() {
+        val map = repoMaps().single { it.framework == "essential-practices" && it.catalogueVersion == 1 }
+
+        assertThat(map.mappingVersion).isEqualTo(2)
+        assertThat(map.controlsFor("code-repository", "dependency_alerts")).containsExactly("EP.DEV-1")
     }
 
     @Test
@@ -155,6 +165,22 @@ class EvidenceMapLoaderTest {
         assertThat(registry.evidenceMap("nis2-qnrcs", 1)!!.controlsFor("code-repository", "mfa_enforced")).containsExactly("CTRL-MFA")
         assertThat(registry.evidenceMap("nis2-qnrcs", 2)).isNull()
         assertThat(registry.evidenceMap("soc-cmm", 1)).isNull()
+    }
+
+    @Test
+    fun `a provider check is evidence for the controls of every offered map, and the versions add up`() {
+        writeCatalogue()
+        frameworksDir.resolve("nis2-qnrcs/evidence-v1.yaml").writeText(VALID.replace("mappingVersion: 1", "mappingVersion: 3"))
+        val registry = CatalogueRegistry(
+            frameworksDir.toString(),
+            {},
+            TransactionOperations.withoutTransaction(),
+        ).also { it.onStartup() }
+
+        assertThat(registry.evidenceControlsFor("code-repository", "mfa_enforced")).containsExactly("CTRL-MFA")
+        assertThat(registry.evidenceControlsFor("code-repository", "unmapped")).isEmpty()
+        assertThat(registry.evidenceControlsFor("other-provider", "mfa_enforced")).isEmpty()
+        assertThat(registry.evidenceMappingVersion()).isEqualTo(3)
     }
 
     private fun loader() = EvidenceMapLoader(frameworksDir)

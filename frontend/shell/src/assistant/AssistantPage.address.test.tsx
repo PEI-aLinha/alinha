@@ -8,7 +8,7 @@ describe('AssistantPage addresses', () => {
   it('takes the organization from the address, also before the host knows it', async () => {
     const api = fakeApi({ 'GET /assistant/conversations': { conversations: [] } })
     const { router } = renderWithHost(
-      <Routes><Route path="/org/:org/assistant/:conversationId?" element={<AssistantPage />} /></Routes>,
+      <Routes><Route path="/org/:org/assistant/:conversationId?" element={<AssistantPage plugins={[]} />} /></Routes>,
       { url: '/org/acme/assistant/gone', host: { api, organization: null } },
     )
 

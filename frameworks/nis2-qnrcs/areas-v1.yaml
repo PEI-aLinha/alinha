@@ -1,0 +1,169 @@
+# Which area each control of frameworks/nis2-qnrcs/v1/catalogue.yaml belongs to, for the per-area score (Pessoas / Tecnologia /
+# Processos). Format: contracts/frameworks/areas-map.v1.schema.json. The Compliance Engine counts, per area, the share
+# of compliant controls among the evaluated ones (deterministic, RNF05). People: roles, resources, rules of use, awareness
+# and training. Technology: assets, access, data, platforms, networks and detection tooling. Processes: the rest
+# (governance, risk, supply chain, incident response and recovery).
+# A control not listed is left out of the area scores. Every change must raise mappingVersion (CI checks it).
+framework: nis2-qnrcs
+catalogueVersion: 1
+mappingVersion: 1
+areas:
+  - area: people
+    controls:
+      - GR.FR-1-B
+      - GR.FR-2-S
+      - GR.FR-3-S
+      - GR.FR-4-B
+      - GR.FR-4-S
+      - PR.FC-1-B
+      - PR.FC-1-S
+      - PR.FC-1-E
+      - PR.FC-2-B
+      - PR.FC-2-S
+  - area: technology
+    controls:
+      - ID.GA-1-B
+      - ID.GA-1-E
+      - ID.GA-2-B
+      - ID.GA-2-E
+      - ID.GA-3-S
+      - ID.GA-3-E
+      - ID.GA-4-B
+      - ID.GA-5-B
+      - ID.GA-6-E
+      - ID.GA-7-B
+      - ID.GA-7-S
+      - ID.GA-8-S
+      - ID.GA-8-E
+      - ID.AR-1-B
+      - ID.AR-1-S
+      - ID.AR-1-E
+      - ID.AR-7-B
+      - ID.AR-7-S
+      - ID.AR-7-E
+      - PR.GA-1-B
+      - PR.GA-1-S
+      - PR.GA-1-E
+      - PR.GA-2-S
+      - PR.GA-2-E
+      - PR.GA-3-B
+      - PR.GA-3-S
+      - PR.GA-3-E
+      - PR.GA-4-E
+      - PR.GA-5-B
+      - PR.GA-5-S
+      - PR.GA-5-E
+      - PR.GA-6-B
+      - PR.GA-6-S
+      - PR.GA-6-E
+      - PR.GA-7-B
+      - PR.GA-7-S
+      - PR.GA-7-E
+      - PR.SD-1-S
+      - PR.SD-1-E
+      - PR.SD-2-B
+      - PR.SD-2-E
+      - PR.SD-3-E
+      - PR.SD-4-E
+      - PR.SD-5-B
+      - PR.SD-5-S
+      - PR.SD-5-E
+      - PR.SP-1-B
+      - PR.SP-1-S
+      - PR.SP-1-E
+      - PR.SP-2-B
+      - PR.SP-2-S
+      - PR.SP-2-E
+      - PR.SP-3-B
+      - PR.SP-4-S
+      - PR.SP-4-E
+      - PR.RI-1-B
+      - PR.RI-1-S
+      - PR.RI-1-E
+      - PR.RI-2-S
+      - PR.RI-3-E
+      - PR.RI-4-S
+      - PR.RI-5-S
+      - DE.MC-1-B
+      - DE.MC-1-S
+      - DE.MC-1-E
+      - DE.MC-2-S
+      - DE.MC-2-E
+      - DE.MC-4-B
+      - DE.MC-5-B
+      - DE.MC-5-S
+      - DE.MC-5-E
+      - DE.MC-7-S
+      - DE.MC-7-E
+      - DE.AE-2-B
+      - DE.AE-2-E
+  - area: processes
+    controls:
+      - GR.CO-1-S
+      - GR.CO-3-B
+      - GR.CO-4-B
+      - GR.CO-4-S
+      - GR.CO-5-B
+      - GR.CO-5-S
+      - GR.CO-5-E
+      - GR.CO-6-B
+      - GR.GR-1-S
+      - GR.GR-2-B
+      - GR.GR-2-S
+      - GR.GR-3-S
+      - GR.GR-4-S
+      - GR.GR-5-S
+      - GR.GR-5-E
+      - GR.PP-1-B
+      - GR.PP-1-S
+      - GR.PP-2-B
+      - GR.PP-3-S
+      - GR.SP-2-E
+      - GR.SP-3-E
+      - GR.CA-1-E
+      - GR.CA-3-S
+      - GR.CA-5-S
+      - GR.CA-5-E
+      - GR.CA-6-E
+      - GR.CA-7-B
+      - GR.CA-7-S
+      - GR.CA-7-E
+      - GR.CA-8-S
+      - GR.CA-8-E
+      - ID.GA-9-E
+      - ID.AR-4-B
+      - ID.AR-5-B
+      - ID.AR-5-S
+      - ID.AR-6-B
+      - ID.AR-6-S
+      - ID.AR-6-E
+      - ID.MC-2-E
+      - ID.MC-3-B
+      - ID.MC-3-S
+      - DE.MC-6-S
+      - DE.AE-1-S
+      - DE.AE-1-E
+      - DE.AE-3-E
+      - DE.AE-4-S
+      - DE.AE-6-B
+      - RS.GI-1-B
+      - RS.GI-1-S
+      - RS.GI-2-S
+      - RS.GI-3-S
+      - RS.GI-3-E
+      - RS.GI-5-S
+      - RS.AI-1-E
+      - RS.AI-2-E
+      - RS.AI-3-E
+      - RS.AI-4-E
+      - RS.NC-1-B
+      - RS.NC-1-S
+      - RS.MI-1-S
+      - RS.MI-2-E
+      - RC.PR-1-B
+      - RC.PR-3-B
+      - RC.PR-5-S
+      - RC.PR-6-S
+      - RC.CO-1-S
+      - RC.CO-2-S
+      - RC.CO-2-E

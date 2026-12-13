@@ -8,7 +8,7 @@
 # A pass supports the controls; a failure is evidence of a gap, never of compliance (docs/events.md).
 framework: nis2-qnrcs
 catalogueVersion: 1
-mappingVersion: 1
+mappingVersion: 3
 providers:
   - provider: code-repository
     checks:
@@ -24,3 +24,45 @@ providers:
       # Secrets pushed to the repository are detected.
       - check: secret_scanning
         controls: [PR.SP-4-S, PR.SP-4-E]
+  - provider: external-surface
+    checks:
+      # Visitors reach the site over current, verified encryption.
+      - check: tls_version
+        controls: [PR.SD-2-B]
+      - check: tls_certificate
+        controls: [PR.SD-2-B]
+      - check: https_redirect
+        controls: [PR.SD-2-B]
+      # Old protocols switched off, and browsers told to always use https: part of a secure configuration.
+      - check: tls_legacy
+        controls: [PR.SD-2-B, PR.SP-1-B]
+      - check: hsts
+        controls: [PR.SD-2-B, PR.SP-1-B]
+      # The site's browser protections.
+      - check: csp
+        controls: [PR.SP-1-B]
+      - check: content_type_options
+        controls: [PR.SP-1-B]
+      - check: frame_protection
+        controls: [PR.SP-1-B]
+      - check: referrer_policy
+        controls: [PR.SP-1-B]
+      # Email that pretends to come from the organization is refused.
+      - check: spf
+        controls: [PR.SP-1-B]
+      - check: dkim
+        controls: [PR.SP-1-B]
+      - check: dmarc
+        controls: [PR.SP-1-B]
+      # Recommendations (informational checks): only a pass is announced as evidence. A failure is shown to the
+      # organization as advice and must never become a compliance gap, so the provider does not publish it.
+      - check: caa
+        controls: [PR.SP-1-B]
+      - check: dnssec
+        controls: [PR.SP-1-B]
+      # Email to the organization only travels encrypted.
+      - check: mta_sts
+        controls: [PR.SD-2-E]
+      # Outsiders know where to report a vulnerability.
+      - check: security_txt
+        controls: [ID.AR-7-S]

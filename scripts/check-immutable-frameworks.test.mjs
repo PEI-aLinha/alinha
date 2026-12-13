@@ -114,3 +114,16 @@ test('accepts a new version next to a released one', (t) => {
 
   assert.equal(repo.check().status, 0)
 })
+
+test('refuses a changed area map that keeps its mappingVersion', (t) => {
+  const areas = 'frameworks/nis2-qnrcs/areas-v1.yaml'
+  const repo = repository(t)
+  repo.commit({ [areas]: map(1, 'people') })
+  repo.mainIsHere()
+  repo.commit({ [areas]: map(1, 'technology') })
+
+  const result = repo.check()
+
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /areas-v1\.yaml changed but its mappingVersion is not above 1/)
+})

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { History, SquarePen } from 'lucide-react'
-import { useToast } from '@alinha/ui'
+import type { FrontendPlugin, NavArea } from '@alinha/plugin-sdk'
+import { cn, useToast } from '@alinha/ui'
 import { BriefingLayout, askAboutFor } from './BriefingLayout'
 import { ChatThread, type ChatThreadProps } from './ChatThread'
 import { HistoryMenu, type ConversationNavProps } from './ConversationNav'
+import { OpenBesideContext, PagePane, usePaneParam } from './pane'
 import { ConversationsError, ConversationsLoading, GONE, useDeepLink, type Choice, type DeepLinkList } from './useAssistantChat'
 
 const noop = () => {}
@@ -31,14 +33,19 @@ export interface ChatPageProps {
   current: string | null
   /** Called on every render with the same function: it is a hook. */
   useChat: (input: { choice: Choice; setChoice: (next: Choice | ((c: Choice) => Choice), created?: boolean) => void }) => ChatSource
+  /** Where a page the assistant points to opens beside the chat; without it (the portfolio's) a page opens in the window. */
+  pane?: { plugins: readonly FrontendPlugin[]; area: Exclude<NavArea, 'portfolio'>; base: string }
 }
 
 /**
  * «Assistente» as a full page: the history menu, the thread and the composer. Shared by the organization's assistant
  * and the portfolio one (ADR 0028), which only differ in where the conversations come from.
  */
-export function ChatPage({ base, current, useChat }: ChatPageProps) {
+export function ChatPage({ base, current, useChat, pane }: ChatPageProps) {
   const navigate = useNavigate()
+  const beside = usePaneParam()
+  // Switching conversation keeps the page open beside the chat.
+  const { search } = useLocation()
   const toast = useToast()
 
   // Answers arrive after an await: they must see the address of now, and never pull someone back to a page they left.
@@ -63,7 +70,7 @@ export function ChatPage({ base, current, useChat }: ChatPageProps) {
     if (created) createdId.current = target
     latest.current = target
     // A created conversation takes the place of the new one, and a deleted one must not stay in the history.
-    navigate(target ? `${base}/${target}` : base, { replace: created || typeof next === 'function' })
+    navigate(`${target ? `${base}/${target}` : base}${search}`, { replace: created || typeof next === 'function' })
   }
 
   const { list, active, nav, thread } = useChat({ choice: current === null ? null : current, setChoice })
@@ -83,7 +90,7 @@ export function ChatPage({ base, current, useChat }: ChatPageProps) {
   let body: ReactNode
   if (list.isPending || (current && !active && list.isFetching)) body = <ConversationsLoading />
   else if (list.isError) body = <ConversationsError error={list.error} onRetry={retry} />
-  else body = <BriefingLayout expanded onAsk={askAboutFor(thread)}><ChatThread {...thread} layout="page" /></BriefingLayout>
+  else body = <BriefingLayout expanded={!beside.route} onAsk={askAboutFor(thread)}><ChatThread {...thread} layout="page" /></BriefingLayout>
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -95,7 +102,14 @@ export function ChatPage({ base, current, useChat }: ChatPageProps) {
         </HistoryMenu>
         <button type="button" onClick={nav.onAdd} className={topBtn}><SquarePen className="size-4" aria-hidden />Nova conversa</button>
       </div>
-      <div className="flex min-h-0 flex-1">{body}</div>
+      <OpenBesideContext.Provider value={pane ? beside.set : null}>
+        <div className="relative flex min-h-0 flex-1">
+          <div className={cn('flex min-h-0 min-w-0', beside.route && pane ? 'max-lg:hidden lg:flex-[0_0_42%]' : 'flex-1')}>{body}</div>
+          {beside.route && pane && (
+            <PagePane route={beside.route} base={pane.base} area={pane.area} plugins={pane.plugins} onNavigate={beside.set} onClose={() => beside.set(null)} />
+          )}
+        </div>
+      </OpenBesideContext.Provider>
     </div>
   )
 }

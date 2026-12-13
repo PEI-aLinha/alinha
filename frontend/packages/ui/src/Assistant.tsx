@@ -1,9 +1,3 @@
-import { useState, type FormEvent } from 'react'
-import { AIBadge } from './Badge'
-import { Markdown } from './Markdown'
-import { Button } from './Button'
-import { Drawer } from './Dialogs'
-import { TextArea } from './Field'
 
 /** What `POST /api/ai/assistant/ask` answers (contracts/openapi/alinha.yaml, `AssistantAnswer`). */
 export type AssistantAnswer = {
@@ -13,94 +7,8 @@ export type AssistantAnswer = {
   notAnswered: boolean
   aiGenerated: true
   generatedAt: string
-}
-
-export type LegalAssistantProps = {
-  /** Asks the backend. The host page wires it to `POST /api/ai/assistant/ask`, with the tenant from its session. */
-  onAsk: (question: string) => Promise<AssistantAnswer>
-}
-
-const MAX_QUESTION = 1000
-const FAILED = 'Não foi possível obter uma resposta agora. Tente de novo dentro de instantes.'
-
-/**
- * The legal assistant (FR21): a free-form question answered from the platform's reference legislation, in plain
- * European Portuguese, labelled AI-generated and listing its sources. Presentational: the host page passes `onAsk`
- * and the panel makes no request of its own.
- *
- * @deprecated Unused: the shell's chat widget and Assistente page replace it. It will be removed once no plugin
- * imports it.
- */
-export function LegalAssistant({ onAsk }: LegalAssistantProps) {
-  const [open, setOpen] = useState(false)
-  const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState<AssistantAnswer | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [asking, setAsking] = useState(false)
-  const text = question.trim()
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!text || asking) return
-    setAsking(true)
-    setError(null)
-    setAnswer(null)
-    try {
-      setAnswer(await onAsk(text))
-    } catch (failure) {
-      // The host page maps the API's problem detail to a Portuguese message; anything else gets the generic one.
-      setError(failure instanceof Error && failure.message ? failure.message : FAILED)
-    } finally {
-      setAsking(false)
-    }
-  }
-
-  return (
-    <>
-      <Button variant="secondary" onClick={() => setOpen(true)}>Perguntar ao assistente</Button>
-      <Drawer
-        open={open}
-        onOpenChange={setOpen}
-        title="Assistente legal"
-        description="Pergunte o que quiser sobre a legislação aplicável. As respostas são geradas por IA a partir da legislação de referência da plataforma e não ficam guardadas."
-      >
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="assistant-question" className="text-[0.8125rem] font-semibold text-ink-soft">A sua pergunta</label>
-            <TextArea
-              id="assistant-question"
-              rows={3}
-              maxLength={MAX_QUESTION}
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-              placeholder="Por exemplo: quem tem de notificar um incidente e em quanto tempo?"
-            />
-            <p className="self-end text-[0.75rem] text-muted">{question.length}/{MAX_QUESTION}</p>
-            <p className="text-[0.75rem] text-muted">Não escreva dados pessoais (nomes, contactos, números de identificação).</p>
-          </div>
-          <div className="flex justify-end">
-            <Button type="submit" disabled={!text || asking} loading={asking}>Enviar</Button>
-          </div>
-        </form>
-
-        {error && <p role="alert" className="mt-4 text-[0.8125rem] font-semibold text-danger">{error}</p>}
-
-        {/* Mounted empty from the start: a live region that appears with its content is often not announced. */}
-        <section
-          aria-live="polite"
-          className={answer ? 'mt-5 flex flex-col gap-3 rounded-[14px] border border-line-soft bg-paper-soft p-4' : undefined}
-        >
-          {answer && (
-            <>
-              <AIBadge kind="info" />
-              <div className="text-[0.9375rem] leading-relaxed"><Markdown text={answer.text} /></div>
-              <AnswerSources sources={answer.sources} />
-            </>
-          )}
-        </section>
-      </Drawer>
-    </>
-  )
+  /** The conversation that holds the exchange, when the host keeps it (follow-ups, taking it to the chat). */
+  conversationId?: string
 }
 
 /** A section of the organization's own data an answer used (ADR 0017). */

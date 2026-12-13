@@ -1,0 +1,20 @@
+{
+  "task": "risk-scenario",
+  "context": {
+    "untrusted": {
+      "risk": {
+        "threat": "Ransomware no servidor de ficheiros",
+        "vulnerability": "Cópias de segurança no mesmo servidor",
+        "assetName": "Servidor de ficheiros",
+        "assetType": "server",
+        "assetCriticality": "high",
+        "likelihood": 3,
+        "impact": 4
+      },
+      "organizationProfile": {
+        "sector": "industria",
+        "sizeClass": "small"
+      }
+    }
+  }
+}

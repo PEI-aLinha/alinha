@@ -74,8 +74,17 @@ describe('each persona sees the menu of the prototype', () => {
     // "As minhas tarefas" is analyst-only in the prototype, but a Designated Officer holds task:read and every
     // analyst permission, so no permission can hide it until the grants change (alinha#223).
     expect(await navLabels()).toEqual([
-      'Início', 'Assistente', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Roadmap', 'Ativos', 'Riscos', 'Integrações', 'Equipa', 'Definições',
+      'Assistente', 'Início', 'Pronto para auditoria', 'As minhas tarefas', 'Âmbito regulatório', 'Avaliação', 'Roadmap', 'Ativos', 'Riscos', 'Integrações', 'Equipa', 'Definições',
     ])
+  })
+
+  it('consultant: the assistant leads the portfolio menu, above the client list', async () => {
+    renderApp({ url: '/portfolio', plugins, me: consultant, api: up })
+
+    const labels = await navLabels()
+
+    expect(labels[0]).toBe('Assistente')
+    expect(labels.indexOf('Carteira de clientes')).toBeGreaterThan(0)
   })
 
   it('consultant: the client pages of the portfolio', async () => {
@@ -84,7 +93,7 @@ describe('each persona sees the menu of the prototype', () => {
     // Prototype: Visão geral, Resultados e roadmap, Ativos, Riscos, Evidências automáticas, Histórico.
     // "Revisão" is the consultant's review of the assessment: the AI's roadmap suggestions (assessment FR21, FR22).
     expect(await navLabels()).toEqual([
-      'Carteira de clientes', 'Painel da carteira', 'Visão geral', 'Assistente', 'Revisão', 'Roadmap', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
+      'Assistente', 'Carteira de clientes', 'Painel da carteira', 'Fila de revisão', 'Visão geral', 'Pronto para auditoria', 'Calendário', 'Revisão', 'Roadmap', 'Rastreabilidade', 'Ativos', 'Riscos', 'Integrações', 'Histórico',
     ])
   })
 })

@@ -460,7 +460,7 @@ class Conversations(
         // conversation gets neither.
         val suggested = !caller.reviewer && draft?.handoff?.suggested == true
         val autoReason = if (caller.reviewer) null
-        else AutoHandoffRule.reasonFor(text, draft?.handoff, notAnswered, draft?.answerKind)
+        else AutoHandoffRule.reasonFor(text, draft?.handoff, notAnswered, draft?.answerKind, draft?.text)
         val held = prepared ||
             holds(caller, conversation, text, before) ||
             (!caller.reviewer && !notAnswered && ReviewRule.looksLikeDocument(draft!!.text))

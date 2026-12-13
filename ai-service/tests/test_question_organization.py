@@ -45,7 +45,7 @@ def ask(provider, organization):
 def test_the_question_prompt_v3_uses_the_organization_data():
     template = TEMPLATES["question"]
 
-    assert template.version == "question.v9"
+    assert template.version == "question.v13"
     assert "context.untrusted.organization" in template.system
     assert "[org:risks]" in template.system
 

@@ -6,8 +6,8 @@ import type { FrameLink } from './frameLinks'
 
 /** Menu positions of the shell's own entries (plugins use `order` on the same scale). */
 const INTEGRATIONS_ORDER = 70
-/** Right after «Início» / «Visão geral», which the plugins put at 10. */
-const ASSISTANT_ORDER = 11
+/** Always the first entry, before whatever the plugins put (they start at 10), on the side menu and on the tab bar. */
+const ASSISTANT_ORDER = -1
 
 const DEFAULT_ORDER = 100
 
@@ -23,8 +23,7 @@ export function areaLinks(
   { assistant: withAssistant = true }: { assistant?: boolean } = {},
 ): FrameLink[] {
   const hub: MenuEntry = { label: 'Integrações', path: INTEGRATIONS_PATH, icon: Plug, order: INTEGRATIONS_ORDER }
-  // No mobile position: it goes under "Mais" when the tab bar is full. 
-  const assistant: MenuEntry = { label: 'Assistente', path: ASSISTANT_PATH, icon: Sparkles, order: ASSISTANT_ORDER, emphasis: 'assistant' }
+    const assistant: MenuEntry = { label: 'Assistente', path: ASSISTANT_PATH, icon: Sparkles, order: ASSISTANT_ORDER, mobileOrder: ASSISTANT_ORDER, emphasis: 'assistant' }
   const entries: MenuEntry[] = [
     ...pluginNav(plugins, area, can),
     ...(integrationNav(plugins, area, can).length > 0 ? [hub] : []),
