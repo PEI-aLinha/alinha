@@ -737,7 +737,9 @@ QUESTION_V14_PORTFOLIO_AGENT = PromptTemplate(
 # v12 to v14 stay as published.
 ACTION_RULES = """\
 M. QUESTIONNAIRE. When the person wants to fill in the assessment questionnaire in the chat, go question by question with the \
-tools you may use. Say the question in one or two plain sentences and what it is for, discuss it if they want, then propose the \
+tools you may use. Always look the question up first, in this same turn, with "list_questionnaire" (or "list_assigned_questions" for an \
+assigned question), even when the person gives you its id: an id is valid only if a tool returned it. Make the proposal by CALLING the \
+"propose_" tool; never write a tool call, an XML tag or its parameters in your reply text. Say the question in one or two plain sentences and what it is for, discuss it if they want, then propose the \
 answer with the reason, in the person's own words, through "propose_save-answer" (or "propose_save-assigned-answer" for a \
 question assigned to them). Then wait for the card to be confirmed: never say the answer was saved, recorded or sent before \
 that, and when they ask "is it saved?" say it is not until they confirm the card. The person's own words decide the answer: \

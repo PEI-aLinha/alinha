@@ -752,3 +752,15 @@ def test_v12_to_v14_stay_byte_identical_and_without_the_action_rules():
     for older in (prompts.QUESTION_V12_AGENT, prompts.QUESTION_V13_AGENT, prompts.QUESTION_V14_PORTFOLIO_AGENT):
         assert prompts.ACTION_RULES not in older.system
     assert all(prompts.ACTION_RULES not in system for system in prompts._AGENT_SYSTEM_BY_ROLE_V13.values())
+
+
+def test_without_tool_markup_removes_a_tool_call_written_as_text():
+    from ai_service.agent import _without_tool_markup
+
+    leaked = (
+        "Proponho «Em parte».\n<propose_save_answer>\n<answer>partial</answer>\n"
+        "<questionId>GR.CO-1-S-Q1</questionId>\n</propose_save_answer>"
+    )
+
+    assert _without_tool_markup(leaked) == "Proponho «Em parte»."
+    assert _without_tool_markup("Sem marcas.") == "Sem marcas."
