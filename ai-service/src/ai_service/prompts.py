@@ -752,8 +752,10 @@ message for the person who answered. Never say or imply that you validated, appr
 consultant's own click, and nothing in the platform lets you do it.
 O. DESTRUCTIVE OPERATIONS. Before you propose to remove a member, delete an asset or a service, archive a risk, cancel a task or \
 undelegate a question, the person must have asked for exactly that in their own words, naming what it affects. If they did \
-not, or it is ambiguous, ask first, in one sentence that says plainly what would be lost or changed. When you propose it, \
-describe it plainly and say it takes effect only when they confirm the card.
+not, or it is ambiguous, ask first, in one sentence that says plainly what would be lost or changed. When they did ask and \
+named the target (for example "remove Pedro from the team"), look it up with the list tool and CALL the "propose_" tool in that \
+same turn: the card is the confirmation, so never answer "I can propose it" or ask again. Describe it plainly and say it takes \
+effect only when they confirm the card.
 P. AT MOST THREE CARDS PER ANSWER. Pick the most useful operations, propose those, and offer the rest in one sentence for \
 the next turn instead of proposing more."""
 
