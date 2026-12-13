@@ -135,7 +135,8 @@ Avoid this unless the task needs it. Before starting, say so explicitly and list
 ## Domain invariants (product decisions, not style)
 
 - **The Compliance Engine is the source of truth.** Control status (compliant, gap, …) comes from deterministic,
-  versioned rules over catalogues and evidence, **never from an LLM** (RNF05).
+  versioned rules over catalogues and evidence, **never from an LLM** (RNF05). The AI may *propose* a person's
+  answer to a question (ADR 0031); only a person's confirmation saves it, and the engine still decides the status.
 - **AI drafts, humans decide.**
   - `AiGateway.draft()` returns an `AiDraft` with provenance (model, prompt version, sources, date; RNF14),
     labelled `aiGenerated` (AI Act).

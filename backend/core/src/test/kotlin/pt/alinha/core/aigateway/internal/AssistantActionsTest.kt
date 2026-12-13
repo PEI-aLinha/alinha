@@ -49,6 +49,30 @@ class AssistantActionsTest {
     }
 
     @Test
+    fun `v4 adds the audit-readiness and integrations pages, gated by the dashboard`() {
+        val open = actions("dashboard:read").allowed().single { it.id == "open-page" }
+
+        assertThat(open.params.single().values).containsExactly("dashboard", "audit-readiness", "integrations")
+        assertThat(open.params.single().valueLabels).containsEntry("integrations", "Integrações")
+        assertThat(actions("risk:read").allowed().single { it.id == "open-page" }.params.single().values).doesNotContain("integrations")
+    }
+
+    @Test
+    fun `the person's own notification action never reaches the portfolio assistant`() {
+        assertThat(AssistantActions.PORTFOLIO_EXCLUDED).contains("mark-notifications-read", "mark-notification-read")
+    }
+
+    @Test
+    fun `earlier catalogue versions stay published as they were`() {
+        fun text(name: String) = javaClass.getResourceAsStream("/contracts/assistant/$name")!!.use { String(it.readBytes()) }
+        val v3 = text("actions.v3.yaml")
+
+        assertThat(v3).contains("version: 3").doesNotContain("audit-readiness")
+        assertThat(text("actions.v2.yaml")).contains("version: 2").doesNotContain("vendor")
+        assertThat(text("actions.v4.yaml")).contains("version: 4").contains("audit-readiness")
+    }
+
+    @Test
     fun `a caller sees only the operations their permissions allow`() {
         val analyst = actions("asset:create", "dashboard:read", "notification:read", "notification:edit")
 
@@ -60,7 +84,7 @@ class AssistantActionsTest {
     fun `open-page lists only the pages the caller may open`() {
         val spec = actions("dashboard:read", "risk:read").allowed().single { it.id == "open-page" }
 
-        assertThat(spec.params.single { it.name == "page" }.values).containsExactly("dashboard", "risks")
+        assertThat(spec.params.single { it.name == "page" }.values).containsExactly("dashboard", "risks", "audit-readiness", "integrations")
     }
 
     @Test

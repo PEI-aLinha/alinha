@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
-# Contract: DraftRequest.context.assistant.actions maxItems 40; AiDraft.proposedActions maxItems 3.
+# Contract: DraftRequest.context.assistant.actions maxItems 64; AiDraft.proposedActions maxItems 3.
 MAX_PROPOSED_ACTIONS = 3
 HANDOFF_REASONS = ("low_confidence", "sensitive_topic", "out_of_scope", "requested")
 

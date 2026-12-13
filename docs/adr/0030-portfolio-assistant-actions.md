@@ -54,4 +54,4 @@ lacked a way to say **which client** the card is about.
   traced from either side.
 - A card that was confirmed and reported lost (the page closed between request and report) stays `pending`: the client's own trail
   shows the write, and a repeat of the same proposal replaces it.
-- Tool slots: at most 40 tools per request (the AI contract's limit): the proposal tools are kept and the read tools fill the rest.
+- Tool slots: at most 64 tools per request (40 until ADR 0031) (the AI contract's limit): the proposal tools are kept and the read tools fill the rest.

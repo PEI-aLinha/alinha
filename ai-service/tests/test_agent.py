@@ -588,3 +588,14 @@ def test_the_portfolio_turn_records_prompt_version_v11_and_the_others_v9():
 
     assert portfolio["promptVersion"] == "question.v11"
     assert client["promptVersion"] == "question.v9"
+
+
+def test_action_rules_for_question_v15_cover_the_four_rules_and_keep_the_invariants():
+    from ai_service.prompts import ACTION_RULES
+
+    for rule in ("M. QUESTIONNAIRE", "N. TRIAGE", "O. DESTRUCTIVE OPERATIONS", "P. AT MOST THREE CARDS"):
+        assert rule in ACTION_RULES
+    assert "never say the answer was saved" in ACTION_RULES
+    assert "never choose" in ACTION_RULES and "unknown" in ACTION_RULES
+    assert "Never say or imply that you validated" in ACTION_RULES
+    assert "the platform's rules decide the status" in ACTION_RULES

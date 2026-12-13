@@ -39,6 +39,14 @@ private val RESULT_ROUTES = mapOf(
     "start-assessment" to "assessment", "submit-assessment" to "assessment/results",
     "invite-analyst" to "team", "mark-notifications-read" to "notifications",
     "update-asset" to "assets", "update-service" to "assets",
+    "save-answer" to "assessment", "save-assigned-answer" to "tasks", "delegate-question" to "assessment",
+    "undelegate-question" to "assessment", "create-roadmap-action" to "roadmap", "assign-roadmap-action" to "roadmap",
+    "update-roadmap-progress" to "roadmap", "remind-roadmap-action" to "roadmap",
+    "update-risk" to "risks", "mark-risk-treated" to "risks", "archive-risk" to "risks", "reopen-risk" to "risks",
+    "draft-risk-scenario" to "risks", "delete-asset" to "assets", "delete-service" to "assets",
+    "update-organization-profile" to "organization", "answer-scope-question" to "organization/scope",
+    "set-task-due-date" to "tasks", "cancel-task" to "tasks", "remove-member" to "team", "revoke-invitation" to "team",
+    "mark-notification-read" to "notifications",
 )
 
 /** An operation the assistant proposes and the owner confirms (ADR 0019), as the card shows it. */

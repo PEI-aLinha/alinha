@@ -38,6 +38,8 @@ reference legislation. This is an extension, and this ADR says so.
   card.
 - **Never offered, whatever the permission:** validating results or the roadmap (RNF12), connecting an external system
   (RNF09), authorising a domain (ADR 0009), setting a status or level (RNF05). A confirmation card is not an approval.
+  *Amended by ADR 0031:* the assistant may propose a person's answer to a question (the person confirms, only then is it saved);
+  the status or level still comes only from the Compliance Engine.
 - **Answer kinds amend RF21.** Besides cited legal answers and the organization's own data (ADR 0017), the chat may give
   labelled general guidance and conversational turns that cite nothing, provided they make no legal claim. `answerKind`
   (`legal`, `organization`, `guidance`, `conversation`) is derived from what the answer cites, by the AI Service and again

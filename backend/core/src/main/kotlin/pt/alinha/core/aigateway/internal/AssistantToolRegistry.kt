@@ -94,7 +94,7 @@ class AssistantToolRegistry(private val tools: List<AssistantTool>) {
 
     companion object {
         /** The contract's `AgentTurnRequest.tools` maxItems. */
-        const val MAX_TOOLS = 40
+        const val MAX_TOOLS = 64
         private const val MAX_LABEL = 120
         private const val MAX_DESCRIPTION = 500
         private const val MAX_PARAMS = 12
