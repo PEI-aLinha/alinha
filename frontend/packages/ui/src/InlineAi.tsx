@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react'
 import { ArrowUp, MessageCircle, Sparkles, X } from 'lucide-react'
 import type { AssistantAnswer } from './Assistant'
 import { AIBadge } from './Badge'
 import { Button } from './Button'
 import { cn } from './cn'
 import { Markdown } from './Markdown'
+import { usePaneMode } from './PaneMode'
 import { SmoothHeight } from './SmoothHeight'
 
 const FAILED = 'Não foi possível obter uma resposta agora. Tente de novo dentro de instantes.'
@@ -30,7 +31,7 @@ interface Turn {
  * Only the latest exchange is shown, as in a search: a follow-up replaces what was there (the old answer stays, dimmed,
  * until the new one arrives, so nothing jumps) and the whole block grows and shrinks smoothly (`SmoothHeight`).
  */
-export function InlineAi({ label, question, more, onAsk, onContinue, onDiscard, className }: {
+function InlineAiPanel({ label, question, more, onAsk, onContinue, onDiscard, className }: {
   label: string
   question: string
   /** Other fixed questions the page offers beside the first: each one is its own button, and only one is asked. */
@@ -192,4 +193,9 @@ function Sources({ sources }: { sources: readonly string[] }) {
       </ul>
     </div>
   )
+}
+
+/** Beside the chat the assistant is already there: the page leaves its own AI buttons out. */
+export function InlineAi(props: ComponentProps<typeof InlineAiPanel>) {
+  return usePaneMode() ? null : <InlineAiPanel {...props} />
 }

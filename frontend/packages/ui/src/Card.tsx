@@ -1,9 +1,10 @@
 import { useId, type HTMLAttributes, type ReactNode } from 'react'
 import { Info } from 'lucide-react'
 import { cn } from './cn'
+import { usePaneMode } from './PaneMode'
 
 export function Card({ className, soft, ...rest }: HTMLAttributes<HTMLDivElement> & { soft?: boolean }) {
-  return <div className={cn('rounded-[14px] border border-line-soft px-5 py-[18px]', soft ? 'bg-paper-soft' : 'bg-paper', className)} {...rest} />
+  return <div data-card className={cn('rounded-[14px] border border-line-soft px-5 py-[18px]', soft ? 'bg-paper-soft' : 'bg-paper', className)} {...rest} />
 }
 
 export function Eyebrow({ children, className, as: Tag = 'p', id }: { children: ReactNode; className?: string; as?: 'p' | 'span' | 'h2' | 'h3'; id?: string }) {
@@ -66,7 +67,9 @@ export function HighlightCard({ eyebrow, title, children, action }: { eyebrow: s
   )
 }
 
-export function Note({ children, icon = true, className }: { children: ReactNode; icon?: boolean; className?: string }) {
+/** An explanatory note. Beside the chat it is left out: the pane keeps only what the person works on, unless `keepInPane`. */
+export function Note({ children, icon = true, className, keepInPane = false }: { children: ReactNode; icon?: boolean; className?: string; keepInPane?: boolean }) {
+  if (usePaneMode() && !keepInPane) return null
   return (
     <div role="note" className={cn('flex items-start gap-2.5 rounded-[10px] bg-signal-soft px-3.5 py-2.5 text-sm font-semibold text-brand', className)}>
       {icon && <Info className="mt-[2px] size-4 shrink-0" aria-hidden />}

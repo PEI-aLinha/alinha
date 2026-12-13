@@ -34,5 +34,14 @@
 [data-pane] :has(> [data-stat-card]) > [data-stat-card] { flex: 0 0 11rem; scroll-snap-align: start; }
 /* Tabs and chip rows scroll sideways instead of wrapping into several lines. */
 [data-pane] [role="tablist"] { flex-wrap: nowrap !important; overflow-x: auto; }
+/* What a page marks `pane-hide` is left out beside the chat (duplicates of the list, wide toolbars, decoration); `pane-only` is the opposite. */
+[data-pane] .pane-hide { display: none !important; }
+.pane-only { display: none; }
+[data-pane] .pane-only { display: revert; }
+/* Denser: the pane is a working list next to a conversation, not a full page. */
+[data-pane] [data-card] { padding: 0.75rem 0.875rem; }
+[data-pane] h2 { font-size: 1rem; line-height: 1.3; }
+[data-pane] h3 { font-size: 0.9375rem; line-height: 1.3; }
+[data-pane] button:not([role="tab"]):not([role="switch"]):not([role="checkbox"]) { min-height: 0; }
 /* Empty, error and loading states: less air around them. */
 [data-pane] .border-dashed { padding-block: 1.5rem; }
