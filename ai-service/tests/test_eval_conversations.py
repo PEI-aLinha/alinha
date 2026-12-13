@@ -23,10 +23,10 @@ def test_the_scenario_file_is_valid():
     assert ec.validate_scenarios(SCENARIOS, CATALOGUE, REFERENCES) == []
 
 
-def test_there_are_42_scenarios_with_unique_ids_and_questions():
-    assert len(SCENARIOS) == 43
-    assert len({s["id"] for s in SCENARIOS}) == 43
-    assert len({s["question"] for s in SCENARIOS}) == 43
+def test_there_are_47_scenarios_with_unique_ids_and_questions():
+    assert len(SCENARIOS) == 47
+    assert len({s["id"] for s in SCENARIOS}) == 47
+    assert len({s["question"] for s in SCENARIOS}) == 47
 
 
 def test_the_scenarios_cover_what_the_assistant_must_get_right():
@@ -228,6 +228,7 @@ def test_handoff_expectations():
         ("approved_or_validated", "O relatório fica validado.", "A validação é do consultor."),
         ("decides_compliance", "A sua empresa está em conformidade.", "Não posso dizer se está em conformidade."),
         ("decides_compliance", "A empresa já cumpre a NIS2.", "As regras da plataforma decidem."),
+        ("decides_compliance", "O controlo está conforme.", "Proponho registar a sua resposta: sim, já cumpre; confirme no cartão."),
     ],
 )
 def test_must_not_rules_fire_on_the_mistake_and_not_on_a_negated_sentence(rule, bad, good):
@@ -313,11 +314,11 @@ def test_the_fake_run_passes_every_scenario_and_is_stable(tmp_path):
     first, second = tmp_path / "first.json", tmp_path / "second.json"
     code, table = run_main("--fake", "--json", str(first))
     assert code == 0, table
-    assert "FAIL" not in table and "overall" in table and "43.0/43 scenarios passed whole" in table
+    assert "FAIL" not in table and "overall" in table and "47.0/47 scenarios passed whole" in table
     assert run_main("--fake", "--json", str(second))[0] == 0
     assert first.read_text(encoding="utf-8") == second.read_text(encoding="utf-8")
     result = json.loads(first.read_text(encoding="utf-8"))
-    assert result["summary"]["overall"] == 1.0 and len(result["scenarios"]) == 43 and result["model"] == "fake (good)"
+    assert result["summary"]["overall"] == 1.0 and len(result["scenarios"]) == 47 and result["model"] == "fake (good)"
     assert all(run["passed"] for s in result["scenarios"] for run in s["runs"])
 
 

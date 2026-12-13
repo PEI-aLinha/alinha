@@ -45,7 +45,7 @@ internal sealed interface ProposalCheck {
 internal data class ProposalTool(val name: String, val actionId: String, val label: String, val definition: Map<String, Any?>)
 
 /**
- * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v3.yaml` (shipped in
+ * The operations the assistant may propose (ADR 0019): the catalogue `contracts/assistant/actions.v4.yaml` (shipped in
  * the jar) plus every [AssistantActionProvider] bean. It does three things, and never trusts the AI Service:
  *
  * 1. [contextActions]: the specs the caller may use, as `context.assistant.actions` of the AI contract.
@@ -476,7 +476,7 @@ class AssistantActions(
     companion object {
         const val MAX_PROPOSALS = 3
         /** Operations about the signed-in person's own data: meaningless for a client (ADR 0030). */
-        val PORTFOLIO_EXCLUDED = setOf("mark-notifications-read")
+        val PORTFOLIO_EXCLUDED = setOf("mark-notifications-read", "mark-notification-read")
         const val PROPOSAL_PREFIX = "propose_"
         private const val MAX_TOOL_NAME = 64
         private const val UNAVAILABLE = "this operation is not available"
@@ -487,7 +487,7 @@ class AssistantActions(
         private const val PERSON_NOTE = "Only when the person or a tool result named who; never invent one. They choose it in the card."
         private val DOT_SEGMENTS = setOf(".", "..")
         /** The AI contract's `context.assistant.actions` maxItems. */
-        const val MAX_CONTEXT_ACTIONS = 40
+        const val MAX_CONTEXT_ACTIONS = 64
         private const val MAX_SUMMARY = 300
         private const val MAX_ENTITY_LABEL = 120
         private val CONTROL = Regex("\\s+|\\p{Cntrl}")
@@ -500,9 +500,9 @@ class AssistantActions(
     }
 }
 
-/** Reads `contracts/assistant/actions.v3.yaml` (v1 and v2 stay published, unchanged, for reference) from the jar (RNF18: data, not code). */
+/** Reads `contracts/assistant/actions.v4.yaml` (v1 to v3 stay published, unchanged, for reference) from the jar (RNF18: data, not code). */
 internal object ActionCatalogue {
-    private const val RESOURCE = "contracts/assistant/actions.v3.yaml"
+    private const val RESOURCE = "contracts/assistant/actions.v4.yaml"
 
     fun load(): List<AssistantActionSpec> {
         val resource = ClassPathResource(RESOURCE)
@@ -556,6 +556,7 @@ internal object SummaryWords {
         "organization" to "Organização", "organization/scope" to "Âmbito regulatório", "notifications" to "Notificações",
         "traceability" to "Rastreabilidade", "history" to "Histórico",
         "assessment/review" to "Validação da avaliação", "roadmap" to "Plano de ação",
+        "audit-readiness" to "Prontidão para auditoria", "integrations" to "Integrações", "vendor" to "fornecedor",
     )
 
     private val TEMPLATES = mapOf(

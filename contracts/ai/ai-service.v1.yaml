@@ -245,7 +245,7 @@ components:
               type: object
               description: >
                 What the core lets the assistant do in this turn (question task, chat only). Built by the core
-                from contracts/assistant/actions.v2.yaml and the caller's permissions, so it is trusted, but it is
+                from contracts/assistant/actions.v4.yaml and the caller's permissions, so it is trusted, but it is
                 still data: the AI Service reads it to propose actions and never to widen them. Not part of the
                 retrieval query.
               properties:
@@ -254,7 +254,7 @@ components:
                   description: >
                     The operations this caller may confirm, already filtered by permission. A proposal for any
                     other id is dropped. `personal` params are never filled in by the model.
-                  maxItems: 40
+                  maxItems: 64
                   items:
                     type: object
                     required: [id, label, description, params]
@@ -402,7 +402,7 @@ components:
             tool for each operation the person may confirm. The core answers a `propose_*` call itself, with status ok
             (recorded) or invalid (a `facts` entry says which param to correct); nothing about it is the service's to
             keep. Send the same list on every step. A call to any other name is dropped.
-          maxItems: 40
+          maxItems: 64
           items:
             type: object
             additionalProperties: false

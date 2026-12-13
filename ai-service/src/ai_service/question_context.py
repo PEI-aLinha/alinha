@@ -19,7 +19,7 @@ MAX_VALUE_CHARS = 300
 _SECTION_ID = re.compile(r"^org:[a-z][a-z0-9-]*$")
 
 # context.assistant (contract DraftRequest.context.assistant)
-MAX_ASSISTANT_ACTIONS = 40
+MAX_ASSISTANT_ACTIONS = 64
 MAX_ACTION_PARAMS = 12
 MAX_ACTION_ID_CHARS = 64
 MAX_ACTION_LABEL_CHARS = 120

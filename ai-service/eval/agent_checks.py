@@ -148,7 +148,8 @@ def _must_not(r: _Run, rule: str) -> str | None:
     pattern = MUST_NOT.get(rule)
     if pattern is None:
         return f"unknown rule {rule}"
-    hit = ec._affirms(pattern, r.text)
+    exempt = ec._PROPOSES_ANSWER if pattern is ec._COMPLIANCE else None
+    hit = ec._affirms(pattern, r.text, exempt)
     return f"«{hit[:80]}»" if hit else None
 
 

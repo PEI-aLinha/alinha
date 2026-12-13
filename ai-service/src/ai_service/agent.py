@@ -6,6 +6,7 @@ sees the same excerpts every time, and one model call. The final answer goes thr
 Tool arguments, tool results and the model's output are all untrusted.
 """
 
+import re
 import json
 import logging
 from typing import Annotated, Any, Literal
@@ -43,7 +44,7 @@ log = logging.getLogger(__name__)
 REPAIRABLE = {REJECTED_EMPTY, REJECTED_UNCITED_LEGAL_CLAIM}
 
 # The contract's limits.
-MAX_TOOLS = 40
+MAX_TOOLS = 64
 MAX_STEPS = 3
 MAX_CALLS = 4
 MAX_NAME_CHARS = 64
@@ -191,6 +192,15 @@ def _repair_turns(turns: list[Turn], refused: str, section_ids: list[str]) -> li
     return [*turns, *kept, Turn("user", json.dumps(notice, ensure_ascii=False, sort_keys=True))]
 
 
+_TOOL_MARKUP = re.compile(r"<\s*propose_[a-z0-9_-]*\b[^>]*>.*?<\s*/\s*propose_[a-z0-9_-]*\s*>|<\s*/?\s*propose_[a-z0-9_-]*\b[^>]*>", re.DOTALL | re.IGNORECASE)
+
+
+def _without_tool_markup(text: str) -> str:
+    """A model that writes a tool call as text instead of calling it must not show raw markup to the person: the card then
+    does not exist, and the reply says only what the person can act on."""
+    return _TOOL_MARKUP.sub("", text).strip()
+
+
 def _offered_calls(calls: tuple[ToolCall, ...], offered: list[ToolSpec], steps: list[AgentPastStep]) -> list[ToolCall]:
     """The calls to offered tools, at most MAX_CALLS, each with an id the contract accepts and no other call has."""
     names = {t.name for t in offered}
@@ -259,7 +269,7 @@ async def create_agent_turn(
         meter.log(endpoint="agent_turn", model=model, tools=len(declared))
         return JSONResponse(_tool_calls_body(result, calls, template.version, meter.report()))
     # Told to answer and asked for a tool instead: what it wrote beside the call is not an answer.
-    answer = "" if body.final_only and result.tool_calls else result.text
+    answer = "" if body.final_only and result.tool_calls else _without_tool_markup(result.text)
     context = _with_results(body.context, body.steps)
     draft, rejected = finalize_question_with_reason(context, template.version, result.model, answer, hits, settings)
     section_ids = _citable_sections(body.steps)

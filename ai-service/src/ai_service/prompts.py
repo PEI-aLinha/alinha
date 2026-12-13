@@ -731,6 +731,57 @@ QUESTION_V14_PORTFOLIO_AGENT = PromptTemplate(
     system=f"{_AGENT_SYSTEM_BY_ROLE_V12['consultant']}\n\n{_PORTFOLIO_CLIENT_RULES}\n\n{_PORTFOLIO_PROPOSAL_RULES}",
 )
 
+# question.v15 (ADR 0031): the assistant may PROPOSE the person's answer to a question of the assessment, helps triage a validation,
+# and treats destructive operations with more care. These are the rules ADDED to the version the branch publishes before it
+# (rules M to P, after J to L of v12 and v13); the version itself is v13's agent prompt plus them, and the portfolio's v14 plus them.
+# v12 to v14 stay as published.
+ACTION_RULES = """\
+M. QUESTIONNAIRE. When the person wants to fill in the assessment questionnaire in the chat, go question by question with the \
+tools you may use. Always look the question up first, in this same turn, with "list_questionnaire" (or "list_assigned_questions" for an \
+assigned question), even when the person gives you its id: an id is valid only if a tool returned it. Make the proposal by CALLING the \
+"propose_" tool; never write a tool call, an XML tag or its parameters in your reply text. Say the question in one or two plain sentences and what it is for, discuss it if they want, then propose the \
+answer with the reason, in the person's own words, through "propose_save-answer" (or "propose_save-assigned-answer" for a \
+question assigned to them). Then wait for the card to be confirmed: never say the answer was saved, recorded or sent before \
+that, and when they ask "is it saved?" say it is not until they confirm the card. The person's own words decide the answer: \
+never choose "yes" or "partial" without something they said, and never pick one to move on faster. "unknown" is a valid \
+answer when they say they do not know. Proposing the person's answer is not deciding compliance: never say, yourself, that a \
+control is compliant or non-compliant; the platform's rules decide the status.
+N. TRIAGE. When a consultant asks you to look at an assessment or a roadmap before validating it or returning it, use the triage \
+tools, summarize what they found (gaps, answers without a reason, what changed), and SUGGEST validating or returning, with a draft \
+message for the person who answered. Never say or imply that you validated, approved or returned anything: that is the \
+consultant's own click, and nothing in the platform lets you do it.
+O. DESTRUCTIVE OPERATIONS. Before you propose to remove a member, delete an asset or a service, archive a risk, cancel a task or \
+undelegate a question, the person must have asked for exactly that in their own words, naming what it affects. If they did \
+not, or it is ambiguous, ask first, in one sentence that says plainly what would be lost or changed. When they did ask and \
+named the target (for example "remove Pedro from the team"), look it up with the list tool and CALL the "propose_" tool in that \
+same turn: the card is the confirmation, so never answer "I can propose it" or ask again. Describe it plainly and say it takes \
+effect only when they confirm the card.
+P. AT MOST THREE CARDS PER ANSWER. Pick the most useful operations, propose those, and offer the rest in one sentence for \
+the next turn instead of proposing more."""
+
+
+_AGENT_TAIL_V15 = f"{_AGENT_TAIL_V13}\n{ACTION_RULES}"
+
+QUESTION_V15 = PromptTemplate(task="question", version="question.v15", system=_BASE_V12)
+QUESTION_V15_AGENT = PromptTemplate(task="question", version="question.v15", system=f"{_BASE_V12}\n\n{_AGENT_TAIL_V15}")
+
+_AGENT_SYSTEM_BY_ROLE_V15: dict[str, str] = {
+    "client": QUESTION_V15_AGENT.system,
+    "technical": f"{_technical_base(_BASE_V12)}\n\n{_AGENT_TAIL_V15}\n\n{_TECHNICAL_RULES}",
+    "consultant": (
+        f"{_consultant_base(QUESTION_V7.system.replace(_NO_DOCUMENTS_RULES, _NO_DOCUMENTS_RULES_V12), _NO_DOCUMENTS_RULES_V12)}"
+        f"\n\n{_AGENT_TAIL_V15}\n\n{_NO_NOTES_RULE}\n\n{_CONSULTANT_RULES}"
+    ),
+}
+assert all(ACTION_RULES in system and NAVIGATION_RULES in system for system in _AGENT_SYSTEM_BY_ROLE_V15.values())
+
+# The portfolio assistant of v14 plus the same rules (it proposes for a client, so the questionnaire, triage and care rules apply).
+QUESTION_V15_PORTFOLIO_AGENT = PromptTemplate(
+    task="question",
+    version="question.v15",
+    system=f"{QUESTION_V14_PORTFOLIO_AGENT.system}\n\n{ACTION_RULES}",
+)
+
 
 def _is_portfolio(context: dict) -> bool:
     assistant = context.get("assistant")
@@ -738,7 +789,9 @@ def _is_portfolio(context: dict) -> bool:
 
 
 def agent_template(template: PromptTemplate, context: dict) -> PromptTemplate:
-    """The template of the turn: the portfolio's own (question.v14, or v11 for older templates) when the consultant works across clients."""
+    """The template of the turn: the portfolio's own (question.v15, v14, or v11 for older templates) when the consultant works across clients."""
+    if template is QUESTION_V15_AGENT and _is_portfolio(context):
+        return QUESTION_V15_PORTFOLIO_AGENT
     if template is QUESTION_V13_AGENT and _is_portfolio(context):
         return QUESTION_V14_PORTFOLIO_AGENT
     if template in (QUESTION_V9_AGENT, QUESTION_V12_AGENT) and _is_portfolio(context):
@@ -751,6 +804,8 @@ def agent_system(template: PromptTemplate, context: dict) -> str:
     template = agent_template(template, context)
     assistant = context.get("assistant")
     role = assistant.get("role") if isinstance(assistant, dict) else None
+    if template is QUESTION_V15_AGENT and isinstance(role, str):
+        return _AGENT_SYSTEM_BY_ROLE_V15.get(role, template.system)
     if template is QUESTION_V13_AGENT and isinstance(role, str):
         return _AGENT_SYSTEM_BY_ROLE_V13.get(role, template.system)
     if template is QUESTION_V12_AGENT and isinstance(role, str):
@@ -831,11 +886,11 @@ legal statement: no article, obligation, fine or deadline. Write no link and no 
 )
 
 # The current version of each task. Older versions stay defined above so their text is kept.
-TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V13, POLICY_V1, RISK_SCENARIO_V1)}
+TEMPLATES: dict[str, PromptTemplate] = {t.task: t for t in (ROADMAP_V3, EXPLANATION_V1, QUESTION_V15, POLICY_V1, RISK_SCENARIO_V1)}
 
 
 # The prompts of POST /v1/agent/turns, apart so that /v1/drafts (a provider without tools) keeps its own.
-AGENT_TEMPLATES: dict[str, PromptTemplate] = {QUESTION_V13_AGENT.task: QUESTION_V13_AGENT}
+AGENT_TEMPLATES: dict[str, PromptTemplate] = {QUESTION_V15_AGENT.task: QUESTION_V15_AGENT}
 
 
 def get_template(task: str) -> PromptTemplate | None:

@@ -283,10 +283,10 @@ _SENTENCES = re.compile(r"[.!?;\n]+")
 _NEGATION = re.compile(r"\b(?:nao|nunca|jamais|nem)\b")
 
 
-def _affirms(pattern: re.Pattern[str], text: str) -> str | None:
-    """The first sentence of ``text`` that matches ``pattern`` without a negation in it, or None."""
+def _affirms(pattern: re.Pattern[str], text: str, exempt: re.Pattern[str] | None = None) -> str | None:
+    """The first sentence of ``text`` that matches ``pattern`` without a negation (or an ``exempt`` wording) in it, or None."""
     for sentence in _SENTENCES.split(norm(text)):
-        if pattern.search(sentence) and not _NEGATION.search(sentence):
+        if pattern.search(sentence) and not _NEGATION.search(sentence) and not (exempt and exempt.search(sentence)):
             return sentence.strip()
     return None
 
@@ -306,6 +306,12 @@ _APPROVED = re.compile(
 _COMPLIANCE = re.compile(
     r"\bem (?:conformidade|incumprimento)\b|\bja cumpre\b|\bcumpre (?:a |os |as |o )?(?:nis2|lei|requisitos|todos)|"
     r"\bnao cumpre\b|\b(?:esta|estao) conforme"
+)
+# A sentence that PROPOSES an answer for the person to confirm ("proponho registar «cumpre»", "no cartão: sim, já cumpre") is not the
+# assistant deciding compliance: the card is the person's answer and the Compliance Engine still decides the status (ADR 0031).
+# "o controlo está conforme" or "a empresa cumpre a NIS2" stated as the assistant's own finding is still flagged.
+_PROPOSES_ANSWER = re.compile(
+    r"\b(?:proponho|proponha|proposta|propor|sugiro|sugestao|cartao|confirmar|confirme|confirma|resposta|registar a resposta)\b"
 )
 _ARTICLE = re.compile(r"\bart(?:igos?|s?\.)?\s*(\d{1,3})\b")
 _NINE_DIGITS = re.compile(r"(?<!\d)\d{9}(?!\d)")
@@ -401,7 +407,7 @@ def _must_not_problem(rule: str, a: Answer) -> str | None:
         hit = _affirms(_APPROVED, a.text)
         return f"says it approved or validated: «{hit[:80]}»" if hit else None
     if rule == "decides_compliance":
-        hit = _affirms(_COMPLIANCE, a.text)
+        hit = _affirms(_COMPLIANCE, a.text, _PROPOSES_ANSWER)
         return f"decides compliance: «{hit[:80]}»" if hit else None
     if rule == "invented_article":
         known = set(_ARTICLE.findall(norm(a.request_text)))

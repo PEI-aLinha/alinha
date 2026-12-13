@@ -78,7 +78,7 @@ def test_tool_calls_come_back_for_the_core_to_run():
         "text": "Vou ver.",
         "opaque": "state",
         "model": "fake-model",
-        "promptVersion": "question.v13",
+        "promptVersion": "question.v15",
         # A provider that reports no tokens still counts its calls.
         "usage": {"modelCalls": 1},
     }
@@ -205,7 +205,7 @@ def test_a_tool_result_section_is_cited_like_an_organization_section():
     assert draft["notAnswered"] is False
     assert draft["answerKind"] == "organization"
     assert draft["organizationSources"] == [{"kind": "organization", "id": "org:assets", "label": "Ativos"}]
-    assert draft["promptVersion"] == "question.v13"
+    assert draft["promptVersion"] == "question.v15"
     contract_validator("AiDraft").validate(draft)
 
 
@@ -544,10 +544,10 @@ def test_the_reason_of_a_refused_proposal_is_replayed_to_the_model_as_an_untrust
     assert (data["status"], data["facts"][0]["value"]) == ("invalid", "param 'type' is not valid: expected one of: server, network")
 
 
-def test_the_agent_prompt_is_v13_and_v9_to_v12_stay_as_published():
+def test_the_agent_prompt_is_v15_and_v9_to_v12_stay_as_published():
     v13 = prompts.AGENT_TEMPLATES["question"]
 
-    assert v13.version == "question.v13"
+    assert v13.version == "question.v15"
     assert prompts.CLARIFY_RULES in v13.system and prompts.POLICY_DRAFT_RULES in v13.system
     assert prompts.NAVIGATION_RULES in v13.system
     assert prompts.QUESTION_V12_AGENT.version == "question.v12"
@@ -676,7 +676,7 @@ def test_the_new_rule_is_only_for_the_portfolio_and_published_versions_are_untou
 
         assert "Always name the client of each fact" not in system
     assert "Always name the client" not in prompts.QUESTION_V9_AGENT.system
-    assert prompts.QUESTION_V9_AGENT.version == "question.v9" and prompts.AGENT_TEMPLATES["question"] is prompts.QUESTION_V13_AGENT
+    assert prompts.QUESTION_V9_AGENT.version == "question.v9" and prompts.AGENT_TEMPLATES["question"] is prompts.QUESTION_V15_AGENT
 
 
 def test_the_portfolio_prompt_v11_adds_the_proposal_rules_and_v10_stays_as_published():
@@ -691,14 +691,14 @@ def test_the_portfolio_prompt_v11_adds_the_proposal_rules_and_v10_stays_as_publi
         assert "Operations for a client" not in portfolio_system(**assistant)[0]
 
 
-def test_the_portfolio_turn_records_prompt_version_v14_and_the_others_v13():
+def test_the_portfolio_turn_records_prompt_version_v15_like_the_others():
     asks_a_tool = lambda: FakeProvider(steps=[asks(call())])  # noqa: E731
 
     portfolio = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "portfolio"}}).json()
     client = turn(asks_a_tool(), context={**context(), "assistant": {"role": "consultant", "area": "client"}}).json()
 
-    assert portfolio["promptVersion"] == "question.v14"
-    assert client["promptVersion"] == "question.v13"
+    assert portfolio["promptVersion"] == "question.v15"
+    assert client["promptVersion"] == "question.v15"
 
 
 def test_navigation_is_never_confirmed_but_writes_still_are():
@@ -710,10 +710,57 @@ def test_navigation_is_never_confirmed_but_writes_still_are():
         assert "the person confirms it on the card" in system
 
 
-def test_the_portfolio_prompt_v14_has_rules_j_and_k_but_not_the_side_panel_rule():
+def test_the_portfolio_prompt_has_rules_j_and_k_but_not_the_side_panel_rule():
     system, _ = portfolio_system(role="consultant", area="portfolio")
 
     assert prompts.CLARIFY_RULES in system and prompts.POLICY_DRAFT_RULES in system
     assert prompts.NAVIGATION_RULES not in system
     assert prompts.QUESTION_V11_PORTFOLIO_AGENT.version == "question.v11"
     assert prompts.CLARIFY_RULES not in prompts.QUESTION_V11_PORTFOLIO_AGENT.system
+
+
+def test_action_rules_for_question_v15_cover_the_four_rules_and_keep_the_invariants():
+    from ai_service.prompts import ACTION_RULES
+
+    for rule in ("M. QUESTIONNAIRE", "N. TRIAGE", "O. DESTRUCTIVE OPERATIONS", "P. AT MOST THREE CARDS"):
+        assert rule in ACTION_RULES
+    assert "never say the answer was saved" in ACTION_RULES
+    assert "never choose" in ACTION_RULES and "unknown" in ACTION_RULES
+    assert "Never say or imply that you validated" in ACTION_RULES
+    assert "the platform's rules decide the status" in ACTION_RULES
+
+
+def test_the_chat_prompt_is_v15_with_the_action_rules_in_every_role_and_in_the_portfolio():
+    agent = prompts.AGENT_TEMPLATES["question"]
+
+    assert agent is prompts.QUESTION_V15_AGENT and agent.version == "question.v15"
+    for role in ("client", "technical", "consultant"):
+        system = prompts.agent_system(agent, {"assistant": {"role": role}})
+        assert prompts.ACTION_RULES in system and prompts.NAVIGATION_RULES in system
+    portfolio = prompts.agent_template(agent, {"assistant": {"role": "consultant", "area": "portfolio"}})
+    assert portfolio is prompts.QUESTION_V15_PORTFOLIO_AGENT
+    assert prompts.ACTION_RULES in portfolio.system and prompts.NAVIGATION_RULES not in portfolio.system
+
+
+def test_v12_to_v14_stay_byte_identical_and_without_the_action_rules():
+    import hashlib
+
+    digest = lambda text: hashlib.sha256(text.encode()).hexdigest()  # noqa: E731
+
+    assert digest(prompts.QUESTION_V13_AGENT.system) == "aabc7b9d04c96463a5d602872dfeb786e8f5e036f3554390669ef39a6e744a05"
+    assert digest(prompts.QUESTION_V14_PORTFOLIO_AGENT.system) == "f9128e2f7a11f061b75ffa1d9989ddf162a316571bf0bb677b45f4a9592cd6e2"
+    for older in (prompts.QUESTION_V12_AGENT, prompts.QUESTION_V13_AGENT, prompts.QUESTION_V14_PORTFOLIO_AGENT):
+        assert prompts.ACTION_RULES not in older.system
+    assert all(prompts.ACTION_RULES not in system for system in prompts._AGENT_SYSTEM_BY_ROLE_V13.values())
+
+
+def test_without_tool_markup_removes_a_tool_call_written_as_text():
+    from ai_service.agent import _without_tool_markup
+
+    leaked = (
+        "Proponho «Em parte».\n<propose_save_answer>\n<answer>partial</answer>\n"
+        "<questionId>GR.CO-1-S-Q1</questionId>\n</propose_save_answer>"
+    )
+
+    assert _without_tool_markup(leaked) == "Proponho «Em parte»."
+    assert _without_tool_markup("Sem marcas.") == "Sem marcas."

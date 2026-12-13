@@ -162,7 +162,7 @@ for it are `DefaultAiGatewayAssistantTest` and `AiContractValidatorTest`.
 
 The chat can **propose** an operation (open a page, register an asset, start an assessment...). It never executes one.
 
-1. **The catalogue.** `contracts/assistant/actions.v3.yaml` (shipped in the core jar, read at runtime, like
+1. **The catalogue.** `contracts/assistant/actions.v4.yaml` (shipped in the core jar, read at runtime, like
    `contracts/ai`) lists the operations: id, kind (`navigate` or `write`), a Portuguese label, an English description for
    the model, the permission, the request the shell will call (`method`, `path` with optional `{param}` placeholders)
    and typed params (`string`, `integer`, `enum`, with limits). A plugin adds its own by contributing an
@@ -206,10 +206,19 @@ What the AI never does: **validate** results or roadmaps (the consultant's expli
 systems (credentials and OAuth stay in the plugin's page, RNF09), **authorise** a domain (ADR 0009), set a control status
 or level (Compliance Engine only, RNF05), or see a personal value. A confirmation card is not an approval.
 
+**Answers and triage (ADR 0031).** The one exception to «the AI never answers»: the assistant may *propose* a person's answer to a
+question of the assessment (`save-answer`, `save-assigned-answer`, with a reason) and the card is the person's to edit and confirm;
+only then is it saved, and a status still comes only from the Compliance Engine. Prompt `question.v15` goes question by question,
+takes the answer from the person's words, never says «saved» before the card is confirmed, asks for the person's own words before a
+destructive operation (remove a member, delete an asset or service, archive a risk, cancel a task, undelegate a question) and
+proposes at most three cards per answer. For a validation the assistant summarises with the triage tools and *suggests* validating or
+returning with a draft message: the click is the consultant's. A request carries at most 64 tools and 64 context actions (a tool's name
+is `propose_` plus the action id, at most 64 characters).
+
 ## Card details and personal fields (wave 2)
 
 A `ProposedAction` carries what the card lists, built by the core from the catalogue (`label`, `valueLabels` of
-`actions.v3.yaml`), never from AI text: `details` (`[{label, value}]`, one line per validated param) and
+`actions.v4.yaml`), never from AI text: `details` (`[{label, value}]`, one line per validated param) and
 `personalFields` (`[{name, label}]`). A reply stored before this reads with both empty; its `summary` still says what
 it does.
 
@@ -379,7 +388,7 @@ its delegated questions (with the catalogue's explanation of each) and its own t
 or the profile. The assistant does not suggest or save an answer for it: that is a product decision (ADR 0023).
 
 **One turn.** The context is the one a question sends (redacted), the same on every step. Only the tools the caller has
-the permission for are offered (at most 40). Each call runs in a read-only transaction (5 s) and comes back as a result
+the permission for are offered (at most 64). Each call runs in a read-only transaction (5 s) and comes back as a result
 with a status: `ok`, `denied`, `not_found` (nothing), `invalid` (an argument does not fit), `error` (the tool threw) or
 `limit`. Its facts are cut (30; label 120, value 300 characters) and redacted. The final draft is checked as any answer,
 and may cite `[org:<tool-name>]`.
@@ -426,7 +435,7 @@ The assistant speaks to three kinds of person, and the core tells the AI Service
 field: `conversation:review` is the consultant (area `portfolio`), `audit:read` the Designated Officer (`client`), any
 other caller the IT team's analyst (`technical`, the narrowest voice). Absent, the AI Service uses the client voice.
 
-The agent prompt (`question.v13`) keeps one text per role (`prompts.agent_system`): the client's is the manager voice of
+The agent prompt (`question.v15`) keeps one text per role (`prompts.agent_system`): the client's is the manager voice of
 v7; the analyst's is precise, about their own work, and says it cannot see risks, results, profile or roadmap; the
 consultant's is a colleague's, cites the evidence for each statement, drafts the texts they ask for directly in the
 answer (labelled AI-generated; nothing is sent) and is never sent to "the consulting team", which they are. Every role

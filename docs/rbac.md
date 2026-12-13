@@ -143,7 +143,7 @@ Served by the BFF or public, so not in the generated table:
 | `assessment:delegate` | no | yes | no | no | 3 | none |
 | `assessment:read` | yes | yes | no | no | 5 | none |
 | `assessment:return` | yes | no | no | no | 1 | none |
-| `assessment:review` | yes | no | no | no | 4 | none |
+| `assessment:review` | yes | no | no | no | 5 | none |
 | `assessment:start` | no | yes | no | no | 1 | none |
 | `assessment:submit` | no | yes | no | no | 1 | none |
 | `asset:create` | no | yes | yes | no | 3 | none |
@@ -173,17 +173,17 @@ Served by the BFF or public, so not in the generated table:
 | `notification:edit` | yes | yes | yes | no | 2 | none |
 | `notification:read` | yes | yes | yes | no | 4 | 2 |
 | `organization-summary:read` | yes | yes | yes | no | 2 | none |
-| `organization:edit` | yes | yes | no | no | 3 | none |
+| `organization:edit` | yes | yes | no | no | 5 | none |
 | `organization:read` | yes | yes | no | no | 2 | none |
 | `organization:register` | no | no | no | yes | 1 | 1 |
 | `plugins:read` | yes | yes | yes | yes | 1 | 1 |
 | `portfolio:read` | yes | no | no | no | 8 | 8 |
-| `risk:edit` | yes | no | no | no | 8 | none |
+| `risk:edit` | yes | no | no | no | 9 | none |
 | `risk:read` | yes | yes | no | no | 5 | none |
 | `risk:read-draft` | yes | no | no | no | none | none |
 | `roadmap:assign` | yes | no | no | no | 3 | none |
-| `roadmap:edit` | yes | no | no | no | 1 | none |
-| `roadmap:progress` | no | yes | no | no | 1 | none |
+| `roadmap:edit` | yes | no | no | no | 2 | none |
+| `roadmap:progress` | no | yes | no | no | 2 | none |
 | `roadmap:read` | yes | yes | no | no | 2 | none |
 | `session:read` | yes | yes | yes | yes | 1 | 1 |
 | `task:manage` | no | yes | no | no | 4 | none |
@@ -217,13 +217,16 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/assessment/assessments/{assessmentId}/results` | `assessment:read` | yes | yes | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/return` | `assessment:return` | yes | no | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/submit` | `assessment:submit` | no | yes | no | no |
+| `GET /api/assessment/assessments/{assessmentId}/triage` | `assessment:review` | yes | no | no | no |
 | `POST /api/assessment/assessments/{assessmentId}/validate` | `assessment:review` | yes | no | no | no |
 | `GET /api/assessment/roadmap` | `roadmap:read` | yes | yes | no | no |
 | `POST /api/assessment/roadmap/actions` | `roadmap:edit` | yes | no | no | no |
 | `PUT /api/assessment/roadmap/actions/{actionId}/assignment` | `roadmap:assign` | yes | no | no | no |
 | `PUT /api/assessment/roadmap/actions/{actionId}/progress` | `roadmap:progress` | no | yes | no | no |
 | `POST /api/assessment/roadmap/actions/{actionId}/remind` | `roadmap:assign` | yes | no | no | no |
+| `PUT /api/assessment/roadmap/actions/{actionId}/status` | `roadmap:progress` | no | yes | no | no |
 | `GET /api/assessment/roadmap/assignees` | `roadmap:assign` | yes | no | no | no |
+| `GET /api/assessment/roadmap/triage` | `roadmap:edit` | yes | no | no | no |
 | `GET /api/assessment/roadmaps` | `roadmap:read` | yes | yes | no | no |
 | `GET /api/assistant/briefing` | `conversation:review` | yes | no | no | no |
 | `GET /api/assistant/conversations` | `conversation:read` | yes | yes | yes | no |
@@ -299,9 +302,11 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `DELETE /api/organization/members/{memberId}` | `member:manage` | no | yes | no | no |
 | `GET /api/organization/profile` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/profile` | `organization:edit` | yes | yes | no | no |
+| `PATCH /api/organization/profile` | `organization:edit` | yes | yes | no | no |
 | `POST /api/organization/registration` | `organization:register` | no | no | no | yes |
 | `GET /api/organization/scope` | `organization:read` | yes | yes | no | no |
 | `PUT /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
+| `PATCH /api/organization/scope/answers` | `organization:edit` | yes | yes | no | no |
 | `PUT /api/organization/scope/qualification` | `organization:edit` | yes | yes | no | no |
 | `GET /api/organization/summary` | `organization-summary:read` | yes | yes | yes | no |
 | `GET /api/organization/tasks` | `task:manage` | no | yes | no | no |
@@ -325,6 +330,7 @@ endpoint a consultant also names one of their assigned organizations in the `X-A
 | `GET /api/risk-assets/risks/exposure-summary` | `risk:read` | yes | yes | no | no |
 | `GET /api/risk-assets/risks/{riskId}` | `risk:read` | yes | yes | no | no |
 | `PUT /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
+| `PATCH /api/risk-assets/risks/{riskId}` | `risk:edit` | yes | no | no | no |
 | `POST /api/risk-assets/risks/{riskId}/archive` | `risk:edit` | yes | no | no | no |
 | `POST /api/risk-assets/risks/{riskId}/reopen` | `risk:edit` | yes | no | no | no |
 | `POST /api/risk-assets/risks/{riskId}/scenario-draft` | `risk:edit` | yes | no | no | no |

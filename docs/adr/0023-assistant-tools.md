@@ -106,7 +106,7 @@ an `<action>` tag. A tag with a wrong param was dropped without the model learni
 - **No contract change.** To the AI Service these are ordinary tools; a result's `facts` carries the note. The result is
   the core's own note, not a fact about the company: the answer may not cite it, and it is not stored. The audit keeps
   `propose_<id>:ok|invalid|limit|denied`, as for any tool, never params.
-- A request carries at most 40 tools: the read tools come first, and an operation that does not fit has no propose tool
+- A request carries at most 64 tools (40 until ADR 0031): the read tools come first, and an operation that does not fit has no propose tool
   (logged).
 
 ## Amendment: the assistant continues after a confirmed card
@@ -191,7 +191,7 @@ and release rules, the current tenant, no people). The tools of the MVP:
   from `list_team_tasks` or `get_task`; the endpoint sends at most one reminder a day). The card names the task by the
   title the core took from the tool's record, not from the model. Two record types keep the model from proposing the
   completion of a team task it only listed: `complete` answers 404 for anyone but the assignee.
-- **Not built: an AI-suggested answer for the analyst. Decision for the product owner.** The `ai-suggestions` endpoint is
+- **Superseded by ADR 0031: the assistant may propose an answer (`save-answer`, `save-assigned-answer`) that the person confirms.** Formerly: not built, an AI-suggested answer for the analyst. Decision for the product owner. The `ai-suggestions` endpoint is
   `assessment:review` (the consultant) and an action that saves an answer is barred by RNF05, so no action was added. If
   the product wants a suggestion for an analyst's question, it needs its own endpoint and rules: a draft shown in the
   question page (editable, `aiGenerated`, with its sources), never saved by the assistant, and a decision on whether a

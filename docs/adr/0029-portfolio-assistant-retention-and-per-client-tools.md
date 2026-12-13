@@ -29,7 +29,7 @@ no streamed progress. A consultant's questions also tempt the model to merge fac
   labelled with the client's name and starting with the note that its facts are that client's alone. Tools about the person
   themselves (`list_my_tasks`, `get_task`, `list_assigned_questions`, `explain_assigned_question`, `list_my_notifications`)
   are not offered: they mean nothing without a person's own data. Tools never carry personal params (the registry refuses
-  them), so no people reach the model. At most 40 tools are offered (the AI contract's limit).
+  them), so no people reach the model. At most 64 tools are offered (40 until ADR 0031) (the AI contract's limit).
 - **Never mixing clients (AI Service).** The core sends `context.assistant = {role: consultant, area: portfolio}` and the AI
   Service answers with the new prompt `question.v10`: the consultant's `question.v9` prompt plus a rule to always name the
   client of each fact, never merge, add up or compare different clients unless asked, and say what it has not seen for a
