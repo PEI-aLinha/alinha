@@ -1596,6 +1596,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assessment/roadmap/actions/{actionId}/status": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change only the state of an action of a validated plan
+         * @description Like `.../progress`, but who does the action and the date chosen stay as they are (`.../progress` replaces
+         *     all three). It is what the assistant's confirmed card sends. Same errors as `.../progress`. Permission
+         *     `roadmap:progress` (Designated Officer).
+         */
+        put: operations["updateRoadmapActionStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assessment/roadmap/actions/{actionId}/progress": {
         parameters: {
             query?: never;
@@ -1660,6 +1691,68 @@ export interface paths {
          *     (`code` = `ASSESSMENT_NOT_RETURNABLE`). An empty comment, or one over 1000 characters: `422`.
          */
         post: operations["returnAssessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/triage": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A first look at what the consultant reviews in an assessment (findings, never a verdict)
+         * @description Deterministic and read-only (RNF05, RNF12): per question, `blocking` when it is unanswered or answered "yes"
+         *     while a provider's standing result says otherwise, `attention` when the answer is "unknown". The counts are of
+         *     questions (a question counts once); each list holds at most 25 findings. There is no verdict and no "ready"
+         *     flag: validating or returning stays the consultant's own decision. Permission `assessment:review`.
+         */
+        get: operations["getAssessmentTriage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/roadmap/triage": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A first look at what the consultant validates in the roadmap (findings, never a verdict)
+         * @description Deterministic and read-only (RNF05, RNF12) over the current roadmap of `framework` (the default one without it):
+         *     `blocking` for an overdue action, `attention` for an action without a due date, a high-priority one ranked
+         *     behind a less urgent one, or for a control that is already compliant. Finished actions are never listed. No
+         *     verdict and no "ready" flag. `404` when there is no roadmap. Permission `roadmap:edit` (the consultant).
+         */
+        get: operations["getRoadmapTriage"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5690,6 +5783,38 @@ export interface components {
             /** @description A question of that control. Needs `controlId`. */
             questionId?: string | null;
         };
+        TriageFinding: {
+            /** @enum {string} */
+            code: "unanswered" | "unknown" | "conflict" | "overdue" | "no-due-date" | "ranked-low" | "already-compliant";
+            /** @description The question id (assessment triage) or the action id (roadmap triage). */
+            subjectId: string;
+            controlId: string | null;
+            /** @description The question's text or the action's title, as stored; untrusted text, shown as text only. */
+            title: string;
+        };
+        TriageCounts: {
+            blocking: number;
+            attention: number;
+            ok: number;
+        };
+        Triage: {
+            counts: components["schemas"]["TriageCounts"];
+            blocking: components["schemas"]["TriageFinding"][];
+            attention: components["schemas"]["TriageFinding"][];
+        };
+        AssessmentTriage: {
+            /** Format: uuid */
+            assessmentId: string;
+            triage: components["schemas"]["Triage"];
+        };
+        RoadmapTriage: {
+            /** Format: uuid */
+            roadmapId: string;
+            /** Format: uuid */
+            assessmentId: string;
+            framework: string;
+            triage: components["schemas"]["Triage"];
+        };
         ReviewComment: {
             /** Format: uuid */
             id: string;
@@ -9008,6 +9133,47 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    updateRoadmapActionStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status: "todo" | "in-progress" | "done";
+                };
+            };
+        };
+        responses: {
+            /** @description The action as `GET /roadmap` shows it after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapAction"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
     updateRoadmapActionProgress: {
         parameters: {
             query?: never;
@@ -9082,6 +9248,70 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    getAssessmentTriage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The findings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentTriage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getRoadmapTriage: {
+        parameters: {
+            query?: {
+                framework?: string;
+            };
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The findings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapTriage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listReviewComments: {

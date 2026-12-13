@@ -2404,6 +2404,48 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
+  /api/assessment/roadmap/actions/{actionId}/status:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: actionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [assessment]
+      operationId: updateRoadmapActionStatus
+      summary: Change only the state of an action of a validated plan
+      description: |
+        Like `.../progress`, but who does the action and the date chosen stay as they are (`.../progress` replaces
+        all three). It is what the assistant's confirmed card sends. Same errors as `.../progress`. Permission
+        `roadmap:progress` (Designated Officer).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [todo, in-progress, done] }
+      responses:
+        '200':
+          description: The action as `GET /roadmap` shows it after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoadmapAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
   /api/assessment/roadmap/actions/{actionId}/progress:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2486,6 +2528,64 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/assessments/{assessmentId}/triage:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+    get:
+      tags: [assessment]
+      operationId: getAssessmentTriage
+      summary: A first look at what the consultant reviews in an assessment (findings, never a verdict)
+      description: |
+        Deterministic and read-only (RNF05, RNF12): per question, `blocking` when it is unanswered or answered "yes"
+        while a provider's standing result says otherwise, `attention` when the answer is "unknown". The counts are of
+        questions (a question counts once); each list holds at most 25 findings. There is no verdict and no "ready"
+        flag: validating or returning stays the consultant's own decision. Permission `assessment:review`.
+      responses:
+        '200':
+          description: The findings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentTriage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/assessment/roadmap/triage:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [assessment]
+      operationId: getRoadmapTriage
+      summary: A first look at what the consultant validates in the roadmap (findings, never a verdict)
+      description: |
+        Deterministic and read-only (RNF05, RNF12) over the current roadmap of `framework` (the default one without it):
+        `blocking` for an overdue action, `attention` for an action without a due date, a high-priority one ranked
+        behind a less urgent one, or for a control that is already compliant. Finished actions are never listed. No
+        verdict and no "ready" flag. `404` when there is no roadmap. Permission `roadmap:edit` (the consultant).
+      parameters:
+        - name: framework
+          in: query
+          required: false
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: The findings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoadmapTriage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /api/assessment/assessments/{assessmentId}/comments:
     parameters:
@@ -8481,6 +8581,55 @@ components:
           type: [string, 'null']
           maxLength: 100
           description: A question of that control. Needs `controlId`.
+    TriageFinding:
+      type: object
+      required: [code, subjectId, controlId, title]
+      properties:
+        code:
+          type: string
+          enum: [unanswered, unknown, conflict, overdue, no-due-date, ranked-low, already-compliant]
+        subjectId:
+          type: string
+          description: The question id (assessment triage) or the action id (roadmap triage).
+        controlId:
+          type: [string, 'null']
+        title:
+          type: string
+          description: The question's text or the action's title, as stored; untrusted text, shown as text only.
+    TriageCounts:
+      type: object
+      required: [blocking, attention, ok]
+      properties:
+        blocking: { type: integer, minimum: 0 }
+        attention: { type: integer, minimum: 0 }
+        ok: { type: integer, minimum: 0 }
+    Triage:
+      type: object
+      required: [counts, blocking, attention]
+      properties:
+        counts: { $ref: '#/components/schemas/TriageCounts' }
+        blocking:
+          type: array
+          maxItems: 25
+          items: { $ref: '#/components/schemas/TriageFinding' }
+        attention:
+          type: array
+          maxItems: 25
+          items: { $ref: '#/components/schemas/TriageFinding' }
+    AssessmentTriage:
+      type: object
+      required: [assessmentId, triage]
+      properties:
+        assessmentId: { type: string, format: uuid }
+        triage: { $ref: '#/components/schemas/Triage' }
+    RoadmapTriage:
+      type: object
+      required: [roadmapId, assessmentId, framework, triage]
+      properties:
+        roadmapId: { type: string, format: uuid }
+        assessmentId: { type: string, format: uuid }
+        framework: { type: string }
+        triage: { $ref: '#/components/schemas/Triage' }
     ReviewComment:
       type: object
       required: [id, kind, side, authorId, body, createdAt]
