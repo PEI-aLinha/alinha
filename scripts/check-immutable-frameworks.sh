@@ -3,7 +3,8 @@
 # Released versions are listed in frameworks/RELEASES (one framework/vN per line).
 # Every list main has ever had counts (full history needed): unlisting a version stops new assessments only, and the
 # ones already pinned to it still read its folder, so it stays protected. The PR's own list is never read.
-# Also fails if a PR changes or re-creates an evidence map (frameworks/<framework>/evidence-v<n>.yaml, alinha#29)
+# Also fails if a PR changes or re-creates an evidence map (frameworks/<framework>/evidence-v<n>.yaml, alinha#29) or an
+# area map (areas-v<n>.yaml)
 # without a mappingVersion above every one that path ever had on main: the map may change or be deleted, but one
 # mappingVersion must always mean one map, even after a delete and a re-add.
 set -euo pipefail
@@ -21,7 +22,7 @@ fi
 
 mapping_version() { sed -n 's/^mappingVersion:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1; }
 map_fail=0
-for map in $(git diff --name-only --diff-filter=AM --no-renames origin/main...HEAD -- 'frameworks/*/evidence-v*.yaml'); do
+for map in $(git diff --name-only --diff-filter=AM --no-renames origin/main...HEAD -- 'frameworks/*/evidence-v*.yaml' 'frameworks/*/areas-v*.yaml'); do
   # The highest mappingVersion this path ever had on main (none for a map that is new).
   highest=$(for revision in $(git log --format=%H origin/main -- "$map"); do
     git show "$revision:$map" 2>/dev/null | mapping_version # the commit that deleted it

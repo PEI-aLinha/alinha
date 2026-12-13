@@ -28,5 +28,11 @@
   ],
   "proposed-actions-more-than-three.json": [
     "/proposedActions: maxItems"
+  ],
+  "risk-scenario-impact-negative.json": [
+    "/riskScenario/impactMinEur: minimum"
+  ],
+  "risk-scenario-without-mitigation.json": [
+    "/riskScenario: required mitigation"
   ]
 }

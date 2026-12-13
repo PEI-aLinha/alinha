@@ -59,3 +59,20 @@ data class EvidenceCollected(
         require(controlIds.isNotEmpty()) { "evidence must map to at least one control" }
     }
 }
+
+/**
+ * [provider] no longer stands behind anything it collected for the organization before [occurredAt]: it was
+ * disconnected or deactivated, or what it was looking at was replaced. Published by that provider in the transaction
+ * that made the change. Consumers stop counting its earlier evidence. It says nothing about the controls, so it is
+ * not a recovery.
+ */
+data class EvidenceWithdrawn(
+    override val tenantId: TenantId,
+    override val correlationId: UUID,
+    override val occurredAt: Instant,
+    val provider: String,
+) : DomainEvent {
+    init {
+        require(provider.isNotBlank()) { "provider is blank" }
+    }
+}

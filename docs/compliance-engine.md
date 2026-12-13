@@ -82,6 +82,14 @@ A compliance level (QNRCS) and a maturity level (SOC-CMM) are different scales a
 Compliant controls / evaluated controls. It measures progress, **never a verdict of compliance**: 90% coverage with one
 basic control not compliant is still not basic.
 
+### Coverage per area (Pessoas / Tecnologia / Processos)
+
+`AreaScoring` splits the same control results into three areas with the versioned map `frameworks/<fw>/areas-vN.yaml`
+(see `frameworks/README.md`): per area, compliant / evaluated controls of the evaluation. An area with no evaluated
+control has no coverage (`null`, never 0). A control the map does not list is counted in `unmappedControls` and only
+in the overall coverage. The score carries the map's `mappingVersion` and the evaluation's `engineVersion`. No model
+takes part (RNF05).
+
 ## Example: Rui (golden test)
 
 Componentes Águeda, 120 employees, CAE 29320: important entity, target substantial. Fixture

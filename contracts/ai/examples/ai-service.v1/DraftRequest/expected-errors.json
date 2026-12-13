@@ -16,5 +16,8 @@
   ],
   "organization-section-bad-id.json": [
     "/context/untrusted/organization/0/id: pattern"
+  ],
+  "risk-scenario-without-threat.json": [
+    "/context/untrusted/risk: required threat"
   ]
 }

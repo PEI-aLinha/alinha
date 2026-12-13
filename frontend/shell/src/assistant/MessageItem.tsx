@@ -107,7 +107,7 @@ export function MessageItem({ message: m, conversation, portfolio = false, revea
         <div className={`flex flex-col gap-2 ${AVATAR_INDENT_PAGE}`}>
           {actions.map((a) => {
             const client = portfolio ? clientOf(a) : undefined
-            return <ActionCard key={a.id} conversationId={conversation.id} action={a} canAct={conversation.mine && (!portfolio || client !== undefined)} client={client} />
+            return <ActionCard key={a.id} conversationId={conversation.id} action={a} canAct={conversation.mine && (!portfolio || client !== undefined)} client={client} autoOpen={reveal} />
           })}
         </div>
       )}

@@ -73,6 +73,16 @@ class AssistantActionsTest {
     }
 
     @Test
+    fun `v3 lets the assistant register a vendor, named as a vendor in the card`() {
+        val vendor = asset + mapOf("name" to "Empresa de contabilidade", "type" to "vendor")
+
+        val card = actions(*everything).validate(listOf(proposal("create-asset", vendor)), offered = listOf("create-asset")).single()
+
+        assertThat(card.summary).isEqualTo("Registar o ativo «Empresa de contabilidade» (tipo: fornecedor, criticidade: alta, responsável: Rui).")
+        assertThat(card.request!!.body).isEqualTo(vendor)
+    }
+
+    @Test
     fun `a caller sees only the operations their permissions allow`() {
         val analyst = actions("asset:create", "dashboard:read", "notification:read", "notification:edit")
 

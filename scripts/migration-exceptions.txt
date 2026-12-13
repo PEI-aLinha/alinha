@@ -12,3 +12,6 @@ plugins/feature/assessment/backend/src/main/resources/db/migration/assessment/V2
 # Same version as core/V20261208100000__core_assistant_handoff (alinha#379), so Flyway refused to start. No release
 # has applied it. The risk-assets plugin renamed it to V20261210150000 (risk-assets#49).
 plugins/feature/risk-assets/backend/src/main/resources/db/migration/riskassets/V20261208100000__riskassets_risk_status_review_residual.sql
+
+# assessment main squash-merged the branch b0dd0b5c was on (assessment#82/#83, #81), so the old pointer is not an ancestor.
+pointer plugins/feature/assessment 7f510dee207f597923df4b038a88931846b516bf

@@ -38,8 +38,51 @@ object HandoffRule {
     /** Starts as advice-seeking, not as a request: "devo falar com um consultor?" */
     private val ADVICE = Regex("^(?:sera que )?(?:devo|deverei|devemos|e necessario|tenho de|temos de|e obrigatorio) ")
 
+    /**
+     * The words the rules above hang on. A token one or two edits away ("consult", "cosultr", "falat") is read as the
+     * word: people type fast, and a request for a person must never be missed over a typo. The AI Service has the same
+     * list (`assistant.py`, `_VOCABULARY`).
+     */
+    private val VOCABULARY = listOf(
+        "consultor", "consultora", "consultores", "consultoras", "humano", "humana", "tecnico", "tecnica",
+        "falar", "conversar", "contactar", "contatar", "quero", "queria", "preciso", "precisava", "passar", "transferir",
+    )
+
+    /** Real words one edit from a vocabulary word: never corrected. */
+    private val KNOWN_WORDS = setOf("consultoria", "consultorias", "consultorio", "consultorios", "tecnicas", "humanos", "humanas", "pessoal")
+    private const val MIN_FUZZY_LENGTH = 4
+    private const val LONG_WORD = 7
+
+    internal fun canonicalWords(plain: String): String = plain.split(' ').joinToString(" ") { token ->
+        if (token.length < MIN_FUZZY_LENGTH || token in VOCABULARY || token in KNOWN_WORDS) return@joinToString token
+        val limit = if (token.length >= LONG_WORD) 2 else 1
+        VOCABULARY
+            .filter { it[0] == token[0] }
+            .map { it to editDistance(token, it, limit) }
+            .filter { (_, distance) -> distance <= limit }
+            .minByOrNull { (_, distance) -> distance }
+            ?.first ?: token
+    }
+
+    /** Levenshtein distance, giving up (returning `limit + 1`) once it must exceed [limit]. */
+    private fun editDistance(a: String, b: String, limit: Int): Int {
+        if (kotlin.math.abs(a.length - b.length) > limit) return limit + 1
+        var previous = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val current = IntArray(b.length + 1)
+            current[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            }
+            if (current.min() > limit) return limit + 1
+            previous = current
+        }
+        return previous[b.length]
+    }
+
     fun asksForPerson(text: String): Boolean {
-        val plain = normalise(text)
+        val plain = canonicalWords(normalise(text))
         if (ADVICE.containsMatchIn(plain)) return false
         return REQUEST.any { it.containsMatchIn(plain) }
     }
@@ -53,7 +96,7 @@ object HandoffRule {
 /**
  * When the core hands a conversation off by itself, from the AI Service's deterministic signal (ADR 0025). Stricter than
  * the signal: a greeting, thanks or a very short message never hands off, and the signal must fit the answer it came with
- * (`out_of_scope` only for a real non-answer, `low_confidence` only for a legal answer), so a stray flag is not enough.
+ * (`out_of_scope` only for a real non-answer, `low_confidence` only for a legal answer, `requested` when the person asked), so a stray flag is not enough.
  */
 object AutoHandoffRule {
     /** Fewer letters than this is never a question ("ok", "sim", "não"). */
@@ -74,13 +117,21 @@ object AutoHandoffRule {
         return PLEASANTRIES.any { plain == it || plain.startsWith("$it ") }
     }
 
+    private val ANNOUNCEMENT = Regex("\\bvou passar (?:a|esta) conversa\\b|\\bvao responder-lhe aqui no chat\\b")
+
+    /** Whether [answer] says the conversation is being handed to the team (the platform's own sentence), not offers to. */
+    fun announcesHandoff(answer: String): Boolean = ANNOUNCEMENT.containsMatchIn(HandoffRule.plain(answer))
+
     /** The reason to hand off by itself, or null: only for [OUT_OF_SCOPE] a non-answer, for [LOW_CONFIDENCE] a legal answer. */
-    fun reasonFor(text: String, signal: HandoffSignal?, notAnswered: Boolean, kind: AnswerKind?): HandoffReason? {
+    fun reasonFor(text: String, signal: HandoffSignal?, notAnswered: Boolean, kind: AnswerKind?, answer: String? = null): HandoffReason? {
         if (signal == null || !signal.suggested || isPleasantryOrTooShort(text)) return null
         return when (signal.reason) {
             HandoffReason.OUT_OF_SCOPE -> signal.reason.takeIf { notAnswered }
             HandoffReason.LOW_CONFIDENCE ->
                 signal.reason.takeIf { !notAnswered && kind == AnswerKind.LEGAL }
+            // The answer tells the person the conversation goes to the team: then it must. A bare flag on an ordinary answer
+            // is still only a suggestion.
+            HandoffReason.REQUESTED -> signal.reason.takeIf { answer != null && announcesHandoff(answer) }
             else -> null
         }
     }

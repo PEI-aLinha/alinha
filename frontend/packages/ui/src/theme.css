@@ -5,6 +5,7 @@
 @import '@fontsource/nunito-sans/700.css';
 @import '@fontsource/nunito-sans/800.css';
 @import '@fontsource/ibm-plex-mono/500.css';
+@import './inline-ai.css';
 
 /* Tokens from docs/design-spec.md (same names as the Figma color/* variables). */
 @theme {
@@ -28,6 +29,7 @@
   --color-aurora-mint: #6fd6bf;
   --color-aurora-teal: #2fa89a;
   --color-aurora-aqua: #8fe0e6;
+  /* Busy-only extras: vivid enough to read on white. */
   --color-silver: #747b82;
   --color-silver-soft: #d9dde0;
   --color-line: #858b90;
@@ -293,7 +295,7 @@
     --aurora-calm: 0.55;
     --aurora-busy: 1;
     --aurora-slow: 22s;
-    --aurora-fast: 7s;
+    --aurora-fast: 4.5s;
     position: absolute;
     inset: 0 0 auto 0;
     /* At least the chat column, and down to the viewport bottom (--chat-top is set by the thread). */
@@ -318,7 +320,11 @@
     will-change: transform;
     animation: aurora-drift var(--aurora-slow) ease-in-out infinite alternate;
   }
-  .aurora[data-busy='true'] > i { animation-duration: var(--aurora-fast) }
+  /* Working: same greens, but the blobs travel much further, faster and breathe, each on its own period. */
+  .aurora[data-busy='true'] > i { animation-name: aurora-surge; animation-duration: var(--aurora-fast) }
+  .aurora[data-busy='true'] > i:nth-child(2) { animation-duration: calc(var(--aurora-fast) * 1.3) }
+  .aurora[data-busy='true'] > i:nth-child(3) { animation-duration: calc(var(--aurora-fast) * 0.8) }
+  .aurora[data-busy='true'] > i:nth-child(4) { animation-duration: calc(var(--aurora-fast) * 1.6) }
   .aurora > i:nth-child(1) {
     width: 70%; height: 60%; left: -15%; top: -18%;
     background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-mint) 62%, transparent), transparent);
@@ -337,6 +343,12 @@
     width: 45%; height: 45%; left: 38%; top: 24%;
     background: radial-gradient(closest-side, color-mix(in srgb, color-mix(in srgb, var(--color-brand) 30%, var(--color-aurora-mint)) 55%, transparent), transparent);
     animation-delay: -4s; animation-direction: alternate-reverse;
+  }
+  @keyframes aurora-surge {
+    0% { transform: translate3d(-22%, -16%, 0) scale(0.85) }
+    35% { transform: translate3d(26%, 8%, 0) scale(1.3) }
+    70% { transform: translate3d(-8%, 30%, 0) scale(0.95) }
+    100% { transform: translate3d(20%, -10%, 0) scale(1.2) }
   }
   @keyframes aurora-drift {
     0% { transform: translate3d(-9%, -6%, 0) scale(0.92) }
@@ -476,6 +488,30 @@
     0%, 100% { transform: scale(0.85); opacity: 0.55 }
     50% { transform: scale(1.25); opacity: 1 }
   }
+  /*
+   * Light mode only (dark keeps the values above): the pastel aurora colours are close to white, so on a white page the
+   * blobs, the halo, the orb and the flowing text almost vanish. Here they get more saturation, and the text's stops
+   * stay at 4.5:1 or more against the paper (checked in aiColours.test.ts).
+   */
+  :root:not([data-theme='dark']) .aurora > i:nth-child(1) { background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-mint) 90%, transparent), transparent) }
+  :root:not([data-theme='dark']) .aurora > i:nth-child(2) { background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-aqua) 85%, transparent), transparent) }
+  :root:not([data-theme='dark']) .aurora > i:nth-child(3) { background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-teal) 70%, transparent), transparent) }
+  :root:not([data-theme='dark']) .composer-glow {
+      --halo-glow: 0.95;
+      --halo-ring: conic-gradient(from var(--halo-angle), var(--color-signal), var(--color-aurora-mint), var(--color-aurora-aqua), var(--color-aurora-teal), var(--color-signal));
+    }
+  :root:not([data-theme='dark']) .shimmer-text {
+      background-image: linear-gradient(
+        100deg,
+        var(--color-brand-deep) 0%,
+        color-mix(in srgb, var(--color-aurora-teal) 62%, var(--color-brand-deep)) 25%,
+        color-mix(in srgb, var(--color-aurora-mint) 45%, var(--color-brand-deep)) 50%,
+        color-mix(in srgb, var(--color-aurora-teal) 62%, var(--color-brand-deep)) 75%,
+        var(--color-brand-deep) 100%
+      );
+    }
+  :root:not([data-theme='dark']) .ai-orb::before { background: conic-gradient(var(--color-brand), var(--color-signal), var(--color-aurora-mint), var(--color-aurora-teal), var(--color-brand)) }
+  :root:not([data-theme='dark']) .ai-orb::after { background: radial-gradient(closest-side, color-mix(in srgb, var(--color-aurora-teal) 85%, transparent), transparent) }
   .ai-sparkle { animation: ai-sparkle 2.4s ease-in-out infinite }
   @keyframes ai-sparkle {
     0%, 100% { transform: scale(0.88) rotate(0deg) }
@@ -604,7 +640,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .aurora, .aurora[data-busy='true'] { transition: none; filter: none }
-    .aurora > i, .aurora[data-busy='true'] > i { animation: none; will-change: auto }
+    .aurora > i, .aurora[data-busy='true'] > i { animation: none; will-change: auto; transition: none }
     .aurora[data-busy='true'] { opacity: var(--aurora-busy) }
     .composer-glow[data-busy='true']::before, .composer-glow[data-busy='true']::after { animation: none }
     .composer-glow::before, .composer-glow::after { transition: none }

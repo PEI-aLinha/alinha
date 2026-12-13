@@ -19,6 +19,7 @@ describe('assistant visual effects', () => {
   it('keeps the aurora and the composer halo calm while idle', () => {
     renderWithHost(<ChatThread {...base} />)
     expect(screen.getByTestId('aurora')).toHaveAttribute('data-busy', 'false')
+    expect(screen.getByTestId('aurora').querySelectorAll('i')).toHaveLength(4)
     expect(screen.getByRole('form', { name: 'Escrever ao assistente' })).toHaveAttribute('data-busy', 'false')
   })
 
@@ -43,6 +44,14 @@ describe('assistant visual effects', () => {
     expect(reduced).toMatch(/\.aurora\[data-busy='true'\] \{ opacity/)
     const forced = css.slice(css.lastIndexOf('@media (forced-colors: active)'))
     expect(forced).toContain('.aurora { display: none }')
+  })
+
+  it('makes the green blobs surge further and faster while working, with transform-only keyframes', () => {
+    expect(css).toContain(".aurora[data-busy='true'] > i { animation-name: aurora-surge")
+    const body = css.slice(css.indexOf('@keyframes aurora-surge'), css.indexOf('@keyframes aurora-surge') + 400)
+    expect(body).toContain('transform')
+    expect(body).not.toMatch(/\b(left|top|width|height|margin)\s*:/)
+    expect(css).not.toContain('.aurora > b')
   })
 
   it('defines the tuning properties and no hard-coded colour outside the token blocks', () => {

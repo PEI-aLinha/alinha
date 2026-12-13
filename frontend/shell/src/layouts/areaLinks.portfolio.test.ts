@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { areaLinks } from './areaLinks'
+import { tabOrder } from './MobileTabBar'
+import type { FrontendPlugin } from '@alinha/plugin-sdk'
 
 describe('areaLinks, portfolio assistant (ADR 0028)', () => {
   it('lists «Assistente» in the portfolio for whoever may read the portfolio, whatever they may do in a conversation', () => {
@@ -28,5 +30,18 @@ describe('areaLinks, portfolio assistant (ADR 0028)', () => {
     const links = areaLinks([], 'client', () => true, '/org/acme')
     expect(links.filter((l) => l.emphasis === 'assistant').map((l) => l.to)).toEqual(['/org/acme/assistant'])
     expect(links.filter((l) => l.emphasis === undefined && l.to.endsWith('/assistant'))).toEqual([])
+  })
+
+  it('puts «Assistente» before every plugin entry, in the side menu and on the tab bar', () => {
+    const plugin = {
+      id: 'x', routes: [],
+      nav: [
+        { label: 'Início', path: 'home', area: 'client', order: 10, mobileOrder: 1 },
+        { label: 'Ativos', path: 'assets', area: 'client', order: 20 },
+      ],
+    } as unknown as FrontendPlugin
+    const links = areaLinks([plugin], 'client', () => true, '/org/acme')
+    expect(links.map((l) => l.label)[0]).toBe('Assistente')
+    expect(tabOrder(links).map((l) => l.label)[0]).toBe('Assistente')
   })
 })

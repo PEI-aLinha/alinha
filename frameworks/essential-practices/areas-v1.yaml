@@ -1,0 +1,37 @@
+# Which area each control of frameworks/essential-practices/v1/catalogue.yaml belongs to, for the per-area score (Pessoas / Tecnologia /
+# Processos). Format: contracts/frameworks/areas-map.v1.schema.json. The Compliance Engine counts, per area, the share
+# of compliant controls among the evaluated ones (deterministic, RNF05). People: who is
+# responsible and trained. Technology: accounts, devices, data, web, email and network protection. Processes: rules,
+# incidents, suppliers and legal duties.
+# A control not listed is left out of the area scores. Every change must raise mappingVersion (CI checks it).
+framework: essential-practices
+catalogueVersion: 1
+mappingVersion: 1
+areas:
+  - area: people
+    controls:
+      - EP.GOV-1
+      - EP.PEO-1
+      - EP.PEO-2
+  - area: technology
+    controls:
+      - EP.ACC-1
+      - EP.ACC-2
+      - EP.DEV-1
+      - EP.DEV-2
+      - EP.DEV-3
+      - EP.DEV-4
+      - EP.DAT-1
+      - EP.DAT-2
+      - EP.WEB-1
+      - EP.EML-1
+      - EP.NET-1
+  - area: processes
+    controls:
+      - EP.ACC-3
+      - EP.GOV-2
+      - EP.INC-1
+      - EP.INC-2
+      - EP.SUP-1
+      - EP.WEB-2
+      - EP.LEG-1

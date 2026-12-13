@@ -48,11 +48,22 @@ class AutoHandoffRuleTest {
     }
 
     @Test
-    fun `a withdrawn signal, a sensitive topic or a request alone never hands off by itself`() {
+    fun `a withdrawn signal, a sensitive topic or a bare request flag never hands off by itself`() {
         assertThat(AutoHandoffRule.reasonFor(question, HandoffSignal(false, HandoffReason.LOW_CONFIDENCE), false, AnswerKind.LEGAL)).isNull()
         assertThat(AutoHandoffRule.reasonFor(question, HandoffSignal(true, HandoffReason.SENSITIVE_TOPIC), false, AnswerKind.LEGAL)).isNull()
-        assertThat(AutoHandoffRule.reasonFor(question, HandoffSignal(true, HandoffReason.REQUESTED), false, AnswerKind.LEGAL)).isNull()
+        assertThat(AutoHandoffRule.reasonFor(question, HandoffSignal(true, HandoffReason.REQUESTED), false, AnswerKind.LEGAL, "Resposta.")).isNull()
         assertThat(AutoHandoffRule.reasonFor(question, null, true, null)).isNull()
+    }
+
+    @Test
+    fun `a request hands off when the answer tells the person it does, unless it is only a pleasantry`() {
+        val signal = HandoffSignal(true, HandoffReason.REQUESTED)
+        val told = "Vou passar a conversa à equipa de consultoria; vão responder-lhe aqui no chat."
+        assertThat(AutoHandoffRule.reasonFor("Quero falat com cosultr", signal, false, AnswerKind.GUIDANCE, told)).isEqualTo(HandoffReason.REQUESTED)
+        assertThat(AutoHandoffRule.reasonFor("Quero falat com cosultr", signal, false, AnswerKind.GUIDANCE, "Posso passar a conversa à equipa.")).isNull()
+        assertThat(AutoHandoffRule.reasonFor("Quero falat com cosultr", signal, false, AnswerKind.GUIDANCE)).isNull()
+        assertThat(AutoHandoffRule.reasonFor("obrigado", signal, false, null, told)).isNull()
+        assertThat(AutoHandoffRule.reasonFor("Quero falat com cosultr", HandoffSignal(false, HandoffReason.REQUESTED), false, null, told)).isNull()
     }
 
     @Test

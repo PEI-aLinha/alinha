@@ -1,0 +1,16 @@
+{
+  "text": "Cenário: ...",
+  "model": "fake/eu-model-1",
+  "promptVersion": "risk-scenario.v1",
+  "sources": [],
+  "generatedAt": "2026-12-13T10:00:00Z",
+  "aiGenerated": true,
+  "requiresHumanReview": true,
+  "riskScenario": {
+    "scenario": "Um ataque de ransomware cifra o servidor de ficheiros e as cópias guardadas no mesmo servidor. A empresa fica sem acesso aos documentos durante vários dias.",
+    "impactMinEur": -1,
+    "impactMaxEur": 40000,
+    "mitigation": "Guardar uma cópia fora do servidor e testar a recuperação todos os trimestres.",
+    "mitigationCostEur": 1800
+  }
+}

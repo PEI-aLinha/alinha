@@ -40,7 +40,13 @@ from ai_service.errors import UnknownTask
 from ai_service.knowledge.index import Hit, KnowledgeBase
 from ai_service.knowledge.lexical import has_topic
 from ai_service.policy import POLICY_TASK, check_policy_context, policy_queries
-from ai_service.prompts import get_template
+from ai_service.risk_scenario import (
+    RiskScenario,
+    check_risk_scenario_context,
+    parse_risk_scenario,
+)
+from ai_service.risk_scenario import render_text as render_risk_scenario_text
+from ai_service.prompts import PromptTemplate, get_template
 from ai_service.providers.base import LlmProvider
 from ai_service.question_context import check_question_context
 from ai_service.structured import DraftItem, actions_of, parse_items, render_text
@@ -446,11 +452,31 @@ class AiDraft(BaseModel):
     proposed_actions: list[ProposedAction] | None = Field(default=None, max_length=MAX_PROPOSED_ACTIONS)
     # Question task only: a consultant should take over; left out when no signal applies.
     handoff: Handoff | None = None
+    # Risk-scenario task only: the structured proposal (scenario, impact range, mitigation and its cost); left out otherwise.
+    risk_scenario: RiskScenario | None = None
     # What the model call cost (a /v1/drafts response only); left out when the provider reports none.
     usage: UsageReport | None = None
 
 
-def answer_kind_of(question: str, sources: list[str], organization: list[OrganizationSource]) -> AnswerKind:
+# question.v12 may answer with one short clarifying question (rule J); older prompts never do, so they keep their kinds.
+CLARIFYING_PROMPT_VERSIONS = frozenset({"question.v12", "question.v13", "question.v14", "question.v15"})
+MAX_CLARIFYING_QUESTION_CHARS = 300
+
+
+def is_clarifying_question(text: str) -> bool:
+    """One short line that is a single question: what rule J of question.v12 asks for when the data does not say enough."""
+    stripped = text.strip()
+    return (
+        0 < len(stripped) <= MAX_CLARIFYING_QUESTION_CHARS
+        and stripped.endswith("?")
+        and stripped.count("?") == 1
+        and "\n" not in stripped
+    )
+
+
+def answer_kind_of(
+    question: str, sources: list[str], organization: list[OrganizationSource], *, clarifying: bool = False
+) -> AnswerKind:
     """`legal` when the text cites legislation, `organization` when only the organization's data, else `guidance`.
 
     A text that cites nothing is a `conversation` when the question is chit-chat (a greeting, thanks, "explica melhor"),
@@ -460,7 +486,7 @@ def answer_kind_of(question: str, sources: list[str], organization: list[Organiz
         return "legal"
     if organization:
         return "organization"
-    return "conversation" if is_chitchat(question) else "guidance"
+    return "conversation" if clarifying or is_chitchat(question) else "guidance"
 
 
 def prepare_excerpts(task: str, context: dict[str, Any], hits: list[Hit], knowledge: KnowledgeBase, budget: int) -> list[Hit]:
@@ -600,6 +626,9 @@ async def create_draft(
     if is_policy:
         check_policy_context(body.context)
 
+    if template.output == "scenario":
+        return await _risk_scenario_draft(body.context, template, provider)
+
     settings = get_settings()
     hits = await search_excerpts(body.task, body.context, actions, knowledge, settings)
 
@@ -636,6 +665,25 @@ async def create_draft(
         items=items,
         organization_sources=organization or None,
         usage=usage,
+    )
+
+
+async def _risk_scenario_draft(context: dict[str, Any], template: PromptTemplate, provider: LlmProvider) -> AiDraft:
+    """A scenario for one risk: no legislation search (it reads the risk's own data), no sources, nothing cited."""
+    check_risk_scenario_context(context)
+    meter = UsageMeter()
+    result = await provider.complete(system=template.system, user=user_message(context, []), json_output=True)
+    meter.add(result.usage)
+    meter.log(endpoint="draft", model=result.model, tools=0)
+    scenario = parse_risk_scenario(result.text)
+    return AiDraft(
+        text=render_risk_scenario_text(scenario),
+        model=result.model,
+        prompt_version=template.version,
+        sources=[],
+        generated_at=datetime.now(UTC),
+        risk_scenario=scenario,
+        usage=meter.report() if result.usage is not None else None,
     )
 
 
@@ -690,7 +738,8 @@ def _question_draft(
     if rejected:
         # Which rule only: the text may echo the client's data.
         log.warning("question answer refused by rule %s", rejected)
-    kind = None if not_answered else answer_kind_of(question, sources, organization)
+    clarifying = prompt_version in CLARIFYING_PROMPT_VERSIONS and is_clarifying_question(text)
+    kind = None if not_answered else answer_kind_of(question, sources, organization, clarifying=clarifying)
     cited_scores = [h.score for h in hits if h.reference in sources]
     reason = handoff_reason(
         question=question,
@@ -700,6 +749,7 @@ def _question_draft(
         low_score=settings.knowledge_low_score,
         not_answered=not_answered,
         suggestions=can_handoff(context),
+        announced=parsed.handoff_announced,
     )
     draft = AiDraft(
         text=NOT_ANSWERED_TEXT if not_answered else text,

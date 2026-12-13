@@ -58,8 +58,19 @@ def contract_validator(schema: str):
     return Draft202012Validator(root, format_checker=FormatChecker())
 
 
+RISK_SCENARIO_ANSWER = {
+    "scenario": "Um ataque de ransomware cifra o servidor de ficheiros e a empresa fica sem os documentos durante vários dias.",
+    "impactMinEur": 8000,
+    "impactMaxEur": 40000,
+    "mitigation": "Guardar uma cópia fora do servidor e testar a recuperação todos os trimestres.",
+    "mitigationCostEur": 1800,
+}
+
+
 def items_answer(context: dict) -> str:
     """A well-formed structured answer for context.actions: every action once, ranked in the order sent."""
+    if isinstance(context.get("untrusted"), dict) and "risk" in context["untrusted"]:
+        return json.dumps(RISK_SCENARIO_ANSWER)
     return json.dumps({"items": [
         {"actionId": a["id"], "rank": n, "rationale": f"Texto da ação {n}."}
         for n, a in enumerate(context.get("actions", []), start=1)

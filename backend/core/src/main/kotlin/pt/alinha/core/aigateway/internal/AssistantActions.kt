@@ -549,7 +549,7 @@ internal object SummaryWords {
         "low" to "baixa", "medium" to "média", "high" to "alta",
         "server" to "servidor", "network" to "rede", "application" to "aplicação", "database" to "base de dados",
         "equipment" to "equipamento", "cloud-service" to "serviço na nuvem", "storage" to "armazenamento",
-        "ot-system" to "sistema industrial (OT)", "other" to "outro",
+        "ot-system" to "sistema industrial (OT)", "vendor" to "fornecedor", "other" to "outro",
         "nis2-qnrcs" to "NIS2/QNRCS", "soc-cmm" to "SOC-CMM",
         "dashboard" to "Painel", "assets" to "Ativos", "risks" to "Riscos", "assessment" to "Avaliação",
         "assessment/results" to "Resultados da avaliação", "tasks" to "Tarefas", "team" to "Equipa",

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://alinha.pt/contracts/frameworks/areas-map.v1.schema.json",
+  "title": "Areas map v1",
+  "description": "Format of frameworks/<framework>/areas-v<n>.yaml: which of the three areas (people, technology, processes) each control of catalogue version n belongs to, for the per-area score of the Compliance Engine. Loaded at runtime next to the catalogue it points at. A control not listed is left out of the area scores. Field names and values in English.",
+  "type": "object",
+  "required": ["framework", "catalogueVersion", "mappingVersion", "areas"],
+  "additionalProperties": false,
+  "properties": {
+    "framework": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "Framework id, equal to its folder name, e.g. nis2-qnrcs"
+    },
+    "catalogueVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The catalogue version whose control ids this map uses, equal to the n of areas-v<n>.yaml"
+    },
+    "mappingVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Raised on every change to the map: the score says which mapping it was computed with"
+    },
+    "areas": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/area" }
+    }
+  },
+  "$defs": {
+    "area": {
+      "type": "object",
+      "required": ["area", "controls"],
+      "additionalProperties": false,
+      "properties": {
+        "area": {
+          "type": "string",
+          "enum": ["people", "technology", "processes"]
+        },
+        "controls": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z0-9]+([.-][A-Za-z0-9]+)*$",
+            "description": "Id of a control of the catalogue version. A control may be in one area only."
+          }
+        }
+      }
+    }
+  }
+}

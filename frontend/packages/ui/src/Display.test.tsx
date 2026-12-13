@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AIBadge, Badge, CriticalityBadge, RiskBadge, levelClass } from './Badge'
 import { Card, Note, StatCard } from './Card'
 import { PageHeader } from './PageHeader'
+import { PaneModeContext } from './PaneMode'
 import { ErrorDescriberProvider, type ErrorDescription } from './ErrorDescriber'
 import { EmptyState, ErrorState, SkeletonRows } from './States'
 
@@ -104,5 +105,16 @@ describe('states', () => {
   it('loading rows are announced once, as a status', () => {
     render(<SkeletonRows rows={2} />)
     expect(screen.getByRole('status', { name: 'A carregar…' })).toBeInTheDocument()
+  })
+})
+
+describe('PageHeader in the side pane', () => {
+  it('shows nothing: no title, subtitle, help or actions', () => {
+    const { container } = render(
+      <PaneModeContext.Provider value>
+        <PageHeader title="Ativos" subtitle="O que a empresa usa" actions={<button>Exportar registo</button>} help={<button>Ajuda</button>} />
+      </PaneModeContext.Provider>,
+    )
+    expect(container).toBeEmptyDOMElement()
   })
 })

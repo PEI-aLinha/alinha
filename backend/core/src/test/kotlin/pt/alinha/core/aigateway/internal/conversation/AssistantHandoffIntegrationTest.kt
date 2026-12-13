@@ -283,6 +283,21 @@ class AssistantHandoffIntegrationTest {
     }
 
     @Test
+    fun `an answer that tells the person it hands off does, even when the wording had typos`() {
+        val id = create()
+        ai.next = draft(
+            "Vou passar a conversa à equipa de consultoria; vão responder-lhe aqui no chat.", AnswerKind.GUIDANCE,
+            HandoffSignal(true, HandoffReason.REQUESTED),
+        )
+
+        send(id, "Quero falat com cosultr").andExpect {
+            status { isOk() }
+            jsonPath("$.status") { value("handed_off") }
+        }
+        assertThat(handedOffEvents(id)).hasSize(1)
+    }
+
+    @Test
     fun `a sensitive topic only suggests the handoff, the conversation stays open`() {
         val id = create()
         ai.next = draft("Há prazos de notificação [NIS2 art. 21].", AnswerKind.LEGAL, HandoffSignal(true, HandoffReason.SENSITIVE_TOPIC))

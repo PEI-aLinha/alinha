@@ -132,6 +132,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/organization/access-review": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The latest review of who has access to the organization
+         * @description When the Designated Officer last confirmed that the people on the team page are the right ones, and when the
+         *     next review is due (three months later). `due` is true without any review and once `nextDueOn` has come;
+         *     `lastReviewedAt`, `nextDueOn` and `members` are null without one. Permission `member:read` (Designated Officer).
+         */
+        get: operations["getAccessReview"];
+        put?: never;
+        /**
+         * Confirm that the people with access are the right ones
+         * @description Records a review now: who confirmed (the caller) and how many people had access. Nothing is removed or
+         *     changed; people leave the team through `DELETE /api/organization/members/{memberId}`. Audited in the same
+         *     transaction (`organization.access-reviewed`, with the count, never names). Permission `member:manage`
+         *     (Designated Officer).
+         */
+        post: operations["confirmAccessReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organization/members": {
         parameters: {
             query?: never;
@@ -149,8 +185,13 @@ export interface paths {
         /**
          * Everyone with an account in the current organization
          * @description The Designated Officer first, then the analysts by name (organization#6, ADR 0007). Consultants are not
-         *     members: they are assigned. Not paginated: an SME's team is a handful of people. Permission `member:read`
+         *     members: they are assigned. Permission `member:read`
          *     (Designated Officer).
+         *
+         *     **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+         *     exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+         *     same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+         *     `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
          */
         get: operations["listMembers"];
         put?: never;
@@ -365,10 +406,15 @@ export interface paths {
         /**
          * The caller's tasks in the current organization
          * @description Work other plugins gave to the caller (organization#7): only the caller's own tasks, never another member's.
-         *     Open tasks first, by due date (none last), then the done ones, most recent first. Not paginated: a member
+         *     Open tasks first, by due date (none last), then the done ones, most recent first. A member
          *     has one task per piece of work given to them (tens, not thousands). Permission `task:read` (Designated
          *     Officer, analyst). A consultant gets `403`, with or without `X-Alinha-Tenant`: the permission check runs
          *     before the tenant is resolved, so the `400` for a consultant's missing header does not apply here.
+         *
+         *     **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+         *     exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+         *     same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+         *     `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
          */
         get: operations["listMyTasks"];
         put?: never;
@@ -396,8 +442,13 @@ export interface paths {
         /**
          * Every task of the current organization
          * @description For the Designated Officer's team page (organization#39): every member's tasks, in the same order as
-         *     `GET /tasks/mine` (open first by due date, then done). Not paginated, for the same reason. Permission
+         *     `GET /tasks/mine` (open first by due date, then done). Permission
          *     `task:manage` (Designated Officer).
+         *
+         *     **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+         *     exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+         *     same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+         *     `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
          */
         get: operations["listTasks"];
         put?: never;
@@ -690,6 +741,152 @@ export interface paths {
          *     (`code` = `SERVICE_NOT_FOUND`). Permission `critical-service:edit` (Designated Officer).
          */
         patch: operations["patchCriticalService"];
+        trace?: never;
+    };
+    "/api/risk-assets/suggestions": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assets and risks proposed from the integrations
+         * @description Pending proposals derived from provider evidence (alinha#17) and, when the organization registers, from its
+         *     profile (source `organization`, no evidence): never created on their own, a person accepts
+         *     or dismisses each one. Risk proposals are listed only to who holds `risk:read-draft` (the consultant).
+         *     Permission `asset:read`.
+         */
+        get: operations["listIntegrationSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/suggestions/assets/{suggestionId}/accept": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a proposed asset
+         * @description Registers the asset through the inventory (audited like a manual one; owner defaults to "A definir"). Permission `asset:create`. `404` when it does not exist, `409` when it was already decided.
+         */
+        post: operations["acceptAssetSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/suggestions/assets/{suggestionId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss a proposed asset
+         * @description The asset is not proposed again by later collections. Permission `asset:create`. `404` when it does not exist, `409` when it was already decided.
+         */
+        post: operations["dismissAssetSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/suggestions/risks/{suggestionId}/accept": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a proposed risk
+         * @description Registers the risk linked to its asset, which must have been accepted first (`422` otherwise). Permission `risk:edit`. `404` when it does not exist, `409` when it was already decided.
+         */
+        post: operations["acceptRiskSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/suggestions/risks/{suggestionId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss a proposed risk
+         * @description The risk is not proposed again by later collections. Permission `risk:edit`. `404` when it does not exist, `409` when it was already decided.
+         */
+        post: operations["dismissRiskSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/risk-assets/assets": {
@@ -1399,6 +1596,202 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assessment/roadmap/actions/{actionId}/progress": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Follow up an action of a validated plan (state, assignee, date)
+         * @description The organization says where an action of a current, validated plan is, who does it and until when. The
+         *     assignee gets it as a task (type `assessment-roadmap-action`), closed when the action is `done`. Before the
+         *     plan is validated: `409` (`code` = `ROADMAP_UNDER_REVIEW`). An action of no current plan of the organization:
+         *     `404` (`code` = `ROADMAP_ACTION_NOT_FOUND`). An unknown `status`, or an `assigneeId` that is not a member:
+         *     `422`. Audited (`roadmap.action.progress`, ids only). Permission `roadmap:progress` (Designated Officer).
+         */
+        put: operations["updateRoadmapActionProgress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/return": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give an evaluated assessment back to the client ("Devolver ao cliente")
+         * @description The consultant returns an `evaluated` assessment to the client with a short comment: it goes back to `draft`
+         *     and its answers can change again. The results and the roadmap, which were not validated and never shown to the
+         *     client, are discarded (with the AI order and any action the consultant proposed on them); the next submission
+         *     computes them again. The comment is the first message of the review thread (`kind` = `returned`). Audited as
+         *     `assessment.returned` (ids only) and published as `AssessmentReturned`; the Designated Officer is told in the
+         *     app. `RoadmapValidated` is untouched: a validated assessment cannot be returned.
+         *
+         *     Permission `assessment:return` (consultant). Any status other than `evaluated`: `409`
+         *     (`code` = `ASSESSMENT_NOT_RETURNABLE`). An empty comment, or one over 1000 characters: `422`.
+         */
+        post: operations["returnAssessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/assessments/{assessmentId}/comments": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The review thread of an assessment, oldest first
+         * @description The reasons an assessment was returned and the comments on its controls, from the consultant and from the
+         *     client's responsible person, in the order written. Permission `assessment:read`.
+         */
+        get: operations["listReviewComments"];
+        put?: never;
+        /**
+         * Write a short comment on the assessment, a control or one of its questions
+         * @description Permission `assessment:comment` (consultant, Designated Officer). The side (`consultant` or `client`) comes
+         *     from the caller's role, never from the body. A `controlId` or `questionId` that is not in the assessment:
+         *     `404` (`code` = `COMMENT_TARGET_NOT_FOUND`). Audited as `assessment.comment.added` with ids only, never the text.
+         */
+        post: operations["addReviewComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/roadmap/assignees": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people of the organization an action can be given to
+         * @description Permission `roadmap:assign` (consultant). Names come from `/api/users/names`.
+         */
+        get: operations["listRoadmapAssignees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/roadmap/actions/{actionId}/assignment": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The consultant gives an action of a validated plan to a person of the client
+         * @description Same task and audit as the client's own follow-up (`updateRoadmapActionProgress`), with the action's status
+         *     kept. A missing `dueDate` keeps the date already chosen. Permission `roadmap:assign` (consultant). Before the
+         *     plan is validated: `409` (`ROADMAP_UNDER_REVIEW`). An `assigneeId` that is not a Designated Officer or analyst
+         *     of the organization: `422`.
+         */
+        put: operations["assignRoadmapAction"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assessment/roadmap/actions/{actionId}/remind": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The consultant reminds the person who has an action
+         * @description Publishes `TaskReminderRequested` through the organization's task API, at most once a day per task; the
+         *     assignee sees a notice in the app. `409` with `code` = `NOBODY_TO_REMIND` (no assignee, or the task is done) or
+         *     `REMINDER_TOO_SOON`. Permission `roadmap:assign` (consultant).
+         */
+        post: operations["remindRoadmapAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard-reports/traceability/{framework}": {
         parameters: {
             query?: never;
@@ -1488,12 +1881,17 @@ export interface paths {
          * Compliance summary of every client in the consultant's portfolio
          * @description One entry per client organization in the token's `tenants` claim that has data, for the consultant's portfolio
          *     dashboard (dashboard-reports#3, FR26, US08). Read from the plugin's read models (dashboard-reports#2), built from
-         *     domain events. Not paginated: a consultant has tens of clients, not thousands.
+         *     domain events. Ordered by `tenantId`.
+         *
+         *     **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+         *     exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+         *     same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+         *     `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
          *
          *     **No `X-Alinha-Tenant`:** this works across the consultant's assigned tenants, never on one chosen by the
          *     caller (ADR 0002). The set comes from `TenantContext.assignedTenants()`, read from the token, and every query
          *     is filtered with `tenant_id = ANY(:assigned)` (ADR 0006, "Reading across tenants"). A client without an entry
-         *     has no assessment yet; the page still lists it from the session's organizations.
+         *     has no evaluated assessment and no failed check; the page still lists it from the session's organizations.
          *
          *     The numbers are counts and the coverage the Compliance Engine computed (NFR05). This endpoint does not label a
          *     client as compliant or not. Permission `portfolio:read`, declared by the dashboard-reports plugin and granted
@@ -1573,6 +1971,78 @@ export interface paths {
          *     dashboard).
          */
         get: operations["getDashboardSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboard-reports/audit-readiness": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How ready the organization is for an audit
+         * @description "Pronto para auditoria": for each framework with a **validated** assessment, how close it is (`status`), what
+         *     the platform checks by itself (`system`: the providers' latest automatic checks) and what the team still has to
+         *     do (`team`: gaps to close, overdue actions, next deadline), with the `steps` that matter most, in order.
+         *
+         *     Deterministic and read-only: it re-reads the dashboard's figures (the Compliance Engine's, never a model's, RNF05)
+         *     and the roadmap's deadlines. `READY` only with no gap, no failing automatic check and no overdue action; `CLOSE`
+         *     at coverage 75% or more, or with only checks or actions left; `UNKNOWN` when coverage or gaps are not known
+         *     (never shown as 0). The deadlines are left out (0 overdue, no date) when the assessment plugin is absent or fails.
+         *     An empty `frameworks` means nothing validated yet, and `steps` then holds `VALIDATE_ASSESSMENT`.
+         *
+         *     Permission `dashboard:read` (Designated Officer, consultant; an analyst does not see it).
+         */
+        get: operations["getAuditReadiness"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboard-reports/score-history": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The organization's score history and trend, per framework
+         * @description The compliance coverage of each **validated** framework, one point per day (dashboard-reports#12): a daily job
+         *     and the events `RoadmapValidated` and `ComplianceStateChanged` each store the figure the dashboard shows. The
+         *     coverage is the Compliance Engine's, copied (NFR05); an evaluation nobody validated is never in it.
+         *
+         *     `points` are the last 30 days plus the point just before them, oldest first. `trend` compares the latest point
+         *     with the last one on or before 30 days ago (the oldest if the history is shorter), in percentage points, and is
+         *     **null with less than 7 days of history**: the page then says there is not enough history yet, never "0 points".
+         *     A framework without a snapshot is absent, so `items` is empty until the first validation. Permission
+         *     `dashboard:read`.
+         */
+        get: operations["getScoreHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1759,11 +2229,42 @@ export interface paths {
          *     `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
          *     values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
          *     `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
-         *     `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths` or `residualLikelihood`). The new
+         *     `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths`, `residualLikelihood`,
+         *     `exposureMinEur` or `exposureMaxEur`). The new
          *     risk's `status` follows its `treatment`. Audited and published as
          *     `RiskRegistered`. Permission `risk:edit` (consultant).
          */
         post: operations["registerRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risks/exposure-summary": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The total of the risks' own exposure estimates
+         * @description Adds the estimates (`Risk.exposureMinEur` and `exposureMaxEur`) of the organization's open risks, that is,
+         *     those that are neither `treated` nor `archived`, and counts how many of them have one. The estimates are the
+         *     organization's own, never calculated. Permission `risk:read`; the Designated Officer reads it once the
+         *     roadmap is validated, as the register.
+         */
+        get: operations["getRiskExposureSummary"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1913,6 +2414,40 @@ export interface paths {
          *     status before and after. Permission `risk:edit` (consultant).
          */
         post: operations["reopenRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/risk-assets/risks/{riskId}/scenario-draft": {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * An AI proposal of a scenario, an impact range and a mitigation for a risk
+         * @description Asks the AI for a proposal made from the risk's own data (title, vulnerability, description, its asset) and,
+         *     when the organization plugin gives them, the organization's sector and size. An ephemeral draft (ADR 0011):
+         *     nothing is stored, the risk is not changed and the Compliance Engine never reads it. The person reads it and
+         *     chooses what to put in the form, then saves with `PUT /api/risk-assets/risks/{riskId}`. Always labelled
+         *     `aiGenerated`; the amounts are the model's estimates. Audited as `ai.draft.created` with the provenance only
+         *     (never the text). No body. Permission `risk:edit` (consultant).
+         */
+        post: operations["draftRiskScenario"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3757,6 +4292,49 @@ export interface components {
              */
             consultant: components["schemas"]["ClientDashboardConsultant"] | null;
         };
+        AccessReview: {
+            /** Format: date-time */
+            lastReviewedAt: string | null;
+            /** Format: date */
+            nextDueOn: string | null;
+            /** @description True without any review, and once `nextDueOn` has come. */
+            due: boolean;
+            /** @description How many people had access when the latest review was confirmed. */
+            members: number | null;
+        };
+        AuditReadiness: {
+            frameworks: components["schemas"]["ReadinessFramework"][];
+            /** @description What the platform checks by itself, summed over the providers' latest collection. */
+            system: {
+                /** Format: int64 */
+                checksPassing: number;
+                /** Format: int64 */
+                checksFailing: number;
+            };
+            /** @description What the team still has to do. */
+            team: {
+                openGaps: number;
+                overdueActions: number;
+                /** Format: date */
+                nextDueOn: string | null;
+            };
+            /** @description What to do first, most urgent first; empty when everything is ready. */
+            steps: {
+                /** @enum {string} */
+                kind: "VALIDATE_ASSESSMENT" | "FIX_FAILING_CHECKS" | "CLOSE_OVERDUE_ACTIONS" | "CLOSE_GAPS";
+                count: number;
+            }[];
+        };
+        ReadinessFramework: {
+            framework: string;
+            /** Format: uuid */
+            assessmentId: string;
+            coverage: number | null;
+            openGaps: number | null;
+            evaluatedControls: number | null;
+            /** @enum {string} */
+            status: "READY" | "CLOSE" | "IN_PROGRESS" | "UNKNOWN";
+        };
         /**
          * @description `engineVersion`, `coverage` and `openGaps` are always present and null when unknown (the only encoding of an
          *     unknown figure in this payload).
@@ -3777,9 +4355,37 @@ export interface components {
             coverage: number | null;
             /** @description Controls that are a gap or partial; null when not known. */
             openGaps: number | null;
+            /**
+             * @description How many controls the Compliance Engine evaluated, the denominator of `coverage` ("N of M controls").
+             *     Optional: absent or null when not known (an evaluation projected before `AssessmentEvaluated` carried it).
+             */
+            evaluatedControls?: number | null;
             /** Format: date-time */
             validatedAt: string;
+            areas?: components["schemas"]["ClientDashboardAreas"];
         };
+        /**
+         * @description The Compliance Engine's score per area (Pessoas / Tecnologia / Processos), from the same control results as
+         *     `coverage` and the versioned map `frameworks/<framework>/areas-v<n>.yaml` (NFR05, never a model's). Optional:
+         *     absent or null when the framework version has no area map, or when the engine's latest stored evaluation is
+         *     not the one this entry shows (another catalogue version or `engineVersion`).
+         */
+        ClientDashboardAreas: {
+            /** @description Version of the area map the score was computed with. */
+            mappingVersion: number;
+            engineVersion: string;
+            /** @description Evaluated controls the map does not list; they are in the overall `coverage` only. */
+            unmappedControls: number;
+            /** @description Always three, in the order people, technology, processes. */
+            areas: {
+                /** @enum {string} */
+                area: "people" | "technology" | "processes";
+                /** @description Share of the area's evaluated controls that are compliant; null (never 0) when none was evaluated. */
+                coverage: number | null;
+                evaluatedControls: number;
+                compliantControls: number;
+            }[];
+        } | null;
         /**
          * @description One provider's latest run: its `EvidenceCollected` events that share its latest `occurredAt`
          *     (see `getDashboardSummary`).
@@ -3845,11 +4451,59 @@ export interface components {
              */
             lastAssessedAt: string | null;
             /**
-             * @description Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
-             *     (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
-             *     models through no event yet (ADR 0010). Absent or empty when every figure is known.
+             * @description Automatic checks that failed in each evidence provider's latest run (`EvidenceCollected`), all providers
+             *     together. A client with failed checks and no evaluated assessment also has an entry. Optional for
+             *     compatibility.
+             */
+            failedChecks?: number;
+            /**
+             * Format: date-time
+             * @description The later of the last evaluation and the last evidence collected; null when there is neither. Optional.
+             */
+            lastActivityAt?: string | null;
+            /**
+             * @description Change of the score in percentage points over the trend window (the worst framework's, see
+             *     `getScoreHistory`); null while there is too little history. Optional.
+             */
+            scoreDeltaPoints?: number | null;
+            /**
+             * Format: date
+             * @description The earliest date among the client's validated roadmap actions that are not done and have one (late ones
+             *     included): the most urgent action's date. Null when there is none, or when `overdueActions` is unavailable.
+             *     Optional.
+             */
+            nextDueOn?: string | null;
+            /**
+             * @description Display name (never an e-mail) of the person who has that most urgent action. Null when it has nobody, when
+             *     the account is gone or when the identity provider did not answer. Optional.
+             */
+            ownerName?: string | null;
+            /**
+             * @description Figures of this entry that cannot be known right now, so the page shows "—" instead of their value (which
+             *     is then 0 and means nothing). `overdueActions` when the Assessment plugin is absent or did not answer: the
+             *     count and the date are read through its api (ADR 0010, ADR 0012). Absent or empty when every figure is known.
              */
             unavailable?: ("coverage" | "openGaps" | "pendingValidations" | "overdueActions")[];
+        };
+        ScoreHistory: {
+            items: components["schemas"]["ScoreHistoryFramework"][];
+        };
+        ScoreHistoryFramework: {
+            framework: string;
+            points: components["schemas"]["ScorePoint"][];
+            trend: components["schemas"]["ScoreTrend"] | null;
+        };
+        ScorePoint: {
+            /** Format: date */
+            date: string;
+            coverage: number;
+            openGaps: number | null;
+        };
+        ScoreTrend: {
+            /** @description Change of the coverage in percentage points (negative when it fell). */
+            deltaPoints: number;
+            /** @description Days between the baseline point and the latest one. */
+            days: number;
         };
         StartAssessmentRequest: {
             /** @description Framework id, as in `frameworks/<id>/`, e.g. `nis2-qnrcs`, `gdpr`, `ai-act`. */
@@ -4213,6 +4867,27 @@ export interface components {
              *     status, which only the Compliance Engine gives (RNF05).
              */
             verification?: components["schemas"]["QuestionVerification"] | null;
+            /**
+             * @description An answer suggested from a provider's results for this question's control (item 18), only while the
+             *     answers are open and the saved answer is not the suggested one. Deterministic rules, no model; the person
+             *     confirms it (saves it as their answer) or ignores it. It never sets an answer or a control status.
+             */
+            suggestion?: components["schemas"]["AnswerSuggestion"] | null;
+        };
+        AnswerSuggestion: {
+            answer: components["schemas"]["AnswerValue"];
+            /** @description Plugin id of the provider the results come from, e.g. `external-surface`. */
+            provider: string;
+            /**
+             * @description Whether the provider's checks passed or one failed.
+             * @enum {string}
+             */
+            basis: "passed" | "failed";
+            /**
+             * Format: date-time
+             * @description When the newest supporting result was collected.
+             */
+            basedOn: string;
         };
         DelegateQuestionRequest: {
             /** @description The analyst's `sub`, as `Member.id` in `GET /api/organization/members`. */
@@ -4365,7 +5040,7 @@ export interface components {
             items: components["schemas"]["CriticalService"][];
         };
         /** @enum {string} */
-        AssetType: "server" | "network" | "application" | "database" | "equipment" | "cloud-service" | "storage" | "ot-system" | "other";
+        AssetType: "server" | "network" | "application" | "database" | "equipment" | "cloud-service" | "storage" | "ot-system" | "vendor" | "other";
         AssetInput: {
             name: string;
             description?: string | null;
@@ -4379,6 +5054,12 @@ export interface components {
              *     An id that is not a service of this organization is a `422` (field `serviceIds`).
              */
             serviceIds?: string[];
+            /**
+             * Format: date
+             * @description When a vendor (type `vendor`) is next reviewed. Kept only for a vendor: for any other type it is
+             *     dropped and read back as null. Omitted or null means no date.
+             */
+            nextReviewOn?: string | null;
         };
         AssetUpdate: components["schemas"]["AssetInput"] & {
             /**
@@ -4405,12 +5086,57 @@ export interface components {
             version: number;
             /** @description Always present; null when there is none. */
             description: string | null;
+            /**
+             * Format: date
+             * @description Always present; null when there is none or the asset is not a vendor.
+             */
+            nextReviewOn: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
             /** @description Sorted ascending. */
             serviceIds: string[];
+        };
+        AssetSuggestionAccept: {
+            /** @description Who will own the new asset; "A definir" when left out. */
+            owner?: string | null;
+        };
+        /**
+         * @description An asset or risk proposed from provider evidence or from the organization's profile (sector and size; a general
+         *     suggestion, not a finding). Nothing exists in the inventory until it is accepted.
+         */
+        IntegrationSuggestion: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "asset" | "risk";
+            /** @enum {string} */
+            status: "proposed" | "accepted" | "dismissed";
+            title: string;
+            detail?: string | null;
+            /** @description The asset type, as in AssetType (asset suggestions). */
+            assetType?: string | null;
+            threat?: string | null;
+            vulnerability?: string | null;
+            likelihood?: number | null;
+            impact?: number | null;
+            /**
+             * Format: uuid
+             * @description On a risk, the suggestion of the asset it is about (accept that one first).
+             */
+            assetSuggestionId?: string | null;
+            source: {
+                /** @description The plugin id of the provider, or `organization` for a proposal from the organization's profile. */
+                provider: string;
+                /**
+                 * Format: uuid
+                 * @description The evidence the proposal comes from; null for a proposal from the organization's profile.
+                 */
+                evidenceId?: string | null;
+            };
+            /** Format: date-time */
+            createdAt: string;
         };
         AssetPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["Asset"][];
@@ -4497,6 +5223,32 @@ export interface components {
             title: string;
             level: components["schemas"]["ComplianceLevel"];
             status: components["schemas"]["ControlStatus"];
+            /** @description Why the control is not compliant; null when it is, or for results that did not keep it. */
+            reason?: components["schemas"]["ControlReason"] | null;
+            /**
+             * @description The providers whose failed checks made the control a gap (`reason` = `evidence-failed`); empty otherwise.
+             *     Optional for compatibility.
+             */
+            evidenceProviders?: string[];
+        };
+        /**
+         * @description The Compliance Engine's reason (NFR05).
+         * @enum {string}
+         */
+        ControlReason: "answered-no" | "answered-unknown" | "answered-partial" | "weak-evidence" | "evidence-failed";
+        /** @description A control that today differs from the stored result, because of the providers' evidence. */
+        LiveControlState: {
+            controlId: string;
+            title: string;
+            status: components["schemas"]["ControlStatus"];
+            reason: components["schemas"]["ControlReason"] | null;
+            evidenceProviders: string[];
+            /** Format: date-time */
+            changedAt: string;
+        };
+        LiveState: {
+            /** @description Only what differs from the stored result, in catalogue order. */
+            controls: components["schemas"]["LiveControlState"][];
         };
         AssessmentResults: {
             /** Format: uuid */
@@ -4515,6 +5267,7 @@ export interface components {
             coverage: number;
             /** @description Every control of the assessment, in catalogue order. */
             controls: components["schemas"]["ControlResult"][];
+            liveState?: components["schemas"]["LiveState"];
         };
         /**
          * @description Computed by the server from the risk matrix; never sent by the client.
@@ -4659,6 +5412,85 @@ export interface components {
             residualLikelihood?: number | null;
             /** @description Impact expected after the treatment; see `residualLikelihood`. */
             residualImpact?: number | null;
+            /**
+             * Format: int32
+             * @description The organization's own estimate of the financial exposure of the risk, in whole euros: the lower end of
+             *     a range. Optional and never calculated. Sent together with `exposureMaxEur`, or both null. Only one of
+             *     them, a value outside 0 to 1 000 000 000 or a minimum above the maximum is a `422` field
+             *     `exposureMinEur` or `exposureMaxEur`. Changing it is audited as `exposure`, without the amounts.
+             */
+            exposureMinEur?: number | null;
+            /**
+             * Format: int32
+             * @description The upper end of the estimated exposure, in whole euros; see `exposureMinEur`.
+             */
+            exposureMaxEur?: number | null;
+            /**
+             * Format: int32
+             * @description What the mitigation is expected to cost, in whole euros, as the organization gave it (never calculated).
+             *     Kept only with the `mitigate` treatment: with another one it is dropped. A value outside 0 to
+             *     1 000 000 000 is a `422` field `mitigationCostEur`. Changing it is audited as `mitigation`, without the amount.
+             */
+            mitigationCostEur?: number | null;
+            /**
+             * Format: date
+             * @description The date the mitigation is expected to be done by; kept only with the `mitigate` treatment.
+             */
+            mitigationDueOn?: string | null;
+        };
+        /**
+         * @description An AI proposal for one risk, never stored. `aiGenerated` is always true and `requiresHumanReview` too: the person
+         *     checks and edits it before anything is saved. The amounts are whole euros, estimates of the model.
+         */
+        RiskScenarioDraft: {
+            /** @description What could happen */
+            scenario: string;
+            /** Format: int64 */
+            impactMinEur: number;
+            /**
+             * Format: int64
+             * @description Not below `impactMinEur`.
+             */
+            impactMaxEur: number;
+            /** @description One proposed measure. */
+            mitigation: string;
+            /** Format: int64 */
+            mitigationCostEur: number;
+            /** @constant */
+            aiGenerated: true;
+            /** @constant */
+            requiresHumanReview: true;
+            model: string;
+            promptVersion: string;
+            /** Format: date-time */
+            generatedAt: string;
+            /** @description Legislation the proposal cites. Always empty, because it reads the risk's own data. */
+            sources: string[];
+            /** @description What the proposal was made from, in Portuguese, for the person to read. */
+            basedOn: string[];
+        };
+        RiskExposureSummary: {
+            /**
+             * Format: int64
+             * @description Sum of `exposureMinEur` over the open risks that have an estimate.
+             */
+            minTotalEur: number;
+            /**
+             * Format: int64
+             * @description Sum of `exposureMaxEur` over the open risks that have an estimate.
+             */
+            maxTotalEur: number;
+            /** @description How many open risks have an estimate. */
+            withEstimate: number;
+            /** @description How many risks are open (neither `treated` nor `archived`), with or without an estimate. */
+            openRisks: number;
+            /**
+             * Format: int64
+             * @description Sum of `mitigationCostEur` over the open risks that give one; 0 when none does.
+             */
+            mitigationTotalEur: number;
+            /** @description How many open risks give an expected mitigation cost. */
+            withMitigationCost: number;
         };
         /**
          * @description Body of `PATCH /risks/{riskId}`: only the fields sent change, the rest keep their value. At least one field is
@@ -4721,6 +5553,26 @@ export interface components {
             residualScore: number | null;
             /** @description The matrix's level of `residualScore`. */
             residualLevel: components["schemas"]["RiskLevel"] | null;
+            /**
+             * Format: int32
+             * @description Lower end of the organization's own estimate of the financial exposure, in euros; null without one.
+             */
+            exposureMinEur: number | null;
+            /**
+             * Format: int32
+             * @description Upper end of the estimate; null without one.
+             */
+            exposureMaxEur: number | null;
+            /**
+             * Format: int32
+             * @description Expected cost of the mitigation, in euros; null without one or for another treatment.
+             */
+            mitigationCostEur: number | null;
+            /**
+             * Format: date
+             * @description Date the mitigation is expected to be done by; null without one or for another treatment.
+             */
+            mitigationDueOn: string | null;
             status: components["schemas"]["RiskStatus"];
             /** @description Why the risk was archived; set only when `status` is `archived`. */
             archivedReason: string | null;
@@ -4784,6 +5636,12 @@ export interface components {
             rank: number;
             /** @description Proposed by a consultant, not planned from the catalogue. */
             proposed: boolean;
+            status?: components["schemas"]["RoadmapActionStatus"];
+            /**
+             * @description Who does it (the `sub` of a member of the organization, named through `/api/users/names`). Optional for
+             *     compatibility, as `status`.
+             */
+            assigneeId?: string | null;
             /** @description Risks whose mitigation is linked to this action, highest level first. */
             linkedRisks: components["schemas"]["LinkedRisk"][];
             /**
@@ -4804,6 +5662,62 @@ export interface components {
             /** @description The risk's `threat`. */
             title: string;
             plainLanguage: string | null;
+        };
+        /**
+         * @description Where the organization is with the action.
+         * @enum {string}
+         */
+        RoadmapActionStatus: "todo" | "in-progress" | "done";
+        /** @description Replaces the three. A null or missing `assigneeId` or `dueDate` clears it. */
+        RoadmapActionProgress: {
+            status: components["schemas"]["RoadmapActionStatus"];
+            /** @description A member of the organization (Designated Officer or analyst). */
+            assigneeId?: string | null;
+            /**
+             * Format: date
+             * @description The organization's date for the action; null goes back to the planned one.
+             */
+            dueDate?: string | null;
+        };
+        ReturnAssessmentRequest: {
+            /** @description Why it goes back, in plain Portuguese. Shown to the client. */
+            comment: string;
+        };
+        AddReviewCommentRequest: {
+            body: string;
+            /** @description A control of the assessment's questionnaire; null for a comment on the whole assessment. */
+            controlId?: string | null;
+            /** @description A question of that control. Needs `controlId`. */
+            questionId?: string | null;
+        };
+        ReviewComment: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "comment" | "returned";
+            /** @enum {string} */
+            side: "consultant" | "client";
+            /** @description The author's token `sub`; named through `/api/users/names`. */
+            authorId: string;
+            controlId?: string | null;
+            questionId?: string | null;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        RoadmapAssignee: {
+            /** @description The person's token `sub`. */
+            id: string;
+            /** @enum {string} */
+            role: "responsible" | "analyst";
+        };
+        RoadmapActionAssignment: {
+            assigneeId: string;
+            /**
+             * Format: date
+             * @description Missing or null keeps the date already chosen.
+             */
+            dueDate?: string | null;
         };
         RoadmapActionProposal: {
             /** @description What to do (e.g. `Isolar as cópias de segurança da rede (offline)`). */
@@ -4842,6 +5756,18 @@ export interface components {
             validated: boolean;
             /** Format: date-time */
             generatedAt: string;
+        };
+        /** @description One page of members (optional paging of `GET /members`). */
+        MemberPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["Member"][];
+        };
+        /** @description One page of tasks (optional paging of `GET /tasks` and `/tasks/mine`). */
+        TaskPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["Task"][];
+        };
+        /** @description A `PortfolioSummary` with the paging fields (optional paging of `GET /portfolio`). */
+        PortfolioPage: components["schemas"]["PageMeta"] & {
+            items: components["schemas"]["PortfolioClientSummary"][];
         };
         RiskPage: components["schemas"]["PageMeta"] & {
             items: components["schemas"]["Risk"][];
@@ -5351,6 +6277,7 @@ export interface components {
             strength: "SELF_REPORTED" | "DOCUMENT_VERIFIED" | "TECHNICALLY_VERIFIED" | "CONTINUOUSLY_VERIFIED";
             /** Format: date-time */
             collectedAt: string;
+            remediation?: components["schemas"]["Remediation"];
         };
         CodeRepositorySetup: {
             /** @description The aLinha GitHub App is configured, so the page can offer it instead of a token. */
@@ -5445,6 +6372,13 @@ export interface components {
             strength: "SELF_REPORTED" | "DOCUMENT_VERIFIED" | "TECHNICALLY_VERIFIED" | "CONTINUOUSLY_VERIFIED";
             /** Format: date-time */
             collectedAt: string;
+            remediation?: components["schemas"]["Remediation"];
+        };
+        /** @description How to fix a failed check, in plain European Portuguese. Deterministic text, present only on a FAIL. */
+        Remediation: {
+            what: string;
+            why: string;
+            how: string;
         };
     };
     responses: {
@@ -5514,9 +6448,14 @@ export interface components {
         Page: number;
         /** @description Items per page. */
         PageSize: number;
+        /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+        OptionalPage: number;
+        /** @description Items per page (default 20 when only `page` is given). */
+        OptionalPageSize: number;
         AssessmentId: string;
         /** @description Question id from the catalogue, e.g. `GV.OC-01-Q1`. */
         QuestionId: string;
+        SuggestionId: string;
         AssetId: string;
         ServiceId: string;
         RiskId: string;
@@ -5763,9 +6702,94 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    listMembers: {
+    getAccessReview: {
         parameters: {
             query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The review. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmAccessReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The review that was recorded. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessReview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMembers: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+                page?: components["parameters"]["OptionalPage"];
+                /** @description Items per page (default 20 when only `page` is given). */
+                pageSize?: components["parameters"]["OptionalPageSize"];
+            };
             header?: {
                 /**
                  * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
@@ -5785,7 +6809,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Member"][];
+                    "application/json": components["schemas"]["Member"][] | components["schemas"]["MemberPage"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -6130,7 +7154,12 @@ export interface operations {
     };
     listMyTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+                page?: components["parameters"]["OptionalPage"];
+                /** @description Items per page (default 20 when only `page` is given). */
+                pageSize?: components["parameters"]["OptionalPageSize"];
+            };
             header?: {
                 /**
                  * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
@@ -6150,7 +7179,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Task"][];
+                    "application/json": components["schemas"]["Task"][] | components["schemas"]["TaskPage"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -6160,7 +7189,12 @@ export interface operations {
     };
     listTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+                page?: components["parameters"]["OptionalPage"];
+                /** @description Items per page (default 20 when only `page` is given). */
+                pageSize?: components["parameters"]["OptionalPageSize"];
+            };
             header?: {
                 /**
                  * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
@@ -6180,7 +7214,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Task"][];
+                    "application/json": components["schemas"]["Task"][] | components["schemas"]["TaskPage"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -6679,6 +7713,175 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    listIntegrationSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pending suggestions, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSuggestion"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    acceptAssetSuggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AssetSuggestionAccept"];
+            };
+        };
+        responses: {
+            /** @description The suggestion after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSuggestion"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    dismissAssetSuggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSuggestion"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    acceptRiskSuggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSuggestion"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    dismissRiskSuggestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                suggestionId: components["parameters"]["SuggestionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggestion after the decision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSuggestion"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
         };
     };
@@ -7805,6 +9008,254 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
         };
     };
+    updateRoadmapActionProgress: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoadmapActionProgress"];
+            };
+        };
+        responses: {
+            /** @description The action as `GET /roadmap` shows it after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapAction"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    returnAssessment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnAssessmentRequest"];
+            };
+        };
+        responses: {
+            /** @description The assessment, now `draft`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    listReviewComments: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The thread (empty when nobody wrote). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewComment"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addReviewComment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                assessmentId: components["parameters"]["AssessmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddReviewCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description The comment written. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewComment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    listRoadmapAssignees: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Designated Officer and the analysts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapAssignee"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    assignRoadmapAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoadmapActionAssignment"];
+            };
+        };
+        responses: {
+            /** @description The action as `GET /roadmap` shows it after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapAction"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    remindRoadmapAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reminder was requested. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        result: "sent";
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     getTraceability: {
         parameters: {
             query?: {
@@ -7880,22 +9331,28 @@ export interface operations {
     };
     getPortfolioSummary: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before. */
+                page?: components["parameters"]["OptionalPage"];
+                /** @description Items per page (default 20 when only `page` is given). */
+                pageSize?: components["parameters"]["OptionalPageSize"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The summary, one entry per client that has data. */
+            /** @description The summary, one entry per client that has data (a page of them when paging). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PortfolioSummary"];
+                    "application/json": components["schemas"]["PortfolioSummary"] | components["schemas"]["PortfolioPage"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
@@ -7923,6 +9380,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClientDashboard"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAuditReadiness: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The readiness. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditReadiness"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getScoreHistory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoreHistory"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -8153,6 +9670,47 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getRiskExposureSummary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskExposureSummary"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description Not readable before the consultant validates the roadmap (`code` = `ROADMAP_NOT_VALIDATED`).
+             *     Whoever has `risk:read-draft` is never refused.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["RoadmapNotValidatedProblem"];
                 };
             };
         };
@@ -8457,6 +10015,57 @@ export interface operations {
                 };
             };
             422: components["responses"]["UnprocessableEntity"];
+        };
+    };
+    draftRiskScenario: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Tenant UUID chosen by a consultant. Client users may omit it; if sent, it must match their
+                 *     own organization. Required for consultants: a missing value is `400`, an unassigned value
+                 *     is `403`. Never put the tenant in the path, query or body (ADR 0002).
+                 */
+                "X-Alinha-Tenant"?: components["parameters"]["Tenant"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The proposal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskScenarioDraft"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The AI Service's answer failed the checks (`code` = `AI_DRAFT_REJECTED` or `AI_SERVICE_ERROR`). Nothing is stored. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored and the form keeps working. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getCodeRepositoryConnection: {

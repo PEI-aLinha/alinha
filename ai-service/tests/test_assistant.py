@@ -412,6 +412,31 @@ def test_chit_chat_is_a_conversation(question):
     assert body["notAnswered"] is False
 
 
+@pytest.mark.parametrize("question", [
+    "Quero falar com um consult", "Quero falat com cosultr", "quero falar com um consultro", "preciso de um consultr",
+    "quero falar com um cosnultor", "pasa a conversa para o consultor",
+])
+def test_a_request_for_a_person_survives_typos(question):
+    assert asks_for_a_person(question) is True
+
+
+@pytest.mark.parametrize("question", ["devo falar com um conslutor?", "quero falar com um pessoal", "quero um pacote", "quero uma consultoria"])
+def test_typo_tolerance_does_not_invent_requests(question):
+    assert asks_for_a_person(question) is False
+
+
+def test_the_models_announcement_of_the_handoff_counts_even_without_the_tag():
+    body = ask(FakeProvider(text="Vou passar a conversa à equipa de consultoria; vão responder-lhe aqui no chat."), "isto é urgente, preciso de ajuda")
+
+    assert body["handoff"] == {"suggested": True, "reason": "requested"}
+
+
+def test_an_offer_to_hand_over_is_not_a_handoff():
+    body = ask(FakeProvider(text="Se quiser, posso passar a conversa à equipa."), "o que é um backup?")
+
+    assert body.get("handoff") is None
+
+
 @pytest.mark.parametrize("question", ["o que é um backup?", "olá, o que é um backup?", "como registo um ativo?", "resume a política de passwords"])
 def test_a_real_question_is_not_chit_chat(question):
     assert is_chitchat(question) is False

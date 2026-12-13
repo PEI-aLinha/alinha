@@ -253,6 +253,71 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/organization/access-review:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [organization]
+      operationId: getAccessReview
+      summary: The latest review of who has access to the organization
+      description: |
+        When the Designated Officer last confirmed that the people on the team page are the right ones, and when the
+        next review is due (three months later). `due` is true without any review and once `nextDueOn` has come;
+        `lastReviewedAt`, `nextDueOn` and `members` are null without one. Permission `member:read` (Designated Officer).
+      responses:
+        '200':
+          description: The review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags: [organization]
+      operationId: confirmAccessReview
+      summary: Confirm that the people with access are the right ones
+      description: |
+        Records a review now: who confirmed (the caller) and how many people had access. Nothing is removed or
+        changed; people leave the team through `DELETE /api/organization/members/{memberId}`. Audited in the same
+        transaction (`organization.access-reviewed`, with the count, never names). Permission `member:manage`
+        (Designated Officer).
+      responses:
+        '201':
+          description: The review that was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The identity provider did not answer (`code` = `IDENTITY_UNAVAILABLE`), with `Retry-After`.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /api/organization/members:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -262,17 +327,27 @@ paths:
       summary: Everyone with an account in the current organization
       description: |
         The Designated Officer first, then the analysts by name (organization#6, ADR 0007). Consultants are not
-        members: they are assigned. Not paginated: an SME's team is a handful of people. Permission `member:read`
+        members: they are assigned. Permission `member:read`
         (Designated Officer).
+
+        **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+        exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+        same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+        `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
+      parameters:
+        - $ref: '#/components/parameters/OptionalPage'
+        - $ref: '#/components/parameters/OptionalPageSize'
       responses:
         '200':
           description: The members.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Member'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/Member'
+                  - $ref: '#/components/schemas/MemberPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -604,19 +679,29 @@ paths:
       summary: The caller's tasks in the current organization
       description: |
         Work other plugins gave to the caller (organization#7): only the caller's own tasks, never another member's.
-        Open tasks first, by due date (none last), then the done ones, most recent first. Not paginated: a member
+        Open tasks first, by due date (none last), then the done ones, most recent first. A member
         has one task per piece of work given to them (tens, not thousands). Permission `task:read` (Designated
         Officer, analyst). A consultant gets `403`, with or without `X-Alinha-Tenant`: the permission check runs
         before the tenant is resolved, so the `400` for a consultant's missing header does not apply here.
+
+        **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+        exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+        same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+        `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
+      parameters:
+        - $ref: '#/components/parameters/OptionalPage'
+        - $ref: '#/components/parameters/OptionalPageSize'
       responses:
         '200':
           description: The caller's tasks.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Task'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+                  - $ref: '#/components/schemas/TaskPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -634,17 +719,27 @@ paths:
       summary: Every task of the current organization
       description: |
         For the Designated Officer's team page (organization#39): every member's tasks, in the same order as
-        `GET /tasks/mine` (open first by due date, then done). Not paginated, for the same reason. Permission
+        `GET /tasks/mine` (open first by due date, then done). Permission
         `task:manage` (Designated Officer).
+
+        **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+        exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+        same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+        `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
+      parameters:
+        - $ref: '#/components/parameters/OptionalPage'
+        - $ref: '#/components/parameters/OptionalPageSize'
       responses:
         '200':
           description: The organization's tasks.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Task'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+                  - $ref: '#/components/schemas/TaskPage'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1086,6 +1181,151 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /api/risk-assets/suggestions:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [risk-assets]
+      operationId: listIntegrationSuggestions
+      summary: Assets and risks proposed from the integrations
+      description: |
+        Pending proposals derived from provider evidence (alinha#17) and, when the organization registers, from its
+        profile (source `organization`, no evidence): never created on their own, a person accepts
+        or dismisses each one. Risk proposals are listed only to who holds `risk:read-draft` (the consultant).
+        Permission `asset:read`.
+      responses:
+        '200':
+          description: The pending suggestions, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/risk-assets/suggestions/assets/{suggestionId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/SuggestionId'
+    post:
+      tags: [risk-assets]
+      operationId: acceptAssetSuggestion
+      summary: Accept a proposed asset
+      description: |
+        Registers the asset through the inventory (audited like a manual one; owner defaults to "A definir"). Permission `asset:create`. `404` when it does not exist, `409` when it was already decided.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetSuggestionAccept'
+      responses:
+        '200':
+          description: The suggestion after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/suggestions/assets/{suggestionId}/dismiss:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/SuggestionId'
+    post:
+      tags: [risk-assets]
+      operationId: dismissAssetSuggestion
+      summary: Dismiss a proposed asset
+      description: |
+        The asset is not proposed again by later collections. Permission `asset:create`. `404` when it does not exist, `409` when it was already decided.
+      responses:
+        '200':
+          description: The suggestion after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/suggestions/risks/{suggestionId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/SuggestionId'
+    post:
+      tags: [risk-assets]
+      operationId: acceptRiskSuggestion
+      summary: Accept a proposed risk
+      description: |
+        Registers the risk linked to its asset, which must have been accepted first (`422` otherwise). Permission `risk:edit`. `404` when it does not exist, `409` when it was already decided.
+      responses:
+        '200':
+          description: The suggestion after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/suggestions/risks/{suggestionId}/dismiss:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/SuggestionId'
+    post:
+      tags: [risk-assets]
+      operationId: dismissRiskSuggestion
+      summary: Dismiss a proposed risk
+      description: |
+        The risk is not proposed again by later collections. Permission `risk:edit`. `404` when it does not exist, `409` when it was already decided.
+      responses:
+        '200':
+          description: The suggestion after the decision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationSuggestion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
 
   /api/risk-assets/assets:
     parameters:
@@ -2164,6 +2404,241 @@ paths:
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
 
+  /api/assessment/roadmap/actions/{actionId}/progress:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: actionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [assessment]
+      operationId: updateRoadmapActionProgress
+      summary: Follow up an action of a validated plan (state, assignee, date)
+      description: |
+        The organization says where an action of a current, validated plan is, who does it and until when. The
+        assignee gets it as a task (type `assessment-roadmap-action`), closed when the action is `done`. Before the
+        plan is validated: `409` (`code` = `ROADMAP_UNDER_REVIEW`). An action of no current plan of the organization:
+        `404` (`code` = `ROADMAP_ACTION_NOT_FOUND`). An unknown `status`, or an `assigneeId` that is not a member:
+        `422`. Audited (`roadmap.action.progress`, ids only). Permission `roadmap:progress` (Designated Officer).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoadmapActionProgress'
+      responses:
+        '200':
+          description: The action as `GET /roadmap` shows it after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoadmapAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/assessments/{assessmentId}/return:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+    post:
+      tags: [assessment]
+      operationId: returnAssessment
+      summary: Give an evaluated assessment back to the client ("Devolver ao cliente")
+      description: |
+        The consultant returns an `evaluated` assessment to the client with a short comment: it goes back to `draft`
+        and its answers can change again. The results and the roadmap, which were not validated and never shown to the
+        client, are discarded (with the AI order and any action the consultant proposed on them); the next submission
+        computes them again. The comment is the first message of the review thread (`kind` = `returned`). Audited as
+        `assessment.returned` (ids only) and published as `AssessmentReturned`; the Designated Officer is told in the
+        app. `RoadmapValidated` is untouched: a validated assessment cannot be returned.
+
+        Permission `assessment:return` (consultant). Any status other than `evaluated`: `409`
+        (`code` = `ASSESSMENT_NOT_RETURNABLE`). An empty comment, or one over 1000 characters: `422`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnAssessmentRequest'
+      responses:
+        '200':
+          description: The assessment, now `draft`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/assessments/{assessmentId}/comments:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/AssessmentId'
+    get:
+      tags: [assessment]
+      operationId: listReviewComments
+      summary: The review thread of an assessment, oldest first
+      description: |
+        The reasons an assessment was returned and the comments on its controls, from the consultant and from the
+        client's responsible person, in the order written. Permission `assessment:read`.
+      responses:
+        '200':
+          description: The thread (empty when nobody wrote).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReviewComment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [assessment]
+      operationId: addReviewComment
+      summary: Write a short comment on the assessment, a control or one of its questions
+      description: |
+        Permission `assessment:comment` (consultant, Designated Officer). The side (`consultant` or `client`) comes
+        from the caller's role, never from the body. A `controlId` or `questionId` that is not in the assessment:
+        `404` (`code` = `COMMENT_TARGET_NOT_FOUND`). Audited as `assessment.comment.added` with ids only, never the text.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddReviewCommentRequest'
+      responses:
+        '201':
+          description: The comment written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewComment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/roadmap/assignees:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [assessment]
+      operationId: listRoadmapAssignees
+      summary: The people of the organization an action can be given to
+      description: Permission `roadmap:assign` (consultant). Names come from `/api/users/names`.
+      responses:
+        '200':
+          description: The Designated Officer and the analysts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RoadmapAssignee'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/assessment/roadmap/actions/{actionId}/assignment:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: actionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [assessment]
+      operationId: assignRoadmapAction
+      summary: The consultant gives an action of a validated plan to a person of the client
+      description: |
+        Same task and audit as the client's own follow-up (`updateRoadmapActionProgress`), with the action's status
+        kept. A missing `dueDate` keeps the date already chosen. Permission `roadmap:assign` (consultant). Before the
+        plan is validated: `409` (`ROADMAP_UNDER_REVIEW`). An `assigneeId` that is not a Designated Officer or analyst
+        of the organization: `422`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoadmapActionAssignment'
+      responses:
+        '200':
+          description: The action as `GET /roadmap` shows it after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoadmapAction'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/assessment/roadmap/actions/{actionId}/remind:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - name: actionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [assessment]
+      operationId: remindRoadmapAction
+      summary: The consultant reminds the person who has an action
+      description: |
+        Publishes `TaskReminderRequested` through the organization's task API, at most once a day per task; the
+        assignee sees a notice in the app. `409` with `code` = `NOBODY_TO_REMIND` (no assignee, or the task is done) or
+        `REMINDER_TOO_SOON`. Permission `roadmap:assign` (consultant).
+      responses:
+        '200':
+          description: The reminder was requested.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result: { type: string, enum: [sent] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /api/dashboard-reports/traceability/{framework}:
     parameters:
       - $ref: '#/components/parameters/Tenant'
@@ -2255,23 +2730,35 @@ paths:
       description: |
         One entry per client organization in the token's `tenants` claim that has data, for the consultant's portfolio
         dashboard (dashboard-reports#3, FR26, US08). Read from the plugin's read models (dashboard-reports#2), built from
-        domain events. Not paginated: a consultant has tens of clients, not thousands.
+        domain events. Ordered by `tenantId`.
+
+        **Optional paging (additive):** without `page` and `pageSize` the whole list is returned as a plain array,
+        exactly as before. With either, the answer is the page object (`items`, `page`, `pageSize`, `total`), in the
+        same order; `page` defaults to 0 and `pageSize` to 20. A page past the end has empty `items` and the right
+        `total`. `page` below 0 or `pageSize` outside 1..100 is `400` (`VALIDATION_FAILED`).
 
         **No `X-Alinha-Tenant`:** this works across the consultant's assigned tenants, never on one chosen by the
         caller (ADR 0002). The set comes from `TenantContext.assignedTenants()`, read from the token, and every query
         is filtered with `tenant_id = ANY(:assigned)` (ADR 0006, "Reading across tenants"). A client without an entry
-        has no assessment yet; the page still lists it from the session's organizations.
+        has no evaluated assessment and no failed check; the page still lists it from the session's organizations.
 
         The numbers are counts and the coverage the Compliance Engine computed (NFR05). This endpoint does not label a
         client as compliant or not. Permission `portfolio:read`, declared by the dashboard-reports plugin and granted
         to `consultant`.
+      parameters:
+        - $ref: '#/components/parameters/OptionalPage'
+        - $ref: '#/components/parameters/OptionalPageSize'
       responses:
         '200':
-          description: The summary, one entry per client that has data.
+          description: The summary, one entry per client that has data (a page of them when paging).
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PortfolioSummary'
+                oneOf:
+                  - $ref: '#/components/schemas/PortfolioSummary'
+                  - $ref: '#/components/schemas/PortfolioPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2339,6 +2826,70 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClientDashboard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/dashboard-reports/audit-readiness:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [dashboard-reports]
+      operationId: getAuditReadiness
+      summary: How ready the organization is for an audit
+      description: |
+        "Pronto para auditoria": for each framework with a **validated** assessment, how close it is (`status`), what
+        the platform checks by itself (`system`: the providers' latest automatic checks) and what the team still has to
+        do (`team`: gaps to close, overdue actions, next deadline), with the `steps` that matter most, in order.
+
+        Deterministic and read-only: it re-reads the dashboard's figures (the Compliance Engine's, never a model's, RNF05)
+        and the roadmap's deadlines. `READY` only with no gap, no failing automatic check and no overdue action; `CLOSE`
+        at coverage 75% or more, or with only checks or actions left; `UNKNOWN` when coverage or gaps are not known
+        (never shown as 0). The deadlines are left out (0 overdue, no date) when the assessment plugin is absent or fails.
+        An empty `frameworks` means nothing validated yet, and `steps` then holds `VALIDATE_ASSESSMENT`.
+
+        Permission `dashboard:read` (Designated Officer, consultant; an analyst does not see it).
+      responses:
+        '200':
+          description: The readiness.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditReadiness'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/dashboard-reports/score-history:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [dashboard-reports]
+      operationId: getScoreHistory
+      summary: The organization's score history and trend, per framework
+      description: |
+        The compliance coverage of each **validated** framework, one point per day (dashboard-reports#12): a daily job
+        and the events `RoadmapValidated` and `ComplianceStateChanged` each store the figure the dashboard shows. The
+        coverage is the Compliance Engine's, copied (NFR05); an evaluation nobody validated is never in it.
+
+        `points` are the last 30 days plus the point just before them, oldest first. `trend` compares the latest point
+        with the last one on or before 30 days ago (the oldest if the history is shorter), in percentage points, and is
+        **null with less than 7 days of history**: the page then says there is not enough history yet, never "0 points".
+        A framework without a snapshot is absent, so `items` is empty until the first validation. Permission
+        `dashboard:read`.
+      responses:
+        '200':
+          description: The history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreHistory'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2551,7 +3102,8 @@ paths:
         `likelihood` and `impact` with the risk matrix; they are never sent. `likelihood` and `impact` must be
         values of the matrix's scales; otherwise `422` (`code` = `VALIDATION_FAILED`, with one entry per field in
         `errors`: `threat`, `vulnerability`, `likelihood`, `impact`, `treatment`, `ownerId`,
-        `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths` or `residualLikelihood`). The new
+        `acceptanceJustification`, `plainLanguage`, `description`, `reviewMonths`, `residualLikelihood`,
+        `exposureMinEur` or `exposureMaxEur`). The new
         risk's `status` follows its `treatment`. Audited and published as
         `RiskRegistered`. Permission `risk:edit` (consultant).
       requestBody:
@@ -2584,6 +3136,38 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+
+  /api/risk-assets/risks/exposure-summary:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      tags: [risk-assets]
+      operationId: getRiskExposureSummary
+      summary: The total of the risks' own exposure estimates
+      description: |
+        Adds the estimates (`Risk.exposureMinEur` and `exposureMaxEur`) of the organization's open risks, that is,
+        those that are neither `treated` nor `archived`, and counts how many of them have one. The estimates are the
+        organization's own, never calculated. Permission `risk:read`; the Designated Officer reads it once the
+        roadmap is validated, as the register.
+      responses:
+        '200':
+          description: The totals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskExposureSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            Not readable before the consultant validates the roadmap (`code` = `ROADMAP_NOT_VALIDATED`).
+            Whoever has `risk:read-draft` is never refused.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/RoadmapNotValidatedProblem'
 
   /api/risk-assets/risks/{riskId}:
     parameters:
@@ -2851,6 +3435,49 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+
+  /api/risk-assets/risks/{riskId}/scenario-draft:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+      - $ref: '#/components/parameters/RiskId'
+    post:
+      tags: [risk-assets]
+      operationId: draftRiskScenario
+      summary: An AI proposal of a scenario, an impact range and a mitigation for a risk
+      description: |
+        Asks the AI for a proposal made from the risk's own data (title, vulnerability, description, its asset) and,
+        when the organization plugin gives them, the organization's sector and size. An ephemeral draft (ADR 0011):
+        nothing is stored, the risk is not changed and the Compliance Engine never reads it. The person reads it and
+        chooses what to put in the form, then saves with `PUT /api/risk-assets/risks/{riskId}`. Always labelled
+        `aiGenerated`; the amounts are the model's estimates. Audited as `ai.draft.created` with the provenance only
+        (never the text). No body. Permission `risk:edit` (consultant).
+      responses:
+        '200':
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskScenarioDraft'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          description: "The AI Service's answer failed the checks (`code` = `AI_DRAFT_REJECTED` or `AI_SERVICE_ERROR`). Nothing is stored."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: "The AI Service is unavailable (`code` = `AI_UNAVAILABLE`). Nothing is stored and the form keeps working."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /api/code-repository/connection:
     parameters:
@@ -4869,6 +5496,23 @@ components:
         minimum: 1
         maximum: 100
         default: 20
+    OptionalPage:
+      name: page
+      in: query
+      required: false
+      description: Zero-based page number. Without `page` and `pageSize` the endpoint returns the whole list as before.
+      schema:
+        type: integer
+        minimum: 0
+    OptionalPageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: Items per page (default 20 when only `page` is given).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
     AssessmentId:
       name: assessmentId
       in: path
@@ -4885,6 +5529,13 @@ components:
         type: string
         maxLength: 100
         pattern: '^[A-Z0-9]+([.-][A-Za-z0-9]+)*$'
+    SuggestionId:
+      name: suggestionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     AssetId:
       name: assetId
       in: path
@@ -5550,6 +6201,82 @@ components:
             - $ref: '#/components/schemas/ClientDashboardConsultant'
             - type: 'null'
 
+    AccessReview:
+      type: object
+      required: [lastReviewedAt, nextDueOn, due, members]
+      properties:
+        lastReviewedAt:
+          type: [string, 'null']
+          format: date-time
+        nextDueOn:
+          type: [string, 'null']
+          format: date
+        due:
+          type: boolean
+          description: True without any review, and once `nextDueOn` has come.
+        members:
+          type: [integer, 'null']
+          minimum: 0
+          description: How many people had access when the latest review was confirmed.
+    AuditReadiness:
+      type: object
+      required: [frameworks, system, team, steps]
+      properties:
+        frameworks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadinessFramework'
+        system:
+          type: object
+          required: [checksPassing, checksFailing]
+          description: What the platform checks by itself, summed over the providers' latest collection.
+          properties:
+            checksPassing: { type: integer, format: int64, minimum: 0 }
+            checksFailing: { type: integer, format: int64, minimum: 0 }
+        team:
+          type: object
+          required: [openGaps, overdueActions, nextDueOn]
+          description: What the team still has to do.
+          properties:
+            openGaps: { type: integer, minimum: 0 }
+            overdueActions: { type: integer, minimum: 0 }
+            nextDueOn:
+              type: [string, 'null']
+              format: date
+        steps:
+          type: array
+          description: What to do first, most urgent first; empty when everything is ready.
+          items:
+            type: object
+            required: [kind, count]
+            properties:
+              kind:
+                type: string
+                enum: [VALIDATE_ASSESSMENT, FIX_FAILING_CHECKS, CLOSE_OVERDUE_ACTIONS, CLOSE_GAPS]
+              count: { type: integer, minimum: 0 }
+    ReadinessFramework:
+      type: object
+      required: [framework, assessmentId, coverage, openGaps, evaluatedControls, status]
+      properties:
+        framework:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+        assessmentId:
+          type: string
+          format: uuid
+        coverage:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+        openGaps:
+          type: [integer, 'null']
+          minimum: 0
+        evaluatedControls:
+          type: [integer, 'null']
+          minimum: 0
+        status:
+          type: string
+          enum: [READY, CLOSE, IN_PROGRESS, UNKNOWN]
     ClientDashboardFramework:
       type: object
       required: [framework, catalogueVersion, assessmentId, engineVersion, coverage, openGaps, validatedAt]
@@ -5582,9 +6309,54 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: Controls that are a gap or partial; null when not known.
+        evaluatedControls:
+          type: [integer, 'null']
+          minimum: 1
+          description: |
+            How many controls the Compliance Engine evaluated, the denominator of `coverage` ("N of M controls").
+            Optional: absent or null when not known (an evaluation projected before `AssessmentEvaluated` carried it).
         validatedAt:
           type: string
           format: date-time
+        areas:
+          $ref: '#/components/schemas/ClientDashboardAreas'
+
+    ClientDashboardAreas:
+      type: [object, 'null']
+      description: |
+        The Compliance Engine's score per area (Pessoas / Tecnologia / Processos), from the same control results as
+        `coverage` and the versioned map `frameworks/<framework>/areas-v<n>.yaml` (NFR05, never a model's). Optional:
+        absent or null when the framework version has no area map, or when the engine's latest stored evaluation is
+        not the one this entry shows (another catalogue version or `engineVersion`).
+      required: [mappingVersion, engineVersion, unmappedControls, areas]
+      properties:
+        mappingVersion:
+          type: integer
+          minimum: 1
+          description: Version of the area map the score was computed with.
+        engineVersion:
+          type: string
+        unmappedControls:
+          type: integer
+          minimum: 0
+          description: Evaluated controls the map does not list; they are in the overall `coverage` only.
+        areas:
+          type: array
+          description: Always three, in the order people, technology, processes.
+          items:
+            type: object
+            required: [area, coverage, evaluatedControls, compliantControls]
+            properties:
+              area:
+                type: string
+                enum: [people, technology, processes]
+              coverage:
+                type: [number, 'null']
+                minimum: 0
+                maximum: 1
+                description: Share of the area's evaluated controls that are compliant; null (never 0) when none was evaluated.
+              evaluatedControls: { type: integer, minimum: 0 }
+              compliantControls: { type: integer, minimum: 0 }
 
     ClientDashboardEvidence:
       type: object
@@ -5676,15 +6448,94 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the latest assessment was evaluated; null if none.
+        failedChecks:
+          type: integer
+          minimum: 0
+          description: |
+            Automatic checks that failed in each evidence provider's latest run (`EvidenceCollected`), all providers
+            together. A client with failed checks and no evaluated assessment also has an entry. Optional for
+            compatibility.
+        lastActivityAt:
+          type: [string, 'null']
+          format: date-time
+          description: The later of the last evaluation and the last evidence collected; null when there is neither. Optional.
+        scoreDeltaPoints:
+          type: [integer, 'null']
+          description: |
+            Change of the score in percentage points over the trend window (the worst framework's, see
+            `getScoreHistory`); null while there is too little history. Optional.
+        nextDueOn:
+          type: [string, 'null']
+          format: date
+          description: |
+            The earliest date among the client's validated roadmap actions that are not done and have one (late ones
+            included): the most urgent action's date. Null when there is none, or when `overdueActions` is unavailable.
+            Optional.
+        ownerName:
+          type: [string, 'null']
+          description: |
+            Display name (never an e-mail) of the person who has that most urgent action. Null when it has nobody, when
+            the account is gone or when the identity provider did not answer. Optional.
         unavailable:
           type: array
           items:
             type: string
             enum: [coverage, openGaps, pendingValidations, overdueActions]
           description: |
-            Figures of this entry that the read models cannot know yet, so the page shows "—" instead of their value
-            (which is then 0 and means nothing). Today `overdueActions`: roadmap action due dates reach the read
-            models through no event yet (ADR 0010). Absent or empty when every figure is known.
+            Figures of this entry that cannot be known right now, so the page shows "—" instead of their value (which
+            is then 0 and means nothing). `overdueActions` when the Assessment plugin is absent or did not answer: the
+            count and the date are read through its api (ADR 0010, ADR 0012). Absent or empty when every figure is known.
+
+    ScoreHistory:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScoreHistoryFramework'
+
+    ScoreHistoryFramework:
+      type: object
+      required: [framework, points, trend]
+      properties:
+        framework:
+          type: string
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScorePoint'
+        trend:
+          oneOf:
+            - $ref: '#/components/schemas/ScoreTrend'
+            - type: 'null'
+
+    ScorePoint:
+      type: object
+      required: [date, coverage, openGaps]
+      properties:
+        date:
+          type: string
+          format: date
+        coverage:
+          type: number
+          minimum: 0
+          maximum: 1
+        openGaps:
+          type: [integer, 'null']
+          minimum: 0
+
+    ScoreTrend:
+      type: object
+      required: [deltaPoints, days]
+      properties:
+        deltaPoints:
+          type: integer
+          description: Change of the coverage in percentage points (negative when it fell).
+        days:
+          type: integer
+          minimum: 7
+          description: Days between the baseline point and the latest one.
 
     StartAssessmentRequest:
       type: object
@@ -6302,6 +7153,32 @@ components:
           oneOf:
             - $ref: '#/components/schemas/QuestionVerification'
             - type: 'null'
+        suggestion:
+          description: |
+            An answer suggested from a provider's results for this question's control (item 18), only while the
+            answers are open and the saved answer is not the suggested one. Deterministic rules, no model; the person
+            confirms it (saves it as their answer) or ignores it. It never sets an answer or a control status.
+          oneOf:
+            - $ref: '#/components/schemas/AnswerSuggestion'
+            - type: 'null'
+
+    AnswerSuggestion:
+      type: object
+      required: [answer, provider, basis, basedOn]
+      properties:
+        answer:
+          $ref: '#/components/schemas/AnswerValue'
+        provider:
+          type: string
+          description: Plugin id of the provider the results come from, e.g. `external-surface`.
+        basis:
+          type: string
+          enum: [passed, failed]
+          description: Whether the provider's checks passed or one failed.
+        basedOn:
+          type: string
+          format: date-time
+          description: When the newest supporting result was collected.
 
     DelegateQuestionRequest:
       type: object
@@ -6582,7 +7459,7 @@ components:
 
     AssetType:
       type: string
-      enum: [server, network, application, database, equipment, cloud-service, storage, ot-system, other]
+      enum: [server, network, application, database, equipment, cloud-service, storage, ot-system, vendor, other]
 
     AssetInput:
       type: object
@@ -6614,6 +7491,12 @@ components:
           items:
             type: string
             format: uuid
+        nextReviewOn:
+          type: [string, 'null']
+          format: date
+          description: |
+            When a vendor (type `vendor`) is next reviewed. Kept only for a vendor: for any other type it is
+            dropped and read back as null. Omitted or null means no date.
 
     AssetUpdate:
       allOf:
@@ -6651,7 +7534,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/AssetInput'
         - type: object
-          required: [id, version, description, createdAt, updatedAt, serviceIds]
+          required: [id, version, description, nextReviewOn, createdAt, updatedAt, serviceIds]
           properties:
             id:
               type: string
@@ -6663,6 +7546,10 @@ components:
               type: [string, 'null']
               maxLength: 2000
               description: Always present; null when there is none.
+            nextReviewOn:
+              type: [string, 'null']
+              format: date
+              description: Always present; null when there is none or the asset is not a vendor.
             createdAt:
               type: string
               format: date-time
@@ -6676,6 +7563,61 @@ components:
                 type: string
                 format: uuid
 
+    AssetSuggestionAccept:
+      type: object
+      properties:
+        owner:
+          type: [string, 'null']
+          description: Who will own the new asset; "A definir" when left out.
+    IntegrationSuggestion:
+      type: object
+      description: |
+        An asset or risk proposed from provider evidence or from the organization's profile (sector and size; a general
+        suggestion, not a finding). Nothing exists in the inventory until it is accepted.
+      required: [id, kind, status, title, source, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [asset, risk]
+        status:
+          type: string
+          enum: [proposed, accepted, dismissed]
+        title:
+          type: string
+        detail:
+          type: [string, 'null']
+        assetType:
+          type: [string, 'null']
+          description: The asset type, as in AssetType (asset suggestions).
+        threat:
+          type: [string, 'null']
+        vulnerability:
+          type: [string, 'null']
+        likelihood:
+          type: [integer, 'null']
+        impact:
+          type: [integer, 'null']
+        assetSuggestionId:
+          type: [string, 'null']
+          format: uuid
+          description: On a risk, the suggestion of the asset it is about (accept that one first).
+        source:
+          type: object
+          required: [provider]
+          properties:
+            provider:
+              type: string
+              description: The plugin id of the provider, or `organization` for a proposal from the organization's profile.
+            evidenceId:
+              type: [string, 'null']
+              format: uuid
+              description: The evidence the proposal comes from; null for a proposal from the organization's profile.
+        createdAt:
+          type: string
+          format: date-time
     AssetPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
@@ -6821,6 +7763,53 @@ components:
           $ref: '#/components/schemas/ComplianceLevel'
         status:
           $ref: '#/components/schemas/ControlStatus'
+        reason:
+          description: Why the control is not compliant; null when it is, or for results that did not keep it.
+          oneOf:
+            - $ref: '#/components/schemas/ControlReason'
+            - type: 'null'
+        evidenceProviders:
+          type: array
+          description: |
+            The providers whose failed checks made the control a gap (`reason` = `evidence-failed`); empty otherwise.
+            Optional for compatibility.
+          items:
+            type: string
+    ControlReason:
+      type: string
+      enum: [answered-no, answered-unknown, answered-partial, weak-evidence, evidence-failed]
+      description: The Compliance Engine's reason (NFR05).
+    LiveControlState:
+      type: object
+      description: A control that today differs from the stored result, because of the providers' evidence.
+      required: [controlId, title, status, reason, evidenceProviders, changedAt]
+      properties:
+        controlId:
+          type: string
+        title:
+          type: string
+        status:
+          $ref: '#/components/schemas/ControlStatus'
+        reason:
+          oneOf:
+            - $ref: '#/components/schemas/ControlReason'
+            - type: 'null'
+        evidenceProviders:
+          type: array
+          items:
+            type: string
+        changedAt:
+          type: string
+          format: date-time
+    LiveState:
+      type: object
+      required: [controls]
+      properties:
+        controls:
+          type: array
+          description: Only what differs from the stored result, in catalogue order.
+          items:
+            $ref: '#/components/schemas/LiveControlState'
 
     AssessmentResults:
       type: object
@@ -6854,6 +7843,8 @@ components:
           description: Every control of the assessment, in catalogue order.
           items:
             $ref: '#/components/schemas/ControlResult'
+        liveState:
+          $ref: '#/components/schemas/LiveState'
 
     RiskLevel:
       type: string
@@ -7068,6 +8059,105 @@ components:
           type: [integer, 'null']
           minimum: 1
           description: Impact expected after the treatment; see `residualLikelihood`.
+        exposureMinEur:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          maximum: 1000000000
+          description: |
+            The organization's own estimate of the financial exposure of the risk, in whole euros: the lower end of
+            a range. Optional and never calculated. Sent together with `exposureMaxEur`, or both null. Only one of
+            them, a value outside 0 to 1 000 000 000 or a minimum above the maximum is a `422` field
+            `exposureMinEur` or `exposureMaxEur`. Changing it is audited as `exposure`, without the amounts.
+        exposureMaxEur:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          maximum: 1000000000
+          description: The upper end of the estimated exposure, in whole euros; see `exposureMinEur`.
+        mitigationCostEur:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          maximum: 1000000000
+          description: |
+            What the mitigation is expected to cost, in whole euros, as the organization gave it (never calculated).
+            Kept only with the `mitigate` treatment: with another one it is dropped. A value outside 0 to
+            1 000 000 000 is a `422` field `mitigationCostEur`. Changing it is audited as `mitigation`, without the amount.
+        mitigationDueOn:
+          type: [string, 'null']
+          format: date
+          description: The date the mitigation is expected to be done by; kept only with the `mitigate` treatment.
+
+    RiskScenarioDraft:
+      type: object
+      description: |
+        An AI proposal for one risk, never stored. `aiGenerated` is always true and `requiresHumanReview` too: the person
+        checks and edits it before anything is saved. The amounts are whole euros, estimates of the model.
+      required:
+        - scenario
+        - impactMinEur
+        - impactMaxEur
+        - mitigation
+        - mitigationCostEur
+        - aiGenerated
+        - requiresHumanReview
+        - model
+        - promptVersion
+        - generatedAt
+        - sources
+        - basedOn
+      properties:
+        scenario: { type: string, maxLength: 1500, description: What could happen, in plain language. }
+        impactMinEur: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+        impactMaxEur: { type: integer, format: int64, minimum: 0, maximum: 1000000000, description: Not below `impactMinEur`. }
+        mitigation: { type: string, maxLength: 1000, description: One proposed measure. }
+        mitigationCostEur: { type: integer, format: int64, minimum: 0, maximum: 1000000000 }
+        aiGenerated: { type: boolean, const: true }
+        requiresHumanReview: { type: boolean, const: true }
+        model: { type: string }
+        promptVersion: { type: string }
+        generatedAt: { type: string, format: date-time }
+        sources:
+          type: array
+          items: { type: string }
+          description: "Legislation the proposal cites. Always empty, because it reads the risk's own data."
+        basedOn:
+          type: array
+          items: { type: string }
+          description: "What the proposal was made from, in Portuguese, for the person to read."
+
+    RiskExposureSummary:
+      type: object
+      required: [minTotalEur, maxTotalEur, withEstimate, openRisks, mitigationTotalEur, withMitigationCost]
+      properties:
+        minTotalEur:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Sum of `exposureMinEur` over the open risks that have an estimate.
+        maxTotalEur:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Sum of `exposureMaxEur` over the open risks that have an estimate.
+        withEstimate:
+          type: integer
+          minimum: 0
+          description: How many open risks have an estimate.
+        openRisks:
+          type: integer
+          minimum: 0
+          description: How many risks are open (neither `treated` nor `archived`), with or without an estimate.
+        mitigationTotalEur:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Sum of `mitigationCostEur` over the open risks that give one; 0 when none does.
+        withMitigationCost:
+          type: integer
+          minimum: 0
+          description: How many open risks give an expected mitigation cost.
 
     RiskPatch:
       type: object
@@ -7118,8 +8208,8 @@ components:
       type: object
       required: [id, version, assetId, threat, vulnerability, likelihood, impact, score, level, treatment, ownerId,
                  acceptanceJustification, plainLanguage, actionIds, description, reviewMonths, nextReviewAt,
-                 reviewOverdue, residualLikelihood, residualImpact, residualScore, residualLevel, status,
-                 archivedReason, createdAt, updatedAt]
+                 reviewOverdue, residualLikelihood, residualImpact, residualScore, residualLevel, exposureMinEur,
+                 exposureMaxEur, mitigationCostEur, mitigationDueOn, status, archivedReason, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -7195,6 +8285,22 @@ components:
             - $ref: '#/components/schemas/RiskLevel'
             - type: 'null'
           description: The matrix's level of `residualScore`.
+        exposureMinEur:
+          type: [integer, 'null']
+          format: int32
+          description: Lower end of the organization's own estimate of the financial exposure, in euros; null without one.
+        exposureMaxEur:
+          type: [integer, 'null']
+          format: int32
+          description: Upper end of the estimate; null without one.
+        mitigationCostEur:
+          type: [integer, 'null']
+          format: int32
+          description: Expected cost of the mitigation, in euros; null without one or for another treatment.
+        mitigationDueOn:
+          type: [string, 'null']
+          format: date
+          description: Date the mitigation is expected to be done by; null without one or for another treatment.
         status:
           $ref: '#/components/schemas/RiskStatus'
         archivedReason:
@@ -7297,6 +8403,13 @@ components:
         proposed:
           type: boolean
           description: Proposed by a consultant, not planned from the catalogue.
+        status:
+          $ref: '#/components/schemas/RoadmapActionStatus'
+        assigneeId:
+          type: [string, 'null']
+          description: |
+            Who does it (the `sub` of a member of the organization, named through `/api/users/names`). Optional for
+            compatibility, as `status`.
         linkedRisks:
           type: array
           description: Risks whose mitigation is linked to this action, highest level first.
@@ -7327,6 +8440,74 @@ components:
         plainLanguage:
           type: [string, 'null']
 
+    RoadmapActionStatus:
+      type: string
+      enum: [todo, in-progress, done]
+      description: Where the organization is with the action.
+    RoadmapActionProgress:
+      type: object
+      required: [status]
+      description: Replaces the three. A null or missing `assigneeId` or `dueDate` clears it.
+      properties:
+        status:
+          $ref: '#/components/schemas/RoadmapActionStatus'
+        assigneeId:
+          type: [string, 'null']
+          maxLength: 255
+          description: A member of the organization (Designated Officer or analyst).
+        dueDate:
+          type: [string, 'null']
+          format: date
+          description: The organization's date for the action; null goes back to the planned one.
+    ReturnAssessmentRequest:
+      type: object
+      required: [comment]
+      properties:
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Why it goes back, in plain Portuguese. Shown to the client.
+    AddReviewCommentRequest:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 1000 }
+        controlId:
+          type: [string, 'null']
+          maxLength: 100
+          description: A control of the assessment's questionnaire; null for a comment on the whole assessment.
+        questionId:
+          type: [string, 'null']
+          maxLength: 100
+          description: A question of that control. Needs `controlId`.
+    ReviewComment:
+      type: object
+      required: [id, kind, side, authorId, body, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [comment, returned] }
+        side: { type: string, enum: [consultant, client] }
+        authorId: { type: string, description: The author's token `sub`; named through `/api/users/names`. }
+        controlId: { type: [string, 'null'] }
+        questionId: { type: [string, 'null'] }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+    RoadmapAssignee:
+      type: object
+      required: [id, role]
+      properties:
+        id: { type: string, description: The person's token `sub`. }
+        role: { type: string, enum: [responsible, analyst] }
+    RoadmapActionAssignment:
+      type: object
+      required: [assigneeId]
+      properties:
+        assigneeId: { type: string, maxLength: 255 }
+        dueDate:
+          type: [string, 'null']
+          format: date
+          description: Missing or null keeps the date already chosen.
     RoadmapActionProposal:
       type: object
       required: [title]
@@ -7386,6 +8567,42 @@ components:
         generatedAt:
           type: string
           format: date-time
+
+    MemberPage:
+      description: One page of members (optional paging of `GET /members`).
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Member'
+
+    TaskPage:
+      description: One page of tasks (optional paging of `GET /tasks` and `/tasks/mine`).
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Task'
+
+    PortfolioPage:
+      description: A `PortfolioSummary` with the paging fields (optional paging of `GET /portfolio`).
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PortfolioClientSummary'
 
     RiskPage:
       allOf:
@@ -8320,6 +9537,8 @@ components:
         collectedAt:
           type: string
           format: date-time
+        remediation:
+          $ref: '#/components/schemas/Remediation'
     CodeRepositorySetup:
       type: object
       required: [githubApp]
@@ -8473,6 +9692,19 @@ components:
         collectedAt:
           type: string
           format: date-time
+        remediation:
+          $ref: '#/components/schemas/Remediation'
+    Remediation:
+      type: object
+      description: How to fix a failed check, in plain European Portuguese. Deterministic text, present only on a FAIL.
+      required: [what, why, how]
+      properties:
+        what:
+          type: string
+        why:
+          type: string
+        how:
+          type: string
 
   headers:
     InventoryExportFile:

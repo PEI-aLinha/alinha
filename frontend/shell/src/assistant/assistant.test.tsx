@@ -180,21 +180,24 @@ describe('action cards', () => {
     expect(await screen.findByLabelText('Telefone')).toBeInTheDocument()
   })
 
-  it('navigate: goes to the page in the client area, then reports executed', async () => {
+  it('navigate: opens the page beside the chat in the client area, then reports executed', async () => {
     const a = action({ kind: 'navigate', route: 'assets', request: null, title: 'Abrir os ativos', params: {} })
     const api = fakeApi({ [`GET ${BASE}`]: listOf(withAction(a)), [`POST ${BASE}/c1/actions/a1/result`]: withAction({ ...a, state: 'executed' }) })
     const { router } = renderWithHost(<Harness />, { host: { ...client, api }, url: '/org/acme/dashboard' })
     fireEvent.click(await screen.findByRole('button', { name: /Confirmar/ }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assets'))
+    // The small chat grows into the full-page assistant with the page open beside it.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/org/acme/assistant/c1'))
+    expect(router.state.location.search).toBe('?ver=assets')
     await waitFor(() => expect(result(api)).toEqual({ outcome: 'executed' }))
   })
 
-  it('navigate: stays in the consultant area', async () => {
+  it('navigate: stays in the consultant area, beside the chat', async () => {
     const a = action({ kind: 'navigate', route: 'assets', request: null, params: {} })
     const api = fakeApi({ [`GET ${BASE}`]: listOf(withAction(a)), [`POST ${BASE}/c1/actions/a1/result`]: withAction({ ...a, state: 'executed' }) })
     const { router } = renderWithHost(<Harness />, { host: { api }, url: '/portfolio/acme/risks' })
     fireEvent.click(await screen.findByRole('button', { name: /Confirmar/ }))
-    await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/assets'))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/portfolio/acme/assistant/c1'))
+    expect(router.state.location.search).toBe('?ver=assets')
   })
 
   it('Descartar reports dismissed and runs nothing', async () => {

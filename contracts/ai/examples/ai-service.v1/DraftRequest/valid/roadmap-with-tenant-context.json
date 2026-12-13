@@ -1,0 +1,27 @@
+{
+  "task": "roadmap",
+  "context": {
+    "actions": [
+      {
+        "id": "PR.AA-1-B",
+        "title": "Gerir as contas de quem acede aos sistemas",
+        "status": "gap",
+        "level": "basic"
+      }
+    ],
+    "untrusted": {
+      "profile": [
+        { "sector": "industria", "sizeClass": "small", "nis2Classification": "important" }
+      ],
+      "evidence": [
+        { "controlId": "PR.AA-1-B", "failedCheckProviders": ["code-repository"] }
+      ],
+      "riskSummary": [
+        {
+          "assetsByRiskLevel": { "high": 2, "low": 5 },
+          "riskLevelByControl": [{ "controlId": "PR.AA-1-B", "level": "high" }]
+        }
+      ]
+    }
+  }
+}
