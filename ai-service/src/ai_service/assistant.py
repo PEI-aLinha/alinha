@@ -45,6 +45,8 @@ class ParsedAnswer:
     text: str
     proposals: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     handoff_requested: bool = False
+    # The text tells the person the conversation goes to the team, with no tag: a reason of the service's own wins over it.
+    handoff_announced: bool = False
 
 
 def parse_answer(raw: str) -> ParsedAnswer:
@@ -76,12 +78,12 @@ def parse_answer(raw: str) -> ParsedAnswer:
         reason = ((match.group(1) or match.group(2) or match.group(3)) if match else "") or "requested"
         # Only one reason is the model's to give: the person asked. The others come from the service's own signals.
         requested = requested or reason.strip().casefold() == "requested"
-    # The model said it hands the conversation over but forgot the tag: the person was told, so it must happen.
-    requested = requested or _ANNOUNCES_HANDOFF.search(_plain(remainder)) is not None
+    # The model said it hands the conversation over, tag or not: the person was told, so it must happen.
+    announced = _ANNOUNCES_HANDOFF.search(_plain(remainder)) is not None
     remainder = _HANDOFF.sub("", remainder)
     remainder = _STRAY_TAG.sub("", remainder)
     remainder = _BLANK_LINES.sub("\n\n", remainder).strip()
-    return ParsedAnswer(text=remainder, proposals=proposals, handoff_requested=requested)
+    return ParsedAnswer(text=remainder, proposals=proposals, handoff_requested=requested, handoff_announced=announced)
 
 
 def _read_params(text: str, start: int) -> tuple[dict[str, Any] | None, int]:
@@ -382,6 +384,7 @@ def handoff_reason(
     low_score: float,
     not_answered: bool,
     suggestions: bool,
+    announced: bool = False,
 ) -> str | None:
     """Why a consultant should take over, or None. Priority: requested, low_confidence, out_of_scope, sensitive_topic.
 
@@ -390,12 +393,12 @@ def handoff_reason(
     """
     if model_asked or asks_for_a_person(question):
         return "requested"
-    if not suggestions:
-        return None
-    if answer_kind == "legal" and best_cited_score is not None and best_cited_score < low_score:
-        return "low_confidence"
-    if not_answered:
-        return "out_of_scope"
-    if is_sensitive_topic(question):
-        return "sensitive_topic"
-    return None
+    if suggestions:
+        if answer_kind == "legal" and best_cited_score is not None and best_cited_score < low_score:
+            return "low_confidence"
+        if not_answered:
+            return "out_of_scope"
+        if is_sensitive_topic(question):
+            return "sensitive_topic"
+    # No reason of its own, but the answer told the person the team takes over: then it does (a promise is kept).
+    return "requested" if announced else None

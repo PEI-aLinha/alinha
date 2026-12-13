@@ -749,6 +749,7 @@ def _question_draft(
         low_score=settings.knowledge_low_score,
         not_answered=not_answered,
         suggestions=can_handoff(context),
+        announced=parsed.handoff_announced,
     )
     draft = AiDraft(
         text=NOT_ANSWERED_TEXT if not_answered else text,
