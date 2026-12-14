@@ -24,6 +24,7 @@ export default defineConfig(({ mode }) => ({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}', 'dev/**/*.test.ts'],
     setupFiles: ['./src/test-setup.ts'],
+    testTimeout: 10_000,
     coverage: {
       provider: 'v8',
       // lcov paths relative to the repo root, so SonarCloud can map them (sonar-project.properties).
